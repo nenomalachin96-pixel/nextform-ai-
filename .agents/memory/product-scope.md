@@ -1,0 +1,9 @@
+---
+name: Product scope
+description: User's non-obvious scope and commercial limits for NEXTFORM AI
+---
+NEXTFORM AI is Stefano's personal agency work software, not a public showcase. Build original equivalent capabilities rather than claiming any legacy code/data import. Do not invent real-company leads or turn on automatic search or messaging without a source/connection. Never imply an agent with tools can act externally when it cannot. The user wants a starting budget below €100, no unnecessary integrations or subscription purchases, and no claim that electronic invoicing is operational. Do not publish this private software without an explicit request.
+
+**Why:** The user explicitly set these scope, privacy, accuracy and budget rules.
+
+**How to apply:** Treat new features and copy as operational and verifiable, keep optional paid providers off until deliberately configured, and avoid publication suggestions for this product.

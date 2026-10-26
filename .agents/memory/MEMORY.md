@@ -1,0 +1,2 @@
+- [Product scope](product-scope.md) — private operational reconstruction; real sourced leads and inactive-by-default paid AI are essential constraints.
+- [Access verification](access-verification.md) — distinguish direct-handler identity fixtures from live Clerk sessions when validating protected pages.

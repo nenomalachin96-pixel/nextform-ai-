@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "NEXTFORM AI"
+description = "Spazio operativo privato bilingue per consulenza IA: laboratorio prompt, agenti testuali, opportunità commerciali, clienti e progetti."
+version = "1.0.0"
+id = "artifacts/nextform-ai"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 22092
+
+[services.development]
+run = "pnpm --filter @workspace/nextform-ai run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/nextform-ai", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/nextform-ai/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "22092"
+BASE_PATH = "/"

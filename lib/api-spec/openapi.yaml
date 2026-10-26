@@ -24,8 +24,268 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /records:
+    get:
+      operationId: listRecords
+      parameters:
+        - in: query
+          name: kind
+          schema: { $ref: "#/components/schemas/RecordKind" }
+        - in: query
+          name: search
+          schema: { type: string }
+      responses:
+        "200":
+          description: User records
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/WorkRecord" }
+    post:
+      operationId: createRecord
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RecordInput" }
+      responses:
+        "201":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkRecord" }
+  /records/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string }
+    put:
+      operationId: updateRecord
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RecordInput" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkRecord" }
+    delete:
+      operationId: deleteRecord
+      responses:
+        "204": { description: Deleted }
+  /summary:
+    get:
+      operationId: getSummary
+      responses:
+        "200":
+          description: Real user totals and recent records
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Summary" }
+  /settings:
+    get:
+      operationId: getSettings
+      responses:
+        "200":
+          description: Connection settings and actual usage
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConnectionState" }
+    put:
+      operationId: updateSettings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SettingsInput" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConnectionState" }
+  /connection/test:
+    post:
+      operationId: testConnection
+      responses:
+        "200":
+          description: Real provider test
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AiResult" }
+  /ai/run:
+    post:
+      operationId: runAi
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AiInput" }
+      responses:
+        "200":
+          description: Real model output only
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AiResult" }
+  /opportunities/import:
+    post:
+      operationId: importOpportunities
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CsvInput" }
+      responses:
+        "200":
+          description: Import report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ImportReport" }
+  /backup:
+    get:
+      operationId: exportBackup
+      responses:
+        "200":
+          description: User backup without credentials
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Backup" }
+    post:
+      operationId: restoreBackup
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Backup" }
+      responses:
+        "200":
+          description: Validated atomic merge
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ImportReport" }
 components:
   schemas:
+    RecordKind:
+      type: string
+      enum: [prompt, agent, opportunity, client, project, draft]
+    RecordInput:
+      type: object
+      required: [kind, title]
+      properties:
+        kind: { $ref: "#/components/schemas/RecordKind" }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        content: { type: string, maxLength: 60000 }
+        clientId: { type: string }
+        projectId: { type: string }
+        status: { type: string, maxLength: 100 }
+        dueDate: { type: string }
+        objective: { type: string, maxLength: 10000 }
+        context: { type: string, maxLength: 30000 }
+        audience: { type: string, maxLength: 5000 }
+        tone: { type: string, maxLength: 2000 }
+        constraints: { type: string, maxLength: 10000 }
+        format: { type: string, maxLength: 2000 }
+        agentType: { type: string, enum: [conversational, tools] }
+        source: { type: string, maxLength: 2000 }
+        website: { type: string, maxLength: 2000 }
+        sector: { type: string, maxLength: 200 }
+        area: { type: string, maxLength: 200 }
+        nextStep: { type: string, maxLength: 2000 }
+        draftType: { type: string, enum: [message, offer] }
+    Version:
+      type: object
+      required: [savedAt, content]
+      properties:
+        savedAt: { type: string }
+        content: { type: string }
+    WorkRecord:
+      allOf:
+        - { $ref: "#/components/schemas/RecordInput" }
+        - type: object
+          required: [id, createdAt, updatedAt, versions]
+          properties:
+            id: { type: string }
+            createdAt: { type: string }
+            updatedAt: { type: string }
+            versions:
+              type: array
+              items: { $ref: "#/components/schemas/Version" }
+    Summary:
+      type: object
+      required: [prompts, agents, opportunities, clients, projects, drafts, recent, deadlines]
+      properties:
+        prompts: { type: integer }
+        agents: { type: integer }
+        opportunities: { type: integer }
+        clients: { type: integer }
+        projects: { type: integer }
+        drafts: { type: integer }
+        recent: { type: array, items: { $ref: "#/components/schemas/WorkRecord" } }
+        deadlines: { type: array, items: { $ref: "#/components/schemas/WorkRecord" } }
+    SettingsInput:
+      type: object
+      required: [language, model, maxTokens]
+      properties:
+        language: { type: string, enum: [it, es] }
+        model: { type: string, minLength: 1, maxLength: 100 }
+        maxTokens: { type: integer, minimum: 128, maximum: 4096 }
+    ConnectionState:
+      allOf:
+        - { $ref: "#/components/schemas/SettingsInput" }
+        - type: object
+          required: [configured, requests, inputTokens, outputTokens, lastTest]
+          properties:
+            configured: { type: boolean }
+            requests: { type: integer }
+            inputTokens: { type: integer }
+            outputTokens: { type: integer }
+            lastTest: { type: string }
+    AiInput:
+      type: object
+      required: [recordId, message]
+      properties:
+        recordId: { type: string }
+        message: { type: string, maxLength: 12000 }
+        history:
+          type: array
+          maxItems: 20
+          items: { $ref: "#/components/schemas/ChatMessage" }
+    ChatMessage:
+      type: object
+      required: [role, content]
+      properties:
+        role: { type: string, enum: [user, assistant] }
+        content: { type: string, maxLength: 12000 }
+    AiResult:
+      type: object
+      required: [content, inputTokens, outputTokens]
+      properties:
+        content: { type: string }
+        inputTokens: { type: integer }
+        outputTokens: { type: integer }
+    CsvInput:
+      type: object
+      required: [csv]
+      properties:
+        csv: { type: string, maxLength: 1000000 }
+    ImportReport:
+      type: object
+      required: [imported, skipped]
+      properties:
+        imported: { type: integer }
+        skipped: { type: integer }
+    Backup:
+      type: object
+      required: [schemaVersion, records, settings]
+      properties:
+        schemaVersion: { type: integer, enum: [1] }
+        records: { type: array, maxItems: 10000, items: { $ref: "#/components/schemas/WorkRecord" } }
+        settings: { $ref: "#/components/schemas/SettingsInput" }
     HealthStatus:
       type: object
       properties:

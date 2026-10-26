@@ -1,0 +1,52 @@
+import { Router, type IRouter } from "express";
+import { and, eq } from "drizzle-orm";
+import { db, workRecords } from "@workspace/db";
+import {
+  ListRecordsQueryParams, ListRecordsResponse, CreateRecordBody,
+  UpdateRecordBody, UpdateRecordParams, DeleteRecordParams, GetSummaryResponse,
+} from "@workspace/api-zod";
+import { privateAccess, userId } from "../middlewares/privateAccess";
+import { records, saveRecord, userLock, fail } from "../lib/workspace";
+
+const router: IRouter = Router();
+router.use(privateAccess);
+router.get("/records", async (req, res) => {
+  const query = ListRecordsQueryParams.parse(req.query);
+  let data = await records(userId(req));
+  if (query.kind) data = data.filter(r => r.kind === query.kind);
+  if (query.search) {
+    const search = query.search.toLocaleLowerCase();
+    data = data.filter(r => [r.title, r.content, r.sector, r.area, r.website, r.source, r.nextStep].some(s => s?.toLocaleLowerCase().includes(search)));
+  }
+  res.json(ListRecordsResponse.parse(data));
+});
+router.post("/records", async (req, res) => {
+  res.status(201).json(await saveRecord(userId(req), CreateRecordBody.parse(req.body)));
+});
+router.put("/records/:id", async (req, res) => {
+  const { id } = UpdateRecordParams.parse(req.params);
+  res.json(await saveRecord(userId(req), UpdateRecordBody.parse(req.body), id));
+});
+router.delete("/records/:id", async (req, res) => {
+  const { id } = DeleteRecordParams.parse(req.params), uid = userId(req);
+  await db.transaction(async tx => {
+    await userLock(tx, uid);
+    const all = await records(uid, tx);
+    if (!all.some(r => r.id === id)) fail(404, "NOT_FOUND");
+    if (all.some(r => r.clientId === id || r.projectId === id)) fail(409, "RECORD_IN_USE");
+    await tx.delete(workRecords).where(and(eq(workRecords.id, id), eq(workRecords.userId, uid)));
+  });
+  res.sendStatus(204);
+});
+router.get("/summary", async (req, res) => {
+  const all = await records(userId(req));
+  const count = (kind: string) => all.filter(r => r.kind === kind).length;
+  res.json(GetSummaryResponse.parse({
+    prompts: count("prompt"), agents: count("agent"), opportunities: count("opportunity"),
+    clients: count("client"), projects: count("project"), drafts: count("draft"),
+    recent: all.slice(0, 6),
+    deadlines: all.filter(r => r.dueDate && !["completed", "done", "archived", "completato", "completado"].includes(r.status ?? ""))
+      .sort((a,b) => a.dueDate!.localeCompare(b.dueDate!)).slice(0, 8),
+  }));
+});
+export default router;
