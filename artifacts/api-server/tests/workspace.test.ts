@@ -89,8 +89,16 @@ async function main() {
     const config = (await invoke(connectionsRouter, "/settings", "get", a)).body;
     assert.equal(config.configured, false);
     assert.equal(config.requests, 0);
-    await assert.rejects(() => invoke(connectionsRouter, "/connection/test", "post", a), { code: "OPENAI_NOT_CONFIGURED" });
-    await assert.rejects(() => invoke(connectionsRouter, "/ai/run", "post", a, { recordId: id, message: "test" }), { code: "OPENAI_NOT_CONFIGURED" });
+    const realFetch = globalThis.fetch;
+    let externalCalls = 0;
+    globalThis.fetch = async () => { externalCalls++; throw new Error("External requests forbidden in this test"); };
+    try {
+      await assert.rejects(() => invoke(connectionsRouter, "/connection/test", "post", a), { code: "OPENAI_NOT_CONFIGURED" });
+      await assert.rejects(() => invoke(connectionsRouter, "/ai/run", "post", a, { recordId: id, message: "test" }), { code: "OPENAI_NOT_CONFIGURED" });
+      assert.equal(externalCalls, 0, "Unconfigured connection and model tests must never call a provider");
+    } finally {
+      globalThis.fetch = realFetch;
+    }
     const tools = await saveRecord(a, { kind: "agent", title: "Tools disabled", agentType: "tools" });
     await assert.rejects(() => invoke(connectionsRouter, "/ai/run", "post", a, { recordId: tools.id, message: "send" }), { code: "TOOLS_NOT_CONNECTED" });
     await invoke(connectionsRouter, "/settings", "put", a, { language: "es", model: "gpt-5-mini", maxTokens: 512 });

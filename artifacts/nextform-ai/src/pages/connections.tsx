@@ -38,6 +38,7 @@ export default function Connections() {
     });
   };
   const runTest = () => {
+    if (!s?.configured || test.isPending) return;
     setResult(null);
     test.mutate(undefined, {
       onSuccess: (r) => { setResult({ ok: true, text: r.content }); refresh(); },
@@ -87,7 +88,8 @@ export default function Connections() {
             </div>
             <div className="panel p-5 text-sm leading-relaxed text-muted-foreground" data-testid="panel-setup">
               <div className="kicker mb-2">{t('Configurazione opzionale', 'Configuración opcional')}</div>
-              <p>{t('L\'AI è facoltativa. Per attivarla aggiungi la variabile OPENAI_API_KEY nei Secrets del progetto: la chiave resta solo sul server e non viene mai inserita né mostrata in questo browser.', 'La IA es opcional. Para activarla añade la variable OPENAI_API_KEY en los Secrets del proyecto: la clave permanece solo en el servidor y nunca se introduce ni se muestra en este navegador.')}</p>
+              <p>{t('L\'AI è facoltativa. Nell\'editor Replit apri Strumenti (Tools) → Secrets → New Secret. Inserisci OPENAI_API_KEY come nome e la tua chiave come valore esclusivamente nel campo protetto di Replit. Non incollarla in questa app, in chat o nei log.', 'La IA es opcional. En el editor de Replit abre Herramientas (Tools) → Secrets → New Secret. Introduce OPENAI_API_KEY como nombre y tu clave como valor únicamente en el campo protegido de Replit. No la pegues en esta app, en el chat ni en los registros.')}</p>
+              <p className="mt-2">{t('Dopo il salvataggio, arresta e riavvia il workflow API Server, poi ricarica Connessioni. Lo stato indica se la chiave è presente; solo «Testa connessione» ne verifica il funzionamento con una richiesta reale. Nessun test viene eseguito automaticamente.', 'Tras guardar, detén y reinicia el workflow API Server y recarga Conexiones. El estado indica si la clave está presente; solo «Probar conexión» comprueba su funcionamiento con una solicitud real. No se ejecuta ninguna prueba automáticamente.')}</p>
               <p className="mt-2">{t('Un abbonamento ChatGPT non include l\'accesso API. I test possono generare costi addebitati dal provider.', 'Una suscripción a ChatGPT no incluye acceso a la API. Las pruebas pueden generar cargos del proveedor.')}</p>
               <p className="mt-2">{t('Altri provider sono solo un\'estensione futura: nessuna connessione attiva.', 'Otros proveedores son solo una extensión futura: ninguna conexión activa.')}</p>
             </div>
