@@ -4,7 +4,7 @@ import { db, workSettings, workUsage } from "@workspace/db";
 import { GetSettingsResponse, UpdateSettingsBody, RunAiBody, RunAiResponse, TestConnectionResponse } from "@workspace/api-zod";
 import { privateAccess, userId } from "../middlewares/privateAccess";
 import { settings, record, fail } from "../lib/workspace";
-import { openAIProvider, runMetered } from "../lib/aiProvider";
+import { openAIProvider, providerMode, runMetered } from "../lib/aiProvider";
 
 const router: IRouter = Router();
 router.use(privateAccess);
@@ -15,7 +15,12 @@ async function connectionState(uid: string) {
     inputTokens: sql<number>`coalesce(sum(${workUsage.inputTokens}),0)::int`,
     outputTokens: sql<number>`coalesce(sum(${workUsage.outputTokens}),0)::int`,
   }).from(workUsage).where(and(eq(workUsage.userId, uid), eq(workUsage.status, "success")));
-  return GetSettingsResponse.parse({ ...prefs, configured: openAIProvider.configured(), ...usage });
+  return GetSettingsResponse.parse({
+    ...prefs,
+    configured: openAIProvider.configured(),
+    providerMode: providerMode(),
+    ...usage,
+  });
 }
 router.get("/settings", async (req, res) => {
   res.json(await connectionState(userId(req)));
@@ -28,13 +33,29 @@ router.put("/settings", async (req, res) => {
   res.json(await connectionState(uid));
 });
 router.post("/connection/test", async (req, res) => {
-  const uid = userId(req), config = await settings(uid);
+  const uid = userId(req);
+  if (!openAIProvider.configured()) fail(503, "OPENAI_NOT_CONFIGURED");
+  const config = await settings(uid);
   try {
-    const result = await runMetered(uid, config.model, 128, [{ role: "user", content: "Reply with OK only." }]);
-    await db.update(workSettings).set({ lastTest: `ok:${new Date().toISOString()}` }).where(eq(workSettings.userId, uid));
-    res.json(TestConnectionResponse.parse(result));
+    await runMetered(uid, config.model, 16, [{ role: "user", content: "Reply OK." }]);
+    const testedAt = new Date().toISOString();
+    await db.update(workSettings)
+      .set({ lastTest: `ok:${testedAt}`, lastTestError: null })
+      .where(eq(workSettings.userId, uid));
+    res.json(TestConnectionResponse.parse({ status: "success", testedAt }));
   } catch (error) {
-    await db.update(workSettings).set({ lastTest: `error:${new Date().toISOString()}` }).where(eq(workSettings.userId, uid));
+    const testedAt = new Date().toISOString();
+    const code = error && typeof error === "object" && "code" in error
+      ? String((error as { code: unknown }).code)
+      : "";
+    const safeCodes = new Set([
+      "OPENAI_CREDENTIALS", "OPENAI_QUOTA_OR_RATE", "OPENAI_MODEL_OR_REQUEST",
+      "OPENAI_UNAVAILABLE", "OPENAI_INVALID_RESPONSE", "OPENAI_EMPTY_RESPONSE", "OPENAI_USAGE_MISSING",
+      "AI_TIMEOUT", "LOCAL_RATE_LIMIT",
+    ]);
+    await db.update(workSettings)
+      .set({ lastTest: `error:${testedAt}`, lastTestError: safeCodes.has(code) ? code : "AI_REQUEST_FAILED" })
+      .where(eq(workSettings.userId, uid));
     throw error;
   }
 });

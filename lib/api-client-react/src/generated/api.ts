@@ -32,6 +32,7 @@ import type {
   AiResult,
   Backup,
   ConnectionState,
+  ConnectionTestResult,
   CsvInput,
   HealthStatus,
   ImportReport,
@@ -786,9 +787,9 @@ export const getTestConnectionUrl = () => {
   return `/api/connection/test`
 }
 
-export const testConnection = async ( options?: Parameters<typeof customFetch>[1]): Promise<AiResult> => {
+export const testConnection = async ( options?: Parameters<typeof customFetch>[1]): Promise<ConnectionTestResult> => {
 
-  return customFetch<AiResult>(getTestConnectionUrl(),
+  return customFetch<ConnectionTestResult>(getTestConnectionUrl(),
   {
     ...options,
     method: 'POST'

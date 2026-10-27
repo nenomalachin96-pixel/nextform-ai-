@@ -467,10 +467,12 @@ export const GetSettingsResponse = zod.object({
   "maxTokens": zod.number().int().min(getSettingsResponseOneMaxTokensMin).max(getSettingsResponseOneMaxTokensMax)
 }).and(zod.object({
   "configured": zod.boolean(),
+  "providerMode": zod.enum(['openai', 'development_mock', 'unavailable']),
   "requests": zod.number().int(),
   "inputTokens": zod.number().int(),
   "outputTokens": zod.number().int(),
-  "lastTest": zod.string()
+  "lastTest": zod.string(),
+  "lastTestError": zod.string().nullable()
 }))
 
 
@@ -500,17 +502,18 @@ export const UpdateSettingsResponse = zod.object({
   "maxTokens": zod.number().int().min(updateSettingsResponseOneMaxTokensMin).max(updateSettingsResponseOneMaxTokensMax)
 }).and(zod.object({
   "configured": zod.boolean(),
+  "providerMode": zod.enum(['openai', 'development_mock', 'unavailable']),
   "requests": zod.number().int(),
   "inputTokens": zod.number().int(),
   "outputTokens": zod.number().int(),
-  "lastTest": zod.string()
+  "lastTest": zod.string(),
+  "lastTestError": zod.string().nullable()
 }))
 
 
 export const TestConnectionResponse = zod.object({
-  "content": zod.string(),
-  "inputTokens": zod.number().int(),
-  "outputTokens": zod.number().int()
+  "status": zod.enum(['success']),
+  "testedAt": zod.coerce.date()
 })
 
 

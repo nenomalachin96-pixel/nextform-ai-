@@ -54,6 +54,7 @@ export default function AgentChat() {
   const settings = useGetSettings({
     query: { enabled: signedIn, queryKey: getGetSettingsQueryKey() },
   });
+  const providerAvailable = settings.data?.configured === true || settings.data?.providerMode === 'development_mock';
   const agent = agents.data?.find((record) => record.id === agentId);
   const eligible = !!agent && agent.kind === 'agent' && agent.agentType !== 'tools';
   const [chatReady, setChatReady] = useState(false);
@@ -91,7 +92,7 @@ export default function AgentChat() {
 
   const send = () => {
     const message = content.trim();
-    if (!message || !agentId || !eligible || !settings.data?.configured || sendMessage.isPending || chat.data?.isProcessing) return;
+    if (!message || !agentId || !eligible || !providerAvailable || sendMessage.isPending || chat.data?.isProcessing) return;
     setOpenError('');
     setContent('');
     sendMessage.mutate({ agentId, data: { content: message } }, {
@@ -107,8 +108,8 @@ export default function AgentChat() {
     });
   };
 
-  const unavailableMessage = settings.data?.configured === false
-    ? t('OpenAI non è configurato. L’invio è disattivato: verifica la configurazione in Connessioni.', 'OpenAI no está configurado. El envío está desactivado: revisa la configuración en Conexiones.')
+  const unavailableMessage = !providerAvailable && settings.data
+    ? t('Chiave OpenAI non configurata. L’invio è disattivato: verifica Connessioni.', 'Clave de OpenAI no configurada. El envío está desactivado: revisa Conexiones.')
     : '';
 
   return (
@@ -203,6 +204,11 @@ export default function AgentChat() {
                 </button>
               </p>
             )}
+            {settings.data?.providerMode === 'development_mock' && (
+              <p className="mb-3 rounded-md border border-border bg-muted/40 p-3 text-xs text-muted-foreground" role="status" data-testid="text-agent-chat-mock">
+                {t('Fallback simulato di sviluppo attivo: le risposte non provengono da OpenAI.', 'Respaldo simulado de desarrollo activo: las respuestas no provienen de OpenAI.')}
+              </p>
+            )}
             {openError && chatReady && <p className="mb-2 text-xs text-destructive" role="alert" data-testid="text-send-error">{openError}</p>}
             <Textarea
               rows={3}
@@ -214,14 +220,14 @@ export default function AgentChat() {
                   send();
                 }
               }}
-              disabled={!chatReady || settings.isLoading || settings.isError || settings.data?.configured === false || !!chat.data?.isProcessing || sendMessage.isPending}
+              disabled={!chatReady || settings.isLoading || settings.isError || !providerAvailable || !!chat.data?.isProcessing || sendMessage.isPending}
               placeholder={unavailableMessage || t('Scrivi un messaggio… (Invio per inviare)', 'Escribe un mensaje… (Intro para enviar)')}
               maxLength={12000}
               data-testid="input-agent-chat"
             />
             <div className="mt-2 flex items-center justify-between gap-3">
               <span className="text-[11px] text-muted-foreground">{t('Mai inserire credenziali o chiavi segrete in chat.', 'No incluyas credenciales ni claves secretas en el chat.')}</span>
-              <Button size="sm" onClick={send} disabled={!content.trim() || !chatReady || settings.isLoading || settings.isError || settings.data?.configured !== true || sendMessage.isPending || !!chat.data?.isProcessing} data-testid="button-send-agent-chat">
+              <Button size="sm" onClick={send} disabled={!content.trim() || !chatReady || settings.isLoading || settings.isError || !providerAvailable || sendMessage.isPending || !!chat.data?.isProcessing} data-testid="button-send-agent-chat">
                 <Send className="mr-1.5 h-3.5 w-3.5" />{sendMessage.isPending ? t('Invio...', 'Enviando...') : t('Invia', 'Enviar')}
               </Button>
             </div>

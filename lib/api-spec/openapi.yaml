@@ -114,10 +114,10 @@ paths:
       operationId: testConnection
       responses:
         "200":
-          description: Real provider test
+          description: Minimal authenticated provider test result; no model content is returned
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/AiResult" }
+              schema: { $ref: "#/components/schemas/ConnectionTestResult" }
   /ai/run:
     post:
       operationId: runAi
@@ -279,13 +279,21 @@ components:
       allOf:
         - { $ref: "#/components/schemas/SettingsInput" }
         - type: object
-          required: [configured, requests, inputTokens, outputTokens, lastTest]
+          required: [configured, providerMode, requests, inputTokens, outputTokens, lastTest, lastTestError]
           properties:
             configured: { type: boolean }
+            providerMode: { type: string, enum: [openai, development_mock, unavailable] }
             requests: { type: integer }
             inputTokens: { type: integer }
             outputTokens: { type: integer }
             lastTest: { type: string }
+            lastTestError: { type: string, nullable: true }
+    ConnectionTestResult:
+      type: object
+      required: [status, testedAt]
+      properties:
+        status: { type: string, enum: [success] }
+        testedAt: { type: string, format: date-time }
     AiInput:
       type: object
       required: [recordId, message]

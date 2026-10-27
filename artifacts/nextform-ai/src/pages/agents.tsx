@@ -108,7 +108,7 @@ export default function Agents() {
               {current && <Button variant="ghost" onClick={() => setConfirm(true)} data-testid="button-delete"><Trash2 className="mr-1.5 h-4 w-4" />{t('Elimina', 'Eliminar')}</Button>}
             </div>
           </div>
-          <ChatTest key={current?.id ?? 'new'} recordId={current?.id} configured={settings.data?.configured}
+          <ChatTest key={current?.id ?? 'new'} recordId={current?.id} configured={settings.data?.configured} providerMode={settings.data?.providerMode}
             blocked={savedTools || isTools ? t('Gli agenti con strumenti non sono eseguibili: il test è disattivato.', 'Los agentes con herramientas no son ejecutables: la prueba está desactivada.') : undefined} />
         </div>
       </div>

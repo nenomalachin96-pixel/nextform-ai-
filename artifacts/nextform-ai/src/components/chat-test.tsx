@@ -9,16 +9,22 @@ import { useInvalidateSettings } from '@/lib/use-auth-query';
 
 type Msg = { role: 'user' | 'assistant'; content: string; error?: boolean };
 
-export function ChatTest({ recordId, configured, blocked }: { recordId?: string; configured?: boolean; blocked?: string }) {
+export function ChatTest({ recordId, configured, providerMode, blocked }: {
+  recordId?: string;
+  configured?: boolean;
+  providerMode?: 'openai' | 'development_mock' | 'unavailable';
+  blocked?: string;
+}) {
   const { t } = useI18n();
   const run = useRunAi();
   const refreshSettings = useInvalidateSettings();
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [text, setText] = useState('');
   const [usage, setUsage] = useState<{ i: number; o: number } | null>(null);
+  const canRun = configured === true || providerMode === 'development_mock';
   const reason = blocked ?? (!recordId ? t('Salva prima il record per poterlo testare.', 'Guarda primero el registro para poder probarlo.')
     : configured === undefined ? t('Verifica connessione in corso...', 'Comprobando la conexión...')
-    : configured === false ? t('Connessione AI non configurata: vedi Connessioni.', 'Conexión de IA no configurada: ver Conexiones.') : undefined);
+    : !canRun ? t('Chiave OpenAI non configurata: vedi Connessioni.', 'Clave de OpenAI no configurada: revisa Conexiones.') : undefined);
 
   const send = () => {
     const message = text.trim();
@@ -42,6 +48,7 @@ export function ChatTest({ recordId, configured, blocked }: { recordId?: string;
   return (
     <div className="panel p-4" data-testid="panel-chat-test">
       <div className="kicker mb-3">{t('Test con AI', 'Prueba con IA')}</div>
+      {providerMode === 'development_mock' && <p className="mb-3 rounded-md border border-border bg-muted/40 p-3 text-xs text-muted-foreground" role="status" data-testid="text-chat-test-mock">{t('Fallback simulato di sviluppo attivo; questa risposta non proviene da OpenAI.', 'Respaldo simulado de desarrollo activo; esta respuesta no proviene de OpenAI.')}</p>}
       {reason && <p className="mb-3 rounded-md border border-border bg-muted/50 p-3 text-xs text-muted-foreground" data-testid="text-test-blocked">{reason}</p>}
       <div className="mb-3 max-h-80 space-y-2 overflow-y-auto" data-testid="list-chat">
         {msgs.length === 0 && <p className="text-xs text-muted-foreground">{t('Nessun messaggio di prova.', 'Sin mensajes de prueba.')}</p>}

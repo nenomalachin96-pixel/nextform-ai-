@@ -11,6 +11,8 @@ export interface TextProvider {
   }>;
 }
 
+export type ProviderMode = "openai" | "development_mock" | "unavailable";
+
 // Provider adapters are server-only. No browser keys, fabricated connectors or tool execution.
 export const openAIProvider: TextProvider = {
   configured: () => Boolean(process.env.OPENAI_API_KEY),
@@ -35,10 +37,15 @@ export const openAIProvider: TextProvider = {
       if (status === 400 || status === 404) fail(400, "OPENAI_MODEL_OR_REQUEST");
       fail(502, "OPENAI_UNAVAILABLE");
     }
-    const result = await response.json() as {
+    let result: {
       choices?: { message?: { content?: string } }[];
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
+    try {
+      result = await response.json() as typeof result;
+    } catch {
+      fail(502, "OPENAI_INVALID_RESPONSE");
+    }
     const content = result.choices?.[0]?.message?.content;
     if (!content) fail(502, "OPENAI_EMPTY_RESPONSE");
     const inputTokens = result.usage?.prompt_tokens;
@@ -48,9 +55,35 @@ export const openAIProvider: TextProvider = {
   },
 };
 
+const developmentMockProvider: TextProvider = {
+  configured: () => process.env.NODE_ENV === "development" && process.env.AI_PROVIDER === "mock",
+  async complete() {
+    return {
+      content: "[SVILUPPO MOCK] Risposta simulata; nessuna chiamata OpenAI è stata eseguita.",
+      inputTokens: 0,
+      outputTokens: 0,
+    };
+  },
+};
+
+export function providerMode(): ProviderMode {
+  if (openAIProvider.configured()) return "openai";
+  if (developmentMockProvider.configured()) return "development_mock";
+  return "unavailable";
+}
+
+export function providerAvailable(): boolean {
+  return providerMode() !== "unavailable";
+}
+
 export async function runMetered(userId: string, model: string, maxTokens: number, messages: Message[]) {
-  if (!openAIProvider.configured()) fail(503, "OPENAI_NOT_CONFIGURED");
+  const mode = providerMode();
+  if (mode === "unavailable") fail(503, "OPENAI_NOT_CONFIGURED");
   if (messages.reduce((n, m) => n + m.content.length, 0) > 48000) fail(400, "AI_INPUT_LIMIT");
+  if (mode === "development_mock") {
+    return developmentMockProvider.complete(model, maxTokens, messages);
+  }
+
   const id = randomUUID();
   await db.transaction(async tx => {
     await userLock(tx, userId);

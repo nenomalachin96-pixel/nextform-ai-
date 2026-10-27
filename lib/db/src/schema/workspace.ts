@@ -16,6 +16,7 @@ export const workSettings = pgTable("nextform_settings", {
   model: text("model").notNull().default("gpt-5-mini"),
   maxTokens: integer("max_tokens").notNull().default(1024),
   lastTest: text("last_test").notNull().default("never"),
+  lastTestError: text("last_test_error"),
 });
 
 export const workUsage = pgTable("nextform_usage", {

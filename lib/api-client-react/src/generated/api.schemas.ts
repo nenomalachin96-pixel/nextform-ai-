@@ -118,13 +118,37 @@ export interface SettingsInput {
   maxTokens: number;
 }
 
-export type ConnectionState = SettingsInput & {
+export type ConnectionStateProviderMode = typeof ConnectionStateProviderMode[keyof typeof ConnectionStateProviderMode];
+
+
+export const ConnectionStateProviderMode = {
+  openai: 'openai',
+  development_mock: 'development_mock',
+  unavailable: 'unavailable',
+} as const;
+
+export type ConnectionState = SettingsInput & ({
   configured: boolean;
+  providerMode: ConnectionStateProviderMode;
   requests: number;
   inputTokens: number;
   outputTokens: number;
   lastTest: string;
-};
+  /** @nullable */
+  lastTestError: string | null;
+});
+
+export type ConnectionTestResultStatus = typeof ConnectionTestResultStatus[keyof typeof ConnectionTestResultStatus];
+
+
+export const ConnectionTestResultStatus = {
+  success: 'success',
+} as const;
+
+export interface ConnectionTestResult {
+  status: ConnectionTestResultStatus;
+  testedAt: string;
+}
 
 export type ChatMessageRole = typeof ChatMessageRole[keyof typeof ChatMessageRole];
 

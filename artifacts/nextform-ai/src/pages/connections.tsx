@@ -25,6 +25,29 @@ export default function Connections() {
   const init = useRef(false);
   useEffect(() => { if (q.data && !init.current) { init.current = true; setModel(q.data.model); setMax(String(q.data.maxTokens)); } }, [q.data]);
   const s = q.data;
+  const status = !s?.configured ? 'missing'
+    : s.lastTest.startsWith('ok:') ? 'success'
+    : s.lastTest.startsWith('error:') ? 'failed'
+    : 'untested';
+  const statusText = status === 'missing' ? t('Chiave non configurata', 'Clave no configurada')
+    : status === 'success' ? t('Test riuscito', 'Prueba correcta')
+    : status === 'failed' ? t('Test fallito', 'Prueba fallida')
+    : t('Chiave presente · non testata', 'Clave presente · sin probar');
+  const lastTestErrorText = s?.lastTestError === 'OPENAI_CREDENTIALS'
+    ? t('Credenziale rifiutata da OpenAI.', 'OpenAI rechazó la credencial.')
+    : s?.lastTestError === 'OPENAI_QUOTA_OR_RATE'
+      ? t('Quota o limite OpenAI raggiunto.', 'Se alcanzó la cuota o el límite de OpenAI.')
+      : s?.lastTestError === 'OPENAI_MODEL_OR_REQUEST'
+        ? t('Modello o richiesta non validi.', 'El modelo o la solicitud no son válidos.')
+        : s?.lastTestError === 'AI_TIMEOUT'
+          ? t('Timeout durante il test.', 'Se agotó el tiempo de espera de la prueba.')
+          : s?.lastTestError === 'OPENAI_UNAVAILABLE'
+            ? t('OpenAI non disponibile.', 'OpenAI no está disponible.')
+            : s?.lastTestError === 'OPENAI_INVALID_RESPONSE' || s?.lastTestError === 'OPENAI_EMPTY_RESPONSE' || s?.lastTestError === 'OPENAI_USAGE_MISSING'
+              ? t('OpenAI ha restituito una risposta non valida.', 'OpenAI devolvió una respuesta no válida.')
+            : s?.lastTestError
+              ? t('Test non riuscito per un errore di connessione.', 'La prueba falló por un error de conexión.')
+              : '';
 
   const save = () => {
     const n = Number(max);
@@ -41,9 +64,12 @@ export default function Connections() {
     if (!s?.configured || test.isPending) return;
     setResult(null);
     test.mutate(undefined, {
-      onSuccess: (r) => { setResult({ ok: true, text: r.content }); refresh(); },
+      onSuccess: (r) => {
+        setResult({ ok: true, text: `${t('Test OpenAI riuscito', 'Prueba de OpenAI correcta')} · ${new Date(r.testedAt).toLocaleString(locale)}` });
+        refresh();
+      },
       onError: (e) => {
-        setResult({ ok: false, text: errStatus(e) === 503 ? t('Non disponibile: OPENAI_API_KEY non è configurata sul server.', 'No disponible: OPENAI_API_KEY no está configurada en el servidor.') : errMsg(e) });
+        setResult({ ok: false, text: errStatus(e) === 503 ? t('Chiave assente: configura OPENAI_API_KEY nei Secrets di Replit.', 'Clave ausente: configura OPENAI_API_KEY en los Secrets de Replit.') : errMsg(e) });
         refresh();
       },
     });
@@ -58,9 +84,9 @@ export default function Connections() {
             <div className="mb-4 flex items-center gap-3">
               <Plug className="h-5 w-5 text-primary" />
               <div className="font-semibold">OpenAI</div>
-              <span className={'ml-auto flex items-center gap-1.5 font-mono text-xs ' + (s.configured ? 'text-primary' : 'text-muted-foreground')} data-testid="status-openai">
-                {s.configured ? <CheckCircle2 className="h-4 w-4" /> : <CircleDashed className="h-4 w-4" />}
-                {s.configured ? t('Configurata', 'Configurada') : t('Non configurata', 'No configurada')}
+              <span className={'ml-auto flex items-center gap-1.5 font-mono text-xs ' + (status === 'success' ? 'text-primary' : status === 'failed' ? 'text-destructive' : 'text-muted-foreground')} data-testid="status-openai">
+                {status === 'success' ? <CheckCircle2 className="h-4 w-4" /> : <CircleDashed className="h-4 w-4" />}
+                {statusText}
               </span>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
@@ -72,9 +98,16 @@ export default function Connections() {
               <Button onClick={save} disabled={upd.isPending} data-testid="button-save-connection">{upd.isPending ? t('Salvataggio...', 'Guardando...') : t('Salva', 'Guardar')}</Button>
               <Button variant="outline" onClick={runTest} disabled={!s.configured || test.isPending} data-testid="button-test-connection">{test.isPending ? t('Test in corso...', 'Probando...') : t('Testa connessione', 'Probar conexión')}</Button>
             </div>
-            {!s.configured && <p className="mt-2 text-xs text-muted-foreground">{t('Il test è disattivato finché la chiave non è configurata.', 'La prueba está desactivada hasta que se configure la clave.')}</p>}
+            {!s.configured && <p className="mt-2 text-xs text-muted-foreground">{t('Il test OpenAI resta disattivato finché la chiave non è configurata.', 'La prueba de OpenAI permanece desactivada hasta que se configure la clave.')}</p>}
+            {s.providerMode === 'development_mock' && <p className="mt-2 rounded-md border border-border bg-muted/40 p-3 text-xs text-muted-foreground" data-testid="text-mock-provider">{t('Fallback simulato di sviluppo attivo: non è una connessione OpenAI e non invia richieste esterne.', 'Respaldo simulado de desarrollo activo: no es una conexión OpenAI ni envía solicitudes externas.')}</p>}
             {result && <p className={'mt-3 whitespace-pre-wrap rounded-md border p-3 text-sm ' + (result.ok ? 'border-primary/30' : 'border-destructive/40 text-destructive')} role="status" data-testid="text-test-result">{result.text}</p>}
-            <div className="mt-4 font-mono text-xs text-muted-foreground" data-testid="text-last-test">{t('Ultimo test: ', 'Última prueba: ')}{s.lastTest === 'never' ? t('mai', 'nunca') : s.lastTest.startsWith('ok:') || s.lastTest.startsWith('error:') ? `${s.lastTest.startsWith('ok:') ? t('riuscito', 'correcto') : t('non riuscito', 'fallido')} · ${new Date(s.lastTest.slice(s.lastTest.indexOf(':') + 1)).toLocaleString(locale)}` : t('stato non disponibile', 'estado no disponible')}</div>
+            <div className="mt-4 font-mono text-xs text-muted-foreground" data-testid="text-last-test">
+              {t('Ultimo test: ', 'Última prueba: ')}
+              {s.lastTest === 'never' ? t('mai', 'nunca') : s.lastTest.startsWith('ok:') || s.lastTest.startsWith('error:')
+                ? `${s.lastTest.startsWith('ok:') ? t('riuscito', 'correcto') : t('non riuscito', 'fallido')} · ${new Date(s.lastTest.slice(s.lastTest.indexOf(':') + 1)).toLocaleString(locale)}`
+                : t('stato non disponibile', 'estado no disponible')}
+              {status === 'failed' && lastTestErrorText && <span className="block text-destructive" data-testid="text-last-test-error">{lastTestErrorText}</span>}
+            </div>
           </section>
           <section className="space-y-5">
             <div className="panel p-5">

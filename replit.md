@@ -10,7 +10,7 @@ Workspace operativo per consulenza IA: prompt, agenti testuali, opportunità, cl
 - `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
 - `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
 - Required env: managed `DATABASE_URL` and Clerk secrets provisioned through Auth.
-- Optional secret: `OPENAI_API_KEY` — only the API server reads it. Without it AI calls are disabled and all preparation tools remain usable. Never accept keys in a browser form. API usage may incur charges; no automatic setup or subscription purchase.
+- Optional secret: `OPENAI_API_KEY` — only the API server reads it. Without it real OpenAI calls are disabled; an explicitly opted-in `AI_PROVIDER=mock` works only in development and is visibly labeled as simulated. Never accept keys in a browser form. API usage may incur charges; no automatic setup or subscription purchase.
 
 ## Stack
 

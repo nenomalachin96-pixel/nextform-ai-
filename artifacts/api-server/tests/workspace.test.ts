@@ -39,6 +39,10 @@ async function invoke(router: any, path: string, method: string, uid: string, bo
 
 async function main() {
   const a = `verification-a-${randomUUID()}`, b = `verification-b-${randomUUID()}`;
+  const originalNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = "test";
+  delete process.env.OPENAI_API_KEY;
+  delete process.env.AI_PROVIDER;
   try {
     let nextCalled = false;
     const unauth = response();
@@ -88,8 +92,10 @@ async function main() {
     assert.equal((await record(a, id)).content, "Version two", "Same backup ids remain user-scoped");
 
     delete process.env.OPENAI_API_KEY;
+    delete process.env.AI_PROVIDER;
     const config = (await invoke(connectionsRouter, "/settings", "get", a)).body;
     assert.equal(config.configured, false);
+    assert.equal(config.providerMode, "unavailable");
     assert.equal(config.requests, 0);
     const providerFetch = globalThis.fetch;
     let externalCalls = 0;
@@ -101,6 +107,19 @@ async function main() {
     } finally {
       globalThis.fetch = providerFetch;
     }
+
+    process.env.NODE_ENV = "development";
+    process.env.AI_PROVIDER = "mock";
+    const mockConfig = (await invoke(connectionsRouter, "/settings", "get", a)).body;
+    assert.equal(mockConfig.configured, false);
+    assert.equal(mockConfig.providerMode, "development_mock");
+    const mockReply = await invoke(connectionsRouter, "/ai/run", "post", a, { recordId: id, message: "Try explicit dev fallback" });
+    assert.match(mockReply.body.content, /^\[SVILUPPO MOCK\]/);
+    assert.equal(externalCalls, 0, "The explicit development provider must not make external calls");
+    assert.equal((await db.select().from(workUsage).where(eq(workUsage.userId, a))).length, 0,
+      "Simulated provider calls must not be recorded as real token usage");
+    delete process.env.AI_PROVIDER;
+    process.env.NODE_ENV = "test";
 
     const agent = await saveRecord(a, {
       kind: "agent", title: "Persistent chat fixture",
@@ -135,23 +154,33 @@ async function main() {
       }), { status: 200, headers: { "Content-Type": "application/json" } });
     };
     try {
+      const testResult = await invoke(connectionsRouter, "/connection/test", "post", a);
+      assert.equal(testResult.body.status, "success");
+      assert.ok(Number.isFinite(Date.parse(testResult.body.testedAt)));
+      assert.equal("content" in testResult.body, false, "The test endpoint must not return model output");
+      assert.equal(requests[0].body.model, "verification-model");
+      assert.equal(requests[0].body.max_completion_tokens, 16);
+      assert.deepEqual(requests[0].body.messages, [{ role: "user", content: "Reply OK." }]);
+      const testState = (await invoke(connectionsRouter, "/settings", "get", a)).body;
+      assert.match(testState.lastTest, /^ok:/);
+      assert.equal(testState.lastTestError, null);
+
       const firstTurn = await invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a, {
         content: "First persistent message",
       }, { agentId: agent.id });
       assert.equal(firstTurn.body.userMessage.content, "First persistent message");
-      assert.equal(firstTurn.body.assistantMessage.content, "Verified reply 1");
-      assert.equal(requests[0].body.model, "verification-model");
-      assert.equal(requests[0].body.max_completion_tokens, 256);
-      assert.equal(requests[0].body.messages[0].role, "system");
-      assert.match(requests[0].body.messages[0].content, /Follow the agent instructions/);
-      assert.match(requests[0].body.messages[0].content, /Keep responses concise/);
-      assert.match(requests[0].body.messages[0].content, /Reference context fixture/);
+      assert.equal(firstTurn.body.assistantMessage.content, "Verified reply 2");
+      assert.equal(requests[1].body.max_completion_tokens, 256);
+      assert.equal(requests[1].body.messages[0].role, "system");
+      assert.match(requests[1].body.messages[0].content, /Follow the agent instructions/);
+      assert.match(requests[1].body.messages[0].content, /Keep responses concise/);
+      assert.match(requests[1].body.messages[0].content, /Reference context fixture/);
       const secondTurn = await invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a, {
         content: "Second persistent message",
       }, { agentId: agent.id });
-      assert.equal(secondTurn.body.assistantMessage.content, "Verified reply 2");
-      assert.equal(requests[1].body.messages.at(-1).content, "Second persistent message");
-      assert.ok(requests[1].body.messages.some((message: { content: string }) => message.content === "Verified reply 1"),
+      assert.equal(secondTurn.body.assistantMessage.content, "Verified reply 3");
+      assert.equal(requests[2].body.messages.at(-1).content, "Second persistent message");
+      assert.ok(requests[2].body.messages.some((message: { content: string }) => message.content === "Verified reply 2"),
         "The next model request includes persisted conversation history");
       const history = await invoke(agentChatRouter, "/agents/:agentId/chat", "get", a, {}, { agentId: agent.id });
       assert.equal(history.body.messages.length, 4);
@@ -160,6 +189,12 @@ async function main() {
       globalThis.fetch = async () => new Response(JSON.stringify({ error: { message: "rate limited" } }), {
         status: 429, headers: { "Content-Type": "application/json" },
       });
+      await assert.rejects(() => invoke(connectionsRouter, "/connection/test", "post", a), { code: "OPENAI_QUOTA_OR_RATE" });
+      const failedTestState = (await invoke(connectionsRouter, "/settings", "get", a)).body;
+      assert.match(failedTestState.lastTest, /^error:/);
+      assert.equal(failedTestState.lastTestError, "OPENAI_QUOTA_OR_RATE");
+      assert.notEqual(failedTestState.lastTestError, "rate limited",
+        "Only a sanitized error code may be persisted from the provider response");
       await assert.rejects(() => invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a, {
         content: "Failure is also persisted",
       }, { agentId: agent.id }), { code: "OPENAI_QUOTA_OR_RATE" });
@@ -179,11 +214,15 @@ async function main() {
     assert.equal((await invoke(connectionsRouter, "/settings", "get", b)).body.language, "it");
     await invoke(recordsRouter, "/records/:id", "delete", a, {}, { id: tools.id });
     await assert.rejects(() => record(a, tools.id), { code: "NOT_FOUND" });
-    console.log("PASS: existing workspace checks, user-scoped persistent agent chats, model/context/history, failed turns, no-key blocking and non-executable tools agents.");
+    console.log("PASS: workspace and chat persistence, explicit dev mock, key-required connection test, sanitized test state, mocked OpenAI chat, and user isolation.");
   } finally {
     await db.delete(workUsage).where(inArray(workUsage.userId, [a, b]));
     await db.delete(workRecords).where(inArray(workRecords.userId, [a, b]));
     await db.delete(workSettings).where(inArray(workSettings.userId, [a, b]));
+    delete process.env.OPENAI_API_KEY;
+    delete process.env.AI_PROVIDER;
+    if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = originalNodeEnv;
     await pool.end();
   }
 }

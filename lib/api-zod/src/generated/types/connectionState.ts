@@ -5,12 +5,16 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { ConnectionStateProviderMode } from './connectionStateProviderMode';
 import type { SettingsInput } from './settingsInput';
 
-export type ConnectionState = SettingsInput & {
+export type ConnectionState = SettingsInput & ({
   configured: boolean;
+  providerMode: ConnectionStateProviderMode;
   requests: number;
   inputTokens: number;
   outputTokens: number;
   lastTest: string;
-};
+  /** @nullable */
+  lastTestError: string | null;
+});

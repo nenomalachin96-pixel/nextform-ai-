@@ -13,7 +13,7 @@ import {
   SendAgentChatMessageResponse,
 } from "@workspace/api-zod";
 import { privateAccess, userId } from "../middlewares/privateAccess";
-import { openAIProvider, runMetered } from "../lib/aiProvider";
+import { providerAvailable, runMetered } from "../lib/aiProvider";
 import { fail, record, settings } from "../lib/workspace";
 
 const router: IRouter = Router();
@@ -73,7 +73,7 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
   if (!content) fail(400, "MESSAGE_REQUIRED");
 
   const agent = await getAgent(uid, agentId);
-  if (!openAIProvider.configured()) fail(503, "OPENAI_NOT_CONFIGURED");
+  if (!providerAvailable()) fail(503, "OPENAI_NOT_CONFIGURED");
 
   const now = new Date();
   const [claimed] = await db.update(agentChats).set({
