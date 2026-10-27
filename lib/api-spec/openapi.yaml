@@ -118,6 +118,15 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ConnectionTestResult" }
+  /openclaw/health:
+    get:
+      operationId: getOpenClawHealth
+      responses:
+        "200":
+          description: Sanitized gateway configuration and health state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OpenClawHealthState" }
   /ai/run:
     post:
       operationId: runAi
@@ -173,6 +182,25 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AgentChatTurn" }
+  /agents/{agentId}/chat/provider:
+    parameters:
+      - in: path
+        name: agentId
+        required: true
+        schema: { type: string }
+    put:
+      operationId: setAgentChatProvider
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AgentChatProviderInput" }
+      responses:
+        "200":
+          description: Persistent conversation with updated provider selection
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentChatThread" }
   /opportunities/import:
     post:
       operationId: importOpportunities
@@ -414,6 +442,14 @@ components:
       properties:
         status: { type: string, enum: [success] }
         testedAt: { type: string, format: date-time }
+    OpenClawHealthState:
+      type: object
+      required: [status, missingSecrets, checkedAt, errorCode]
+      properties:
+        status: { type: string, enum: [not_configured, reachable, unreachable] }
+        missingSecrets: { type: array, items: { type: string } }
+        checkedAt: { type: string, format: date-time, nullable: true }
+        errorCode: { type: string, nullable: true }
     AiInput:
       type: object
       required: [recordId, message]
@@ -442,6 +478,14 @@ components:
       required: [content]
       properties:
         content: { type: string, minLength: 1, maxLength: 12000 }
+    AgentChatProvider:
+      type: string
+      enum: [openai, openclaw]
+    AgentChatProviderInput:
+      type: object
+      required: [provider]
+      properties:
+        provider: { $ref: "#/components/schemas/AgentChatProvider" }
     AgentChatMessage:
       type: object
       required: [id, role, content, status, createdAt]
@@ -453,10 +497,11 @@ components:
         createdAt: { type: string, format: date-time }
     AgentChatThread:
       type: object
-      required: [agentId, agentTitle, updatedAt, isProcessing, messages]
+      required: [agentId, agentTitle, provider, updatedAt, isProcessing, messages]
       properties:
         agentId: { type: string }
         agentTitle: { type: string, maxLength: 200 }
+        provider: { $ref: "#/components/schemas/AgentChatProvider" }
         updatedAt: { type: string, format: date-time }
         isProcessing: { type: boolean }
         messages:

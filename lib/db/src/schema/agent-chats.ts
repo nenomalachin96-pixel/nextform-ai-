@@ -4,6 +4,7 @@ import { workRecords } from "./workspace";
 export const agentChats = pgTable("nextform_agent_chats", {
   userId: text("user_id").notNull(),
   agentId: text("agent_id").notNull(),
+  provider: text("provider").notNull().default("openai"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   activeUntil: timestamp("active_until", { withTimezone: true }),
 }, (t) => [

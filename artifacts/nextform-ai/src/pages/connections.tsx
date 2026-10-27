@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, CircleDashed, Plug } from 'lucide-react';
-import { getGetSettingsQueryKey, useGetSettings, useTestConnection, useUpdateSettings } from '@workspace/api-client-react';
+import { CheckCircle2, CircleDashed, LoaderCircle, Plug, RefreshCw } from 'lucide-react';
+import {
+  getGetSettingsQueryKey, useGetOpenClawHealth, useGetSettings,
+  useTestConnection, useUpdateSettings,
+} from '@workspace/api-client-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -17,6 +20,9 @@ export default function Connections() {
   const qc = useQueryClient();
   const refresh = useInvalidateSettings();
   const q = useGetSettings({ query: { enabled: signedIn, queryKey: getGetSettingsQueryKey() } });
+  const openClaw = useGetOpenClawHealth({
+    query: { enabled: signedIn, refetchOnWindowFocus: false, staleTime: 30_000 },
+  });
   const upd = useUpdateSettings();
   const test = useTestConnection();
   const [model, setModel] = useState('');
@@ -78,7 +84,7 @@ export default function Connections() {
 
   return (
     <div>
-      <PageHeader kicker={t('Provider AI', 'Proveedor de IA')} title={t('Connessioni', 'Conexiones')} desc={t('Stato reale della connessione OpenAI e consumo di token registrato dal server.', 'Estado real de la conexión con OpenAI y consumo de tokens registrado por el servidor.')} />
+      <PageHeader kicker={t('Provider AI', 'Proveedor de IA')} title={t('Connessioni', 'Conexiones')} desc={t('Stato OpenAI, gateway OpenClaw e consumo OpenAI registrato dal server.', 'Estado de OpenAI, gateway OpenClaw y consumo de OpenAI registrado por el servidor.')} />
       {q.isLoading ? <LoadingRows /> : q.isError || !s ? <ErrorBlock onRetry={() => q.refetch()} message={errMsg(q.error)} /> : (
         <div className="grid gap-5 lg:grid-cols-2 rise">
           <section className="panel p-5">
@@ -130,6 +136,45 @@ export default function Connections() {
           </section>
         </div>
       )}
+      <section className="panel mt-5 p-5" data-testid="panel-openclaw-connection">
+        <div className="mb-4 flex items-center gap-3">
+          <Plug className="h-5 w-5 text-primary" />
+          <div>
+            <div className="font-semibold">OpenClaw Gateway</div>
+            <div className="text-xs text-muted-foreground">{t('Adapter separato. Nessun fallback automatico su OpenAI.', 'Adaptador separado. Sin respaldo automático con OpenAI.')}</div>
+          </div>
+          <span className={'ml-auto flex items-center gap-1.5 font-mono text-xs ' + (
+            openClaw.data?.status === 'reachable' ? 'text-primary' :
+              openClaw.data?.status === 'unreachable' ? 'text-destructive' : 'text-muted-foreground'
+          )} data-testid="status-openclaw">
+            {openClaw.isFetching ? <LoaderCircle className="h-4 w-4 animate-spin" /> :
+              openClaw.data?.status === 'reachable' ? <CheckCircle2 className="h-4 w-4" /> :
+                <CircleDashed className="h-4 w-4" />}
+            {openClaw.isLoading ? t('Verifica in corso', 'Comprobando') :
+              openClaw.data?.status === 'reachable' ? t('Gateway raggiungibile', 'Gateway accesible') :
+                openClaw.data?.status === 'unreachable'
+                  ? t('Gateway non configurato/raggiungibile', 'Gateway no configurado/accesible')
+                  : t('Gateway non configurato', 'Gateway no configurado')}
+          </span>
+        </div>
+        {openClaw.isError && <p className="mb-3 text-sm text-destructive" role="alert">{t('Impossibile verificare il Gateway.', 'No se pudo comprobar el Gateway.')}</p>}
+        {openClaw.data?.missingSecrets.length ? (
+          <div className="rounded-md border border-border bg-muted/30 p-3 text-xs">
+            <p className="font-medium">{t('Aggiungi in Replit → Tools → Secrets:', 'Añade en Replit → Tools → Secrets:')}</p>
+            <ul className="mt-1 list-inside list-disc font-mono text-muted-foreground">
+              {openClaw.data.missingSecrets.map((name) => <li key={name}>{name}</li>)}
+            </ul>
+          </div>
+        ) : null}
+        <p className="mt-3 text-xs text-muted-foreground">
+          {t('OPENCLAW_GATEWAY_URL deve essere un URL HTTPS raggiungibile da Replit; OPENCLAW_GATEWAY_TOKEN resta solo nei Secrets. Un indirizzo 127.0.0.1/WSL non è raggiungibile da Replit. Non viene creato alcun tunnel.', 'OPENCLAW_GATEWAY_URL debe ser una URL HTTPS accesible desde Replit; OPENCLAW_GATEWAY_TOKEN permanece solo en Secrets. Una dirección 127.0.0.1/WSL no es accesible desde Replit. No se crea ningún túnel.')}
+        </p>
+        {openClaw.data?.errorCode && <p className="mt-2 font-mono text-xs text-destructive" data-testid="text-openclaw-error">{openClaw.data.errorCode}</p>}
+        {openClaw.data?.checkedAt && <p className="mt-2 text-[10px] text-muted-foreground">{t('Ultimo controllo:', 'Última comprobación:')} {new Date(openClaw.data.checkedAt).toLocaleString(locale)}</p>}
+        <Button className="mt-3" variant="outline" size="sm" onClick={() => openClaw.refetch()} disabled={openClaw.isFetching} data-testid="button-test-openclaw">
+          <RefreshCw className="mr-1.5 h-3.5 w-3.5" />{openClaw.isFetching ? t('Verifica in corso...', 'Comprobando...') : t('Verifica Gateway', 'Comprobar Gateway')}
+        </Button>
+      </section>
       <div className="mt-5"><SocialConnectionsPanel /></div>
       <section className="panel mt-5 p-5" data-testid="panel-outlook-status">
         <div className="font-semibold">Outlook</div>

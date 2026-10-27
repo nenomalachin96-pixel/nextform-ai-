@@ -26,6 +26,7 @@ import type {
 
 import type {
   AgentChatMessageInput,
+  AgentChatProviderInput,
   AgentChatThread,
   AgentChatTurn,
   AiInput,
@@ -41,6 +42,7 @@ import type {
   ImportReport,
   InstagramOAuthStartResponse,
   ListRecordsParams,
+  OpenClawHealthState,
   RecordInput,
   SettingsInput,
   SocialConnectionState,
@@ -855,6 +857,101 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       return useMutation(getTestConnectionMutationOptions(options), queryClient);
     }
 
+export const getGetOpenClawHealthUrl = () => {
+
+
+
+
+  return `/api/openclaw/health`
+}
+
+export const getOpenClawHealth = async ( options?: Parameters<typeof customFetch>[1]): Promise<OpenClawHealthState> => {
+
+  return customFetch<OpenClawHealthState>(getGetOpenClawHealthUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetOpenClawHealthQueryKey = () => {
+    return [
+    `/api/openclaw/health`
+    ] as const;
+    }
+
+
+export const getGetOpenClawHealthQueryOptions = <TData = Awaited<ReturnType<typeof getOpenClawHealth>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpenClawHealth>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetOpenClawHealthQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getOpenClawHealth>>> = ({ signal }) => getOpenClawHealth({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getOpenClawHealth>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetOpenClawHealthQueryResult = NonNullable<Awaited<ReturnType<typeof getOpenClawHealth>>>
+export type GetOpenClawHealthQueryError = ErrorType<unknown>
+
+
+export function useGetOpenClawHealth<TData = Awaited<ReturnType<typeof getOpenClawHealth>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpenClawHealth>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOpenClawHealth>>,
+          TError,
+          Awaited<ReturnType<typeof getOpenClawHealth>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetOpenClawHealth<TData = Awaited<ReturnType<typeof getOpenClawHealth>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpenClawHealth>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOpenClawHealth>>,
+          TError,
+          Awaited<ReturnType<typeof getOpenClawHealth>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetOpenClawHealth<TData = Awaited<ReturnType<typeof getOpenClawHealth>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpenClawHealth>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useGetOpenClawHealth<TData = Awaited<ReturnType<typeof getOpenClawHealth>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpenClawHealth>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetOpenClawHealthQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
 export const getRunAiUrl = () => {
 
 
@@ -1181,6 +1278,89 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
         TContext
       > => {
       return useMutation(getSendAgentChatMessageMutationOptions(options), queryClient);
+    }
+
+export const getSetAgentChatProviderUrl = (agentId: string,) => {
+
+
+
+
+  return `/api/agents/${agentId}/chat/provider`
+}
+
+export const setAgentChatProvider = async (agentId: string,
+    agentChatProviderInput: AgentChatProviderInput, options?: Parameters<typeof customFetch>[1]): Promise<AgentChatThread> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<AgentChatThread>(getSetAgentChatProviderUrl(agentId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(agentChatProviderInput)
+  }
+);}
+
+
+
+
+
+export const getSetAgentChatProviderMutationKey = () => ['setAgentChatProvider'] as const;
+
+export const getSetAgentChatProviderMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setAgentChatProvider>>, TError,SetAgentChatProviderMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setAgentChatProvider>>, TError,SetAgentChatProviderMutationVariables, TContext> => {
+
+const mutationKey = getSetAgentChatProviderMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setAgentChatProvider>>, SetAgentChatProviderMutationVariables> = (props) => {
+          const {agentId,data} = props ?? {};
+
+          return  setAgentChatProvider(agentId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetAgentChatProviderMutationResult = NonNullable<Awaited<ReturnType<typeof setAgentChatProvider>>>
+    export type SetAgentChatProviderMutationBody = BodyType<AgentChatProviderInput>
+    export type SetAgentChatProviderMutationError = ErrorType<unknown>
+    export type SetAgentChatProviderMutationVariables = {agentId: string;data: BodyType<AgentChatProviderInput>}
+
+    export const useSetAgentChatProvider = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setAgentChatProvider>>, TError,SetAgentChatProviderMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof setAgentChatProvider>>,
+        TError,
+        SetAgentChatProviderMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSetAgentChatProviderMutationOptions(options), queryClient);
     }
 
 export const getImportOpportunitiesUrl = () => {

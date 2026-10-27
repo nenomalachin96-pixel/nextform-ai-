@@ -12,6 +12,7 @@ import recordsRouter from "../src/routes/records";
 import backupRouter from "../src/routes/backup";
 import connectionsRouter from "../src/routes/connections";
 import agentChatRouter from "../src/routes/agent-chat";
+import openclawRouter from "../src/routes/openclaw";
 import socialRouter from "../src/routes/social";
 import { decryptInstagramToken } from "../src/lib/metaInstagram";
 import type { Request, Response, NextFunction } from "express";
@@ -52,6 +53,8 @@ async function main() {
   delete process.env.META_APP_ID;
   delete process.env.META_APP_SECRET;
   delete process.env.META_REDIRECT_URI;
+  delete process.env.OPENCLAW_GATEWAY_URL;
+  delete process.env.OPENCLAW_GATEWAY_TOKEN;
   process.env.SESSION_SECRET = "unit-test-only-session-secret";
   try {
     let nextCalled = false;
@@ -230,6 +233,72 @@ async function main() {
     const socialDraft = await saveRecord(a, {
       kind: "draft", title: "Social queue fixture", content: "Private draft body for queue linkage",
     });
+    const openclawFetchBefore = globalThis.fetch;
+    let openclawCalls = 0;
+    globalThis.fetch = async () => {
+      openclawCalls++;
+      throw new Error("OpenClaw provider must not call out before configuration");
+    };
+    const missingOpenClaw = await invoke(openclawRouter, "/openclaw/health", "get", a);
+    assert.equal(missingOpenClaw.body.status, "not_configured");
+    assert.deepEqual(missingOpenClaw.body.missingSecrets, ["OPENCLAW_GATEWAY_URL", "OPENCLAW_GATEWAY_TOKEN"]);
+    assert.equal(openclawCalls, 0, "Missing gateway configuration does not initiate network requests");
+
+    process.env.OPENCLAW_GATEWAY_URL = "http://127.0.0.1:18789";
+    process.env.OPENCLAW_GATEWAY_TOKEN = "unit-test-gateway-token";
+    const unsafeUrl = await invoke(openclawRouter, "/openclaw/health", "get", a);
+    assert.equal(unsafeUrl.body.status, "unreachable");
+    assert.equal(unsafeUrl.body.errorCode, "OPENCLAW_URL_INVALID");
+    assert.equal(openclawCalls, 0, "Local/insecure gateway URLs are rejected without a request");
+
+    process.env.OPENCLAW_GATEWAY_URL = "https://gateway.example.test";
+    let rejectOpenClawChat = false;
+    globalThis.fetch = async (input, init) => {
+      openclawCalls++;
+      const url = new URL(String(input));
+      assert.equal(url.origin, "https://gateway.example.test");
+      assert.equal(new Headers(init?.headers).get("authorization"), "Bearer unit-test-gateway-token");
+      if (url.pathname === "/health") return new Response("ok", { status: 200 });
+      if (url.pathname === "/v1/chat/completions") {
+        if (rejectOpenClawChat) return new Response("sensitive gateway detail", { status: 503 });
+        const requestBody = JSON.parse(String(init?.body));
+        assert.equal(requestBody.model, "openclaw");
+        assert.ok(requestBody.messages.some((message: any) => message.role === "system"));
+        return new Response(JSON.stringify({ choices: [{ message: { content: "OpenClaw test reply" } }] }), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        });
+      }
+      throw new Error("Unexpected OpenClaw test path");
+    };
+    try {
+      const healthyGateway = await invoke(openclawRouter, "/openclaw/health", "get", a);
+      assert.equal(healthyGateway.body.status, "reachable");
+      assert.equal(JSON.stringify(healthyGateway.body).includes("unit-test-gateway-token"), false);
+
+      const selectedGateway = await invoke(agentChatRouter, "/agents/:agentId/chat/provider", "put", a,
+        { provider: "openclaw" }, { agentId: agent.id });
+      assert.equal(selectedGateway.body.provider, "openclaw");
+      await assert.rejects(() => invoke(agentChatRouter, "/agents/:agentId/chat/provider", "put", b,
+        { provider: "openclaw" }, { agentId: agent.id }), { code: "NOT_FOUND" });
+
+      const gatewayTurn = await invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a,
+        { content: "Call the selected gateway" }, { agentId: agent.id });
+      assert.equal(gatewayTurn.body.assistantMessage.content, "OpenClaw test reply");
+      assert.equal(openclawCalls, 2, "Selected OpenClaw provider makes one health probe and one real chat request");
+
+      rejectOpenClawChat = true;
+      await assert.rejects(() => invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a,
+        { content: "Gateway must not silently fall back" }, { agentId: agent.id }), { code: "OPENCLAW_GATEWAY_ERROR" });
+      assert.equal(openclawCalls, 3, "A gateway failure does not trigger a hidden OpenAI fallback");
+      const gatewayFailureThread = await invoke(agentChatRouter, "/agents/:agentId/chat", "get", a, {}, { agentId: agent.id });
+      assert.equal(gatewayFailureThread.body.messages.at(-1).content, "OPENCLAW_GATEWAY_ERROR");
+      assert.equal(gatewayFailureThread.body.messages.at(-1).content.includes("sensitive gateway detail"), false);
+    } finally {
+      globalThis.fetch = openclawFetchBefore;
+      delete process.env.OPENCLAW_GATEWAY_URL;
+      delete process.env.OPENCLAW_GATEWAY_TOKEN;
+    }
+
     const socialConnections = await invoke(socialRouter, "/social/connections", "get", a);
     assert.deepEqual(socialConnections.body.map((connection: any) => [connection.platform, connection.status]), [
       ["instagram", "not_configured"], ["tiktok", "not_connected"],
@@ -374,7 +443,7 @@ async function main() {
     } finally {
       globalThis.fetch = providerFetch;
     }
-    console.log("PASS: workspace/chat, explicit dev fallback, connection state, private social queue, manual publish guard, and user isolation.");
+    console.log("PASS: workspace/chat, OpenAI/OpenClaw provider selection, no silent fallback, connection state, social queue, and user isolation.");
   } finally {
     await db.delete(socialOAuthStates).where(inArray(socialOAuthStates.userId, [a, b]));
     await db.delete(socialConnectionStates).where(inArray(socialConnectionStates.userId, [a, b]));
@@ -388,6 +457,8 @@ async function main() {
     delete process.env.META_APP_ID;
     delete process.env.META_APP_SECRET;
     delete process.env.META_REDIRECT_URI;
+    delete process.env.OPENCLAW_GATEWAY_URL;
+    delete process.env.OPENCLAW_GATEWAY_TOKEN;
     delete process.env.SESSION_SECRET;
     if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = originalNodeEnv;

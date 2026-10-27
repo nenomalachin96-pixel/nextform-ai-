@@ -517,6 +517,14 @@ export const TestConnectionResponse = zod.object({
 })
 
 
+export const GetOpenClawHealthResponse = zod.object({
+  "status": zod.enum(['not_configured', 'reachable', 'unreachable']),
+  "missingSecrets": zod.array(zod.string()),
+  "checkedAt": zod.coerce.date().nullable(),
+  "errorCode": zod.string().nullable()
+})
+
+
 export const runAiBodyMessageMax = 12000;
 
 export const runAiBodyHistoryItemContentMax = 12000;
@@ -556,6 +564,7 @@ export const getAgentChatResponseMessagesMax = 10000;
 export const GetAgentChatResponse = zod.object({
   "agentId": zod.string(),
   "agentTitle": zod.string().max(getAgentChatResponseAgentTitleMax),
+  "provider": zod.enum(['openai', 'openclaw']),
   "updatedAt": zod.coerce.date(),
   "isProcessing": zod.boolean(),
   "messages": zod.array(zod.object({
@@ -583,6 +592,7 @@ export const openAgentChatResponseMessagesMax = 10000;
 export const OpenAgentChatResponse = zod.object({
   "agentId": zod.string(),
   "agentTitle": zod.string().max(openAgentChatResponseAgentTitleMax),
+  "provider": zod.enum(['openai', 'openclaw']),
   "updatedAt": zod.coerce.date(),
   "isProcessing": zod.boolean(),
   "messages": zod.array(zod.object({
@@ -628,6 +638,38 @@ export const SendAgentChatMessageResponse = zod.object({
   "status": zod.enum(['complete', 'failed']),
   "createdAt": zod.coerce.date()
 })
+})
+
+
+export const SetAgentChatProviderParams = zod.object({
+  "agentId": zod.coerce.string()
+})
+
+export const SetAgentChatProviderBody = zod.object({
+  "provider": zod.enum(['openai', 'openclaw'])
+})
+
+export const setAgentChatProviderResponseAgentTitleMax = 200;
+
+export const setAgentChatProviderResponseMessagesItemContentMax = 60000;
+
+export const setAgentChatProviderResponseMessagesMax = 10000;
+
+
+
+export const SetAgentChatProviderResponse = zod.object({
+  "agentId": zod.string(),
+  "agentTitle": zod.string().max(setAgentChatProviderResponseAgentTitleMax),
+  "provider": zod.enum(['openai', 'openclaw']),
+  "updatedAt": zod.coerce.date(),
+  "isProcessing": zod.boolean(),
+  "messages": zod.array(zod.object({
+  "id": zod.string(),
+  "role": zod.enum(['user', 'assistant']),
+  "content": zod.string().max(setAgentChatProviderResponseMessagesItemContentMax),
+  "status": zod.enum(['complete', 'failed']),
+  "createdAt": zod.coerce.date()
+})).max(setAgentChatProviderResponseMessagesMax)
 })
 
 

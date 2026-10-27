@@ -6,11 +6,13 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { AgentChatMessage } from './agentChatMessage';
+import type { AgentChatProvider } from './agentChatProvider';
 
 export interface AgentChatThread {
   agentId: string;
   /** @maxLength 200 */
   agentTitle: string;
+  provider: AgentChatProvider;
   updatedAt: Date;
   isProcessing: boolean;
   /** @maxItems 10000 */

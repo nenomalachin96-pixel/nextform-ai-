@@ -150,6 +150,24 @@ export interface ConnectionTestResult {
   testedAt: string;
 }
 
+export type OpenClawHealthStateStatus = typeof OpenClawHealthStateStatus[keyof typeof OpenClawHealthStateStatus];
+
+
+export const OpenClawHealthStateStatus = {
+  not_configured: 'not_configured',
+  reachable: 'reachable',
+  unreachable: 'unreachable',
+} as const;
+
+export interface OpenClawHealthState {
+  status: OpenClawHealthStateStatus;
+  missingSecrets: string[];
+  /** @nullable */
+  checkedAt: string | null;
+  /** @nullable */
+  errorCode: string | null;
+}
+
 export type ChatMessageRole = typeof ChatMessageRole[keyof typeof ChatMessageRole];
 
 
@@ -186,6 +204,18 @@ export interface AgentChatMessageInput {
   content: string;
 }
 
+export type AgentChatProvider = typeof AgentChatProvider[keyof typeof AgentChatProvider];
+
+
+export const AgentChatProvider = {
+  openai: 'openai',
+  openclaw: 'openclaw',
+} as const;
+
+export interface AgentChatProviderInput {
+  provider: AgentChatProvider;
+}
+
 export type AgentChatMessageRole = typeof AgentChatMessageRole[keyof typeof AgentChatMessageRole];
 
 
@@ -215,6 +245,7 @@ export interface AgentChatThread {
   agentId: string;
   /** @maxLength 200 */
   agentTitle: string;
+  provider: AgentChatProvider;
   updatedAt: string;
   isProcessing: boolean;
   /** @maxItems 10000 */
