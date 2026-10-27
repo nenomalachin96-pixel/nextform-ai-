@@ -4,6 +4,7 @@ import {
   getListRecordsQueryKey, useCreateRecord, useDeleteRecord, useGetSettings, getGetSettingsQueryKey,
   useListRecords, useUpdateRecord, type RecordInput, type WorkRecord,
 } from '@workspace/api-client-react';
+import { useLocation } from 'wouter';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -21,6 +22,7 @@ const empty = (): F => ({ title: '', content: '', context: '', constraints: '', 
 export default function Agents() {
   const { t } = useI18n();
   const signedIn = useSignedIn();
+  const [, setLocation] = useLocation();
   const invalidate = useInvalidate();
   const [search, setSearch] = useState('');
   const dq = useDebounced(search.trim());
@@ -64,6 +66,10 @@ export default function Agents() {
       onError: (e) => toast({ variant: 'destructive', title: errMsg(e) }),
     });
   };
+  const openSavedChat = (agent: WorkRecord) => {
+    if (agent.kind !== 'agent' || agent.agentType === 'tools') return;
+    setLocation(`/agents/${encodeURIComponent(agent.id)}/chat`);
+  };
   const isTools = (current?.agentType ?? f.agentType) === 'tools';
   const savedTools = current?.agentType === 'tools';
 
@@ -73,7 +79,8 @@ export default function Agents() {
         desc={t('Definisci istruzioni, documentazione di contesto e vincoli. Gli agenti sono solo testo: nessuna azione esterna viene eseguita.', 'Define instrucciones, documentación de contexto y restricciones. Los agentes son solo texto: no se ejecuta ninguna acción externa.')} />
       <div className="grid gap-5 lg:grid-cols-[260px_1fr]">
         <RecordList items={list.data} loading={list.isLoading} error={list.error} onRetry={() => list.refetch()} selected={current?.id ?? null}
-          onSelect={select} onNew={fresh} search={search} onSearch={setSearch} testid="agent" />
+          onSelect={select} onNew={fresh} search={search} onSearch={setSearch} testid="agent"
+          onChat={openSavedChat} />
         <div className="space-y-5 rise">
           <div className="panel grid gap-4 p-4 sm:grid-cols-2">
             <Field label={t('Nome agente', 'Nombre del agente') + ' *'}><Input value={f.title} onChange={(e) => set('title', e.target.value)} data-testid="input-title" /></Field>

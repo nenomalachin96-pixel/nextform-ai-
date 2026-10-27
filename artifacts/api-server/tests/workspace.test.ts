@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { inArray } from "drizzle-orm";
-import { db, pool, workRecords, workSettings, workUsage } from "@workspace/db";
+import { eq, inArray } from "drizzle-orm";
+import { agentChatMessages, db, pool, workRecords, workSettings, workUsage } from "@workspace/db";
 import { saveRecord, records, record, validateInput } from "../src/lib/workspace";
 import { csvOpportunities } from "../src/lib/csvImport";
 import { privateAccess } from "../src/middlewares/privateAccess";
 import recordsRouter from "../src/routes/records";
 import backupRouter from "../src/routes/backup";
 import connectionsRouter from "../src/routes/connections";
+import agentChatRouter from "../src/routes/agent-chat";
 import type { Request, Response, NextFunction } from "express";
 
 // Test identities exist only in these direct-handler fixtures, never in the application middleware.
@@ -86,10 +87,11 @@ async function main() {
     await saveRecord(b, { kind: "prompt", title: "B independent", content: "B data" }, id);
     assert.equal((await record(a, id)).content, "Version two", "Same backup ids remain user-scoped");
 
+    delete process.env.OPENAI_API_KEY;
     const config = (await invoke(connectionsRouter, "/settings", "get", a)).body;
     assert.equal(config.configured, false);
     assert.equal(config.requests, 0);
-    const realFetch = globalThis.fetch;
+    const providerFetch = globalThis.fetch;
     let externalCalls = 0;
     globalThis.fetch = async () => { externalCalls++; throw new Error("External requests forbidden in this test"); };
     try {
@@ -97,16 +99,87 @@ async function main() {
       await assert.rejects(() => invoke(connectionsRouter, "/ai/run", "post", a, { recordId: id, message: "test" }), { code: "OPENAI_NOT_CONFIGURED" });
       assert.equal(externalCalls, 0, "Unconfigured connection and model tests must never call a provider");
     } finally {
-      globalThis.fetch = realFetch;
+      globalThis.fetch = providerFetch;
     }
+
+    const agent = await saveRecord(a, {
+      kind: "agent", title: "Persistent chat fixture",
+      content: "Follow the agent instructions.",
+      context: "Reference context fixture.",
+      constraints: "Keep responses concise.",
+      agentType: "conversational",
+    });
+    const opened = await invoke(agentChatRouter, "/agents/:agentId/chat", "post", a, {}, { agentId: agent.id });
+    assert.equal(opened.body.agentId, agent.id);
+    assert.deepEqual(opened.body.messages, []);
+    const reopened = await invoke(agentChatRouter, "/agents/:agentId/chat", "post", a, {}, { agentId: agent.id });
+    assert.equal(reopened.body.agentId, agent.id, "Opening an agent chat is idempotent");
+    await assert.rejects(() => invoke(agentChatRouter, "/agents/:agentId/chat", "get", b, {}, { agentId: agent.id }), { code: "NOT_FOUND" });
+    await assert.rejects(() => invoke(agentChatRouter, "/agents/:agentId/chat", "post", b, {}, { agentId: agent.id }), { code: "NOT_FOUND" });
+    await assert.rejects(() => invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a, { content: "   " }, { agentId: agent.id }), { code: "MESSAGE_REQUIRED" });
+    await assert.rejects(() => invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a, { content: "Blocked without provider" }, { agentId: agent.id }), { code: "OPENAI_NOT_CONFIGURED" });
+    assert.equal(externalCalls, 0);
+    assert.equal((await db.select().from(agentChatMessages).where(eq(agentChatMessages.agentId, agent.id))).length, 0,
+      "Unconfigured sends must not persist chat messages");
+
+    process.env.OPENAI_API_KEY = "test-only-not-a-real-key";
+    await db.update(workSettings).set({ model: "verification-model", maxTokens: 256 }).where(eq(workSettings.userId, a));
+    const realFetch = globalThis.fetch;
+    const requests: Array<{ url: string; body: any }> = [];
+    globalThis.fetch = async (input, init) => {
+      externalCalls++;
+      requests.push({ url: String(input), body: JSON.parse(String(init?.body)) });
+      return new Response(JSON.stringify({
+        choices: [{ message: { content: `Verified reply ${requests.length}` } }],
+        usage: { prompt_tokens: 11, completion_tokens: 3 },
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    };
+    try {
+      const firstTurn = await invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a, {
+        content: "First persistent message",
+      }, { agentId: agent.id });
+      assert.equal(firstTurn.body.userMessage.content, "First persistent message");
+      assert.equal(firstTurn.body.assistantMessage.content, "Verified reply 1");
+      assert.equal(requests[0].body.model, "verification-model");
+      assert.equal(requests[0].body.max_completion_tokens, 256);
+      assert.equal(requests[0].body.messages[0].role, "system");
+      assert.match(requests[0].body.messages[0].content, /Follow the agent instructions/);
+      assert.match(requests[0].body.messages[0].content, /Keep responses concise/);
+      assert.match(requests[0].body.messages[0].content, /Reference context fixture/);
+      const secondTurn = await invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a, {
+        content: "Second persistent message",
+      }, { agentId: agent.id });
+      assert.equal(secondTurn.body.assistantMessage.content, "Verified reply 2");
+      assert.equal(requests[1].body.messages.at(-1).content, "Second persistent message");
+      assert.ok(requests[1].body.messages.some((message: { content: string }) => message.content === "Verified reply 1"),
+        "The next model request includes persisted conversation history");
+      const history = await invoke(agentChatRouter, "/agents/:agentId/chat", "get", a, {}, { agentId: agent.id });
+      assert.equal(history.body.messages.length, 4);
+      assert.equal(history.body.isProcessing, false);
+
+      globalThis.fetch = async () => new Response(JSON.stringify({ error: { message: "rate limited" } }), {
+        status: 429, headers: { "Content-Type": "application/json" },
+      });
+      await assert.rejects(() => invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a, {
+        content: "Failure is also persisted",
+      }, { agentId: agent.id }), { code: "OPENAI_QUOTA_OR_RATE" });
+      const afterFailure = await invoke(agentChatRouter, "/agents/:agentId/chat", "get", a, {}, { agentId: agent.id });
+      assert.equal(afterFailure.body.messages.at(-1).status, "failed");
+      assert.equal(afterFailure.body.messages.at(-1).content, "OPENAI_QUOTA_OR_RATE");
+    } finally {
+      globalThis.fetch = providerFetch;
+      delete process.env.OPENAI_API_KEY;
+    }
+
     const tools = await saveRecord(a, { kind: "agent", title: "Tools disabled", agentType: "tools" });
     await assert.rejects(() => invoke(connectionsRouter, "/ai/run", "post", a, { recordId: tools.id, message: "send" }), { code: "TOOLS_NOT_CONNECTED" });
+    await assert.rejects(() => invoke(agentChatRouter, "/agents/:agentId/chat", "post", a, {}, { agentId: tools.id }), { code: "TOOLS_NOT_CONNECTED" });
     await invoke(connectionsRouter, "/settings", "put", a, { language: "es", model: "gpt-5-mini", maxTokens: 512 });
     assert.equal((await invoke(connectionsRouter, "/settings", "get", a)).body.language, "es");
     assert.equal((await invoke(connectionsRouter, "/settings", "get", b)).body.language, "it");
     await invoke(recordsRouter, "/records/:id", "delete", a, {}, { id: tools.id });
     await assert.rejects(() => record(a, tools.id), { code: "NOT_FOUND" });
-    console.log("PASS: authentication gate, user isolation, CRUD, versions, relationships, search, deduplication, atomic CSV import, validated backup restore, settings, unconfigured AI and disabled tools.");
+    console.log("PASS: existing workspace checks, user-scoped persistent agent chats, model/context/history, failed turns, no-key blocking and non-executable tools agents.");
   } finally {
     await db.delete(workUsage).where(inArray(workUsage.userId, [a, b]));
     await db.delete(workRecords).where(inArray(workRecords.userId, [a, b]));

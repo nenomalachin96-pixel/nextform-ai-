@@ -154,6 +154,54 @@ export interface AiResult {
   outputTokens: number;
 }
 
+export interface AgentChatMessageInput {
+  /**
+     * @minLength 1
+     * @maxLength 12000
+     */
+  content: string;
+}
+
+export type AgentChatMessageRole = typeof AgentChatMessageRole[keyof typeof AgentChatMessageRole];
+
+
+export const AgentChatMessageRole = {
+  user: 'user',
+  assistant: 'assistant',
+} as const;
+
+export type AgentChatMessageStatus = typeof AgentChatMessageStatus[keyof typeof AgentChatMessageStatus];
+
+
+export const AgentChatMessageStatus = {
+  complete: 'complete',
+  failed: 'failed',
+} as const;
+
+export interface AgentChatMessage {
+  id: string;
+  role: AgentChatMessageRole;
+  /** @maxLength 60000 */
+  content: string;
+  status: AgentChatMessageStatus;
+  createdAt: string;
+}
+
+export interface AgentChatThread {
+  agentId: string;
+  /** @maxLength 200 */
+  agentTitle: string;
+  updatedAt: string;
+  isProcessing: boolean;
+  /** @maxItems 10000 */
+  messages: AgentChatMessage[];
+}
+
+export interface AgentChatTurn {
+  userMessage: AgentChatMessage;
+  assistantMessage: AgentChatMessage;
+}
+
 export interface CsvInput {
   /** @maxLength 1000000 */
   csv: string;

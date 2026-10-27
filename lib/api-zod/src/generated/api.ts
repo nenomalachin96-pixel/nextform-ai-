@@ -538,6 +538,96 @@ export const RunAiResponse = zod.object({
 })
 
 
+export const GetAgentChatParams = zod.object({
+  "agentId": zod.coerce.string()
+})
+
+export const getAgentChatResponseAgentTitleMax = 200;
+
+export const getAgentChatResponseMessagesItemContentMax = 60000;
+
+export const getAgentChatResponseMessagesMax = 10000;
+
+
+
+export const GetAgentChatResponse = zod.object({
+  "agentId": zod.string(),
+  "agentTitle": zod.string().max(getAgentChatResponseAgentTitleMax),
+  "updatedAt": zod.coerce.date(),
+  "isProcessing": zod.boolean(),
+  "messages": zod.array(zod.object({
+  "id": zod.string(),
+  "role": zod.enum(['user', 'assistant']),
+  "content": zod.string().max(getAgentChatResponseMessagesItemContentMax),
+  "status": zod.enum(['complete', 'failed']),
+  "createdAt": zod.coerce.date()
+})).max(getAgentChatResponseMessagesMax)
+})
+
+
+export const OpenAgentChatParams = zod.object({
+  "agentId": zod.coerce.string()
+})
+
+export const openAgentChatResponseAgentTitleMax = 200;
+
+export const openAgentChatResponseMessagesItemContentMax = 60000;
+
+export const openAgentChatResponseMessagesMax = 10000;
+
+
+
+export const OpenAgentChatResponse = zod.object({
+  "agentId": zod.string(),
+  "agentTitle": zod.string().max(openAgentChatResponseAgentTitleMax),
+  "updatedAt": zod.coerce.date(),
+  "isProcessing": zod.boolean(),
+  "messages": zod.array(zod.object({
+  "id": zod.string(),
+  "role": zod.enum(['user', 'assistant']),
+  "content": zod.string().max(openAgentChatResponseMessagesItemContentMax),
+  "status": zod.enum(['complete', 'failed']),
+  "createdAt": zod.coerce.date()
+})).max(openAgentChatResponseMessagesMax)
+})
+
+
+export const SendAgentChatMessageParams = zod.object({
+  "agentId": zod.coerce.string()
+})
+
+export const sendAgentChatMessageBodyContentMax = 12000;
+
+
+
+export const SendAgentChatMessageBody = zod.object({
+  "content": zod.string().min(1).max(sendAgentChatMessageBodyContentMax)
+})
+
+export const sendAgentChatMessageResponseUserMessageContentMax = 60000;
+
+export const sendAgentChatMessageResponseAssistantMessageContentMax = 60000;
+
+
+
+export const SendAgentChatMessageResponse = zod.object({
+  "userMessage": zod.object({
+  "id": zod.string(),
+  "role": zod.enum(['user', 'assistant']),
+  "content": zod.string().max(sendAgentChatMessageResponseUserMessageContentMax),
+  "status": zod.enum(['complete', 'failed']),
+  "createdAt": zod.coerce.date()
+}),
+  "assistantMessage": zod.object({
+  "id": zod.string(),
+  "role": zod.enum(['user', 'assistant']),
+  "content": zod.string().max(sendAgentChatMessageResponseAssistantMessageContentMax),
+  "status": zod.enum(['complete', 'failed']),
+  "createdAt": zod.coerce.date()
+})
+})
+
+
 export const importOpportunitiesBodyCsvMax = 1000000;
 
 

@@ -132,6 +132,47 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AiResult" }
+  /agents/{agentId}/chat:
+    parameters:
+      - in: path
+        name: agentId
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getAgentChat
+      responses:
+        "200":
+          description: Persistent conversation and its messages
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentChatThread" }
+    post:
+      operationId: openAgentChat
+      responses:
+        "200":
+          description: Existing conversation or newly created one
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentChatThread" }
+  /agents/{agentId}/chat/messages:
+    parameters:
+      - in: path
+        name: agentId
+        required: true
+        schema: { type: string }
+    post:
+      operationId: sendAgentChatMessage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AgentChatMessageInput" }
+      responses:
+        "200":
+          description: Persisted user message and assistant response
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentChatTurn" }
   /opportunities/import:
     post:
       operationId: importOpportunities
@@ -268,6 +309,38 @@ components:
         content: { type: string }
         inputTokens: { type: integer }
         outputTokens: { type: integer }
+    AgentChatMessageInput:
+      type: object
+      required: [content]
+      properties:
+        content: { type: string, minLength: 1, maxLength: 12000 }
+    AgentChatMessage:
+      type: object
+      required: [id, role, content, status, createdAt]
+      properties:
+        id: { type: string }
+        role: { type: string, enum: [user, assistant] }
+        content: { type: string, maxLength: 60000 }
+        status: { type: string, enum: [complete, failed] }
+        createdAt: { type: string, format: date-time }
+    AgentChatThread:
+      type: object
+      required: [agentId, agentTitle, updatedAt, isProcessing, messages]
+      properties:
+        agentId: { type: string }
+        agentTitle: { type: string, maxLength: 200 }
+        updatedAt: { type: string, format: date-time }
+        isProcessing: { type: boolean }
+        messages:
+          type: array
+          maxItems: 10000
+          items: { $ref: "#/components/schemas/AgentChatMessage" }
+    AgentChatTurn:
+      type: object
+      required: [userMessage, assistantMessage]
+      properties:
+        userMessage: { $ref: "#/components/schemas/AgentChatMessage" }
+        assistantMessage: { $ref: "#/components/schemas/AgentChatMessage" }
     CsvInput:
       type: object
       required: [csv]

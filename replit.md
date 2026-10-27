@@ -26,8 +26,8 @@ Workspace operativo per consulenza IA: prompt, agenti testuali, opportunità, cl
 - `artifacts/nextform-ai/src/`: Italian/Spanish interface and theme
 - `artifacts/api-server/src/routes/`: authenticated API, server-only OpenAI adapter
 - `lib/api-spec/openapi.yaml`: API contract (run codegen after edits)
-- `lib/db/src/schema/workspace.ts`: user-scoped records, settings and real usage
-- `artifacts/api-server/tests/workspace.test.ts`: direct-handler data and access regression checks; run `pnpm --filter @workspace/scripts exec tsx ../artifacts/api-server/tests/workspace.test.ts`.
+- `lib/db/src/schema/workspace.ts` and `agent-chats.ts`: user-scoped workspace data and persistent agent conversations
+- `artifacts/api-server/tests/workspace.test.ts`: direct-handler access/data checks and mocked provider chat tests; run `pnpm --filter @workspace/scripts exec tsx ../artifacts/api-server/tests/workspace.test.ts`.
 
 ## Architecture decisions
 
@@ -38,7 +38,7 @@ Workspace operativo per consulenza IA: prompt, agenti testuali, opportunità, cl
 ## Product
 
 - Prompt preparation, editing, versions, copy and optional real OpenAI test.
-- Textual agents with instructions, text documents, limits and optional chat tests.
+- Textual agents with instructions, text context, limits and persistent per-agent OpenAI chat. Tool-type agents remain non-executable descriptions.
 - Opportunity CSV import and deduplication; clients and projects with due dates; editable message and offer drafts without automated sending.
 - Authenticated server-side persistence and per-user access isolation; actual AI token counts without invented costs.
 

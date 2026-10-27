@@ -17,6 +17,7 @@ import Home from '@/pages/home';
 import Dashboard from '@/pages/dashboard';
 import Prompts from '@/pages/prompts';
 import Agents from '@/pages/agents';
+import AgentChat from '@/pages/agent-chat';
 import Opportunities from '@/pages/opportunities';
 import Clients from '@/pages/clients';
 import Projects from '@/pages/projects';
@@ -163,6 +164,7 @@ function ClerkProviderWithRoutes() {
             <Route path="/dashboard" component={page(Dashboard)} />
             <Route path="/prompts" component={page(Prompts)} />
             <Route path="/agents" component={page(Agents)} />
+            <Route path="/agents/:agentId/chat" component={page(AgentChat)} />
             <Route path="/opportunities" component={page(Opportunities)} />
             <Route path="/clients" component={page(Clients)} />
             <Route path="/projects" component={page(Projects)} />

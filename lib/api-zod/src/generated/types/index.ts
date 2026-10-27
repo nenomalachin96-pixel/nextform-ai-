@@ -6,6 +6,12 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from './agentChatMessage';
+export * from './agentChatMessageInput';
+export * from './agentChatMessageRole';
+export * from './agentChatMessageStatus';
+export * from './agentChatThread';
+export * from './agentChatTurn';
 export * from './aiInput';
 export * from './aiResult';
 export * from './backup';
