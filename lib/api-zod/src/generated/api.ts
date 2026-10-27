@@ -645,6 +645,144 @@ export const ImportOpportunitiesResponse = zod.object({
 })
 
 
+export const ListSocialConnectionsResponseItem = zod.object({
+  "platform": zod.enum(['instagram', 'tiktok']),
+  "status": zod.enum(['not_connected', 'connected', 'provider_unavailable', 'error']),
+  "provider": zod.string().nullable(),
+  "accounts": zod.array(zod.object({
+  "id": zod.string(),
+  "platform": zod.enum(['instagram', 'tiktok']),
+  "externalAccountId": zod.string(),
+  "accountName": zod.string(),
+  "status": zod.enum(['connected', 'error']),
+  "connectedAt": zod.coerce.date().nullable(),
+  "lastSyncedAt": zod.coerce.date().nullable(),
+  "metrics": zod.record(zod.string(), zod.number())
+})),
+  "lastSyncedAt": zod.coerce.date().nullable(),
+  "metrics": zod.union([zod.record(zod.string(), zod.number()),zod.null()])
+})
+export const ListSocialConnectionsResponse = zod.array(ListSocialConnectionsResponseItem)
+
+
+export const SyncSocialConnectionParams = zod.object({
+  "platform": zod.enum(['instagram', 'tiktok'])
+})
+
+export const SyncSocialConnectionResponse = zod.object({
+  "platform": zod.enum(['instagram', 'tiktok']),
+  "status": zod.enum(['not_connected', 'connected', 'provider_unavailable', 'error']),
+  "provider": zod.string().nullable(),
+  "accounts": zod.array(zod.object({
+  "id": zod.string(),
+  "platform": zod.enum(['instagram', 'tiktok']),
+  "externalAccountId": zod.string(),
+  "accountName": zod.string(),
+  "status": zod.enum(['connected', 'error']),
+  "connectedAt": zod.coerce.date().nullable(),
+  "lastSyncedAt": zod.coerce.date().nullable(),
+  "metrics": zod.record(zod.string(), zod.number())
+})),
+  "lastSyncedAt": zod.coerce.date().nullable(),
+  "metrics": zod.union([zod.record(zod.string(), zod.number()),zod.null()])
+})
+
+
+export const ListSocialQueueResponseItem = zod.object({
+  "id": zod.string(),
+  "draftId": zod.string(),
+  "platform": zod.enum(['instagram', 'tiktok']),
+  "accountId": zod.string().nullable(),
+  "status": zod.enum(['draft', 'scheduled', 'published', 'error']),
+  "scheduledAt": zod.coerce.date().nullable(),
+  "externalPostId": zod.string().nullable(),
+  "publishedAt": zod.coerce.date().nullable(),
+  "metrics": zod.record(zod.string(), zod.number()),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+export const ListSocialQueueResponse = zod.array(ListSocialQueueResponseItem)
+
+
+
+
+
+export const CreateSocialQueueItemBody = zod.object({
+  "draftId": zod.string().min(1),
+  "platform": zod.enum(['instagram', 'tiktok']),
+  "accountId": zod.string().nullish(),
+  "scheduledAt": zod.coerce.date().nullish()
+})
+
+export const CreateSocialQueueItemResponse = zod.object({
+  "id": zod.string(),
+  "draftId": zod.string(),
+  "platform": zod.enum(['instagram', 'tiktok']),
+  "accountId": zod.string().nullable(),
+  "status": zod.enum(['draft', 'scheduled', 'published', 'error']),
+  "scheduledAt": zod.coerce.date().nullable(),
+  "externalPostId": zod.string().nullable(),
+  "publishedAt": zod.coerce.date().nullable(),
+  "metrics": zod.record(zod.string(), zod.number()),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+export const UpdateSocialQueueItemParams = zod.object({
+  "itemId": zod.coerce.string()
+})
+
+export const UpdateSocialQueueItemBody = zod.object({
+  "scheduledAt": zod.coerce.date().nullable(),
+  "accountId": zod.string().nullish()
+})
+
+export const UpdateSocialQueueItemResponse = zod.object({
+  "id": zod.string(),
+  "draftId": zod.string(),
+  "platform": zod.enum(['instagram', 'tiktok']),
+  "accountId": zod.string().nullable(),
+  "status": zod.enum(['draft', 'scheduled', 'published', 'error']),
+  "scheduledAt": zod.coerce.date().nullable(),
+  "externalPostId": zod.string().nullable(),
+  "publishedAt": zod.coerce.date().nullable(),
+  "metrics": zod.record(zod.string(), zod.number()),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+export const DeleteSocialQueueItemParams = zod.object({
+  "itemId": zod.coerce.string()
+})
+
+export const DeleteSocialQueueItemResponse = zod.void()
+
+
+export const PublishSocialQueueItemParams = zod.object({
+  "itemId": zod.coerce.string()
+})
+
+export const PublishSocialQueueItemBody = zod.object({
+  "confirmed": zod.boolean()
+})
+
+export const PublishSocialQueueItemResponse = zod.object({
+  "id": zod.string(),
+  "draftId": zod.string(),
+  "platform": zod.enum(['instagram', 'tiktok']),
+  "accountId": zod.string().nullable(),
+  "status": zod.enum(['draft', 'scheduled', 'published', 'error']),
+  "scheduledAt": zod.coerce.date().nullable(),
+  "externalPostId": zod.string().nullable(),
+  "publishedAt": zod.coerce.date().nullable(),
+  "metrics": zod.record(zod.string(), zod.number()),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
 export const exportBackupResponseRecordsItemOneTitleMax = 200;
 
 export const exportBackupResponseRecordsItemOneContentMax = 60000;

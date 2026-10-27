@@ -236,6 +236,107 @@ export interface ImportReport {
   skipped: number;
 }
 
+export type SocialPlatform = typeof SocialPlatform[keyof typeof SocialPlatform];
+
+
+export const SocialPlatform = {
+  instagram: 'instagram',
+  tiktok: 'tiktok',
+} as const;
+
+export interface SocialMetrics {[key: string]: number}
+
+export type SocialAccountStatus = typeof SocialAccountStatus[keyof typeof SocialAccountStatus];
+
+
+export const SocialAccountStatus = {
+  connected: 'connected',
+  error: 'error',
+} as const;
+
+export interface SocialAccount {
+  id: string;
+  platform: SocialPlatform;
+  externalAccountId: string;
+  accountName: string;
+  status: SocialAccountStatus;
+  /** @nullable */
+  connectedAt: string | null;
+  /** @nullable */
+  lastSyncedAt: string | null;
+  metrics: SocialMetrics;
+}
+
+export type SocialConnectionStateStatus = typeof SocialConnectionStateStatus[keyof typeof SocialConnectionStateStatus];
+
+
+export const SocialConnectionStateStatus = {
+  not_connected: 'not_connected',
+  connected: 'connected',
+  provider_unavailable: 'provider_unavailable',
+  error: 'error',
+} as const;
+
+export interface SocialConnectionState {
+  platform: SocialPlatform;
+  status: SocialConnectionStateStatus;
+  /** @nullable */
+  provider: string | null;
+  accounts: SocialAccount[];
+  /** @nullable */
+  lastSyncedAt: string | null;
+  metrics: SocialMetrics | null;
+}
+
+export type SocialQueueItemStatus = typeof SocialQueueItemStatus[keyof typeof SocialQueueItemStatus];
+
+
+export const SocialQueueItemStatus = {
+  draft: 'draft',
+  scheduled: 'scheduled',
+  published: 'published',
+  error: 'error',
+} as const;
+
+export interface SocialQueueItem {
+  id: string;
+  draftId: string;
+  platform: SocialPlatform;
+  /** @nullable */
+  accountId: string | null;
+  status: SocialQueueItemStatus;
+  /** @nullable */
+  scheduledAt: string | null;
+  /** @nullable */
+  externalPostId: string | null;
+  /** @nullable */
+  publishedAt: string | null;
+  metrics: SocialMetrics;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateSocialQueueItem {
+  /** @minLength 1 */
+  draftId: string;
+  platform: SocialPlatform;
+  /** @nullable */
+  accountId?: string | null;
+  /** @nullable */
+  scheduledAt?: string | null;
+}
+
+export interface UpdateSocialQueueItem {
+  /** @nullable */
+  scheduledAt: string | null;
+  /** @nullable */
+  accountId?: string | null;
+}
+
+export interface ConfirmSocialPublish {
+  confirmed: boolean;
+}
+
 export type BackupSchemaVersion = typeof BackupSchemaVersion[keyof typeof BackupSchemaVersion];
 
 

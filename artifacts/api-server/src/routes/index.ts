@@ -4,6 +4,7 @@ import recordsRouter from "./records";
 import connectionsRouter from "./connections";
 import backupRouter from "./backup";
 import agentChatRouter from "./agent-chat";
+import socialRouter from "./social";
 
 const router: IRouter = Router();
 
@@ -12,5 +13,6 @@ router.use(recordsRouter);
 router.use(connectionsRouter);
 router.use(backupRouter);
 router.use(agentChatRouter);
+router.use(socialRouter);
 
 export default router;

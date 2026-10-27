@@ -187,6 +187,97 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ImportReport" }
+  /social/connections:
+    get:
+      operationId: listSocialConnections
+      responses:
+        "200":
+          description: Connected social profiles and actual last-synced metrics
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/SocialConnectionState" }
+  /social/connections/{platform}/sync:
+    parameters:
+      - in: path
+        name: platform
+        required: true
+        schema: { $ref: "#/components/schemas/SocialPlatform" }
+    post:
+      operationId: syncSocialConnection
+      responses:
+        "200":
+          description: Profile and metrics synchronized by a connected provider
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SocialConnectionState" }
+  /social/queue:
+    get:
+      operationId: listSocialQueue
+      responses:
+        "200":
+          description: Social schedule metadata linked to saved drafts
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/SocialQueueItem" }
+    post:
+      operationId: createSocialQueueItem
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateSocialQueueItem" }
+      responses:
+        "201":
+          description: Draft reference added to the publishing queue
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SocialQueueItem" }
+  /social/queue/{itemId}:
+    parameters:
+      - in: path
+        name: itemId
+        required: true
+        schema: { type: string }
+    put:
+      operationId: updateSocialQueueItem
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateSocialQueueItem" }
+      responses:
+        "200":
+          description: Queue schedule updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SocialQueueItem" }
+    delete:
+      operationId: deleteSocialQueueItem
+      responses:
+        "204": { description: Queue item removed }
+  /social/queue/{itemId}/publish:
+    parameters:
+      - in: path
+        name: itemId
+        required: true
+        schema: { type: string }
+    post:
+      operationId: publishSocialQueueItem
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConfirmSocialPublish" }
+      responses:
+        "200":
+          description: Published only after explicit user confirmation
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SocialQueueItem" }
   /backup:
     get:
       operationId: exportBackup
@@ -360,6 +451,73 @@ components:
       properties:
         imported: { type: integer }
         skipped: { type: integer }
+    SocialPlatform:
+      type: string
+      enum: [instagram, tiktok]
+    SocialMetrics:
+      type: object
+      additionalProperties: { type: number }
+    SocialAccount:
+      type: object
+      required: [id, platform, externalAccountId, accountName, status, connectedAt, lastSyncedAt, metrics]
+      properties:
+        id: { type: string }
+        platform: { $ref: "#/components/schemas/SocialPlatform" }
+        externalAccountId: { type: string }
+        accountName: { type: string }
+        status: { type: string, enum: [connected, error] }
+        connectedAt: { type: string, format: date-time, nullable: true }
+        lastSyncedAt: { type: string, format: date-time, nullable: true }
+        metrics: { $ref: "#/components/schemas/SocialMetrics" }
+    SocialConnectionState:
+      type: object
+      required: [platform, status, provider, accounts, lastSyncedAt, metrics]
+      properties:
+        platform: { $ref: "#/components/schemas/SocialPlatform" }
+        status: { type: string, enum: [not_connected, connected, provider_unavailable, error] }
+        provider: { type: string, nullable: true }
+        accounts:
+          type: array
+          items: { $ref: "#/components/schemas/SocialAccount" }
+        lastSyncedAt: { type: string, format: date-time, nullable: true }
+        metrics:
+          nullable: true
+          allOf:
+            - { $ref: "#/components/schemas/SocialMetrics" }
+    SocialQueueItem:
+      type: object
+      required: [id, draftId, platform, accountId, status, scheduledAt, externalPostId, publishedAt, metrics, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        draftId: { type: string }
+        platform: { $ref: "#/components/schemas/SocialPlatform" }
+        accountId: { type: string, nullable: true }
+        status: { type: string, enum: [draft, scheduled, published, error] }
+        scheduledAt: { type: string, format: date-time, nullable: true }
+        externalPostId: { type: string, nullable: true }
+        publishedAt: { type: string, format: date-time, nullable: true }
+        metrics: { $ref: "#/components/schemas/SocialMetrics" }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    CreateSocialQueueItem:
+      type: object
+      required: [draftId, platform]
+      properties:
+        draftId: { type: string, minLength: 1 }
+        platform: { $ref: "#/components/schemas/SocialPlatform" }
+        accountId: { type: string, nullable: true }
+        scheduledAt: { type: string, format: date-time, nullable: true }
+    UpdateSocialQueueItem:
+      type: object
+      required: [scheduledAt]
+      properties:
+        scheduledAt: { type: string, format: date-time, nullable: true }
+        accountId: { type: string, nullable: true }
+    ConfirmSocialPublish:
+      type: object
+      required: [confirmed]
+      properties:
+        confirmed: { type: boolean }
     Backup:
       type: object
       required: [schemaVersion, records, settings]

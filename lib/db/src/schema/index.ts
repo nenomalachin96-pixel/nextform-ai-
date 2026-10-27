@@ -19,3 +19,4 @@
 
 export * from "./workspace";
 export * from "./agent-chats";
+export * from "./social";

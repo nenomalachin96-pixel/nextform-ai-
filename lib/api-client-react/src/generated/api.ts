@@ -31,15 +31,21 @@ import type {
   AiInput,
   AiResult,
   Backup,
+  ConfirmSocialPublish,
   ConnectionState,
   ConnectionTestResult,
+  CreateSocialQueueItem,
   CsvInput,
   HealthStatus,
   ImportReport,
   ListRecordsParams,
   RecordInput,
   SettingsInput,
+  SocialConnectionState,
+  SocialPlatform,
+  SocialQueueItem,
   Summary,
+  UpdateSocialQueueItem,
   WorkRecord
 } from './api.schemas';
 
@@ -1255,6 +1261,580 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
         TContext
       > => {
       return useMutation(getImportOpportunitiesMutationOptions(options), queryClient);
+    }
+
+export const getListSocialConnectionsUrl = () => {
+
+
+
+
+  return `/api/social/connections`
+}
+
+export const listSocialConnections = async ( options?: Parameters<typeof customFetch>[1]): Promise<SocialConnectionState[]> => {
+
+  return customFetch<SocialConnectionState[]>(getListSocialConnectionsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListSocialConnectionsQueryKey = () => {
+    return [
+    `/api/social/connections`
+    ] as const;
+    }
+
+
+export const getListSocialConnectionsQueryOptions = <TData = Awaited<ReturnType<typeof listSocialConnections>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSocialConnections>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListSocialConnectionsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listSocialConnections>>> = ({ signal }) => listSocialConnections({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listSocialConnections>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListSocialConnectionsQueryResult = NonNullable<Awaited<ReturnType<typeof listSocialConnections>>>
+export type ListSocialConnectionsQueryError = ErrorType<unknown>
+
+
+export function useListSocialConnections<TData = Awaited<ReturnType<typeof listSocialConnections>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSocialConnections>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listSocialConnections>>,
+          TError,
+          Awaited<ReturnType<typeof listSocialConnections>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListSocialConnections<TData = Awaited<ReturnType<typeof listSocialConnections>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSocialConnections>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listSocialConnections>>,
+          TError,
+          Awaited<ReturnType<typeof listSocialConnections>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListSocialConnections<TData = Awaited<ReturnType<typeof listSocialConnections>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSocialConnections>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useListSocialConnections<TData = Awaited<ReturnType<typeof listSocialConnections>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSocialConnections>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListSocialConnectionsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSyncSocialConnectionUrl = (platform: SocialPlatform,) => {
+
+
+
+
+  return `/api/social/connections/${platform}/sync`
+}
+
+export const syncSocialConnection = async (platform: SocialPlatform, options?: Parameters<typeof customFetch>[1]): Promise<SocialConnectionState> => {
+
+  return customFetch<SocialConnectionState>(getSyncSocialConnectionUrl(platform),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getSyncSocialConnectionMutationKey = () => ['syncSocialConnection'] as const;
+
+export const getSyncSocialConnectionMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof syncSocialConnection>>, TError,SyncSocialConnectionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof syncSocialConnection>>, TError,SyncSocialConnectionMutationVariables, TContext> => {
+
+const mutationKey = getSyncSocialConnectionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof syncSocialConnection>>, SyncSocialConnectionMutationVariables> = (props) => {
+          const {platform} = props ?? {};
+
+          return  syncSocialConnection(platform,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SyncSocialConnectionMutationResult = NonNullable<Awaited<ReturnType<typeof syncSocialConnection>>>
+
+    export type SyncSocialConnectionMutationError = ErrorType<unknown>
+    export type SyncSocialConnectionMutationVariables = {platform: SocialPlatform}
+
+    export const useSyncSocialConnection = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof syncSocialConnection>>, TError,SyncSocialConnectionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof syncSocialConnection>>,
+        TError,
+        SyncSocialConnectionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSyncSocialConnectionMutationOptions(options), queryClient);
+    }
+
+export const getListSocialQueueUrl = () => {
+
+
+
+
+  return `/api/social/queue`
+}
+
+export const listSocialQueue = async ( options?: Parameters<typeof customFetch>[1]): Promise<SocialQueueItem[]> => {
+
+  return customFetch<SocialQueueItem[]>(getListSocialQueueUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListSocialQueueQueryKey = () => {
+    return [
+    `/api/social/queue`
+    ] as const;
+    }
+
+
+export const getListSocialQueueQueryOptions = <TData = Awaited<ReturnType<typeof listSocialQueue>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSocialQueue>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListSocialQueueQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listSocialQueue>>> = ({ signal }) => listSocialQueue({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listSocialQueue>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListSocialQueueQueryResult = NonNullable<Awaited<ReturnType<typeof listSocialQueue>>>
+export type ListSocialQueueQueryError = ErrorType<unknown>
+
+
+export function useListSocialQueue<TData = Awaited<ReturnType<typeof listSocialQueue>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSocialQueue>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listSocialQueue>>,
+          TError,
+          Awaited<ReturnType<typeof listSocialQueue>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListSocialQueue<TData = Awaited<ReturnType<typeof listSocialQueue>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSocialQueue>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listSocialQueue>>,
+          TError,
+          Awaited<ReturnType<typeof listSocialQueue>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListSocialQueue<TData = Awaited<ReturnType<typeof listSocialQueue>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSocialQueue>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useListSocialQueue<TData = Awaited<ReturnType<typeof listSocialQueue>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSocialQueue>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListSocialQueueQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateSocialQueueItemUrl = () => {
+
+
+
+
+  return `/api/social/queue`
+}
+
+export const createSocialQueueItem = async (createSocialQueueItemBody: CreateSocialQueueItem, options?: Parameters<typeof customFetch>[1]): Promise<SocialQueueItem> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<SocialQueueItem>(getCreateSocialQueueItemUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createSocialQueueItemBody)
+  }
+);}
+
+
+
+
+
+export const getCreateSocialQueueItemMutationKey = () => ['createSocialQueueItem'] as const;
+
+export const getCreateSocialQueueItemMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createSocialQueueItem>>, TError,CreateSocialQueueItemMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createSocialQueueItem>>, TError,CreateSocialQueueItemMutationVariables, TContext> => {
+
+const mutationKey = getCreateSocialQueueItemMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createSocialQueueItem>>, CreateSocialQueueItemMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createSocialQueueItem(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateSocialQueueItemMutationResult = NonNullable<Awaited<ReturnType<typeof createSocialQueueItem>>>
+    export type CreateSocialQueueItemMutationBody = BodyType<CreateSocialQueueItem>
+    export type CreateSocialQueueItemMutationError = ErrorType<unknown>
+    export type CreateSocialQueueItemMutationVariables = {data: BodyType<CreateSocialQueueItem>}
+
+    export const useCreateSocialQueueItem = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createSocialQueueItem>>, TError,CreateSocialQueueItemMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createSocialQueueItem>>,
+        TError,
+        CreateSocialQueueItemMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateSocialQueueItemMutationOptions(options), queryClient);
+    }
+
+export const getUpdateSocialQueueItemUrl = (itemId: string,) => {
+
+
+
+
+  return `/api/social/queue/${itemId}`
+}
+
+export const updateSocialQueueItem = async (itemId: string,
+    updateSocialQueueItemBody: UpdateSocialQueueItem, options?: Parameters<typeof customFetch>[1]): Promise<SocialQueueItem> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<SocialQueueItem>(getUpdateSocialQueueItemUrl(itemId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(updateSocialQueueItemBody)
+  }
+);}
+
+
+
+
+
+export const getUpdateSocialQueueItemMutationKey = () => ['updateSocialQueueItem'] as const;
+
+export const getUpdateSocialQueueItemMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateSocialQueueItem>>, TError,UpdateSocialQueueItemMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateSocialQueueItem>>, TError,UpdateSocialQueueItemMutationVariables, TContext> => {
+
+const mutationKey = getUpdateSocialQueueItemMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateSocialQueueItem>>, UpdateSocialQueueItemMutationVariables> = (props) => {
+          const {itemId,data} = props ?? {};
+
+          return  updateSocialQueueItem(itemId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateSocialQueueItemMutationResult = NonNullable<Awaited<ReturnType<typeof updateSocialQueueItem>>>
+    export type UpdateSocialQueueItemMutationBody = BodyType<UpdateSocialQueueItem>
+    export type UpdateSocialQueueItemMutationError = ErrorType<unknown>
+    export type UpdateSocialQueueItemMutationVariables = {itemId: string;data: BodyType<UpdateSocialQueueItem>}
+
+    export const useUpdateSocialQueueItem = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateSocialQueueItem>>, TError,UpdateSocialQueueItemMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateSocialQueueItem>>,
+        TError,
+        UpdateSocialQueueItemMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateSocialQueueItemMutationOptions(options), queryClient);
+    }
+
+export const getDeleteSocialQueueItemUrl = (itemId: string,) => {
+
+
+
+
+  return `/api/social/queue/${itemId}`
+}
+
+export const deleteSocialQueueItem = async (itemId: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getDeleteSocialQueueItemUrl(itemId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteSocialQueueItemMutationKey = () => ['deleteSocialQueueItem'] as const;
+
+export const getDeleteSocialQueueItemMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteSocialQueueItem>>, TError,DeleteSocialQueueItemMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteSocialQueueItem>>, TError,DeleteSocialQueueItemMutationVariables, TContext> => {
+
+const mutationKey = getDeleteSocialQueueItemMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteSocialQueueItem>>, DeleteSocialQueueItemMutationVariables> = (props) => {
+          const {itemId} = props ?? {};
+
+          return  deleteSocialQueueItem(itemId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteSocialQueueItemMutationResult = NonNullable<Awaited<ReturnType<typeof deleteSocialQueueItem>>>
+
+    export type DeleteSocialQueueItemMutationError = ErrorType<unknown>
+    export type DeleteSocialQueueItemMutationVariables = {itemId: string}
+
+    export const useDeleteSocialQueueItem = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteSocialQueueItem>>, TError,DeleteSocialQueueItemMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteSocialQueueItem>>,
+        TError,
+        DeleteSocialQueueItemMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteSocialQueueItemMutationOptions(options), queryClient);
+    }
+
+export const getPublishSocialQueueItemUrl = (itemId: string,) => {
+
+
+
+
+  return `/api/social/queue/${itemId}/publish`
+}
+
+export const publishSocialQueueItem = async (itemId: string,
+    confirmSocialPublish: ConfirmSocialPublish, options?: Parameters<typeof customFetch>[1]): Promise<SocialQueueItem> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<SocialQueueItem>(getPublishSocialQueueItemUrl(itemId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(confirmSocialPublish)
+  }
+);}
+
+
+
+
+
+export const getPublishSocialQueueItemMutationKey = () => ['publishSocialQueueItem'] as const;
+
+export const getPublishSocialQueueItemMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof publishSocialQueueItem>>, TError,PublishSocialQueueItemMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof publishSocialQueueItem>>, TError,PublishSocialQueueItemMutationVariables, TContext> => {
+
+const mutationKey = getPublishSocialQueueItemMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof publishSocialQueueItem>>, PublishSocialQueueItemMutationVariables> = (props) => {
+          const {itemId,data} = props ?? {};
+
+          return  publishSocialQueueItem(itemId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PublishSocialQueueItemMutationResult = NonNullable<Awaited<ReturnType<typeof publishSocialQueueItem>>>
+    export type PublishSocialQueueItemMutationBody = BodyType<ConfirmSocialPublish>
+    export type PublishSocialQueueItemMutationError = ErrorType<unknown>
+    export type PublishSocialQueueItemMutationVariables = {itemId: string;data: BodyType<ConfirmSocialPublish>}
+
+    export const usePublishSocialQueueItem = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof publishSocialQueueItem>>, TError,PublishSocialQueueItemMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof publishSocialQueueItem>>,
+        TError,
+        PublishSocialQueueItemMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPublishSocialQueueItemMutationOptions(options), queryClient);
     }
 
 export const getExportBackupUrl = () => {

@@ -9,6 +9,7 @@ import { useI18n } from '@/lib/i18n';
 import { errMsg, errStatus } from '@/lib/records';
 import { useInvalidateSettings, useSignedIn } from '@/lib/use-auth-query';
 import { toast } from '@/hooks/use-toast';
+import { SocialConnectionsPanel } from '@/components/social-connections-panel';
 
 export default function Connections() {
   const { t, locale } = useI18n();
@@ -129,6 +130,7 @@ export default function Connections() {
           </section>
         </div>
       )}
+      <div className="mt-5"><SocialConnectionsPanel /></div>
     </div>
   );
 }

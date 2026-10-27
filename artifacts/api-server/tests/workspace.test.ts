@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
-import { agentChatMessages, db, pool, workRecords, workSettings, workUsage } from "@workspace/db";
+import { agentChatMessages, db, pool, socialAccounts, socialQueueItems, workRecords, workSettings, workUsage } from "@workspace/db";
 import { saveRecord, records, record, validateInput } from "../src/lib/workspace";
 import { csvOpportunities } from "../src/lib/csvImport";
 import { privateAccess } from "../src/middlewares/privateAccess";
@@ -9,6 +9,7 @@ import recordsRouter from "../src/routes/records";
 import backupRouter from "../src/routes/backup";
 import connectionsRouter from "../src/routes/connections";
 import agentChatRouter from "../src/routes/agent-chat";
+import socialRouter from "../src/routes/social";
 import type { Request, Response, NextFunction } from "express";
 
 // Test identities exist only in these direct-handler fixtures, never in the application middleware.
@@ -214,8 +215,57 @@ async function main() {
     assert.equal((await invoke(connectionsRouter, "/settings", "get", b)).body.language, "it");
     await invoke(recordsRouter, "/records/:id", "delete", a, {}, { id: tools.id });
     await assert.rejects(() => record(a, tools.id), { code: "NOT_FOUND" });
-    console.log("PASS: workspace and chat persistence, explicit dev mock, key-required connection test, sanitized test state, mocked OpenAI chat, and user isolation.");
+
+    assert.ok(socialRouter.stack.some((layer: any) => layer.handle === privateAccess),
+      "Social API routes remain behind the existing private-access middleware");
+    const socialDraft = await saveRecord(a, {
+      kind: "draft", title: "Social queue fixture", content: "Private draft body for queue linkage",
+    });
+    const socialConnections = await invoke(socialRouter, "/social/connections", "get", a);
+    assert.deepEqual(socialConnections.body.map((connection: any) => [connection.platform, connection.status]), [
+      ["instagram", "not_connected"], ["tiktok", "not_connected"],
+    ]);
+    assert.ok(socialConnections.body.every((connection: any) => connection.metrics === null && connection.accounts.length === 0));
+    assert.equal((await db.select().from(socialAccounts).where(eq(socialAccounts.userId, a))).length, 0,
+      "Unconfigured providers must not create demo accounts or metrics");
+    await assert.rejects(() => invoke(socialRouter, "/social/connections/:platform/sync", "post", a, {}, { platform: "instagram" }),
+      { code: "SOCIAL_PROVIDER_NOT_CONFIGURED" });
+    assert.equal((await db.select().from(socialAccounts).where(eq(socialAccounts.userId, a))).length, 0);
+
+    const scheduledAt = "2026-11-03T15:30:00.000Z";
+    const queued = await invoke(socialRouter, "/social/queue", "post", a, {
+      draftId: socialDraft.id, platform: "instagram", scheduledAt,
+    });
+    assert.equal(queued.status, 201);
+    assert.equal(queued.body.draftId, socialDraft.id);
+    assert.equal(queued.body.status, "scheduled");
+    assert.equal(queued.body.accountId, null);
+    assert.equal("content" in queued.body, false, "Social queue stores a reference, not a copy of draft content");
+    const queueRow = (await db.select().from(socialQueueItems).where(eq(socialQueueItems.id, queued.body.id)))[0];
+    assert.equal(queueRow.draftId, socialDraft.id);
+    assert.equal(queueRow.accountId, null);
+    assert.equal((await invoke(socialRouter, "/social/queue", "get", b)).body.length, 0,
+      "Queue reads are scoped to the authenticated user");
+    await assert.rejects(() => invoke(socialRouter, "/social/queue", "post", b, {
+      draftId: socialDraft.id, platform: "instagram",
+    }), { code: "NOT_FOUND" });
+    await assert.rejects(() => invoke(socialRouter, "/social/queue/:itemId", "put", b,
+      { scheduledAt: null }, { itemId: queued.body.id }), { code: "NOT_FOUND" });
+    await assert.rejects(() => invoke(socialRouter, "/social/queue/:itemId/publish", "post", a,
+      { confirmed: false }, { itemId: queued.body.id }), { code: "MANUAL_CONFIRMATION_REQUIRED" });
+    await assert.rejects(() => invoke(socialRouter, "/social/queue/:itemId/publish", "post", a,
+      { confirmed: true }, { itemId: queued.body.id }), { code: "SOCIAL_ACCOUNT_NOT_CONNECTED" });
+    assert.equal((await db.select().from(socialQueueItems).where(eq(socialQueueItems.id, queued.body.id)))[0].status, "scheduled",
+      "A blocked publish attempt does not change queue state");
+    const rescheduled = await invoke(socialRouter, "/social/queue/:itemId", "put", a,
+      { scheduledAt: null }, { itemId: queued.body.id });
+    assert.equal(rescheduled.body.status, "draft");
+    assert.equal(rescheduled.body.scheduledAt, null);
+    assert.equal((await invoke(socialRouter, "/social/queue/:itemId", "delete", a, {}, { itemId: queued.body.id })).status, 204);
+    console.log("PASS: workspace/chat, explicit dev fallback, connection state, private social queue, manual publish guard, and user isolation.");
   } finally {
+    await db.delete(socialQueueItems).where(inArray(socialQueueItems.userId, [a, b]));
+    await db.delete(socialAccounts).where(inArray(socialAccounts.userId, [a, b]));
     await db.delete(workUsage).where(inArray(workUsage.userId, [a, b]));
     await db.delete(workRecords).where(inArray(workRecords.userId, [a, b]));
     await db.delete(workSettings).where(inArray(workSettings.userId, [a, b]));

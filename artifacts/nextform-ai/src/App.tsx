@@ -23,6 +23,7 @@ import Clients from '@/pages/clients';
 import Projects from '@/pages/projects';
 import Drafts from '@/pages/drafts';
 import Connections from '@/pages/connections';
+import Social from '@/pages/social';
 import SettingsPage from '@/pages/settings';
 
 const queryClient = new QueryClient();
@@ -170,6 +171,7 @@ function ClerkProviderWithRoutes() {
             <Route path="/projects" component={page(Projects)} />
             <Route path="/drafts" component={page(Drafts)} />
             <Route path="/connections" component={page(Connections)} />
+            <Route path="/social" component={page(Social)} />
             <Route path="/settings" component={page(SettingsPage)} />
             <Route component={NotFound} />
           </Switch>

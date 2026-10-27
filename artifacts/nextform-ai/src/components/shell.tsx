@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
 import { useClerk, useUser } from '@clerk/react';
-import { Bot, FileText, FlaskConical, FolderKanban, LayoutDashboard, LogOut, Plug, Settings, Target, Users } from 'lucide-react';
+import { Bot, FileText, FlaskConical, FolderKanban, LayoutDashboard, LogOut, Plug, Settings, Share2, Target, Users } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
 import { LangSwitch } from '@/components/lang-switch';
 import { Wordmark } from '@/components/wordmark';
@@ -21,6 +21,7 @@ export function Shell({ children }: { children: ReactNode }) {
     { href: '/clients', icon: Users, label: t('Clienti', 'Clientes'), id: 'clients' },
     { href: '/projects', icon: FolderKanban, label: t('Progetti', 'Proyectos'), id: 'projects' },
     { href: '/drafts', icon: FileText, label: t('Bozze', 'Borradores'), id: 'drafts' },
+    { href: '/social', icon: Share2, label: t('Social', 'Social'), id: 'social' },
     { href: '/connections', icon: Plug, label: t('Connessioni', 'Conexiones'), id: 'connections' },
     { href: '/settings', icon: Settings, label: t('Impostazioni', 'Ajustes'), id: 'settings' },
   ];
