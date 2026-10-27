@@ -14,10 +14,14 @@ export interface SocialAccount {
   platform: SocialPlatform;
   externalAccountId: string;
   accountName: string;
+  /** @nullable */
+  accountType: string | null;
   status: SocialAccountStatus;
   /** @nullable */
   connectedAt: Date | null;
   /** @nullable */
   lastSyncedAt: Date | null;
+  /** @nullable */
+  tokenExpiresAt: Date | null;
   metrics: SocialMetrics;
 }

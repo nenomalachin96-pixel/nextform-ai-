@@ -15,8 +15,8 @@ export interface SocialPublishResult {
 }
 
 /**
- * Providers must obtain OAuth credentials through a server-side integration.
- * Tokens are deliberately absent from this interface and are never persisted.
+ * Generic publishing providers receive no credentials from request data.
+ * Instagram OAuth tokens are managed separately and encrypted at rest.
  */
 export interface SocialProviderAdapter {
   readonly name: string;

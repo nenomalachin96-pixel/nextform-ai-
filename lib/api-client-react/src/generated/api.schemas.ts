@@ -259,11 +259,15 @@ export interface SocialAccount {
   platform: SocialPlatform;
   externalAccountId: string;
   accountName: string;
+  /** @nullable */
+  accountType: string | null;
   status: SocialAccountStatus;
   /** @nullable */
   connectedAt: string | null;
   /** @nullable */
   lastSyncedAt: string | null;
+  /** @nullable */
+  tokenExpiresAt: string | null;
   metrics: SocialMetrics;
 }
 
@@ -271,7 +275,9 @@ export type SocialConnectionStateStatus = typeof SocialConnectionStateStatus[key
 
 
 export const SocialConnectionStateStatus = {
+  not_configured: 'not_configured',
   not_connected: 'not_connected',
+  connecting: 'connecting',
   connected: 'connected',
   provider_unavailable: 'provider_unavailable',
   error: 'error',
@@ -286,6 +292,16 @@ export interface SocialConnectionState {
   /** @nullable */
   lastSyncedAt: string | null;
   metrics: SocialMetrics | null;
+  missingSecrets: string[];
+  /** @nullable */
+  lastError: string | null;
+  /** @nullable */
+  tokenExpiresAt: string | null;
+}
+
+export interface InstagramOAuthStartResponse {
+  authorizationUrl: string;
+  expiresAt: string;
 }
 
 export type SocialQueueItemStatus = typeof SocialQueueItemStatus[keyof typeof SocialQueueItemStatus];
@@ -358,5 +374,11 @@ export interface HealthStatus {
 export type ListRecordsParams = {
 kind?: RecordKind;
 search?: string;
+};
+
+export type CompleteInstagramOAuthParams = {
+code?: string;
+state?: string;
+error?: string;
 };
 

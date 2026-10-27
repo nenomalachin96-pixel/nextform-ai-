@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
-import { agentChatMessages, db, pool, socialAccounts, socialQueueItems, workRecords, workSettings, workUsage } from "@workspace/db";
+import {
+  agentChatMessages, db, pool, socialAccounts, socialConnectionStates, socialOAuthStates,
+  socialQueueItems, workRecords, workSettings, workUsage,
+} from "@workspace/db";
 import { saveRecord, records, record, validateInput } from "../src/lib/workspace";
 import { csvOpportunities } from "../src/lib/csvImport";
 import { privateAccess } from "../src/middlewares/privateAccess";
@@ -10,6 +13,7 @@ import backupRouter from "../src/routes/backup";
 import connectionsRouter from "../src/routes/connections";
 import agentChatRouter from "../src/routes/agent-chat";
 import socialRouter from "../src/routes/social";
+import { decryptInstagramToken } from "../src/lib/metaInstagram";
 import type { Request, Response, NextFunction } from "express";
 
 // Test identities exist only in these direct-handler fixtures, never in the application middleware.
@@ -22,11 +26,12 @@ function request(uid: string | null, body: unknown = {}, params: object = {}, qu
   } as unknown as Request;
 }
 function response() {
-  const state = { status: 200, body: undefined as any };
+  const state = { status: 200, body: undefined as any, location: undefined as string | undefined };
   const res = {
     status(code: number) { state.status = code; return res; },
     json(body: unknown) { state.body = body; return res; },
     sendStatus(code: number) { state.status = code; return res; },
+    redirect(code: number, location: string) { state.status = code; state.location = location; return res; },
   } as unknown as Response;
   return { state, res };
 }
@@ -44,6 +49,10 @@ async function main() {
   process.env.NODE_ENV = "test";
   delete process.env.OPENAI_API_KEY;
   delete process.env.AI_PROVIDER;
+  delete process.env.META_APP_ID;
+  delete process.env.META_APP_SECRET;
+  delete process.env.META_REDIRECT_URI;
+  process.env.SESSION_SECRET = "unit-test-only-session-secret";
   try {
     let nextCalled = false;
     const unauth = response();
@@ -223,8 +232,9 @@ async function main() {
     });
     const socialConnections = await invoke(socialRouter, "/social/connections", "get", a);
     assert.deepEqual(socialConnections.body.map((connection: any) => [connection.platform, connection.status]), [
-      ["instagram", "not_connected"], ["tiktok", "not_connected"],
+      ["instagram", "not_configured"], ["tiktok", "not_connected"],
     ]);
+    assert.deepEqual(socialConnections.body[0].missingSecrets, ["META_APP_ID", "META_APP_SECRET", "META_REDIRECT_URI"]);
     assert.ok(socialConnections.body.every((connection: any) => connection.metrics === null && connection.accounts.length === 0));
     assert.equal((await db.select().from(socialAccounts).where(eq(socialAccounts.userId, a))).length, 0,
       "Unconfigured providers must not create demo accounts or metrics");
@@ -262,8 +272,110 @@ async function main() {
     assert.equal(rescheduled.body.status, "draft");
     assert.equal(rescheduled.body.scheduledAt, null);
     assert.equal((await invoke(socialRouter, "/social/queue/:itemId", "delete", a, {}, { itemId: queued.body.id })).status, 204);
+
+    process.env.META_APP_ID = "unit-test-meta-app-id";
+    process.env.META_APP_SECRET = "unit-test-meta-app-secret";
+    process.env.META_REDIRECT_URI = "https://test.invalid/api/social/instagram/oauth/callback";
+    let metaCalls = 0;
+    let rejectProfile = false;
+    globalThis.fetch = async (input, init) => {
+      metaCalls++;
+      const url = String(input);
+      if (url.startsWith("https://api.instagram.com/oauth/access_token")) {
+        assert.equal(init?.method, "POST");
+        return new Response(JSON.stringify({ access_token: "unit-test-short-token", expires_in: 3600 }), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.startsWith("https://graph.instagram.com/access_token?")) {
+        assert.ok(url.includes("grant_type=ig_exchange_token"));
+        return new Response(JSON.stringify({ access_token: "unit-test-long-token", expires_in: 5184000 }), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.startsWith("https://graph.instagram.com/refresh_access_token?")) {
+        return new Response(JSON.stringify({ access_token: "unit-test-refreshed-token", expires_in: 5184000 }), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("/v23.0/me?")) {
+        if (rejectProfile) {
+          return new Response(JSON.stringify({ error: { code: 190, message: "must never be stored" } }), {
+            status: 401, headers: { "Content-Type": "application/json" },
+          });
+        }
+        assert.ok(["Bearer unit-test-long-token", "Bearer unit-test-refreshed-token"].includes(
+          new Headers(init?.headers).get("authorization") ?? "",
+        ));
+        return new Response(JSON.stringify({
+          user_id: "ig-test-account",
+          username: "verification_creator",
+          account_type: "BUSINESS",
+          followers_count: 42,
+          follows_count: 17,
+          media_count: 8,
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      throw new Error("Unexpected Meta URL in isolated test");
+    };
+    try {
+      const started = await invoke(socialRouter, "/social/instagram/oauth/start", "post", a);
+      const authorization = new URL(started.body.authorizationUrl);
+      assert.equal(authorization.origin, "https://www.instagram.com");
+      assert.equal(authorization.searchParams.get("client_id"), "unit-test-meta-app-id");
+      assert.equal(authorization.searchParams.get("redirect_uri"), process.env.META_REDIRECT_URI);
+      assert.match(authorization.searchParams.get("scope") ?? "", /instagram_business_basic/);
+      assert.match(authorization.searchParams.get("scope") ?? "", /instagram_business_manage_insights/);
+      assert.equal(authorization.searchParams.has("client_secret"), false);
+      const rawState = authorization.searchParams.get("state")!;
+      const pendingState = (await db.select().from(socialOAuthStates).where(eq(socialOAuthStates.userId, a)))[0];
+      assert.notEqual(pendingState.stateHash, rawState, "Only a one-way state hash is persisted");
+      assert.equal((await invoke(socialRouter, "/social/connections", "get", a)).body[0].status, "connecting");
+      await assert.rejects(() => invoke(socialRouter, "/social/instagram/oauth/callback", "get", b, {}, {},
+        { state: rawState, code: "unit-test-code" }), { code: "INVALID_OAUTH_STATE" });
+
+      const callback = await invoke(socialRouter, "/social/instagram/oauth/callback", "get", a, {}, {},
+        { state: rawState, code: "unit-test-code" });
+      assert.equal(callback.status, 303);
+      assert.equal(callback.location, "/nextform-ai/connections?instagram=connected");
+      const connected = (await invoke(socialRouter, "/social/connections", "get", a)).body[0];
+      assert.equal(connected.status, "connected");
+      assert.equal(connected.accounts[0].accountType, "BUSINESS");
+      assert.equal(connected.accounts[0].accountName, "verification_creator");
+      assert.deepEqual(connected.accounts[0].metrics, { followers: 42, following: 17, media: 8 });
+      assert.equal(connected.missingSecrets.length, 0);
+      assert.equal("accessTokenCiphertext" in connected.accounts[0], false);
+
+      const savedAccount = (await db.select().from(socialAccounts).where(eq(socialAccounts.userId, a)))[0];
+      assert.ok(savedAccount.accessTokenCiphertext && savedAccount.accessTokenIv && savedAccount.accessTokenTag);
+      assert.notEqual(savedAccount.accessTokenCiphertext, "unit-test-long-token");
+      assert.equal(decryptInstagramToken(savedAccount), "unit-test-long-token");
+      assert.equal(metaCalls, 3, "OAuth exchange and profile read use only the mocked transport");
+
+      await db.update(socialAccounts).set({
+        tokenExpiresAt: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000),
+        tokenLastRefreshedAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
+      }).where(eq(socialAccounts.id, savedAccount.id));
+      const synced = await invoke(socialRouter, "/social/connections/:platform/sync", "post", a, {}, { platform: "instagram" });
+      assert.equal(synced.body.status, "connected");
+      assert.ok(metaCalls >= 5, "Near-expiry token is refreshed before the next profile read");
+      const refreshed = (await db.select().from(socialAccounts).where(eq(socialAccounts.id, savedAccount.id)))[0];
+      assert.equal(decryptInstagramToken(refreshed), "unit-test-refreshed-token");
+
+      rejectProfile = true;
+      await assert.rejects(() => invoke(socialRouter, "/social/connections/:platform/sync", "post", a, {}, { platform: "instagram" }),
+        { code: "META_TOKEN_EXPIRED" });
+      const failedState = (await db.select().from(socialConnectionStates).where(eq(socialConnectionStates.userId, a)))[0];
+      assert.equal(failedState.status, "error");
+      assert.equal(failedState.lastError, "META_TOKEN_EXPIRED");
+      assert.equal(failedState.lastError?.includes("must never be stored"), false);
+    } finally {
+      globalThis.fetch = providerFetch;
+    }
     console.log("PASS: workspace/chat, explicit dev fallback, connection state, private social queue, manual publish guard, and user isolation.");
   } finally {
+    await db.delete(socialOAuthStates).where(inArray(socialOAuthStates.userId, [a, b]));
+    await db.delete(socialConnectionStates).where(inArray(socialConnectionStates.userId, [a, b]));
     await db.delete(socialQueueItems).where(inArray(socialQueueItems.userId, [a, b]));
     await db.delete(socialAccounts).where(inArray(socialAccounts.userId, [a, b]));
     await db.delete(workUsage).where(inArray(workUsage.userId, [a, b]));
@@ -271,6 +383,10 @@ async function main() {
     await db.delete(workSettings).where(inArray(workSettings.userId, [a, b]));
     delete process.env.OPENAI_API_KEY;
     delete process.env.AI_PROVIDER;
+    delete process.env.META_APP_ID;
+    delete process.env.META_APP_SECRET;
+    delete process.env.META_REDIRECT_URI;
+    delete process.env.SESSION_SECRET;
     if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = originalNodeEnv;
     await pool.end();

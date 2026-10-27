@@ -31,6 +31,7 @@ import type {
   AiInput,
   AiResult,
   Backup,
+  CompleteInstagramOAuthParams,
   ConfirmSocialPublish,
   ConnectionState,
   ConnectionTestResult,
@@ -38,6 +39,7 @@ import type {
   CsvInput,
   HealthStatus,
   ImportReport,
+  InstagramOAuthStartResponse,
   ListRecordsParams,
   RecordInput,
   SettingsInput,
@@ -1346,6 +1348,176 @@ export function useListSocialConnections<TData = Awaited<ReturnType<typeof listS
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getListSocialConnectionsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getStartInstagramOAuthUrl = () => {
+
+
+
+
+  return `/api/social/instagram/oauth/start`
+}
+
+export const startInstagramOAuth = async ( options?: Parameters<typeof customFetch>[1]): Promise<InstagramOAuthStartResponse> => {
+
+  return customFetch<InstagramOAuthStartResponse>(getStartInstagramOAuthUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getStartInstagramOAuthMutationKey = () => ['startInstagramOAuth'] as const;
+
+export const getStartInstagramOAuthMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startInstagramOAuth>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof startInstagramOAuth>>, TError,void, TContext> => {
+
+const mutationKey = getStartInstagramOAuthMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof startInstagramOAuth>>, void> = () => {
+
+
+          return  startInstagramOAuth(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StartInstagramOAuthMutationResult = NonNullable<Awaited<ReturnType<typeof startInstagramOAuth>>>
+
+    export type StartInstagramOAuthMutationError = ErrorType<unknown>
+
+
+    export const useStartInstagramOAuth = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startInstagramOAuth>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof startInstagramOAuth>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getStartInstagramOAuthMutationOptions(options), queryClient);
+    }
+
+export const getCompleteInstagramOAuthUrl = (params?: CompleteInstagramOAuthParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/social/instagram/oauth/callback?${stringifiedParams}` : `/api/social/instagram/oauth/callback`
+}
+
+export const completeInstagramOAuth = async (params?: CompleteInstagramOAuthParams, options?: Parameters<typeof customFetch>[1]): Promise<unknown> => {
+
+  return customFetch<unknown>(getCompleteInstagramOAuthUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getCompleteInstagramOAuthQueryKey = (params?: CompleteInstagramOAuthParams,) => {
+    return [
+    `/api/social/instagram/oauth/callback`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getCompleteInstagramOAuthQueryOptions = <TData = Awaited<ReturnType<typeof completeInstagramOAuth>>, TError = ErrorType<void>>(params?: CompleteInstagramOAuthParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof completeInstagramOAuth>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getCompleteInstagramOAuthQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof completeInstagramOAuth>>> = ({ signal }) => completeInstagramOAuth(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof completeInstagramOAuth>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type CompleteInstagramOAuthQueryResult = NonNullable<Awaited<ReturnType<typeof completeInstagramOAuth>>>
+export type CompleteInstagramOAuthQueryError = ErrorType<void>
+
+
+export function useCompleteInstagramOAuth<TData = Awaited<ReturnType<typeof completeInstagramOAuth>>, TError = ErrorType<void>>(
+ params: undefined |  CompleteInstagramOAuthParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof completeInstagramOAuth>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof completeInstagramOAuth>>,
+          TError,
+          Awaited<ReturnType<typeof completeInstagramOAuth>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useCompleteInstagramOAuth<TData = Awaited<ReturnType<typeof completeInstagramOAuth>>, TError = ErrorType<void>>(
+ params?: CompleteInstagramOAuthParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof completeInstagramOAuth>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof completeInstagramOAuth>>,
+          TError,
+          Awaited<ReturnType<typeof completeInstagramOAuth>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useCompleteInstagramOAuth<TData = Awaited<ReturnType<typeof completeInstagramOAuth>>, TError = ErrorType<void>>(
+ params?: CompleteInstagramOAuthParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof completeInstagramOAuth>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useCompleteInstagramOAuth<TData = Awaited<ReturnType<typeof completeInstagramOAuth>>, TError = ErrorType<void>>(
+ params?: CompleteInstagramOAuthParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof completeInstagramOAuth>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getCompleteInstagramOAuthQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

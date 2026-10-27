@@ -1,20 +1,59 @@
 import { Router, type IRouter } from "express";
-import { and, asc, eq } from "drizzle-orm";
-import { randomUUID } from "node:crypto";
+import { and, asc, eq, gt, lt } from "drizzle-orm";
+import { randomBytes, randomUUID } from "node:crypto";
 import {
-  CreateSocialQueueItemBody, ListSocialConnectionsResponseItem,
-  ListSocialQueueResponseItem, PublishSocialQueueItemBody, UpdateSocialQueueItemBody,
+  CreateSocialQueueItemBody, InstagramOAuthStartResponse,
+  ListSocialConnectionsResponseItem, ListSocialQueueResponseItem,
+  PublishSocialQueueItemBody, UpdateSocialQueueItemBody,
 } from "@workspace/api-zod";
-import { db, socialAccounts, socialQueueItems } from "@workspace/db";
+import { db, socialAccounts, socialConnectionStates, socialOAuthStates, socialQueueItems } from "@workspace/db";
 import { privateAccess, userId } from "../middlewares/privateAccess";
 import { fail, record } from "../lib/workspace";
 import {
   socialProviderFor, socialProviderName, type SocialPlatform,
 } from "../lib/social-provider";
+import {
+  decryptInstagramToken, encryptInstagramToken, exchangeAuthorizationCode,
+  hashOAuthState, makeAuthorizationUrl,
+  metaConfigMissing, MetaInstagramError, readInstagramProfile, refreshInstagramToken, safeMetaError,
+} from "../lib/metaInstagram";
 
 const router: IRouter = Router();
 const platforms: SocialPlatform[] = ["instagram", "tiktok"];
 router.use(privateAccess);
+
+type InstagramConnectionStatus = "connecting" | "connected" | "error";
+
+async function saveInstagramState(
+  uid: string,
+  status: InstagramConnectionStatus,
+  lastError: string | null = null,
+  extra: { connectedAt?: Date | null; lastSyncedAt?: Date | null; tokenExpiresAt?: Date | null } = {},
+) {
+  const now = new Date();
+  const [previous] = await db.select().from(socialConnectionStates)
+    .where(and(eq(socialConnectionStates.userId, uid), eq(socialConnectionStates.platform, "instagram")));
+  await db.insert(socialConnectionStates).values({
+    userId: uid,
+    platform: "instagram",
+    status,
+    lastError,
+    connectedAt: extra.connectedAt === undefined ? previous?.connectedAt ?? null : extra.connectedAt,
+    lastSyncedAt: extra.lastSyncedAt === undefined ? previous?.lastSyncedAt ?? null : extra.lastSyncedAt,
+    tokenExpiresAt: extra.tokenExpiresAt === undefined ? previous?.tokenExpiresAt ?? null : extra.tokenExpiresAt,
+    updatedAt: now,
+  }).onConflictDoUpdate({
+    target: [socialConnectionStates.userId, socialConnectionStates.platform],
+    set: {
+      status,
+      lastError,
+      ...(extra.connectedAt !== undefined ? { connectedAt: extra.connectedAt } : {}),
+      ...(extra.lastSyncedAt !== undefined ? { lastSyncedAt: extra.lastSyncedAt } : {}),
+      ...(extra.tokenExpiresAt !== undefined ? { tokenExpiresAt: extra.tokenExpiresAt } : {}),
+      updatedAt: now,
+    },
+  });
+}
 
 function platformValue(value: string): SocialPlatform {
   if (value === "instagram" || value === "tiktok") return value;
@@ -38,13 +77,29 @@ function toQueueItem(row: typeof socialQueueItems.$inferSelect) {
 }
 
 async function connectionsFor(uid: string) {
-  const rows = await db.select().from(socialAccounts).where(eq(socialAccounts.userId, uid));
+  const [rows, storedStates, pendingStates] = await Promise.all([
+    db.select().from(socialAccounts).where(eq(socialAccounts.userId, uid)),
+    db.select().from(socialConnectionStates).where(eq(socialConnectionStates.userId, uid)),
+    db.select().from(socialOAuthStates).where(and(
+      eq(socialOAuthStates.userId, uid),
+      eq(socialOAuthStates.platform, "instagram"),
+      gt(socialOAuthStates.expiresAt, new Date()),
+    )),
+  ]);
+  const missingSecrets = metaConfigMissing();
   return ListSocialConnectionsResponseItem.array().parse(platforms.map((platform) => {
     const accounts = rows.filter((row) => row.platform === platform);
-    const provider = socialProviderName(platform);
-    const status = accounts.length
-      ? (provider ? "connected" : "provider_unavailable")
-      : "not_connected";
+    const storedState = storedStates.find((state) => state.platform === platform);
+    const pending = pendingStates.some((state) => state.platform === platform);
+    const instagramConfigured = platform === "instagram" && missingSecrets.length === 0;
+    const provider = platform === "instagram" ? "Instagram Graph API" : socialProviderName(platform);
+    const status = platform === "instagram"
+      ? (missingSecrets.length ? "not_configured" :
+        pending ? "connecting" :
+        accounts.some((account) => account.status === "connected") ? "connected" :
+        storedState?.status === "error" || accounts.some((account) => account.status === "error") ? "error" :
+        "not_connected")
+      : accounts.length ? (provider ? "connected" : "provider_unavailable") : "not_connected";
     const latest = accounts
       .map((account) => account.lastSyncedAt)
       .filter((date): date is Date => date !== null)
@@ -52,19 +107,24 @@ async function connectionsFor(uid: string) {
     return {
       platform,
       status,
-      provider,
+      provider: platform === "instagram" && !instagramConfigured ? null : provider,
       accounts: accounts.map((account) => ({
         id: account.id,
         platform,
         externalAccountId: account.externalAccountId,
         accountName: account.accountName,
+        accountType: account.accountType,
         status: account.status,
         connectedAt: account.connectedAt?.toISOString() ?? null,
         lastSyncedAt: account.lastSyncedAt?.toISOString() ?? null,
+        tokenExpiresAt: account.tokenExpiresAt?.toISOString() ?? null,
         metrics: account.metrics,
       })),
-      lastSyncedAt: latest?.toISOString() ?? null,
+      lastSyncedAt: (storedState?.lastSyncedAt ?? latest)?.toISOString() ?? null,
       metrics: accounts.length === 1 ? accounts[0].metrics : null,
+      missingSecrets: platform === "instagram" ? missingSecrets : [],
+      lastError: platform === "instagram" ? storedState?.lastError ?? null : null,
+      tokenExpiresAt: (storedState?.tokenExpiresAt ?? accounts[0]?.tokenExpiresAt)?.toISOString() ?? null,
     };
   }));
 }
@@ -73,9 +133,163 @@ router.get("/social/connections", async (req, res) => {
   res.json(await connectionsFor(userId(req)));
 });
 
+router.post("/social/instagram/oauth/start", async (req, res) => {
+  const uid = userId(req);
+  if (metaConfigMissing().length) fail(503, "META_NOT_CONFIGURED");
+  const rawState = randomBytes(32).toString("base64url");
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + 10 * 60 * 1000);
+  await db.delete(socialOAuthStates).where(and(
+    eq(socialOAuthStates.userId, uid),
+    lt(socialOAuthStates.expiresAt, now),
+  ));
+  await db.insert(socialOAuthStates).values({
+    id: randomUUID(),
+    userId: uid,
+    platform: "instagram",
+    stateHash: hashOAuthState(rawState),
+    createdAt: now,
+    expiresAt,
+  });
+  await saveInstagramState(uid, "connecting");
+  res.json(InstagramOAuthStartResponse.parse({
+    authorizationUrl: makeAuthorizationUrl(rawState),
+    expiresAt: expiresAt.toISOString(),
+  }));
+});
+
+router.get("/social/instagram/oauth/callback", async (req, res) => {
+  const uid = userId(req);
+  const state = typeof req.query.state === "string" ? req.query.state : "";
+  if (!state || state.length > 256) fail(400, "INVALID_OAUTH_STATE");
+  const [attempt] = await db.select().from(socialOAuthStates).where(and(
+    eq(socialOAuthStates.userId, uid),
+    eq(socialOAuthStates.platform, "instagram"),
+    eq(socialOAuthStates.stateHash, hashOAuthState(state)),
+  ));
+  if (!attempt || attempt.expiresAt.getTime() <= Date.now()) fail(400, "INVALID_OAUTH_STATE");
+  await db.delete(socialOAuthStates).where(and(
+    eq(socialOAuthStates.userId, uid),
+    eq(socialOAuthStates.id, attempt.id),
+  ));
+
+  const providerError = typeof req.query.error === "string" ? req.query.error : "";
+  const code = typeof req.query.code === "string" ? req.query.code : "";
+  if (providerError || !code) {
+    await saveInstagramState(uid, "error", providerError ? "META_OAUTH_DENIED" : "META_AUTH_CODE_MISSING");
+    res.redirect(303, "/nextform-ai/connections?instagram=error");
+    return;
+  }
+
+  try {
+    if (metaConfigMissing().length) throw new MetaInstagramError("META_NOT_CONFIGURED");
+    const tokens = await exchangeAuthorizationCode(code);
+    const profile = await readInstagramProfile(tokens.accessToken);
+    const now = new Date();
+    const encrypted = encryptInstagramToken(tokens.accessToken);
+    const [existing] = await db.select().from(socialAccounts).where(and(
+      eq(socialAccounts.userId, uid),
+      eq(socialAccounts.platform, "instagram"),
+      eq(socialAccounts.externalAccountId, profile.externalAccountId),
+    ));
+    await db.insert(socialAccounts).values({
+      userId: uid,
+      id: existing?.id ?? randomUUID(),
+      platform: "instagram",
+      externalAccountId: profile.externalAccountId,
+      accountName: profile.accountName,
+      accountType: profile.accountType,
+      status: "connected",
+      ...encrypted,
+      tokenExpiresAt: tokens.expiresAt,
+      tokenLastRefreshedAt: now,
+      connectedAt: now,
+      lastSyncedAt: now,
+      metrics: profile.metrics,
+      updatedAt: now,
+    }).onConflictDoUpdate({
+      target: [socialAccounts.userId, socialAccounts.platform, socialAccounts.externalAccountId],
+      set: {
+        accountName: profile.accountName,
+        accountType: profile.accountType,
+        status: "connected",
+        ...encrypted,
+        tokenExpiresAt: tokens.expiresAt,
+        tokenLastRefreshedAt: now,
+        lastSyncedAt: now,
+        metrics: profile.metrics,
+        updatedAt: now,
+      },
+    });
+    await saveInstagramState(uid, "connected", null, {
+      connectedAt: now, lastSyncedAt: now, tokenExpiresAt: tokens.expiresAt,
+    });
+    res.redirect(303, "/nextform-ai/connections?instagram=connected");
+  } catch (error) {
+    await saveInstagramState(uid, "error", safeMetaError(error));
+    res.redirect(303, "/nextform-ai/connections?instagram=error");
+  }
+});
+
+async function syncInstagram(uid: string) {
+  if (metaConfigMissing().length) fail(503, "META_NOT_CONFIGURED");
+  const accounts = await db.select().from(socialAccounts).where(and(
+    eq(socialAccounts.userId, uid),
+    eq(socialAccounts.platform, "instagram"),
+  ));
+  if (!accounts.length) fail(409, "INSTAGRAM_NOT_CONNECTED");
+  let lastSyncedAt = new Date();
+  let tokenExpiresAt: Date | null = null;
+  try {
+    for (const account of accounts) {
+      if (!account.tokenExpiresAt || account.tokenExpiresAt.getTime() <= Date.now()) {
+        throw new MetaInstagramError("META_TOKEN_EXPIRED");
+      }
+      let token = decryptInstagramToken(account);
+      let encrypted = null;
+      let expiresAt = account.tokenExpiresAt;
+      const lastRefresh = account.tokenLastRefreshedAt ?? account.connectedAt ?? new Date(0);
+      const canRefresh = Date.now() - lastRefresh.getTime() >= 24 * 60 * 60 * 1000;
+      if (expiresAt.getTime() - Date.now() < 7 * 24 * 60 * 60 * 1000 && canRefresh) {
+        const refreshed = await refreshInstagramToken(token);
+        token = refreshed.accessToken;
+        expiresAt = refreshed.expiresAt;
+        encrypted = encryptInstagramToken(token);
+      }
+      const profile = await readInstagramProfile(token);
+      const now = new Date();
+      lastSyncedAt = now;
+      tokenExpiresAt = expiresAt;
+      await db.update(socialAccounts).set({
+        accountName: profile.accountName,
+        accountType: profile.accountType,
+        status: "connected",
+        ...(encrypted ?? {}),
+        tokenExpiresAt: expiresAt,
+        tokenLastRefreshedAt: encrypted ? now : account.tokenLastRefreshedAt,
+        lastSyncedAt: now,
+        metrics: profile.metrics,
+        updatedAt: now,
+      }).where(and(eq(socialAccounts.userId, uid), eq(socialAccounts.id, account.id)));
+    }
+  } catch (error) {
+    const code = safeMetaError(error);
+    await db.update(socialAccounts).set({ status: "error", updatedAt: new Date() })
+      .where(and(eq(socialAccounts.userId, uid), eq(socialAccounts.platform, "instagram")));
+    await saveInstagramState(uid, "error", code);
+    fail(502, code);
+  }
+  await saveInstagramState(uid, "connected", null, { lastSyncedAt, tokenExpiresAt });
+}
+
 router.post("/social/connections/:platform/sync", async (req, res) => {
   const uid = userId(req);
   const platform = platformValue(req.params.platform);
+  if (platform === "instagram") {
+    await syncInstagram(uid);
+    res.json((await connectionsFor(uid)).find((connection) => connection.platform === platform));
+    return;
+  }
   const provider = socialProviderFor(platform);
   const profile = await provider.syncProfile(platform);
   const now = new Date();

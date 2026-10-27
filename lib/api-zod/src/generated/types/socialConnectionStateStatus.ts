@@ -10,7 +10,9 @@ export type SocialConnectionStateStatus = typeof SocialConnectionStateStatus[key
 
 
 export const SocialConnectionStateStatus = {
+  not_configured: 'not_configured',
   not_connected: 'not_connected',
+  connecting: 'connecting',
   connected: 'connected',
   provider_unavailable: 'provider_unavailable',
   error: 'error',

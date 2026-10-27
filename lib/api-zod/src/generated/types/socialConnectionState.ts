@@ -19,4 +19,9 @@ export interface SocialConnectionState {
   /** @nullable */
   lastSyncedAt: Date | null;
   metrics: SocialMetrics | null;
+  missingSecrets: string[];
+  /** @nullable */
+  lastError: string | null;
+  /** @nullable */
+  tokenExpiresAt: Date | null;
 }

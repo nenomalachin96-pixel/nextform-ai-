@@ -647,22 +647,42 @@ export const ImportOpportunitiesResponse = zod.object({
 
 export const ListSocialConnectionsResponseItem = zod.object({
   "platform": zod.enum(['instagram', 'tiktok']),
-  "status": zod.enum(['not_connected', 'connected', 'provider_unavailable', 'error']),
+  "status": zod.enum(['not_configured', 'not_connected', 'connecting', 'connected', 'provider_unavailable', 'error']),
   "provider": zod.string().nullable(),
   "accounts": zod.array(zod.object({
   "id": zod.string(),
   "platform": zod.enum(['instagram', 'tiktok']),
   "externalAccountId": zod.string(),
   "accountName": zod.string(),
+  "accountType": zod.string().nullable(),
   "status": zod.enum(['connected', 'error']),
   "connectedAt": zod.coerce.date().nullable(),
   "lastSyncedAt": zod.coerce.date().nullable(),
+  "tokenExpiresAt": zod.coerce.date().nullable(),
   "metrics": zod.record(zod.string(), zod.number())
 })),
   "lastSyncedAt": zod.coerce.date().nullable(),
-  "metrics": zod.union([zod.record(zod.string(), zod.number()),zod.null()])
+  "metrics": zod.union([zod.record(zod.string(), zod.number()),zod.null()]),
+  "missingSecrets": zod.array(zod.string()),
+  "lastError": zod.string().nullable(),
+  "tokenExpiresAt": zod.coerce.date().nullable()
 })
 export const ListSocialConnectionsResponse = zod.array(ListSocialConnectionsResponseItem)
+
+
+export const StartInstagramOAuthResponse = zod.object({
+  "authorizationUrl": zod.string().url(),
+  "expiresAt": zod.coerce.date()
+})
+
+
+export const CompleteInstagramOAuthQueryParams = zod.object({
+  "code": zod.coerce.string().optional(),
+  "state": zod.coerce.string().optional(),
+  "error": zod.coerce.string().optional()
+})
+
+export const CompleteInstagramOAuthResponse = zod.void()
 
 
 export const SyncSocialConnectionParams = zod.object({
@@ -671,20 +691,25 @@ export const SyncSocialConnectionParams = zod.object({
 
 export const SyncSocialConnectionResponse = zod.object({
   "platform": zod.enum(['instagram', 'tiktok']),
-  "status": zod.enum(['not_connected', 'connected', 'provider_unavailable', 'error']),
+  "status": zod.enum(['not_configured', 'not_connected', 'connecting', 'connected', 'provider_unavailable', 'error']),
   "provider": zod.string().nullable(),
   "accounts": zod.array(zod.object({
   "id": zod.string(),
   "platform": zod.enum(['instagram', 'tiktok']),
   "externalAccountId": zod.string(),
   "accountName": zod.string(),
+  "accountType": zod.string().nullable(),
   "status": zod.enum(['connected', 'error']),
   "connectedAt": zod.coerce.date().nullable(),
   "lastSyncedAt": zod.coerce.date().nullable(),
+  "tokenExpiresAt": zod.coerce.date().nullable(),
   "metrics": zod.record(zod.string(), zod.number())
 })),
   "lastSyncedAt": zod.coerce.date().nullable(),
-  "metrics": zod.union([zod.record(zod.string(), zod.number()),zod.null()])
+  "metrics": zod.union([zod.record(zod.string(), zod.number()),zod.null()]),
+  "missingSecrets": zod.array(zod.string()),
+  "lastError": zod.string().nullable(),
+  "tokenExpiresAt": zod.coerce.date().nullable()
 })
 
 

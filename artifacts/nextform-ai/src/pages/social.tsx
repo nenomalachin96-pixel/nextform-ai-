@@ -272,7 +272,7 @@ export default function Social() {
                 {items.map((item) => {
                   const itemConnection = connectionsQuery.data?.find((connection) => connection.platform === item.platform);
                   const itemAccount = itemConnection?.accounts.find((account) => account.id === item.accountId);
-                  const canPublish = item.status !== 'published' && itemAccount?.status === 'connected' && itemConnection?.status === 'connected';
+                  const canPublish = false;
                   const published = item.status === 'published';
                   return (
                     <article key={item.id} className="flex flex-col gap-3 rounded-md border border-border bg-card/60 p-4 sm:flex-row sm:items-center sm:justify-between" data-testid={'social-queue-item-' + item.id}>
@@ -288,9 +288,9 @@ export default function Social() {
                         {!published && <Button size="sm" variant="outline" onClick={() => editItem(item)} data-testid={'button-edit-social-queue-' + item.id}>{t('Programma', 'Programar')}</Button>}
                         {!published && <Button size="sm" variant="outline" onClick={() => deleteItem(item)} disabled={remove.isPending} aria-label={t('Rimuovi dalla coda', 'Quitar de la cola')} data-testid={'button-delete-social-queue-' + item.id}><Trash2 className="h-3.5 w-3.5" /></Button>}
                         <Button size="sm" disabled={!canPublish || publish.isPending} onClick={() => { setPublishId(item.id); setPublishError(''); }}
-                          title={!canPublish ? t('Collega un account social prima di pubblicare.', 'Conecta una cuenta social antes de publicar.') : undefined}
+                          title={!published ? t('La pubblicazione resta disattivata in questa fase.', 'La publicación permanece desactivada en esta fase.') : undefined}
                           data-testid={'button-publish-social-' + item.id}>
-                          <Send className="mr-1 h-3.5 w-3.5" />{published ? t('Pubblicato', 'Publicado') : t('Pubblica…', 'Publicar…')}
+                          <Send className="mr-1 h-3.5 w-3.5" />{published ? t('Pubblicato', 'Publicado') : t('Pubblicazione disattivata', 'Publicación desactivada')}
                         </Button>
                       </div>
                     </article>

@@ -1,0 +1,237 @@
+import {
+  createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes,
+} from "node:crypto";
+
+export const META_CALLBACK_PATH = "/api/social/instagram/oauth/callback";
+const GRAPH_API_VERSION = "v23.0";
+const OAUTH_SCOPES = ["instagram_business_basic", "instagram_business_manage_insights"];
+
+export const META_SECRET_NAMES = ["META_APP_ID", "META_APP_SECRET", "META_REDIRECT_URI"] as const;
+
+export class MetaInstagramError extends Error {
+  constructor(readonly code: string) {
+    super(code);
+    this.name = "MetaInstagramError";
+  }
+}
+
+export interface InstagramTokenBundle {
+  accessToken: string;
+  expiresAt: Date;
+}
+
+export interface InstagramProfile {
+  externalAccountId: string;
+  accountName: string;
+  accountType: string;
+  metrics: Record<string, number>;
+}
+
+interface MetaConfig {
+  appId: string;
+  appSecret: string;
+  redirectUri: string;
+}
+
+export function metaConfigMissing(): string[] {
+  const missing = META_SECRET_NAMES.filter((name) => !process.env[name]?.trim());
+  const redirect = process.env.META_REDIRECT_URI?.trim();
+  if (redirect) {
+    try {
+      const url = new URL(redirect);
+      const isLocalHttp = process.env.NODE_ENV !== "production" &&
+        url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname);
+      if ((!isLocalHttp && url.protocol !== "https:") ||
+          url.pathname !== META_CALLBACK_PATH || url.search || url.hash) {
+        if (!missing.includes("META_REDIRECT_URI")) missing.push("META_REDIRECT_URI");
+      }
+    } catch {
+      if (!missing.includes("META_REDIRECT_URI")) missing.push("META_REDIRECT_URI");
+    }
+  }
+  return [...missing];
+}
+
+function requireConfig(): MetaConfig {
+  if (metaConfigMissing().length) throw new MetaInstagramError("META_NOT_CONFIGURED");
+  return {
+    appId: process.env.META_APP_ID!.trim(),
+    appSecret: process.env.META_APP_SECRET!.trim(),
+    redirectUri: process.env.META_REDIRECT_URI!.trim(),
+  };
+}
+
+export function makeAuthorizationUrl(state: string): string {
+  const config = requireConfig();
+  const url = new URL("https://www.instagram.com/oauth/authorize");
+  url.searchParams.set("client_id", config.appId);
+  url.searchParams.set("redirect_uri", config.redirectUri);
+  url.searchParams.set("response_type", "code");
+  url.searchParams.set("scope", OAUTH_SCOPES.join(","));
+  url.searchParams.set("state", state);
+  return url.toString();
+}
+
+function metaErrorCode(response: Response, body: any): string {
+  const providerCode = Number(body?.error?.code);
+  if (providerCode === 190 || response.status === 401) return "META_TOKEN_EXPIRED";
+  if (providerCode === 10 || providerCode === 200 || response.status === 403) return "META_PERMISSION_REQUIRED";
+  if (response.status >= 500) return "META_API_UNAVAILABLE";
+  return "META_REQUEST_FAILED";
+}
+
+async function fetchJson<T>(url: URL | string, init: RequestInit, failureCode: string): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(url, { ...init, signal: AbortSignal.timeout(15_000) });
+  } catch {
+    throw new MetaInstagramError("META_API_UNAVAILABLE");
+  }
+  let body: any;
+  try {
+    body = await response.json();
+  } catch {
+    throw new MetaInstagramError(failureCode);
+  }
+  if (!response.ok || body?.error) throw new MetaInstagramError(metaErrorCode(response, body));
+  return body as T;
+}
+
+function tokenExpiry(expiresIn: unknown): Date {
+  const seconds = Number(expiresIn);
+  if (!Number.isFinite(seconds) || seconds <= 0) throw new MetaInstagramError("META_TOKEN_EXPIRY_MISSING");
+  return new Date(Date.now() + seconds * 1000);
+}
+
+export async function exchangeAuthorizationCode(code: string): Promise<InstagramTokenBundle> {
+  const config = requireConfig();
+  const form = new URLSearchParams({
+    client_id: config.appId,
+    client_secret: config.appSecret,
+    grant_type: "authorization_code",
+    redirect_uri: config.redirectUri,
+    code,
+  });
+  const shortLived = await fetchJson<{ access_token?: string }>(
+    "https://api.instagram.com/oauth/access_token",
+    { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: form },
+    "META_TOKEN_EXCHANGE_FAILED",
+  );
+  if (!shortLived.access_token) throw new MetaInstagramError("META_TOKEN_EXCHANGE_FAILED");
+
+  const longLivedUrl = new URL("https://graph.instagram.com/access_token");
+  longLivedUrl.searchParams.set("grant_type", "ig_exchange_token");
+  longLivedUrl.searchParams.set("client_secret", config.appSecret);
+  longLivedUrl.searchParams.set("access_token", shortLived.access_token);
+  const longLived = await fetchJson<{ access_token?: string; expires_in?: number }>(
+    longLivedUrl,
+    { method: "GET" },
+    "META_TOKEN_EXCHANGE_FAILED",
+  );
+  if (!longLived.access_token) throw new MetaInstagramError("META_TOKEN_EXCHANGE_FAILED");
+  return { accessToken: longLived.access_token, expiresAt: tokenExpiry(longLived.expires_in) };
+}
+
+export async function refreshInstagramToken(accessToken: string): Promise<InstagramTokenBundle> {
+  const url = new URL("https://graph.instagram.com/refresh_access_token");
+  url.searchParams.set("grant_type", "ig_refresh_token");
+  url.searchParams.set("access_token", accessToken);
+  const refreshed = await fetchJson<{ access_token?: string; expires_in?: number }>(
+    url, { method: "GET" }, "META_TOKEN_REFRESH_FAILED",
+  );
+  if (!refreshed.access_token) throw new MetaInstagramError("META_TOKEN_REFRESH_FAILED");
+  return { accessToken: refreshed.access_token, expiresAt: tokenExpiry(refreshed.expires_in) };
+}
+
+export async function readInstagramProfile(accessToken: string): Promise<InstagramProfile> {
+  const url = new URL(`https://graph.instagram.com/${GRAPH_API_VERSION}/me`);
+  url.searchParams.set("fields", "user_id,username,account_type,followers_count,follows_count,media_count");
+  const profile = await fetchJson<{
+    user_id?: string | number;
+    id?: string | number;
+    username?: string;
+    account_type?: string;
+    followers_count?: number | string;
+    follows_count?: number | string;
+    media_count?: number | string;
+  }>(url, { method: "GET", headers: { Authorization: `Bearer ${accessToken}` } }, "META_PROFILE_READ_FAILED");
+
+  const accountType = profile.account_type?.toUpperCase();
+  if (!["BUSINESS", "CREATOR", "MEDIA_CREATOR"].includes(accountType ?? "")) {
+    throw new MetaInstagramError("INSTAGRAM_BUSINESS_OR_CREATOR_REQUIRED");
+  }
+  const externalAccountId = profile.user_id ?? profile.id;
+  if (externalAccountId === undefined || !profile.username?.trim()) {
+    throw new MetaInstagramError("META_PROFILE_INCOMPLETE");
+  }
+  const metrics: Record<string, number> = {};
+  for (const [key, value] of Object.entries({
+    followers: profile.followers_count,
+    following: profile.follows_count,
+    media: profile.media_count,
+  })) {
+    if (value !== undefined && Number.isFinite(Number(value))) metrics[key] = Number(value);
+  }
+  return {
+    externalAccountId: String(externalAccountId),
+    accountName: profile.username,
+    accountType: accountType!,
+    metrics,
+  };
+}
+
+function encryptionKey(): Buffer {
+  const secret = process.env.SESSION_SECRET;
+  if (!secret) throw new MetaInstagramError("TOKEN_ENCRYPTION_NOT_CONFIGURED");
+  return Buffer.from(hkdfSync(
+    "sha256",
+    Buffer.from(secret, "utf8"),
+    Buffer.from("nextform-ai-social-token-v1", "utf8"),
+    Buffer.from("instagram-access-token", "utf8"),
+    32,
+  ));
+}
+
+export function encryptInstagramToken(token: string) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", encryptionKey(), iv);
+  const ciphertext = Buffer.concat([cipher.update(token, "utf8"), cipher.final()]);
+  return {
+    accessTokenCiphertext: ciphertext.toString("base64"),
+    accessTokenIv: iv.toString("base64"),
+    accessTokenTag: cipher.getAuthTag().toString("base64"),
+  };
+}
+
+export function decryptInstagramToken(input: {
+  accessTokenCiphertext: string | null;
+  accessTokenIv: string | null;
+  accessTokenTag: string | null;
+}): string {
+  if (!input.accessTokenCiphertext || !input.accessTokenIv || !input.accessTokenTag) {
+    throw new MetaInstagramError("META_TOKEN_UNAVAILABLE");
+  }
+  try {
+    const decipher = createDecipheriv(
+      "aes-256-gcm",
+      encryptionKey(),
+      Buffer.from(input.accessTokenIv, "base64"),
+    );
+    decipher.setAuthTag(Buffer.from(input.accessTokenTag, "base64"));
+    return Buffer.concat([
+      decipher.update(Buffer.from(input.accessTokenCiphertext, "base64")),
+      decipher.final(),
+    ]).toString("utf8");
+  } catch {
+    throw new MetaInstagramError("META_TOKEN_DECRYPT_FAILED");
+  }
+}
+
+export function hashOAuthState(state: string): string {
+  return createHash("sha256").update(state, "utf8").digest("hex");
+}
+
+export function safeMetaError(error: unknown): string {
+  if (error instanceof MetaInstagramError) return error.code;
+  return "META_API_UNAVAILABLE";
+}

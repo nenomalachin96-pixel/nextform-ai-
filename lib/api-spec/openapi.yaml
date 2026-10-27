@@ -198,6 +198,35 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/SocialConnectionState" }
+  /social/instagram/oauth/start:
+    post:
+      operationId: startInstagramOAuth
+      responses:
+        "200":
+          description: Authorization URL for Instagram Business Login
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InstagramOAuthStartResponse" }
+  /social/instagram/oauth/callback:
+    get:
+      operationId: completeInstagramOAuth
+      parameters:
+        - in: query
+          name: code
+          required: false
+          schema: { type: string }
+        - in: query
+          name: state
+          required: false
+          schema: { type: string }
+        - in: query
+          name: error
+          required: false
+          schema: { type: string }
+      responses:
+        "302": { description: Redirect to the app after the OAuth result }
+        "400": { description: Invalid or expired OAuth state }
+        "503": { description: Meta credentials are not configured }
   /social/connections/{platform}/sync:
     parameters:
       - in: path
@@ -459,22 +488,24 @@ components:
       additionalProperties: { type: number }
     SocialAccount:
       type: object
-      required: [id, platform, externalAccountId, accountName, status, connectedAt, lastSyncedAt, metrics]
+      required: [id, platform, externalAccountId, accountName, accountType, status, connectedAt, lastSyncedAt, tokenExpiresAt, metrics]
       properties:
         id: { type: string }
         platform: { $ref: "#/components/schemas/SocialPlatform" }
         externalAccountId: { type: string }
         accountName: { type: string }
+        accountType: { type: string, nullable: true }
         status: { type: string, enum: [connected, error] }
         connectedAt: { type: string, format: date-time, nullable: true }
         lastSyncedAt: { type: string, format: date-time, nullable: true }
+        tokenExpiresAt: { type: string, format: date-time, nullable: true }
         metrics: { $ref: "#/components/schemas/SocialMetrics" }
     SocialConnectionState:
       type: object
-      required: [platform, status, provider, accounts, lastSyncedAt, metrics]
+      required: [platform, status, provider, accounts, lastSyncedAt, metrics, missingSecrets, lastError, tokenExpiresAt]
       properties:
         platform: { $ref: "#/components/schemas/SocialPlatform" }
-        status: { type: string, enum: [not_connected, connected, provider_unavailable, error] }
+        status: { type: string, enum: [not_configured, not_connected, connecting, connected, provider_unavailable, error] }
         provider: { type: string, nullable: true }
         accounts:
           type: array
@@ -484,6 +515,17 @@ components:
           nullable: true
           allOf:
             - { $ref: "#/components/schemas/SocialMetrics" }
+        missingSecrets:
+          type: array
+          items: { type: string }
+        lastError: { type: string, nullable: true }
+        tokenExpiresAt: { type: string, format: date-time, nullable: true }
+    InstagramOAuthStartResponse:
+      type: object
+      required: [authorizationUrl, expiresAt]
+      properties:
+        authorizationUrl: { type: string, format: uri }
+        expiresAt: { type: string, format: date-time }
     SocialQueueItem:
       type: object
       required: [id, draftId, platform, accountId, status, scheduledAt, externalPostId, publishedAt, metrics, createdAt, updatedAt]
