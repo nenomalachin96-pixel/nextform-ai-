@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { and, asc, eq, gt, lt } from "drizzle-orm";
 import { randomBytes, randomUUID } from "node:crypto";
 import {
-  CreateSocialQueueItemBody, InstagramOAuthStartResponse,
+  CreateSocialQueueItemBody, StartInstagramOAuthResponse,
   ListSocialConnectionsResponseItem, ListSocialQueueResponseItem,
   PublishSocialQueueItemBody, UpdateSocialQueueItemBody,
 } from "@workspace/api-zod";
@@ -152,7 +152,7 @@ router.post("/social/instagram/oauth/start", async (req, res) => {
     expiresAt,
   });
   await saveInstagramState(uid, "connecting");
-  res.json(InstagramOAuthStartResponse.parse({
+  res.json(StartInstagramOAuthResponse.parse({
     authorizationUrl: makeAuthorizationUrl(rawState),
     expiresAt: expiresAt.toISOString(),
   }));

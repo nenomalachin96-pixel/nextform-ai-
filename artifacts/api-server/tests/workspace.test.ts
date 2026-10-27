@@ -239,6 +239,8 @@ async function main() {
     assert.equal((await db.select().from(socialAccounts).where(eq(socialAccounts.userId, a))).length, 0,
       "Unconfigured providers must not create demo accounts or metrics");
     await assert.rejects(() => invoke(socialRouter, "/social/connections/:platform/sync", "post", a, {}, { platform: "instagram" }),
+      { code: "META_NOT_CONFIGURED" });
+    await assert.rejects(() => invoke(socialRouter, "/social/connections/:platform/sync", "post", a, {}, { platform: "tiktok" }),
       { code: "SOCIAL_PROVIDER_NOT_CONFIGURED" });
     assert.equal((await db.select().from(socialAccounts).where(eq(socialAccounts.userId, a))).length, 0);
 
