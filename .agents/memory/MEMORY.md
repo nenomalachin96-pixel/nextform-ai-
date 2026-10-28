@@ -1,2 +1,2 @@
-- [Product scope](product-scope.md) — private operational reconstruction; real sourced leads and inactive-by-default paid AI are essential constraints.
+- [Product scope](product-scope.md) — private operational software with sourced data, inactive optional providers, and a persisted Italian/Spanish UI preference.
 - [Access verification](access-verification.md) — distinguish direct-handler identity fixtures from live Clerk sessions when validating protected pages.

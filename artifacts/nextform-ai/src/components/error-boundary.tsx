@@ -36,7 +36,7 @@ function toError(value: unknown): Error {
   }
 }
 
-function DefaultFallback({ error, resetError }: ErrorFallbackProps) {
+function DefaultFallback({ resetError }: ErrorFallbackProps) {
   const lang: Lang = document.documentElement.lang === 'es' ? 'es' : 'it';
   return (
     <div className="min-h-screen w-full flex items-center justify-center bg-background p-6 text-foreground">
@@ -47,12 +47,6 @@ function DefaultFallback({ error, resetError }: ErrorFallbackProps) {
         <p className="mt-2 text-sm text-muted-foreground">
           {translate(lang, 'Impossibile caricare questa sezione. Puoi riprovare.', 'No se pudo cargar esta sección. Puedes volver a intentarlo.')}
         </p>
-        {/* Dev only: messages can carry API responses and other internals. */}
-        {import.meta.env.DEV ? (
-          <pre className="mt-4 overflow-x-auto rounded bg-muted p-3 text-left text-xs">
-            {error.message || String(error)}
-          </pre>
-        ) : null}
         <button
           type="button"
           onClick={resetError}

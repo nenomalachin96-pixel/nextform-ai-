@@ -267,15 +267,19 @@ async function main() {
       kind: "agent", title: "Private agent fixture", content: "Private instructions", agentType: "conversational",
     });
     await invoke(agentChatRouter, "/agents/:agentId/chat", "post", b, {}, { agentId: agentB.id });
-    await assert.rejects(() => record(b, opportunityId), { code: "NOT_FOUND" });
+    const privateChatOpportunity = await saveRecord(a, {
+      kind: "opportunity", title: "Private chat context", source: "test fixture", status: "new",
+      nextAction: "Review the opportunity", nextActionDate: "2026-12-05",
+    });
+    await assert.rejects(() => record(b, privateChatOpportunity.id), { code: "NOT_FOUND" });
     const previousNodeEnv = process.env.NODE_ENV;
     const previousProvider = process.env.AI_PROVIDER;
     process.env.NODE_ENV = "development";
     process.env.AI_PROVIDER = "mock";
     try {
-      await assert.rejects(() => invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", b, {
-        content: "Attempt cross-user opportunity context", opportunityId,
-      }, { agentId: agentB.id }), { code: "NOT_FOUND" });
+      const crossUserPayload = { content: "Attempt cross-user opportunity context", opportunityId: privateChatOpportunity.id };
+      await assert.rejects(() => invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", b,
+        crossUserPayload, { agentId: agentB.id }), { code: "NOT_FOUND" });
     } finally {
       process.env.NODE_ENV = previousNodeEnv ?? "test";
       if (previousProvider === undefined) delete process.env.AI_PROVIDER;
