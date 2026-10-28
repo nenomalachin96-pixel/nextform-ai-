@@ -1,5 +1,5 @@
 import type { RequestHandler, Request } from "express";
-import { getSessionUser } from "../lib/internalAuth";
+import { getSessionUser, isSessionSecretReady } from "../lib/internalAuth";
 
 type InternalAuthRequest = Request & { authUserId?: string; authUserEmail?: string };
 
@@ -10,6 +10,10 @@ export function userId(req: Request) {
 }
 
 export const privateAccess: RequestHandler = async (req, res, next) => {
+  if (!isSessionSecretReady()) {
+    res.status(503).json({ error: "AUTH_NOT_CONFIGURED" });
+    return;
+  }
   const user = await getSessionUser(req);
   if (!user) {
     res.status(401).json({ error: "UNAUTHORIZED" });

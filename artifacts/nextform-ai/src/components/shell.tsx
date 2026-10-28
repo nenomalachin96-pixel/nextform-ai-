@@ -5,6 +5,7 @@ import { useI18n } from '@/lib/i18n';
 import { LangSwitch } from '@/components/lang-switch';
 import { Wordmark } from '@/components/wordmark';
 import { useInternalAuth } from '@/lib/internal-auth';
+import { toast } from '@/hooks/use-toast';
 
 export function Shell({ children }: { children: ReactNode }) {
   const { t } = useI18n();
@@ -26,8 +27,9 @@ export function Shell({ children }: { children: ReactNode }) {
   const signOut = async () => {
     try {
       await logout();
-    } finally {
       setLocation('/sign-in');
+    } catch {
+      toast({ variant: 'destructive', title: t('Disconnessione non riuscita', 'No se pudo cerrar la sesión') });
     }
   };
   return (

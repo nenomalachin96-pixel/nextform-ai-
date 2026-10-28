@@ -50,7 +50,9 @@ export const authRateLimits = pgTable("nextform_auth_rate_limits", {
   windowStartedAt: timestamp("window_started_at", { withTimezone: true }).notNull().defaultNow(),
   blockedUntil: timestamp("blocked_until", { withTimezone: true }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (table) => [
+  index("nextform_auth_rate_limits_updated_idx").on(table.updatedAt),
+]);
 
 export const insertAuthUserSchema = createInsertSchema(authUsers);
 export const insertAuthSessionSchema = createInsertSchema(authSessions);

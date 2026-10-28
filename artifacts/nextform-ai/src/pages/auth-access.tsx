@@ -22,7 +22,7 @@ function messageFor(error: string, t: (it: string, es: string) => string) {
     LEGACY_USERS_AMBIGUOUS: ['Setup bloccato: i dati precedenti appartengono a più identità. Contatta l’amministratore Replit prima di proseguire.', 'Configuración bloqueada: los datos anteriores pertenecen a varias identidades. Contacta con el administrador de Replit antes de continuar.'],
     INVALID_RESET_INPUT: ['Controlla il token e i requisiti della password.', 'Comprueba el token y los requisitos de la contraseña.'],
     RESET_TOKEN_INVALID_OR_EXPIRED: ['Token non valido o scaduto. Generane uno nuovo dal terminale Replit.', 'Token no válido o caducado. Genera uno nuevo desde la terminal de Replit.'],
-    AUTH_NOT_CONFIGURED: ['Configurazione server incompleta: SESSION_SECRET mancante.', 'Configuración del servidor incompleta: falta SESSION_SECRET.'],
+    AUTH_NOT_CONFIGURED: ['Configurazione server incompleta: SESSION_SECRET manca o è troppo corta.', 'Configuración del servidor incompleta: falta SESSION_SECRET o es demasiado corta.'],
     FORBIDDEN_ORIGIN: ['Richiesta rifiutata per origine non valida.', 'Solicitud rechazada por un origen no válido.'],
     AUTH_SERVER_UNAVAILABLE: ['Server di autenticazione non raggiungibile.', 'No se puede conectar con el servidor de autenticación.'],
   };
@@ -47,7 +47,14 @@ export function AuthAccessPage({ mode }: { mode: AuthMode }) {
     return <AuthFrame><p className="text-sm text-muted-foreground">{t('Verifica accesso…', 'Verificando acceso…')}</p></AuthFrame>;
   }
   if (auth.authenticated) return <Redirect to="/dashboard" />;
-  if (isSetup && !auth.setupRequired) return <Redirect to="/sign-in" />;
+  if (isSetup && !auth.setupRequired) return <AuthFrame>
+    <section className="panel w-full max-w-md p-6 sm:p-8">
+      <Wordmark />
+      <h1 className="mt-5 text-2xl font-bold">{t('Account già creato', 'La cuenta ya está creada')}</h1>
+      <p className="mt-2 text-sm text-muted-foreground">{t('Accedi con le credenziali del proprietario.', 'Inicia sesión con las credenciales del propietario.')}</p>
+      <Button className="mt-5 w-full" onClick={() => setLocation('/sign-in')}>{t('Vai all’accesso', 'Ir al acceso')}</Button>
+    </section>
+  </AuthFrame>;
   if (!isSetup && auth.setupRequired) return <Redirect to="/setup" />;
 
   const submit = async (event: FormEvent) => {
@@ -108,13 +115,14 @@ export function AuthAccessPage({ mode }: { mode: AuthMode }) {
           </Field>
         </>}
         <Field label={t('Password', 'Contraseña')} hint={(isSetup || isReset) ? t('Minimo 12 caratteri: maiuscola, minuscola, numero e simbolo.', 'Mínimo 12 caracteres: mayúscula, minúscula, número y símbolo.') : undefined}>
-          <Input type="password" autoComplete={isSetup ? 'new-password' : 'current-password'} required minLength={isSetup || isReset ? 12 : undefined} maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} />
+          <Input type="password" autoComplete={isSetup || isReset ? 'new-password' : 'current-password'} required minLength={isSetup || isReset ? 12 : undefined} maxLength={72} value={password} onChange={(event) => setPassword(event.target.value)} />
         </Field>
         {(isSetup || isReset) && <Field label={t('Conferma password', 'Confirmar contraseña')}>
-          <Input type="password" autoComplete="new-password" required minLength={12} maxLength={128} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
+          <Input type="password" autoComplete="new-password" required minLength={12} maxLength={72} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
         </Field>}
+        {!auth.authReady && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{messageFor('AUTH_NOT_CONFIGURED', t)}</p>}
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        <Button className="w-full" disabled={busy} type="submit">
+        <Button className="w-full" disabled={busy || !auth.authReady} type="submit">
           {busy && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />}
           {busy
             ? t('Attendi…', 'Espera…')

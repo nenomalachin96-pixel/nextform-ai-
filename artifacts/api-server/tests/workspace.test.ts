@@ -18,12 +18,10 @@ import socialRouter from "../src/routes/social";
 import { decryptInstagramToken } from "../src/lib/metaInstagram";
 import type { Request, Response, NextFunction } from "express";
 
-// Test identities exist only in these direct-handler fixtures, never in the application middleware.
+// Route handlers are invoked directly here; auth.test.ts exercises real session middleware.
 function request(uid: string | null, body: unknown = {}, params: object = {}, query: object = {}): Request {
   return {
-    auth: Object.assign(() => ({ userId: uid, tokenType: "session_token", isAuthenticated: !!uid }), {
-      [Symbol.for("@clerk/express.auth")]: true,
-    }),
+    authUserId: uid ?? undefined, cookies: {},
     body, params, query, method: "POST", get: () => undefined,
   } as unknown as Request;
 }
@@ -56,11 +54,11 @@ async function main() {
   delete process.env.META_REDIRECT_URI;
   delete process.env.OPENCLAW_GATEWAY_URL;
   delete process.env.OPENCLAW_GATEWAY_TOKEN;
-  process.env.SESSION_SECRET = "unit-test-only-session-secret";
+  process.env.SESSION_SECRET = "unit-test-only-session-secret-with-32-bytes";
   try {
     let nextCalled = false;
     const unauth = response();
-    privateAccess(request(null), unauth.res, () => { nextCalled = true; });
+    await privateAccess(request(null), unauth.res, () => { nextCalled = true; });
     assert.equal(unauth.state.status, 401);
     assert.equal(nextCalled, false);
 

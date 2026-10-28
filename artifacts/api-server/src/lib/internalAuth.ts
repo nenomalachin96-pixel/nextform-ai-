@@ -9,16 +9,33 @@ const RESET_TTL_MS = 15 * 60 * 1000;
 
 function sessionSecret() {
   const secret = process.env.SESSION_SECRET;
-  if (!secret) throw new Error("SESSION_SECRET_REQUIRED");
+  if (!secret || Buffer.byteLength(secret) < 32) throw new Error("SESSION_SECRET_REQUIRED");
   return secret;
+}
+
+export function isSessionSecretReady() {
+  const secret = process.env.SESSION_SECRET;
+  return Boolean(secret && Buffer.byteLength(secret) >= 32);
 }
 
 export function createOpaqueToken() {
   return randomBytes(32).toString("base64url");
 }
 
-export function hashAuthToken(token: string) {
-  return createHmac("sha256", sessionSecret()).update(token).digest("hex");
+export function hashSessionToken(token: string) {
+  return hashWithPurpose("session", token);
+}
+
+export function hashPasswordResetToken(token: string) {
+  return hashWithPurpose("password-reset", token);
+}
+
+export function hashRateLimitKey(key: string) {
+  return hashWithPurpose("login-rate-limit", key);
+}
+
+function hashWithPurpose(purpose: string, value: string) {
+  return createHmac("sha256", sessionSecret()).update(`nextform-auth:v1:${purpose}\0`).update(value).digest("hex");
 }
 
 export function authCookieOptions(req: Request) {
@@ -44,13 +61,13 @@ export function clearAuthCookie(req: Request, res: Response) {
 export function getRawSessionToken(req: Request) {
   const cookies = (req as Request & { cookies?: Record<string, unknown> }).cookies;
   const value = cookies?.[AUTH_COOKIE];
-  return typeof value === "string" ? value : null;
+  return typeof value === "string" && value.length <= 128 ? value : null;
 }
 
 export async function getSessionUser(req: Request) {
   const rawToken = getRawSessionToken(req);
-  if (!rawToken) return null;
-  const tokenHash = hashAuthToken(rawToken);
+  if (!rawToken || !isSessionSecretReady()) return null;
+  const tokenHash = hashSessionToken(rawToken);
   const now = new Date();
   const [session] = await db.select({
     userId: authSessions.userId,
@@ -78,7 +95,7 @@ export async function issueSession(req: Request, res: Response, userId: string) 
   await db.insert(authSessions).values({
     id: randomUUID(),
     userId,
-    tokenHash: hashAuthToken(rawToken),
+    tokenHash: hashSessionToken(rawToken),
     expiresAt: new Date(now.getTime() + SESSION_TTL_MS),
     createdAt: now,
     lastSeenAt: now,
@@ -100,7 +117,7 @@ export async function issuePasswordResetToken(email: string) {
     await tx.insert(authPasswordResetTokens).values({
       id: randomUUID(),
       userId: user.id,
-      tokenHash: hashAuthToken(rawToken),
+      tokenHash: hashPasswordResetToken(rawToken),
       expiresAt: new Date(now.getTime() + RESET_TTL_MS),
       createdAt: now,
     });

@@ -1,22 +1,22 @@
 import { randomUUID } from "node:crypto";
 import { Router, type NextFunction, type Request, type Response } from "express";
 import bcrypt from "bcryptjs";
-import { and, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
 import { z } from "zod/v4";
 import {
   agentChatMessages, agentChats, authPasswordResetTokens, authRateLimits,
   authSessions, authUsers, db, opportunityStageHistory, socialAccounts, socialConnectionStates,
   socialOAuthStates, socialQueueItems, workRecords, workSettings, workUsage,
 } from "@workspace/db";
-import { clearAuthCookie, createOpaqueToken, getRawSessionToken, getSessionUser, hashAuthToken, issueSession, setAuthCookie } from "../lib/internalAuth";
+import { clearAuthCookie, createOpaqueToken, getRawSessionToken, getSessionUser, hashPasswordResetToken, hashRateLimitKey, hashSessionToken, isSessionSecretReady, issueSession } from "../lib/internalAuth";
 import { privateAccess } from "../middlewares/privateAccess";
 
 const router = Router();
-const SESSION_SECRET_READY = Boolean(process.env.SESSION_SECRET);
 const loginWindowMs = 15 * 60 * 1000;
 const maxLoginFailures = 5;
 const passwordSchema = z.string()
-  .min(12).max(128)
+  .min(12).max(72)
+  .refine((value) => Buffer.byteLength(value, "utf8") <= 72, "PASSWORD_WEAK")
   .regex(/[a-z]/, "PASSWORD_WEAK")
   .regex(/[A-Z]/, "PASSWORD_WEAK")
   .regex(/[0-9]/, "PASSWORD_WEAK")
@@ -45,7 +45,7 @@ function protectPost(req: Request, res: Response, next: NextFunction) {
     res.status(403).json({ error: "FORBIDDEN_ORIGIN" });
     return;
   }
-  if (!SESSION_SECRET_READY) {
+  if (!isSessionSecretReady()) {
     res.status(503).json({ error: "AUTH_NOT_CONFIGURED" });
     return;
   }
@@ -58,6 +58,7 @@ router.get("/auth/status", async (req, res) => {
   res.json({
     setupRequired: !owner,
     authenticated: Boolean(user),
+    authReady: isSessionSecretReady(),
     user: user ? { email: user.email, role: user.role } : null,
   });
 });
@@ -70,7 +71,13 @@ router.post("/auth/setup", protectPost, async (req, res) => {
   }).refine((value) => value.password === value.confirmPassword, { path: ["confirmPassword"] });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: "INVALID_SETUP_INPUT" });
+    const weakPassword = parsed.error.issues.some((issue) => issue.path.includes("password"));
+    res.status(400).json({ error: weakPassword ? "PASSWORD_WEAK" : "INVALID_SETUP_INPUT" });
+    return;
+  }
+  const [currentOwner] = await db.select({ id: authUsers.id }).from(authUsers).limit(1);
+  if (currentOwner) {
+    res.status(409).json({ error: "OWNER_ALREADY_CREATED" });
     return;
   }
   const passwordHash = await bcrypt.hash(parsed.data.password, 12);
@@ -99,9 +106,13 @@ router.post("/auth/setup", protectPost, async (req, res) => {
 
 router.post("/auth/login", protectPost, async (req, res) => {
   const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase().slice(0, 320) : "";
-  const password = typeof req.body?.password === "string" ? req.body.password.slice(0, 128) : "";
-  const keyHash = hashAuthToken(`${req.ip ?? "unknown"}\0${email}`);
-  if (await isLoginBlocked(keyHash)) {
+  const password = typeof req.body?.password === "string" ? req.body.password : "";
+  const passwordWithinLimit = Buffer.byteLength(password, "utf8") <= 72;
+  const rateKeys = [
+    hashRateLimitKey(`email:${email}`),
+    hashRateLimitKey(`ip:${req.ip ?? "unknown"}`),
+  ];
+  if (await Promise.all(rateKeys.map(isLoginBlocked)).then((blocked) => blocked.some(Boolean))) {
     res.status(429).json({ error: "LOGIN_RATE_LIMITED" });
     return;
   }
@@ -111,13 +122,13 @@ router.post("/auth/login", protectPost, async (req, res) => {
       .from(authUsers).where(eq(authUsers.email, parsedEmail.data)).limit(1)
     : [];
   const targetHash = user?.passwordHash ?? await dummyPasswordHash;
-  const passwordMatches = await bcrypt.compare(password, targetHash);
+  const passwordMatches = await bcrypt.compare(passwordWithinLimit ? password : "", targetHash) && passwordWithinLimit;
   if (!user || !passwordMatches) {
-    await recordLoginFailure(keyHash);
+    await Promise.all(rateKeys.map(recordLoginFailure));
     res.status(401).json({ error: "INVALID_CREDENTIALS" });
     return;
   }
-  await db.delete(authRateLimits).where(eq(authRateLimits.keyHash, keyHash));
+  await db.delete(authRateLimits).where(inArray(authRateLimits.keyHash, rateKeys));
   const expiresAt = await issueSession(req, res, user.id);
   res.json({ authenticated: true, user: { email: user.email, role: user.role }, expiresAt });
 });
@@ -125,7 +136,7 @@ router.post("/auth/login", protectPost, async (req, res) => {
 router.post("/auth/logout", protectPost, async (req, res) => {
   const rawToken = getRawSessionToken(req);
   if (rawToken) {
-    await db.delete(authSessions).where(eq(authSessions.tokenHash, hashAuthToken(rawToken)));
+    await db.delete(authSessions).where(eq(authSessions.tokenHash, hashSessionToken(rawToken)));
   }
   clearAuthCookie(req, res);
   res.status(204).end();
@@ -139,12 +150,24 @@ router.post("/auth/reset-password", protectPost, async (req, res) => {
   }).refine((value) => value.password === value.confirmPassword, { path: ["confirmPassword"] });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: "INVALID_RESET_INPUT" });
+    const weakPassword = parsed.error.issues.some((issue) => issue.path.includes("password"));
+    res.status(400).json({ error: weakPassword ? "PASSWORD_WEAK" : "INVALID_RESET_INPUT" });
+    return;
+  }
+  const tokenHash = hashPasswordResetToken(parsed.data.token);
+  const now = new Date();
+  const [candidate] = await db.select({ id: authPasswordResetTokens.id })
+    .from(authPasswordResetTokens).where(and(
+      eq(authPasswordResetTokens.tokenHash, tokenHash),
+      isNull(authPasswordResetTokens.usedAt),
+      gt(authPasswordResetTokens.expiresAt, now),
+    )).limit(1);
+  if (!candidate) {
+    clearAuthCookie(req, res);
+    res.status(400).json({ error: "RESET_TOKEN_INVALID_OR_EXPIRED" });
     return;
   }
   const passwordHash = await bcrypt.hash(parsed.data.password, 12);
-  const tokenHash = hashAuthToken(parsed.data.token);
-  const now = new Date();
   const completed = await db.transaction(async (tx) => {
     const [reset] = await tx.select().from(authPasswordResetTokens).where(and(
       eq(authPasswordResetTokens.tokenHash, tokenHash),
@@ -175,18 +198,17 @@ router.get("/auth/session", privateAccess, async (req, res) => {
 });
 
 async function collectLegacyUserIds(tx: any): Promise<Set<string>> {
-  const results = await Promise.all([
-    tx.selectDistinct({ userId: workRecords.userId }).from(workRecords),
-    tx.selectDistinct({ userId: workSettings.userId }).from(workSettings),
-    tx.selectDistinct({ userId: workUsage.userId }).from(workUsage),
-    tx.selectDistinct({ userId: agentChats.userId }).from(agentChats),
-    tx.selectDistinct({ userId: agentChatMessages.userId }).from(agentChatMessages),
-    tx.selectDistinct({ userId: socialAccounts.userId }).from(socialAccounts),
-    tx.selectDistinct({ userId: socialQueueItems.userId }).from(socialQueueItems),
-    tx.selectDistinct({ userId: socialConnectionStates.userId }).from(socialConnectionStates),
-    tx.selectDistinct({ userId: socialOAuthStates.userId }).from(socialOAuthStates),
-    tx.selectDistinct({ userId: opportunityStageHistory.userId }).from(opportunityStageHistory),
-  ]);
+  const results = [];
+  results.push(await tx.selectDistinct({ userId: workRecords.userId }).from(workRecords));
+  results.push(await tx.selectDistinct({ userId: workSettings.userId }).from(workSettings));
+  results.push(await tx.selectDistinct({ userId: workUsage.userId }).from(workUsage));
+  results.push(await tx.selectDistinct({ userId: agentChats.userId }).from(agentChats));
+  results.push(await tx.selectDistinct({ userId: agentChatMessages.userId }).from(agentChatMessages));
+  results.push(await tx.selectDistinct({ userId: socialAccounts.userId }).from(socialAccounts));
+  results.push(await tx.selectDistinct({ userId: socialQueueItems.userId }).from(socialQueueItems));
+  results.push(await tx.selectDistinct({ userId: socialConnectionStates.userId }).from(socialConnectionStates));
+  results.push(await tx.selectDistinct({ userId: socialOAuthStates.userId }).from(socialOAuthStates));
+  results.push(await tx.selectDistinct({ userId: opportunityStageHistory.userId }).from(opportunityStageHistory));
   return new Set(results.flatMap((rows: Array<{ userId: string }>) => rows.map((row) => row.userId)));
 }
 
@@ -199,6 +221,7 @@ async function isLoginBlocked(keyHash: string) {
 async function recordLoginFailure(keyHash: string) {
   const now = new Date();
   await db.transaction(async (tx) => {
+    await tx.delete(authRateLimits).where(lt(authRateLimits.updatedAt, new Date(now.getTime() - 24 * 60 * 60 * 1000)));
     await tx.insert(authRateLimits).values({
       keyHash, attemptCount: 0, windowStartedAt: now, updatedAt: now,
     }).onConflictDoNothing();

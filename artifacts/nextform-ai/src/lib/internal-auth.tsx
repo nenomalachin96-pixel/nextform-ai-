@@ -6,6 +6,7 @@ type AuthState = {
   loaded: boolean;
   setupRequired: boolean;
   authenticated: boolean;
+  authReady: boolean;
   user: UserSummary | null;
   error: string | null;
 };
@@ -22,6 +23,7 @@ const initialState: AuthState = {
   loaded: false,
   setupRequired: false,
   authenticated: false,
+  authReady: false,
   user: null,
   error: null,
 };
@@ -49,12 +51,14 @@ export function InternalAuthProvider({ children }: { children: ReactNode }) {
       const data = await requestJson<{
         setupRequired: boolean;
         authenticated: boolean;
+        authReady: boolean;
         user: UserSummary | null;
       }>('/auth/status');
       setState({
         loaded: true,
         setupRequired: data.setupRequired,
         authenticated: data.authenticated,
+        authReady: data.authReady,
         user: data.user,
         error: null,
       });
@@ -81,12 +85,9 @@ export function InternalAuthProvider({ children }: { children: ReactNode }) {
   }, [queryClient, refresh]);
 
   const logout = useCallback(async () => {
-    try {
-      await requestJson('/auth/logout', {});
-    } finally {
-      queryClient.clear();
-      setState({ ...initialState, loaded: true });
-    }
+    await requestJson('/auth/logout', {});
+    queryClient.clear();
+    setState({ ...initialState, loaded: true });
   }, [queryClient]);
 
   const resetPassword = useCallback(async (input: { token: string; password: string; confirmPassword: string }) => {
