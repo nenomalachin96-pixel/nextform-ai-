@@ -78,6 +78,36 @@ paths:
       operationId: deleteRecord
       responses:
         "204": { description: Deleted }
+  /opportunities/{opportunityId}/history:
+    parameters:
+      - in: path
+        name: opportunityId
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getOpportunityHistory
+      responses:
+        "200":
+          description: User-owned opportunity stage history
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/OpportunityStageHistory" }
+  /opportunities/{opportunityId}/convert:
+    parameters:
+      - in: path
+        name: opportunityId
+        required: true
+        schema: { type: string }
+    post:
+      operationId: convertWonOpportunity
+      responses:
+        "200":
+          description: Existing or newly-created linked client
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OpportunityConversion" }
   /summary:
     get:
       operationId: getSummary
@@ -385,7 +415,36 @@ components:
         sector: { type: string, maxLength: 200 }
         area: { type: string, maxLength: 200 }
         nextStep: { type: string, maxLength: 2000 }
+        contact: { type: string, maxLength: 500 }
+        estimatedValue: { type: number, minimum: 0, maximum: 1000000000 }
+        probability: { type: integer, minimum: 0, maximum: 100 }
+        notes: { type: string, maxLength: 20000 }
+        nextAction: { type: string, maxLength: 2000 }
+        nextActionDate: { type: string, maxLength: 10 }
+        lastContactDate: { type: string, maxLength: 10 }
+        owner: { type: string, maxLength: 200 }
+        convertedClientId: { type: string }
+        sourceOpportunityId: { type: string }
         draftType: { type: string, enum: [message, offer] }
+    OpportunityStage:
+      type: string
+      enum: [new, qualified, contact_due, conversation, proposal_sent, negotiation, won, lost]
+    OpportunityStageHistory:
+      type: object
+      required: [id, opportunityId, fromStage, toStage, changedAt]
+      properties:
+        id: { type: string }
+        opportunityId: { type: string }
+        fromStage: { type: ["string", "null"], enum: [new, qualified, contact_due, conversation, proposal_sent, negotiation, won, lost, null] }
+        toStage: { $ref: "#/components/schemas/OpportunityStage" }
+        changedAt: { type: string, format: date-time }
+    OpportunityConversion:
+      type: object
+      required: [opportunity, client, alreadyConverted]
+      properties:
+        opportunity: { $ref: "#/components/schemas/WorkRecord" }
+        client: { $ref: "#/components/schemas/WorkRecord" }
+        alreadyConverted: { type: boolean }
     Version:
       type: object
       required: [savedAt, content]
@@ -612,6 +671,10 @@ components:
         schemaVersion: { type: integer, enum: [1] }
         records: { type: array, maxItems: 10000, items: { $ref: "#/components/schemas/WorkRecord" } }
         settings: { $ref: "#/components/schemas/SettingsInput" }
+        opportunityHistory:
+          type: array
+          maxItems: 100000
+          items: { $ref: "#/components/schemas/OpportunityStageHistory" }
     HealthStatus:
       type: object
       properties:

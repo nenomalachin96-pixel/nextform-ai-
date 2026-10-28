@@ -46,5 +46,29 @@ export interface RecordInput {
   area?: string;
   /** @maxLength 2000 */
   nextStep?: string;
+  /** @maxLength 500 */
+  contact?: string;
+  /**
+     * @minimum 0
+     * @maximum 1000000000
+     */
+  estimatedValue?: number;
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  probability?: number;
+  /** @maxLength 20000 */
+  notes?: string;
+  /** @maxLength 2000 */
+  nextAction?: string;
+  /** @maxLength 10 */
+  nextActionDate?: string;
+  /** @maxLength 10 */
+  lastContactDate?: string;
+  /** @maxLength 200 */
+  owner?: string;
+  convertedClientId?: string;
+  sourceOpportunityId?: string;
   draftType?: RecordInputDraftType;
 }

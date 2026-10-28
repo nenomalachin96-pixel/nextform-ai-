@@ -19,4 +19,6 @@
 
 export * from "./workspace";
 export * from "./agent-chats";
+export * from "./opportunity-stage-history";
 export * from "./social";
+export * from "./auth";

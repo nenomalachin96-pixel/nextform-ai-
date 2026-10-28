@@ -29,6 +29,11 @@ export function errMsg(e: unknown): string {
       NOT_FOUND: ['Record non trovato.', 'Registro no encontrado.'],
       TITLE_REQUIRED: ['Il titolo è obbligatorio.', 'El título es obligatorio.'],
       SOURCE_REQUIRED: ['La fonte è obbligatoria per ogni opportunità.', 'La fuente es obligatoria para cada oportunidad.'],
+      NEXT_ACTION_REQUIRED: ['Indica la prossima azione per questa fase.', 'Indica la siguiente acción para esta fase.'],
+      NEXT_ACTION_DATE_REQUIRED: ['Indica la data della prossima azione.', 'Indica la fecha de la siguiente acción.'],
+      INVALID_OPPORTUNITY_STAGE: ['Fase commerciale non valida.', 'Fase comercial no válida.'],
+      OPPORTUNITY_NOT_WON: ['Converti in cliente solo un’opportunità vinta.', 'Convierte en cliente solo una oportunidad ganada.'],
+      CONVERSION_LINK_INVALID: ['Il collegamento con il cliente convertito non è valido.', 'El vínculo con el cliente convertido no es válido.'],
       INVALID_WEBSITE: ['Usa un sito con indirizzo https:// o http:// valido.', 'Usa un sitio con dirección https:// o http:// válida.'],
       INVALID_DATE: ['Data non valida.', 'Fecha no válida.'],
       INVALID_REFERENCE: ['Il cliente o il progetto collegato non esiste.', 'El cliente o proyecto vinculado no existe.'],
@@ -81,7 +86,11 @@ export const projectStatuses = [
 ] as { value: string; label: [string, string] }[];
 export const oppStatuses = [
   { value: 'new', label: ['Nuova', 'Nueva'] },
-  { value: 'contacted', label: ['Contattata', 'Contactada'] },
+  { value: 'qualified', label: ['Qualificata', 'Cualificada'] },
+  { value: 'contact_due', label: ['Contatto da fare', 'Contacto pendiente'] },
   { value: 'conversation', label: ['In dialogo', 'En diálogo'] },
-  { value: 'discarded', label: ['Scartata', 'Descartada'] },
+  { value: 'proposal_sent', label: ['Proposta inviata', 'Propuesta enviada'] },
+  { value: 'negotiation', label: ['Negoziazione', 'Negociación'] },
+  { value: 'won', label: ['Vinta', 'Ganada'] },
+  { value: 'lost', label: ['Persa', 'Perdida'] },
 ] as { value: string; label: [string, string] }[];

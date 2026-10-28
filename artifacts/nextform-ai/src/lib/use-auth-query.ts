@@ -1,11 +1,10 @@
-import { useAuth } from '@clerk/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { getGetSummaryQueryKey, getGetSettingsQueryKey, getListRecordsQueryKey } from '@workspace/api-client-react';
 import { useCallback, useEffect, useState } from 'react';
+import { useInternalAuth } from '@/lib/internal-auth';
 
 export function useSignedIn() {
-  const { isSignedIn } = useAuth();
-  return !!isSignedIn;
+  return useInternalAuth().authenticated;
 }
 
 export function useInvalidate() {

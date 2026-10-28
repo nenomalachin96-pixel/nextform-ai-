@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import {
-  agentChatMessages, db, pool, socialAccounts, socialConnectionStates, socialOAuthStates,
+  agentChatMessages, db, opportunityStageHistory, pool, socialAccounts, socialConnectionStates, socialOAuthStates,
   socialQueueItems, workRecords, workSettings, workUsage,
 } from "@workspace/db";
 import { saveRecord, records, record, validateInput } from "../src/lib/workspace";
 import { csvOpportunities } from "../src/lib/csvImport";
 import { privateAccess } from "../src/middlewares/privateAccess";
 import recordsRouter from "../src/routes/records";
+import opportunitiesRouter from "../src/routes/opportunities";
 import backupRouter from "../src/routes/backup";
 import connectionsRouter from "../src/routes/connections";
 import agentChatRouter from "../src/routes/agent-chat";
@@ -81,25 +82,67 @@ async function main() {
     await assert.rejects(() => invoke(recordsRouter, "/records/:id", "delete", a, {}, { id: client.id }), { code: "RECORD_IN_USE" });
     assert.throws(() => validateInput({ kind: "project", title: "Bad date", dueDate: "2026-02-30" }, []), { code: "INVALID_DATE" });
 
+    await assert.rejects(() => saveRecord(a, { kind: "opportunity", title: "Missing action", source: "manual" }),
+      { code: "NEXT_ACTION_REQUIRED" });
+    await assert.rejects(() => saveRecord(a, {
+      kind: "opportunity", title: "Missing action date", source: "manual", nextAction: "Call",
+    }), { code: "NEXT_ACTION_DATE_REQUIRED" });
+    const opportunity = await saveRecord(a, {
+      kind: "opportunity", title: "Pipeline fixture", source: "manual", status: "new",
+      contact: "Ada Test", estimatedValue: 10000, probability: 20,
+      notes: "Private sales note", nextAction: "Send introduction",
+      nextActionDate: "2026-12-02", lastContactDate: "2026-11-01", owner: "Stefano",
+    });
+    assert.equal(opportunity.probability, 20);
+    const opportunityId = opportunity.id;
+    const opportunityInput = Object.fromEntries(Object.entries(opportunity)
+      .filter(([key]) => !["id", "createdAt", "updatedAt"].includes(key)));
+    const qualified = await invoke(recordsRouter, "/records/:id", "put", a,
+      { ...opportunityInput, status: "qualified" }, { id: opportunityId });
+    assert.equal(qualified.body.status, "qualified");
+    const won = await invoke(recordsRouter, "/records/:id", "put", a,
+      { ...opportunityInput, status: "won" }, { id: opportunityId });
+    assert.equal(won.body.probability, 100);
+    const history = await invoke(opportunitiesRouter, "/opportunities/:opportunityId/history", "get", a, {}, { opportunityId });
+    assert.deepEqual(history.body.map((entry: { fromStage: string | null; toStage: string }) => [entry.fromStage, entry.toStage]), [
+      [null, "new"], ["new", "qualified"], ["qualified", "won"],
+    ]);
+    await assert.rejects(() => invoke(opportunitiesRouter, "/opportunities/:opportunityId/history", "get", b, {}, { opportunityId }),
+      { code: "NOT_FOUND" });
+    const conversion = await invoke(opportunitiesRouter, "/opportunities/:opportunityId/convert", "post", a, {}, { opportunityId });
+    assert.equal(conversion.body.client.sourceOpportunityId, opportunityId);
+    assert.equal(conversion.body.opportunity.convertedClientId, conversion.body.client.id);
+    assert.equal(conversion.body.client.contact, "Ada Test");
+    const repeatedConversion = await invoke(opportunitiesRouter, "/opportunities/:opportunityId/convert", "post", a, {}, { opportunityId });
+    assert.equal(repeatedConversion.body.alreadyConverted, true);
+    await assert.rejects(() => invoke(opportunitiesRouter, "/opportunities/:opportunityId/convert", "post", b, {}, { opportunityId }),
+      { code: "NOT_FOUND" });
+    await assert.rejects(() => invoke(recordsRouter, "/records/:id", "delete", a, {}, { id: opportunityId }),
+      { code: "RECORD_IN_USE" });
+    assert.equal((await db.select().from(opportunityStageHistory).where(eq(opportunityStageHistory.userId, a))).length >= 3, true);
+
     // Synthetic test-only domains are deliberately never seeded into user archives.
-    const csv = 'title,source,website,sector,area,status,nextStep\n"Verification, Inc",manual fixture,https://fixture.invalid,testing,Test,new,Review\nVerification duplicate,manual fixture,https://www.fixture.invalid,testing,Test,new,Review';
+    const csv = 'title,source,website,sector,area,status,nextAction,nextActionDate\n"Verification, Inc",manual fixture,https://fixture.invalid,testing,Test,new,Review,2026-12-03\nVerification duplicate,manual fixture,https://www.fixture.invalid,testing,Test,new,Review,2026-12-03';
     assert.equal(csvOpportunities(csv).length, 2);
     const imported = await invoke(backupRouter, "/opportunities/import", "post", a, { csv });
     assert.deepEqual(imported.body, { imported: 1, skipped: 1 });
     assert.deepEqual((await invoke(backupRouter, "/opportunities/import", "post", a, { csv })).body, { imported: 0, skipped: 2 });
     const count = (await records(a)).length;
     await assert.rejects(() => invoke(backupRouter, "/opportunities/import", "post", a, {
-      csv: "title,source,website\nGood,manual,https://another.invalid\nBad,,https://bad.invalid",
+      csv: "title,source,website,nextAction,nextActionDate\nGood,manual,https://another.invalid,Call,2026-12-04\nBad,,https://bad.invalid,Call,2026-12-04",
     }), { code: "SOURCE_REQUIRED" });
     assert.equal((await records(a)).length, count, "CSV validation failure rolls back all rows");
     const backup = (await invoke(backupRouter, "/backup", "get", a)).body;
     assert.equal(backup.schemaVersion, 1);
+    assert.ok(backup.opportunityHistory.some((entry: { opportunityId: string }) => entry.opportunityId === opportunityId));
     assert.ok(!JSON.stringify(backup).includes("userId"));
     assert.ok(!JSON.stringify(backup).includes("API_KEY"));
     await assert.rejects(() => invoke(backupRouter, "/backup", "post", b, { ...backup, schemaVersion: 999 }));
     assert.equal((await records(b)).length, 0, "Invalid backup makes no writes");
     const restored = await invoke(backupRouter, "/backup", "post", b, backup);
     assert.equal(restored.body.imported, backup.records.length);
+    const restoredHistory = await invoke(opportunitiesRouter, "/opportunities/:opportunityId/history", "get", b, {}, { opportunityId });
+    assert.equal(restoredHistory.body.length, 3, "Backup and restore preserve opportunity stage history");
     assert.equal((await record(b, id)).content, "Version two");
     await saveRecord(b, { kind: "prompt", title: "B independent", content: "B data" }, id);
     assert.equal((await record(a, id)).content, "Version two", "Same backup ids remain user-scoped");

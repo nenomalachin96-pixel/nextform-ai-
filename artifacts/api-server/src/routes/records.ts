@@ -16,7 +16,8 @@ router.get("/records", async (req, res) => {
   if (query.kind) data = data.filter(r => r.kind === query.kind);
   if (query.search) {
     const search = query.search.toLocaleLowerCase();
-    data = data.filter(r => [r.title, r.content, r.sector, r.area, r.website, r.source, r.nextStep].some(s => s?.toLocaleLowerCase().includes(search)));
+    data = data.filter(r => [r.title, r.content, r.sector, r.area, r.website, r.source, r.nextStep,
+      r.contact, r.notes, r.owner, r.nextAction].some(s => s?.toLocaleLowerCase().includes(search)));
   }
   res.json(ListRecordsResponse.parse(data));
 });
@@ -33,7 +34,9 @@ router.delete("/records/:id", async (req, res) => {
     await userLock(tx, uid);
     const all = await records(uid, tx);
     if (!all.some(r => r.id === id)) fail(404, "NOT_FOUND");
-    if (all.some(r => r.clientId === id || r.projectId === id)) fail(409, "RECORD_IN_USE");
+    if (all.some(r => r.clientId === id || r.projectId === id || r.convertedClientId === id || r.sourceOpportunityId === id)) {
+      fail(409, "RECORD_IN_USE");
+    }
     await tx.delete(workRecords).where(and(eq(workRecords.id, id), eq(workRecords.userId, uid)));
   });
   res.sendStatus(204);

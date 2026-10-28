@@ -70,7 +70,71 @@ export interface RecordInput {
   area?: string;
   /** @maxLength 2000 */
   nextStep?: string;
+  /** @maxLength 500 */
+  contact?: string;
+  /**
+     * @minimum 0
+     * @maximum 1000000000
+     */
+  estimatedValue?: number;
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  probability?: number;
+  /** @maxLength 20000 */
+  notes?: string;
+  /** @maxLength 2000 */
+  nextAction?: string;
+  /** @maxLength 10 */
+  nextActionDate?: string;
+  /** @maxLength 10 */
+  lastContactDate?: string;
+  /** @maxLength 200 */
+  owner?: string;
+  convertedClientId?: string;
+  sourceOpportunityId?: string;
   draftType?: RecordInputDraftType;
+}
+
+export type OpportunityStage = typeof OpportunityStage[keyof typeof OpportunityStage];
+
+
+export const OpportunityStage = {
+  new: 'new',
+  qualified: 'qualified',
+  contact_due: 'contact_due',
+  conversation: 'conversation',
+  proposal_sent: 'proposal_sent',
+  negotiation: 'negotiation',
+  won: 'won',
+  lost: 'lost',
+} as const;
+
+/**
+ * @nullable
+ */
+export type OpportunityStageHistoryFromStage = typeof OpportunityStageHistoryFromStage[keyof typeof OpportunityStageHistoryFromStage] | null;
+
+
+export const OpportunityStageHistoryFromStage = {
+  new: 'new',
+  qualified: 'qualified',
+  contact_due: 'contact_due',
+  conversation: 'conversation',
+  proposal_sent: 'proposal_sent',
+  negotiation: 'negotiation',
+  won: 'won',
+  lost: 'lost',
+} as const;
+
+export interface OpportunityStageHistory {
+  id: string;
+  opportunityId: string;
+  /** @nullable */
+  fromStage: OpportunityStageHistoryFromStage;
+  toStage: OpportunityStage;
+  changedAt: string;
 }
 
 export interface Version {
@@ -84,6 +148,12 @@ export type WorkRecord = RecordInput & {
   updatedAt: string;
   versions: Version[];
 };
+
+export interface OpportunityConversion {
+  opportunity: WorkRecord;
+  client: WorkRecord;
+  alreadyConverted: boolean;
+}
 
 export interface Summary {
   prompts: number;
@@ -396,6 +466,8 @@ export interface Backup {
   /** @maxItems 10000 */
   records: WorkRecord[];
   settings: SettingsInput;
+  /** @maxItems 100000 */
+  opportunityHistory?: OpportunityStageHistory[];
 }
 
 export interface HealthStatus {

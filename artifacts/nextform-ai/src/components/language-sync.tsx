@@ -1,19 +1,19 @@
-import { useAuth } from '@clerk/react';
 import { getGetSettingsQueryKey, useGetSettings } from '@workspace/api-client-react';
 import { useEffect, useRef } from 'react';
 import { useI18n } from '@/lib/i18n';
+import { useInternalAuth } from '@/lib/internal-auth';
 
 export function LanguageSync() {
-  const { isSignedIn } = useAuth();
+  const { authenticated } = useInternalAuth();
   const { setLang } = useI18n();
-  const { data } = useGetSettings({ query: { enabled: !!isSignedIn, queryKey: getGetSettingsQueryKey() } });
+  const { data } = useGetSettings({ query: { enabled: authenticated, queryKey: getGetSettingsQueryKey() } });
   const applied = useRef(false);
-  useEffect(() => { if (!isSignedIn) applied.current = false; }, [isSignedIn]);
+  useEffect(() => { if (!authenticated) applied.current = false; }, [authenticated]);
   useEffect(() => {
-    if (isSignedIn && data && !applied.current) {
+    if (authenticated && data && !applied.current) {
       applied.current = true;
       setLang(data.language);
     }
-  }, [isSignedIn, data, setLang]);
+  }, [authenticated, data, setLang]);
   return null;
 }

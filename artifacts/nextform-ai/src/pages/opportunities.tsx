@@ -1,78 +1,414 @@
-import { useRef, useState } from 'react';
-import { FileUp, Download } from 'lucide-react';
-import { useImportOpportunities } from '@workspace/api-client-react';
-import { RecordManager } from '@/components/record-manager';
+import { useMemo, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import {
+  BriefcaseBusiness, CalendarDays, ChevronDown, Clock3, Columns3, FileUp, History,
+  List, Plus, RefreshCw, Search, Trash2, TrendingUp, UserRound,
+} from 'lucide-react';
+import {
+  getGetOpportunityHistoryQueryKey, getListRecordsQueryKey, useConvertWonOpportunity,
+  useCreateRecord, useDeleteRecord, useGetOpportunityHistory, useImportOpportunities,
+  useListRecords, useUpdateRecord,
+  type OpportunityStage, type RecordInput, type WorkRecord,
+} from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { PageHeader, Field, EmptyBlock, ErrorBlock, LoadingRows, ConfirmDialog } from '@/components/kit';
 import { useI18n } from '@/lib/i18n';
-import { errMsg, oppStatuses } from '@/lib/records';
-import { useInvalidate } from '@/lib/use-auth-query';
+import { clean, errMsg, toInput } from '@/lib/records';
+import { useInvalidate, useSignedIn } from '@/lib/use-auth-query';
+import { toast } from '@/hooks/use-toast';
 
-const HEADER = 'title,source,website,sector,area,status,nextStep\n';
+const stages: { value: OpportunityStage; label: [string, string]; tone: string }[] = [
+  { value: 'new', label: ['Nuova', 'Nueva'], tone: 'stage-new' },
+  { value: 'qualified', label: ['Qualificata', 'Cualificada'], tone: 'stage-qualified' },
+  { value: 'contact_due', label: ['Contatto da fare', 'Contacto pendiente'], tone: 'stage-contact' },
+  { value: 'conversation', label: ['In dialogo', 'En diálogo'], tone: 'stage-conversation' },
+  { value: 'proposal_sent', label: ['Proposta inviata', 'Propuesta enviada'], tone: 'stage-proposal' },
+  { value: 'negotiation', label: ['Negoziazione', 'Negociación'], tone: 'stage-negotiation' },
+  { value: 'won', label: ['Vinta', 'Ganada'], tone: 'stage-won' },
+  { value: 'lost', label: ['Persa', 'Perdida'], tone: 'stage-lost' },
+];
+const ACTIVE = new Set<string>(stages.map((s) => s.value).filter((s) => s !== 'won' && s !== 'lost'));
+const STAGE_PROBABILITY: Record<OpportunityStage, number> = {
+  new: 10, qualified: 25, contact_due: 30, conversation: 50,
+  proposal_sent: 65, negotiation: 80, won: 100, lost: 0,
+};
+const HEADER = 'title,source,website,sector,area,status,nextAction,nextActionDate,contact,estimatedValue,probability,notes,owner\n';
 
-function CsvImport() {
+type FormValues = Record<string, string>;
+const fresh = (): FormValues => ({
+  title: '', contact: '', estimatedValue: '', probability: '', source: '', notes: '',
+  nextAction: '', nextActionDate: '', lastContactDate: '', owner: '', website: '', sector: '',
+  area: '', status: 'new',
+});
+const fieldKeys = Object.keys(fresh());
+
+function money(value: number | undefined, locale: string) {
+  if (value === undefined || value === null) return '—';
+  return new Intl.NumberFormat(locale === 'es' ? 'es-ES' : 'it-IT', {
+    style: 'currency', currency: 'EUR', maximumFractionDigits: 0,
+  }).format(value ?? 0);
+}
+function labelFor(value: string | undefined, t: (it: string, es: string) => string) {
+  const stage = stages.find((s) => s.value === value);
+  return stage ? t(stage.label[0], stage.label[1]) : value ?? '—';
+}
+function dateLabel(value: string | undefined, locale: string) {
+  if (!value) return '—';
+  const date = new Date(`${value.slice(0, 10)}T00:00:00`);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString(locale === 'es' ? 'es-ES' : 'it-IT', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+function fromRecord(record: WorkRecord): FormValues {
+  const values = fresh();
+  for (const key of fieldKeys) {
+    const value = record[key as keyof WorkRecord];
+    const text = value === undefined || value === null ? '' : String(value);
+    values[key] = key.endsWith('Date') ? text.slice(0, 10) : text;
+  }
+  values.status = stages.some((s) => s.value === record.status) ? record.status! : 'new';
+  return values;
+}
+function toRecordInput(values: FormValues): RecordInput {
+  return clean({
+    kind: 'opportunity',
+    title: values.title.trim(),
+    status: values.status as OpportunityStage,
+    contact: values.contact,
+    estimatedValue: values.estimatedValue === '' ? undefined : Number(values.estimatedValue),
+    probability: values.probability === '' ? undefined : Number(values.probability),
+    source: values.source,
+    notes: values.notes,
+    nextAction: values.nextAction,
+    nextActionDate: values.nextActionDate,
+    lastContactDate: values.lastContactDate,
+    owner: values.owner,
+    website: values.website,
+    sector: values.sector,
+    area: values.area,
+  }) as RecordInput;
+}
+
+function CsvImport({ onDone }: { onDone: () => void }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [csv, setCsv] = useState('');
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const file = useRef<HTMLInputElement>(null);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const imp = useImportOpportunities();
-  const invalidate = useInvalidate();
   const download = () => {
     const url = URL.createObjectURL(new Blob([HEADER], { type: 'text/csv' }));
-    const a = document.createElement('a'); a.href = url; a.download = 'nextform-opportunities-header.csv'; a.click(); URL.revokeObjectURL(url);
+    const anchor = document.createElement('a');
+    anchor.href = url; anchor.download = 'nextform-opportunities.csv'; anchor.click(); URL.revokeObjectURL(url);
   };
   const run = () => {
-    setMsg(null);
+    setMessage(null);
     imp.mutate({ data: { csv } }, {
-      onSuccess: (r) => { invalidate(); setMsg({ ok: true, text: t('Importate: ' + r.imported + ' / Saltate: ' + r.skipped, 'Importadas: ' + r.imported + ' / Omitidas: ' + r.skipped) }); setCsv(''); },
-      onError: (e) => setMsg({ ok: false, text: errMsg(e) }),
+      onSuccess: (result) => {
+        onDone();
+        setMessage({ ok: true, text: t(`Importate: ${result.imported} · Saltate: ${result.skipped}`, `Importadas: ${result.imported} · Omitidas: ${result.skipped}`) });
+        setCsv('');
+      },
+      onError: (error) => setMessage({ ok: false, text: errMsg(error) }),
     });
   };
-  return (
-    <>
-      <Button variant="outline" onClick={() => { setOpen(true); setMsg(null); }} data-testid="button-import-csv"><FileUp className="mr-1.5 h-4 w-4" />CSV</Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>{t('Importa opportunità da CSV', 'Importar oportunidades desde CSV')}</DialogTitle>
-            <DialogDescription>{t('Intestazioni supportate: title, source, website, sector, area, status, nextStep (anche alias italiani e spagnoli). La fonte è obbligatoria. Duplicati per dominio o nome+area vengono saltati.', 'Cabeceras admitidas: title, source, website, sector, area, status, nextStep (también alias en italiano y español). La fuente es obligatoria. Los duplicados por dominio o nombre+zona se omiten.')}</DialogDescription>
-          </DialogHeader>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" size="sm" onClick={download} data-testid="button-download-header"><Download className="mr-1.5 h-4 w-4" />{t('Scarica solo intestazione', 'Descargar solo cabecera')}</Button>
-            <Button variant="secondary" size="sm" onClick={() => file.current?.click()} data-testid="button-pick-file">{t('Scegli file', 'Elegir archivo')}</Button>
-            <input ref={file} type="file" accept=".csv,text/csv" className="hidden" data-testid="input-csv-file"
-              onChange={async (e) => { const f = e.target.files?.[0]; if (f) setCsv(await f.text()); e.target.value = ''; }} />
-          </div>
-          <Textarea rows={9} className="font-mono text-xs" value={csv} onChange={(e) => setCsv(e.target.value)} placeholder={HEADER.trim()} data-testid="input-csv" />
-          {msg && <p className={'text-sm ' + (msg.ok ? 'text-primary' : 'text-destructive')} role="status" data-testid="text-import-result">{msg.text}</p>}
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setOpen(false)}>{t('Chiudi', 'Cerrar')}</Button>
-            <Button onClick={run} disabled={!csv.trim() || imp.isPending} data-testid="button-run-import">{imp.isPending ? t('Importazione...', 'Importando...') : t('Importa', 'Importar')}</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
-  );
+  return <>
+    <Button variant="outline" onClick={() => { setOpen(true); setMessage(null); }}><FileUp className="mr-2 h-4 w-4" />CSV</Button>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent className="sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{t('Importa opportunità', 'Importar oportunidades')}</DialogTitle>
+          <DialogDescription>{t('Importa solo record reali. Intestazioni richieste: title e source.', 'Importa solo registros reales. Encabezados obligatorios: title y source.')}</DialogDescription>
+        </DialogHeader>
+        <div className="flex gap-2">
+          <Button variant="secondary" size="sm" onClick={download}><FileUp className="mr-2 h-4 w-4" />{t('Scarica intestazione CSV', 'Descargar cabecera CSV')}</Button>
+          <Button variant="secondary" size="sm" onClick={() => fileRef.current?.click()}>{t('Scegli file', 'Elegir archivo')}</Button>
+          <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={async (event) => {
+            const file = event.target.files?.[0]; if (file) setCsv(await file.text()); event.target.value = '';
+          }} />
+        </div>
+        <Textarea rows={9} className="font-mono text-xs" value={csv} onChange={(event) => setCsv(event.target.value)} placeholder={HEADER.trim()} />
+        {message && <p role="status" className={`text-sm ${message.ok ? 'text-primary' : 'text-destructive'}`}>{message.text}</p>}
+        <DialogFooter>
+          <Button variant="ghost" onClick={() => setOpen(false)}>{t('Chiudi', 'Cerrar')}</Button>
+          <Button disabled={!csv.trim() || imp.isPending} onClick={run}>{imp.isPending ? t('Importazione…', 'Importando…') : t('Importa', 'Importar')}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  </>;
 }
 
 export default function Opportunities() {
-  return (
-    <RecordManager kind="opportunity" testid="opportunity" extraActions={<CsvImport />}
-      kicker={['Sviluppo commerciale', 'Desarrollo comercial']} heading={['Opportunità', 'Oportunidades']}
-      desc={['Aziende reali inserite a mano o da CSV, sempre con la fonte. Nessuna ricerca automatica attiva e nessun lead di esempio.', 'Empresas reales introducidas a mano o por CSV, siempre con la fuente. Sin búsqueda automática activa ni leads de ejemplo.']}
-      newLabel={['Nuova opportunità', 'Nueva oportunidad']} emptyTitle={['Nessuna opportunità', 'Ninguna oportunidad']}
-      emptyDesc={['Inserisci un\'azienda reale con la fonte da cui l\'hai trovata, oppure importa un CSV.', 'Introduce una empresa real con la fuente donde la encontraste, o importa un CSV.']}
-      meta={(r) => [r.sector, r.area, r.website].filter(Boolean).join(' / ')}
-      fields={[
-        { key: 'title', label: ['Azienda', 'Empresa'], required: true },
-        { key: 'source', label: ['Fonte', 'Fuente'], required: true },
-        { key: 'website', label: ['Sito web', 'Sitio web'] },
-        { key: 'sector', label: ['Settore', 'Sector'] },
-        { key: 'area', label: ['Area', 'Zona'] },
-        { key: 'status', label: ['Stato', 'Estado'], options: oppStatuses },
-        { key: 'nextStep', label: ['Prossimo passo', 'Siguiente paso'], type: 'textarea' },
-      ]} />
-  );
+  const { t, locale } = useI18n();
+  const signedIn = useSignedIn();
+  const invalidate = useInvalidate();
+  const queryClient = useQueryClient();
+  const params = { kind: 'opportunity' as const };
+  const list = useListRecords(params, { query: { enabled: signedIn, queryKey: getListRecordsQueryKey(params), refetchOnMount: 'always' } });
+  const create = useCreateRecord();
+  const update = useUpdateRecord();
+  const removeMutation = useDeleteRecord();
+  const convert = useConvertWonOpportunity();
+  const records = (list.data ?? []).filter((record) => record.kind === 'opportunity');
+  const [view, setView] = useState<'board' | 'table'>('board');
+  const [search, setSearch] = useState('');
+  const [stageFilter, setStageFilter] = useState('');
+  const [sourceFilter, setSourceFilter] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [editing, setEditing] = useState<WorkRecord | 'new' | null>(null);
+  const [form, setForm] = useState<FormValues>(fresh());
+  const [formError, setFormError] = useState('');
+  const [historyTarget, setHistoryTarget] = useState<WorkRecord | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<WorkRecord | null>(null);
+  const [convertTarget, setConvertTarget] = useState<WorkRecord | null>(null);
+  const [savingStageId, setSavingStageId] = useState('');
+  const history = useGetOpportunityHistory(historyTarget?.id ?? '', {
+    query: { enabled: !!historyTarget && signedIn, queryKey: getGetOpportunityHistoryQueryKey(historyTarget?.id ?? '') },
+  });
+
+  const sources = useMemo(() => [...new Set(records.map((record) => record.source).filter((value): value is string => !!value))].sort((a, b) => a.localeCompare(b)), [records]);
+  const filtered = useMemo(() => {
+    const term = search.trim().toLocaleLowerCase();
+    return records.filter((record) => {
+      const matchesTerm = !term || [record.title, record.contact, record.source, record.owner, record.sector, record.area]
+        .some((value) => value?.toLocaleLowerCase().includes(term));
+      const actionDate = record.nextActionDate?.slice(0, 10) ?? '';
+      return matchesTerm && (!stageFilter || record.status === stageFilter) && (!sourceFilter || record.source === sourceFilter)
+        && (!dateFrom || (actionDate && actionDate >= dateFrom)) && (!dateTo || (actionDate && actionDate <= dateTo));
+    });
+  }, [records, search, stageFilter, sourceFilter, dateFrom, dateTo]);
+
+  const openForm = (record: WorkRecord | 'new') => {
+    setForm(record === 'new' ? fresh() : fromRecord(record));
+    setFormError('');
+    setEditing(record);
+  };
+  const stageRequiresAction = (status: string) => ACTIVE.has(status);
+  const validationMessage = (values: FormValues) => {
+    if (!values.title.trim()) return t('Il nome dell’opportunità è obbligatorio.', 'El nombre de la oportunidad es obligatorio.');
+    if (!values.source.trim()) return t('La fonte è obbligatoria.', 'La fuente es obligatoria.');
+    if (stageRequiresAction(values.status) && !values.nextAction.trim()) return t('Per una fase attiva, indica la prossima azione.', 'Para una fase activa, indica la siguiente acción.');
+    if (stageRequiresAction(values.status) && !values.nextActionDate) return t('Per una fase attiva, indica la data della prossima azione.', 'Para una fase activa, indica la fecha de la siguiente acción.');
+    if (values.estimatedValue && (!Number.isFinite(Number(values.estimatedValue)) || Number(values.estimatedValue) < 0 || Number(values.estimatedValue) > 1000000000)) return t('Inserisci un valore stimato valido (massimo 1.000.000.000 €).', 'Introduce un valor estimado válido (máximo 1.000.000.000 €).');
+    if (values.probability && (!Number.isInteger(Number(values.probability)) || Number(values.probability) < 0 || Number(values.probability) > 100)) return t('La probabilità deve essere un intero tra 0 e 100.', 'La probabilidad debe ser un entero entre 0 y 100.');
+    return '';
+  };
+  const save = () => {
+    const validation = validationMessage(form);
+    if (validation) { setFormError(validation); return; }
+    const input = toRecordInput(form);
+    if (editing !== 'new' && editing) {
+      const previous = toInput(editing);
+      update.mutate({ id: editing.id, data: { ...previous, ...input } }, {
+        onSuccess: () => {
+          invalidate();
+          queryClient.invalidateQueries({ queryKey: getGetOpportunityHistoryQueryKey(editing.id) });
+          setEditing(null);
+          toast({ title: t('Opportunità salvata', 'Oportunidad guardada') });
+        },
+        onError: (error) => setFormError(errMsg(error)),
+      });
+    } else if (editing === 'new') {
+      create.mutate({ data: input }, {
+        onSuccess: () => { invalidate(); setEditing(null); toast({ title: t('Opportunità creata', 'Oportunidad creada') }); },
+        onError: (error) => setFormError(errMsg(error)),
+      });
+    }
+  };
+  const changeStage = (record: WorkRecord, status: string) => {
+    if (status === record.status) return;
+    const nextValues: FormValues = { ...fromRecord(record), status };
+    if (Number(nextValues['probability']) === STAGE_PROBABILITY[record.status as OpportunityStage]) {
+      nextValues['probability'] = String(STAGE_PROBABILITY[status as OpportunityStage]);
+    }
+    const validation = validationMessage(nextValues);
+    if (validation) {
+      openForm(record);
+      setForm(nextValues);
+      setFormError(validation);
+      return;
+    }
+    setSavingStageId(record.id);
+    update.mutate({ id: record.id, data: { ...toInput(record), status } as RecordInput }, {
+      onSuccess: () => {
+        invalidate();
+        queryClient.invalidateQueries({ queryKey: getGetOpportunityHistoryQueryKey(record.id) });
+        toast({ title: t('Fase aggiornata', 'Fase actualizada') });
+      },
+      onError: (error) => toast({ variant: 'destructive', title: t('Aggiornamento non riuscito', 'No se pudo actualizar'), description: errMsg(error) }),
+      onSettled: () => setSavingStageId(''),
+    });
+  };
+  const deleteRecord = () => {
+    if (!deleteTarget) return;
+    removeMutation.mutate({ id: deleteTarget.id }, {
+      onSuccess: () => { invalidate(); setDeleteTarget(null); toast({ title: t('Opportunità eliminata', 'Oportunidad eliminada') }); },
+      onError: (error) => toast({ variant: 'destructive', title: t('Eliminazione non riuscita', 'No se pudo eliminar'), description: errMsg(error) }),
+    });
+  };
+  const convertRecord = () => {
+    if (!convertTarget) return;
+    convert.mutate({ opportunityId: convertTarget.id }, {
+      onSuccess: (result) => {
+        invalidate();
+        setConvertTarget(null);
+        toast({ title: result.alreadyConverted ? t('Cliente già collegato', 'Cliente ya vinculado') : t('Cliente creato e collegato', 'Cliente creado y vinculado'), description: result.client.title });
+      },
+      onError: (error) => toast({ variant: 'destructive', title: t('Conversione non riuscita', 'No se pudo convertir'), description: errMsg(error) }),
+    });
+  };
+  const weightedTotal = filtered.reduce((total, record) => total + (record.estimatedValue ?? 0) * ((record.probability ?? 0) / 100), 0);
+  const pending = create.isPending || update.isPending;
+
+  return <main className="space-y-5">
+    <PageHeader
+      kicker={t('Sviluppo commerciale · archivio privato', 'Desarrollo comercial · archivo privado')}
+      title={t('Opportunità', 'Oportunidades')}
+      desc={t('Pipeline commerciale basata sui tuoi record reali. Ogni fase attiva richiede una prossima azione e una data.', 'Pipeline comercial basada en tus registros reales. Cada fase activa requiere una siguiente acción y una fecha.')}
+      actions={<>
+        <CsvImport onDone={invalidate} />
+        <Button onClick={() => openForm('new')}><Plus className="mr-2 h-4 w-4" />{t('Nuova opportunità', 'Nueva oportunidad')}</Button>
+      </>}
+    />
+
+    <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="panel flex items-center gap-3 p-4"><div className="rounded-md bg-primary/10 p-2 text-primary"><BriefcaseBusiness className="h-4 w-4" /></div><div><p className="kicker">{t('Opportunità mostrate', 'Oportunidades visibles')}</p><p className="mt-1 text-xl font-semibold tabular-nums">{filtered.length}</p></div></div>
+      <div className="panel flex items-center gap-3 p-4"><div className="rounded-md bg-primary/10 p-2 text-primary"><TrendingUp className="h-4 w-4" /></div><div><p className="kicker">{t('Valore ponderato', 'Valor ponderado')}</p><p className="mt-1 text-xl font-semibold tabular-nums">{money(weightedTotal, locale)}</p></div></div>
+      <div className="panel flex items-center gap-3 p-4"><div className="rounded-md bg-primary/10 p-2 text-primary"><CalendarDays className="h-4 w-4" /></div><div><p className="kicker">{t('Azioni in scadenza', 'Acciones pendientes')}</p><p className="mt-1 text-xl font-semibold tabular-nums">{records.filter((record) => record.nextActionDate && record.nextActionDate.slice(0, 10) <= new Date().toISOString().slice(0, 10) && ACTIVE.has(record.status ?? '')).length}</p></div></div>
+      <div className="panel flex items-center gap-3 p-4"><div className="rounded-md bg-primary/10 p-2 text-primary"><UserRound className="h-4 w-4" /></div><div><p className="kicker">{t('Fonti registrate', 'Fuentes registradas')}</p><p className="mt-1 text-xl font-semibold tabular-nums">{sources.length}</p></div></div>
+    </section>
+
+    <section className="panel space-y-3 p-3 md:p-4">
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-center">
+        <div className="relative min-w-52 flex-1"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input value={search} onChange={(event) => setSearch(event.target.value)} className="pl-9" placeholder={t('Cerca azienda, contatto o responsabile', 'Buscar empresa, contacto o responsable')} /></div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:flex">
+          <Select value={stageFilter || 'all'} onValueChange={(value) => setStageFilter(value === 'all' ? '' : value)}><SelectTrigger className="min-w-36"><SelectValue placeholder={t('Tutte le fasi', 'Todas las fases')} /></SelectTrigger><SelectContent><SelectItem value="all">{t('Tutte le fasi', 'Todas las fases')}</SelectItem>{stages.map((stage) => <SelectItem key={stage.value} value={stage.value}>{t(...stage.label)}</SelectItem>)}</SelectContent></Select>
+          <Select value={sourceFilter || 'all'} onValueChange={(value) => setSourceFilter(value === 'all' ? '' : value)}><SelectTrigger className="min-w-36"><SelectValue placeholder={t('Tutte le fonti', 'Todas las fuentes')} /></SelectTrigger><SelectContent><SelectItem value="all">{t('Tutte le fonti', 'Todas las fuentes')}</SelectItem>{sources.map((source) => <SelectItem key={source} value={source}>{source}</SelectItem>)}</SelectContent></Select>
+          <Input aria-label={t('Prossima azione dal', 'Siguiente acción desde')} type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} />
+          <Input aria-label={t('Prossima azione al', 'Siguiente acción hasta')} type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} />
+        </div>
+        <div className="flex gap-1 rounded-md border border-border p-1">
+          <Button size="sm" variant={view === 'board' ? 'secondary' : 'ghost'} onClick={() => setView('board')} aria-label={t('Vista kanban', 'Vista kanban')}><Columns3 className="h-4 w-4" /></Button>
+          <Button size="sm" variant={view === 'table' ? 'secondary' : 'ghost'} onClick={() => setView('table')} aria-label={t('Vista tabella', 'Vista tabla')}><List className="h-4 w-4" /></Button>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
+        <span>{t('Intervallo date riferito alla prossima azione.', 'El intervalo de fechas se refiere a la siguiente acción.')}</span>
+        <Button variant="ghost" size="sm" onClick={() => { setSearch(''); setStageFilter(''); setSourceFilter(''); setDateFrom(''); setDateTo(''); }}><RefreshCw className="mr-2 h-3.5 w-3.5" />{t('Azzera filtri', 'Limpiar filtros')}</Button>
+      </div>
+    </section>
+
+    {list.isLoading ? <LoadingRows n={5} /> : list.isError ? <ErrorBlock message={errMsg(list.error)} onRetry={() => list.refetch()} /> :
+      !records.length ? <EmptyBlock title={t('Pipeline ancora vuota', 'Pipeline aún vacía')} desc={t('Aggiungi un’opportunità reale o importa un CSV. Nessun record dimostrativo viene mostrato.', 'Añade una oportunidad real o importa un CSV. No se muestran registros de demostración.')} action={<Button onClick={() => openForm('new')}><Plus className="mr-2 h-4 w-4" />{t('Crea opportunità', 'Crear oportunidad')}</Button>} /> :
+      !filtered.length ? <EmptyBlock title={t('Nessun risultato con questi filtri', 'Sin resultados con estos filtros')} desc={t('Modifica o azzera i filtri per vedere altre opportunità.', 'Cambia o limpia los filtros para ver otras oportunidades.')} /> :
+      view === 'board' ? <div className="flex gap-3 overflow-x-auto pb-3">
+        {stages.map((stage) => {
+          const stageRecords = filtered.filter((record) => record.status === stage.value);
+          const sum = stageRecords.reduce((total, record) => total + (record.estimatedValue ?? 0) * ((record.probability ?? 0) / 100), 0);
+          return <section key={stage.value} className="w-[270px] min-w-[270px] rounded-lg border border-border bg-muted/25 p-2.5" data-testid={`column-${stage.value}`}>
+            <header className="mb-2 flex items-start justify-between gap-2 px-1 py-1.5">
+              <div className="min-w-0"><h2 className="truncate text-sm font-semibold">{t(...stage.label)}</h2><p className="mt-1 font-mono text-[11px] text-muted-foreground">{stageRecords.length} · {money(sum, locale)}</p></div>
+              <Badge variant="outline" className={`shrink-0 ${stage.tone}`}>{stageRecords.length}</Badge>
+            </header>
+            <div className="space-y-2">
+              {stageRecords.map((record) => <article key={record.id} className="panel group p-3 transition-colors hover:border-primary/35" data-testid={`card-opportunity-${record.id}`}>
+                <div className="flex items-start justify-between gap-2">
+                  <button className="min-w-0 text-left" onClick={() => openForm(record)}><h3 className="truncate text-sm font-semibold">{record.title}</h3><p className="mt-0.5 truncate text-xs text-muted-foreground">{record.contact || record.source}</p></button>
+                  <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0 opacity-70" onClick={() => setHistoryTarget(record)} aria-label={t('Cronologia fasi', 'Historial de fases')}><History className="h-3.5 w-3.5" /></Button>
+                </div>
+                <div className="mt-3 flex items-center justify-between gap-2"><span className="font-mono text-xs font-medium">{money(record.estimatedValue, locale)}</span><span className="font-mono text-[11px] text-muted-foreground">{record.probability ?? 0}%</span></div>
+                {record.nextAction && <div className="mt-2 flex items-start gap-1.5 text-xs text-muted-foreground"><Clock3 className="mt-0.5 h-3 w-3 shrink-0" /><span className="line-clamp-2">{record.nextAction}</span></div>}
+                {record.nextActionDate && <p className="mt-1 pl-[18px] text-[11px] text-muted-foreground">{dateLabel(record.nextActionDate, locale)}</p>}
+                <div className="mt-3 flex items-center justify-between border-t border-border pt-2">
+                  <Select value={record.status ?? 'new'} onValueChange={(value) => changeStage(record, value)} disabled={savingStageId === record.id}>
+                    <SelectTrigger className="h-7 w-[155px] border-0 bg-transparent px-1 text-[11px] shadow-none"><SelectValue /><ChevronDown className="ml-1 h-3 w-3 opacity-50" /></SelectTrigger>
+                    <SelectContent>{stages.map((item) => <SelectItem key={item.value} value={item.value}>{t(...item.label)}</SelectItem>)}</SelectContent>
+                  </Select>
+                  {record.status === 'won' && (record.convertedClientId
+                    ? <Badge variant="secondary">{t('Cliente collegato', 'Cliente vinculado')}</Badge>
+                    : <Button size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={() => setConvertTarget(record)}>{t('Crea cliente', 'Crear cliente')}</Button>)}
+                </div>
+              </article>)}
+              {!stageRecords.length && <div className="rounded-md border border-dashed border-border px-3 py-5 text-center text-xs text-muted-foreground">{t('Nessuna opportunità', 'Sin oportunidades')}</div>}
+            </div>
+          </section>;
+        })}
+      </div> :
+      <div className="panel overflow-x-auto">
+        <table className="w-full min-w-[980px] text-left text-sm">
+          <thead className="border-b border-border bg-muted/35 text-[11px] uppercase tracking-wide text-muted-foreground"><tr>
+            <th className="px-4 py-3">{t('Azienda / contatto', 'Empresa / contacto')}</th><th className="px-4 py-3">{t('Fase', 'Fase')}</th><th className="px-4 py-3">{t('Valore / probabilità', 'Valor / probabilidad')}</th><th className="px-4 py-3">{t('Prossima azione', 'Siguiente acción')}</th><th className="px-4 py-3">{t('Fonte / responsabile', 'Fuente / responsable')}</th><th className="px-4 py-3 text-right">{t('Azioni', 'Acciones')}</th>
+          </tr></thead>
+          <tbody className="divide-y divide-border">
+            {filtered.map((record) => <tr key={record.id} className="transition-colors hover:bg-accent/25" data-testid={`row-opportunity-${record.id}`}>
+              <td className="px-4 py-3"><button onClick={() => openForm(record)} className="text-left font-medium hover:text-primary">{record.title}</button><p className="mt-0.5 text-xs text-muted-foreground">{record.contact || '—'}</p></td>
+              <td className="px-4 py-3"><Select value={record.status ?? 'new'} onValueChange={(value) => changeStage(record, value)} disabled={savingStageId === record.id}><SelectTrigger className="h-8 w-44"><SelectValue /></SelectTrigger><SelectContent>{stages.map((stage) => <SelectItem key={stage.value} value={stage.value}>{t(...stage.label)}</SelectItem>)}</SelectContent></Select></td>
+              <td className="px-4 py-3 tabular-nums">{money(record.estimatedValue, locale)} <span className="text-xs text-muted-foreground">· {record.probability ?? 0}%</span></td>
+              <td className="px-4 py-3"><p className="max-w-56 truncate">{record.nextAction || '—'}</p><p className="mt-0.5 text-xs text-muted-foreground">{dateLabel(record.nextActionDate, locale)}</p></td>
+              <td className="px-4 py-3"><p>{record.source || '—'}</p><p className="mt-0.5 text-xs text-muted-foreground">{record.owner || '—'}</p></td>
+              <td className="px-4 py-3"><div className="flex justify-end gap-1">
+                {record.status === 'won' && !record.convertedClientId && <Button size="sm" variant="outline" onClick={() => setConvertTarget(record)}>{t('Crea cliente', 'Crear cliente')}</Button>}
+                <Button size="icon" variant="ghost" onClick={() => setHistoryTarget(record)} aria-label={t('Cronologia', 'Historial')}><History className="h-4 w-4" /></Button>
+                <Button size="icon" variant="ghost" onClick={() => setDeleteTarget(record)} aria-label={t('Elimina', 'Eliminar')}><Trash2 className="h-4 w-4" /></Button>
+              </div></td>
+            </tr>)}
+          </tbody>
+        </table>
+      </div>}
+
+    <Dialog open={!!editing} onOpenChange={(open) => !open && setEditing(null)}>
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-3xl">
+        <DialogHeader><DialogTitle>{editing === 'new' ? t('Nuova opportunità', 'Nueva oportunidad') : t('Modifica opportunità', 'Editar oportunidad')}</DialogTitle><DialogDescription>{t('Record privato dell’agenzia. Fonte e fase commerciale sono sempre esplicite.', 'Registro privado de la agencia. La fuente y la fase comercial siempre son explícitas.')}</DialogDescription></DialogHeader>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label={t('Azienda / titolo *', 'Empresa / título *')}><Input maxLength={200} value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} autoFocus /></Field>
+          <Field label={t('Contatto', 'Contacto')}><Input value={form.contact} onChange={(event) => setForm({ ...form, contact: event.target.value })} /></Field>
+          <Field label={t('Fase', 'Fase')}><Select value={form.status} onValueChange={(status) => setForm({
+            ...form, status,
+            probability: Number(form.probability) === STAGE_PROBABILITY[form.status as OpportunityStage]
+              ? String(STAGE_PROBABILITY[status as OpportunityStage]) : form.probability,
+          })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{stages.map((stage) => <SelectItem key={stage.value} value={stage.value}>{t(...stage.label)}</SelectItem>)}</SelectContent></Select></Field>
+          <Field label={t('Fonte *', 'Fuente *')}><Input value={form.source} onChange={(event) => setForm({ ...form, source: event.target.value })} /></Field>
+          <Field label={t('Valore stimato (€)', 'Valor estimado (€)')}><Input type="number" min="0" max="1000000000" step="100" value={form.estimatedValue} onChange={(event) => setForm({ ...form, estimatedValue: event.target.value })} /></Field>
+          <Field label={t('Probabilità (%)', 'Probabilidad (%)')}><Input type="number" min="0" max="100" step="1" value={form.probability} onChange={(event) => setForm({ ...form, probability: event.target.value })} /></Field>
+          <Field label={t('Prossima azione', 'Siguiente acción')} hint={stageRequiresAction(form.status) ? t('Obbligatoria per le fasi attive.', 'Obligatoria en las fases activas.') : undefined}><Input value={form.nextAction} onChange={(event) => setForm({ ...form, nextAction: event.target.value })} /></Field>
+          <Field label={t('Data prossima azione', 'Fecha de siguiente acción')}><Input type="date" value={form.nextActionDate} onChange={(event) => setForm({ ...form, nextActionDate: event.target.value })} /></Field>
+          <Field label={t('Ultimo contatto', 'Último contacto')}><Input type="date" value={form.lastContactDate} onChange={(event) => setForm({ ...form, lastContactDate: event.target.value })} /></Field>
+          <Field label={t('Responsabile', 'Responsable')}><Input value={form.owner} onChange={(event) => setForm({ ...form, owner: event.target.value })} /></Field>
+          <Field label={t('Sito web', 'Sitio web')}><Input type="url" placeholder="https://" value={form.website} onChange={(event) => setForm({ ...form, website: event.target.value })} /></Field>
+          <Field label={t('Settore', 'Sector')}><Input value={form.sector} onChange={(event) => setForm({ ...form, sector: event.target.value })} /></Field>
+          <Field label={t('Area', 'Zona')}><Input value={form.area} onChange={(event) => setForm({ ...form, area: event.target.value })} /></Field>
+          <div className="sm:col-span-2"><Field label={t('Note', 'Notas')}><Textarea rows={4} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} /></Field></div>
+        </div>
+        {formError && <p className="text-sm text-destructive" role="alert">{formError}</p>}
+        {editing !== 'new' && editing && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+          <Button variant="ghost" size="sm" onClick={() => setHistoryTarget(editing)}><History className="mr-2 h-4 w-4" />{t('Visualizza cronologia fasi', 'Ver historial de fases')}</Button>
+          {editing.status === 'won' && (editing.convertedClientId ? <Badge variant="secondary">{t('Cliente già collegato', 'Cliente ya vinculado')}</Badge> : <Button variant="outline" size="sm" onClick={() => setConvertTarget(editing)}>{t('Converti in cliente', 'Convertir en cliente')}</Button>)}
+          <Button variant="ghost" size="sm" className="text-destructive" onClick={() => setDeleteTarget(editing)}><Trash2 className="mr-2 h-4 w-4" />{t('Elimina', 'Eliminar')}</Button>
+        </div>}
+        <DialogFooter><Button variant="ghost" onClick={() => setEditing(null)}>{t('Annulla', 'Cancelar')}</Button><Button onClick={save} disabled={pending}>{pending ? t('Salvataggio…', 'Guardando…') : t('Salva opportunità', 'Guardar oportunidad')}</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog open={!!historyTarget} onOpenChange={(open) => !open && setHistoryTarget(null)}>
+      <DialogContent className="sm:max-w-xl">
+        <DialogHeader><DialogTitle>{t('Cronologia delle fasi', 'Historial de fases')}</DialogTitle><DialogDescription>{historyTarget?.title}</DialogDescription></DialogHeader>
+        {history.isLoading ? <LoadingRows n={3} /> : history.isError ? <ErrorBlock message={errMsg(history.error)} onRetry={() => history.refetch()} /> : !history.data?.length
+          ? <EmptyBlock title={t('Nessun cambio di fase registrato', 'No hay cambios de fase registrados')} desc={t('Le transizioni successive saranno mostrate qui.', 'Las próximas transiciones aparecerán aquí.')} />
+          : <ol className="relative ml-2 space-y-0 border-l border-border pl-5">{history.data.map((item) => <li key={item.id} className="relative pb-5 last:pb-0"><span className="absolute -left-[25px] top-1 h-2.5 w-2.5 rounded-full border-2 border-primary bg-background" /><p className="text-sm font-medium">{item.fromStage ? labelFor(item.fromStage, t) : t('Creata', 'Creada')} <span className="px-1 text-muted-foreground">→</span> {labelFor(item.toStage, t)}</p><p className="mt-1 text-xs text-muted-foreground">{new Date(item.changedAt).toLocaleString(locale === 'es' ? 'es-ES' : 'it-IT', { dateStyle: 'medium', timeStyle: 'short' })}</p></li>)}</ol>}
+        <DialogFooter><Button variant="outline" onClick={() => setHistoryTarget(null)}>{t('Chiudi', 'Cerrar')}</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <ConfirmDialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}
+      title={t('Eliminare questa opportunità?', '¿Eliminar esta oportunidad?')}
+      desc={deleteTarget?.title ?? ''} confirmLabel={removeMutation.isPending ? t('Eliminazione…', 'Eliminando…') : t('Elimina', 'Eliminar')} onConfirm={deleteRecord} />
+    <ConfirmDialog open={!!convertTarget} onOpenChange={(open) => !open && setConvertTarget(null)}
+      title={t('Creare un cliente collegato?', '¿Crear un cliente vinculado?')}
+      desc={t(`“${convertTarget?.title ?? ''}” verrà convertita in un record cliente collegato a questa opportunità.`, `“${convertTarget?.title ?? ''}” se convertirá en un registro de cliente vinculado a esta oportunidad.`)}
+      confirmLabel={convert.isPending ? t('Conversione…', 'Convirtiendo…') : t('Conferma conversione', 'Confirmar conversión')} onConfirm={convertRecord} />
+  </main>;
 }

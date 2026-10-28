@@ -43,6 +43,8 @@ import type {
   InstagramOAuthStartResponse,
   ListRecordsParams,
   OpenClawHealthState,
+  OpportunityConversion,
+  OpportunityStageHistory,
   RecordInput,
   SettingsInput,
   SocialConnectionState,
@@ -515,6 +517,169 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
         TContext
       > => {
       return useMutation(getDeleteRecordMutationOptions(options), queryClient);
+    }
+
+export const getGetOpportunityHistoryUrl = (opportunityId: string,) => {
+
+
+
+
+  return `/api/opportunities/${opportunityId}/history`
+}
+
+export const getOpportunityHistory = async (opportunityId: string, options?: Parameters<typeof customFetch>[1]): Promise<OpportunityStageHistory[]> => {
+
+  return customFetch<OpportunityStageHistory[]>(getGetOpportunityHistoryUrl(opportunityId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetOpportunityHistoryQueryKey = (opportunityId: string,) => {
+    return [
+    `/api/opportunities/${opportunityId}/history`
+    ] as const;
+    }
+
+
+export const getGetOpportunityHistoryQueryOptions = <TData = Awaited<ReturnType<typeof getOpportunityHistory>>, TError = ErrorType<unknown>>(opportunityId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpportunityHistory>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetOpportunityHistoryQueryKey(opportunityId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getOpportunityHistory>>> = ({ signal }) => getOpportunityHistory(opportunityId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: opportunityId !== null && opportunityId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getOpportunityHistory>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetOpportunityHistoryQueryResult = NonNullable<Awaited<ReturnType<typeof getOpportunityHistory>>>
+export type GetOpportunityHistoryQueryError = ErrorType<unknown>
+
+
+export function useGetOpportunityHistory<TData = Awaited<ReturnType<typeof getOpportunityHistory>>, TError = ErrorType<unknown>>(
+ opportunityId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpportunityHistory>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOpportunityHistory>>,
+          TError,
+          Awaited<ReturnType<typeof getOpportunityHistory>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetOpportunityHistory<TData = Awaited<ReturnType<typeof getOpportunityHistory>>, TError = ErrorType<unknown>>(
+ opportunityId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpportunityHistory>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOpportunityHistory>>,
+          TError,
+          Awaited<ReturnType<typeof getOpportunityHistory>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetOpportunityHistory<TData = Awaited<ReturnType<typeof getOpportunityHistory>>, TError = ErrorType<unknown>>(
+ opportunityId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpportunityHistory>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useGetOpportunityHistory<TData = Awaited<ReturnType<typeof getOpportunityHistory>>, TError = ErrorType<unknown>>(
+ opportunityId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpportunityHistory>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetOpportunityHistoryQueryOptions(opportunityId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getConvertWonOpportunityUrl = (opportunityId: string,) => {
+
+
+
+
+  return `/api/opportunities/${opportunityId}/convert`
+}
+
+export const convertWonOpportunity = async (opportunityId: string, options?: Parameters<typeof customFetch>[1]): Promise<OpportunityConversion> => {
+
+  return customFetch<OpportunityConversion>(getConvertWonOpportunityUrl(opportunityId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getConvertWonOpportunityMutationKey = () => ['convertWonOpportunity'] as const;
+
+export const getConvertWonOpportunityMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof convertWonOpportunity>>, TError,ConvertWonOpportunityMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof convertWonOpportunity>>, TError,ConvertWonOpportunityMutationVariables, TContext> => {
+
+const mutationKey = getConvertWonOpportunityMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof convertWonOpportunity>>, ConvertWonOpportunityMutationVariables> = (props) => {
+          const {opportunityId} = props ?? {};
+
+          return  convertWonOpportunity(opportunityId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ConvertWonOpportunityMutationResult = NonNullable<Awaited<ReturnType<typeof convertWonOpportunity>>>
+
+    export type ConvertWonOpportunityMutationError = ErrorType<unknown>
+    export type ConvertWonOpportunityMutationVariables = {opportunityId: string}
+
+    export const useConvertWonOpportunity = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof convertWonOpportunity>>, TError,ConvertWonOpportunityMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof convertWonOpportunity>>,
+        TError,
+        ConvertWonOpportunityMutationVariables,
+        TContext
+      > => {
+      return useMutation(getConvertWonOpportunityMutationOptions(options), queryClient);
     }
 
 export const getGetSummaryUrl = () => {

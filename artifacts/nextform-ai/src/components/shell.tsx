@@ -1,18 +1,15 @@
 import type { ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
-import { useClerk, useUser } from '@clerk/react';
 import { Bot, FileText, FlaskConical, FolderKanban, LayoutDashboard, LogOut, Plug, Settings, Share2, Target, Users } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
 import { LangSwitch } from '@/components/lang-switch';
 import { Wordmark } from '@/components/wordmark';
-
-const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
+import { useInternalAuth } from '@/lib/internal-auth';
 
 export function Shell({ children }: { children: ReactNode }) {
   const { t } = useI18n();
-  const [loc] = useLocation();
-  const { signOut } = useClerk();
-  const { user } = useUser();
+  const [loc, setLocation] = useLocation();
+  const { logout, user } = useInternalAuth();
   const nav = [
     { href: '/dashboard', icon: LayoutDashboard, label: t('Panoramica', 'Resumen'), id: 'dashboard' },
     { href: '/prompts', icon: FlaskConical, label: t('Laboratorio prompt', 'Laboratorio de prompts'), id: 'prompts' },
@@ -25,7 +22,14 @@ export function Shell({ children }: { children: ReactNode }) {
     { href: '/connections', icon: Plug, label: t('Connessioni', 'Conexiones'), id: 'connections' },
     { href: '/settings', icon: Settings, label: t('Impostazioni', 'Ajustes'), id: 'settings' },
   ];
-  const email = user?.primaryEmailAddress?.emailAddress ?? '';
+  const email = user?.email ?? '';
+  const signOut = async () => {
+    try {
+      await logout();
+    } finally {
+      setLocation('/sign-in');
+    }
+  };
   return (
     <div className="min-h-[100dvh] md:grid md:grid-cols-[248px_1fr]">
       <aside className="border-b border-sidebar-border bg-sidebar/90 md:sticky md:top-0 md:h-[100dvh] md:border-b-0 md:border-r">
@@ -49,7 +53,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <div className="hidden space-y-3 border-t border-sidebar-border p-4 md:block">
             <LangSwitch />
             <div className="truncate font-mono text-xs text-muted-foreground" data-testid="text-user-email">{email}</div>
-            <button type="button" onClick={() => signOut({ redirectUrl: basePath || '/' })} data-testid="button-signout"
+            <button type="button" onClick={() => void signOut()} data-testid="button-signout"
               className="flex items-center gap-2 text-xs text-muted-foreground transition-colors hover:text-primary">
               <LogOut className="h-3.5 w-3.5" />{t('Esci', 'Salir')}
             </button>
@@ -59,7 +63,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <main className="min-w-0 px-4 py-6 md:px-8 md:py-8">
         <div className="mx-auto max-w-6xl">{children}</div>
         <div className="mt-8 md:hidden">
-          <button type="button" onClick={() => signOut({ redirectUrl: basePath || '/' })} className="flex items-center gap-2 text-xs text-muted-foreground" data-testid="button-signout-mobile">
+          <button type="button" onClick={() => void signOut()} className="flex items-center gap-2 text-xs text-muted-foreground" data-testid="button-signout-mobile">
             <LogOut className="h-3.5 w-3.5" />{t('Esci', 'Salir')}
           </button>
         </div>

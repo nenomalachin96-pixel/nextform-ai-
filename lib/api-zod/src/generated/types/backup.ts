@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { BackupSchemaVersion } from './backupSchemaVersion';
+import type { OpportunityStageHistory } from './opportunityStageHistory';
 import type { SettingsInput } from './settingsInput';
 import type { WorkRecord } from './workRecord';
 
@@ -14,4 +15,6 @@ export interface Backup {
   /** @maxItems 10000 */
   records: WorkRecord[];
   settings: SettingsInput;
+  /** @maxItems 100000 */
+  opportunityHistory?: OpportunityStageHistory[];
 }

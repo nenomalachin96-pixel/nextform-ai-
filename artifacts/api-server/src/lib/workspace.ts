@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, desc, sql } from "drizzle-orm";
-import { db, workRecords, workSettings } from "@workspace/db";
+import { db, opportunityStageHistory, workRecords, workSettings } from "@workspace/db";
 import { CreateRecordBody, CreateRecordResponse } from "@workspace/api-zod";
 import { z } from "zod";
 
@@ -13,12 +13,74 @@ export function fail(status: number, code: string): never {
   throw Object.assign(new Error(code), { status, code });
 }
 
+export const opportunityStageValues = [
+  "new", "qualified", "contact_due", "conversation", "proposal_sent", "negotiation", "won", "lost",
+] as const;
+export type OpportunityStage = typeof opportunityStageValues[number];
+
+const stageAliases: Record<string, OpportunityStage> = {
+  new: "new",
+  qualified: "qualified",
+  contact_due: "contact_due",
+  contacted: "contact_due",
+  conversation: "conversation",
+  proposal_sent: "proposal_sent",
+  proposal: "proposal_sent",
+  negotiation: "negotiation",
+  won: "won",
+  lost: "lost",
+  discarded: "lost",
+};
+const stageProbability: Record<OpportunityStage, number> = {
+  new: 10, qualified: 25, contact_due: 30, conversation: 50,
+  proposal_sent: 65, negotiation: 80, won: 100, lost: 0,
+};
+const calendarDateText = (value: string | Date) =>
+  value instanceof Date
+    ? Number.isNaN(value.getTime()) ? "" : value.toISOString().slice(0, 10)
+    : value;
+const isCalendarDate = (value: string | Date) => {
+  const text = calendarDateText(value);
+  return /^\d{4}-\d{2}-\d{2}$/.test(text) &&
+    !Number.isNaN(Date.parse(text)) &&
+    new Date(text).toISOString().slice(0, 10) === text;
+};
+
+export function normalizeOpportunityStage(value?: string): OpportunityStage {
+  const stage = stageAliases[value?.trim().toLowerCase() || "new"];
+  if (!stage) fail(400, "INVALID_OPPORTUNITY_STAGE");
+  return stage;
+}
+
+export function normalizeInput(input: Input): Input {
+  if (input.kind !== "opportunity") return input;
+  const status = normalizeOpportunityStage(input.status);
+  return {
+    ...input,
+    status,
+    probability: status === "won" ? 100 : status === "lost" ? 0 : input.probability ?? stageProbability[status],
+    nextAction: input.nextAction?.trim() || input.nextStep?.trim() || undefined,
+  };
+}
+
 export const userLock = (tx: Transaction, userId: string) =>
   tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
 
 export function toRecord(row: typeof workRecords.$inferSelect): RecordData {
+  const stage = row.kind === "opportunity"
+    ? normalizeOpportunityStage(typeof row.payload.status === "string" ? row.payload.status : undefined)
+    : undefined;
+  const payload = row.kind === "opportunity" ? {
+    ...row.payload,
+    status: stage,
+    nextAction: typeof row.payload.nextAction === "string" && row.payload.nextAction.trim()
+      ? row.payload.nextAction
+      : typeof row.payload.nextStep === "string" ? row.payload.nextStep : undefined,
+    probability: stage === "won" ? 100 : stage === "lost" ? 0
+      : typeof row.payload.probability === "number" ? row.payload.probability : stageProbability[stage!],
+  } : row.payload;
   return CreateRecordResponse.parse({
-    ...row.payload, id: row.id, kind: row.kind,
+    ...payload, id: row.id, kind: row.kind,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   });
@@ -58,45 +120,78 @@ export function isDuplicate(a: Input, b: Input) {
     (normalize(a.title) === normalize(b.title) && normalize(a.area ?? "") === normalize(b.area ?? ""));
 }
 
-export function validateInput(data: Input, all: RecordData[]) {
+export function validateInput(data: Input, all: RecordData[], options?: { allowLegacyIncompleteAction?: boolean }) {
   if (!data.title.trim()) fail(400, "TITLE_REQUIRED");
-  if (data.kind === "opportunity" && !data.source?.trim()) fail(400, "SOURCE_REQUIRED");
+  if (data.kind === "opportunity") {
+    const stage = normalizeOpportunityStage(data.status);
+    if (!data.source?.trim()) fail(400, "SOURCE_REQUIRED");
+    if (!options?.allowLegacyIncompleteAction && stage !== "won" && stage !== "lost") {
+      if (!data.nextAction?.trim() && !data.nextStep?.trim()) fail(400, "NEXT_ACTION_REQUIRED");
+      if (!data.nextActionDate) fail(400, "NEXT_ACTION_DATE_REQUIRED");
+    }
+    for (const date of [data.nextActionDate, data.lastContactDate]) {
+      if (date && !isCalendarDate(date)) fail(400, "INVALID_DATE");
+    }
+  }
   if (data.website) domain(data.website);
   if (data.dueDate) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(data.dueDate) ||
         Number.isNaN(Date.parse(data.dueDate)) ||
         new Date(data.dueDate).toISOString().slice(0, 10) !== data.dueDate) fail(400, "INVALID_DATE");
   }
-  for (const [ref, kind] of [[data.clientId, "client"], [data.projectId, "project"]] as const) {
+  for (const [ref, kind] of [
+    [data.clientId, "client"], [data.projectId, "project"],
+    [data.convertedClientId, "client"], [data.sourceOpportunityId, "opportunity"],
+  ] as const) {
     if (ref && !all.some(r => r.id === ref && r.kind === kind)) fail(400, "INVALID_REFERENCE");
   }
+  if (data.convertedClientId && data.kind !== "opportunity") fail(400, "INVALID_REFERENCE");
+  if (data.sourceOpportunityId && data.kind !== "client") fail(400, "INVALID_REFERENCE");
 }
 
 export async function saveRecord(userId: string, input: Input, id?: string) {
   return db.transaction(async tx => {
     await userLock(tx, userId);
+    const data = normalizeInput(input);
     const all = await records(userId, tx);
     const old = id ? all.find(r => r.id === id) : undefined;
     if (id && !old) fail(404, "NOT_FOUND");
-    if (old && old.kind !== input.kind) fail(400, "KIND_IMMUTABLE");
-    validateInput(input, all);
-    if (all.some(r => r.id !== id && isDuplicate(input, r))) fail(409, "DUPLICATE");
+    if (old && old.kind !== data.kind) fail(400, "KIND_IMMUTABLE");
+    validateInput(data, all);
+    if (all.some(r => r.id !== id && isDuplicate(data, r))) fail(409, "DUPLICATE");
     const now = new Date();
-    const content = input.content ?? "";
+    const content = data.content ?? "";
     const versions = [...(old?.versions ?? [])];
     if (!old || content !== old.content) {
       if (versions.length >= 1000) fail(400, "VERSION_LIMIT");
       versions.push({ savedAt: now.toISOString(), content });
     }
     const recordId = id ?? randomUUID();
+    const priorStage = old?.kind === "opportunity" ? normalizeOpportunityStage(old.status) : undefined;
+    const payload = {
+      ...data, title: data.title.trim(), content, versions,
+      ...(data.kind === "opportunity" ? {
+        nextActionDate: data.nextActionDate ? calendarDateText(data.nextActionDate) : undefined,
+        lastContactDate: data.lastContactDate ? calendarDateText(data.lastContactDate) : undefined,
+      } : {}),
+    };
     const [row] = await tx.insert(workRecords).values({
-      userId, id: recordId, kind: input.kind,
-      payload: { ...input, title: input.title.trim(), content, versions },
+      userId, id: recordId, kind: data.kind,
+      payload,
       createdAt: old ? new Date(old.createdAt) : now, updatedAt: now,
     }).onConflictDoUpdate({
       target: [workRecords.userId, workRecords.id],
-      set: { payload: { ...input, title: input.title.trim(), content, versions }, updatedAt: now },
+      set: { payload, updatedAt: now },
     }).returning();
+    if (data.kind === "opportunity") {
+      const nextStage = normalizeOpportunityStage(data.status);
+      if (!priorStage || priorStage !== nextStage) {
+        await tx.insert(opportunityStageHistory).values({
+          id: randomUUID(), userId, opportunityId: recordId,
+          fromStage: priorStage ?? null, toStage: nextStage, changedAt: now,
+        });
+      }
+    }
     return toRecord(row!);
   });
 }

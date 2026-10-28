@@ -50,6 +50,24 @@ export const listRecordsResponseOneAreaMax = 200;
 
 export const listRecordsResponseOneNextStepMax = 2000;
 
+export const listRecordsResponseOneContactMax = 500;
+
+export const listRecordsResponseOneEstimatedValueMin = 0;
+export const listRecordsResponseOneEstimatedValueMax = 1000000000;
+
+export const listRecordsResponseOneProbabilityMin = 0;
+export const listRecordsResponseOneProbabilityMax = 100;
+
+export const listRecordsResponseOneNotesMax = 20000;
+
+export const listRecordsResponseOneNextActionMax = 2000;
+
+export const listRecordsResponseOneNextActionDateMax = 10;
+
+export const listRecordsResponseOneLastContactDateMax = 10;
+
+export const listRecordsResponseOneOwnerMax = 200;
+
 
 
 export const ListRecordsResponseItem = zod.object({
@@ -72,6 +90,16 @@ export const ListRecordsResponseItem = zod.object({
   "sector": zod.string().max(listRecordsResponseOneSectorMax).optional(),
   "area": zod.string().max(listRecordsResponseOneAreaMax).optional(),
   "nextStep": zod.string().max(listRecordsResponseOneNextStepMax).optional(),
+  "contact": zod.string().max(listRecordsResponseOneContactMax).optional(),
+  "estimatedValue": zod.number().min(listRecordsResponseOneEstimatedValueMin).max(listRecordsResponseOneEstimatedValueMax).optional(),
+  "probability": zod.number().int().min(listRecordsResponseOneProbabilityMin).max(listRecordsResponseOneProbabilityMax).optional(),
+  "notes": zod.string().max(listRecordsResponseOneNotesMax).optional(),
+  "nextAction": zod.string().max(listRecordsResponseOneNextActionMax).optional(),
+  "nextActionDate": zod.string().max(listRecordsResponseOneNextActionDateMax).optional(),
+  "lastContactDate": zod.string().max(listRecordsResponseOneLastContactDateMax).optional(),
+  "owner": zod.string().max(listRecordsResponseOneOwnerMax).optional(),
+  "convertedClientId": zod.string().optional(),
+  "sourceOpportunityId": zod.string().optional(),
   "draftType": zod.enum(['message', 'offer']).optional()
 }).and(zod.object({
   "id": zod.string(),
@@ -113,6 +141,24 @@ export const createRecordBodyAreaMax = 200;
 
 export const createRecordBodyNextStepMax = 2000;
 
+export const createRecordBodyContactMax = 500;
+
+export const createRecordBodyEstimatedValueMin = 0;
+export const createRecordBodyEstimatedValueMax = 1000000000;
+
+export const createRecordBodyProbabilityMin = 0;
+export const createRecordBodyProbabilityMax = 100;
+
+export const createRecordBodyNotesMax = 20000;
+
+export const createRecordBodyNextActionMax = 2000;
+
+export const createRecordBodyNextActionDateMax = 10;
+
+export const createRecordBodyLastContactDateMax = 10;
+
+export const createRecordBodyOwnerMax = 200;
+
 
 
 export const CreateRecordBody = zod.object({
@@ -135,6 +181,16 @@ export const CreateRecordBody = zod.object({
   "sector": zod.string().max(createRecordBodySectorMax).optional(),
   "area": zod.string().max(createRecordBodyAreaMax).optional(),
   "nextStep": zod.string().max(createRecordBodyNextStepMax).optional(),
+  "contact": zod.string().max(createRecordBodyContactMax).optional(),
+  "estimatedValue": zod.number().min(createRecordBodyEstimatedValueMin).max(createRecordBodyEstimatedValueMax).optional(),
+  "probability": zod.number().int().min(createRecordBodyProbabilityMin).max(createRecordBodyProbabilityMax).optional(),
+  "notes": zod.string().max(createRecordBodyNotesMax).optional(),
+  "nextAction": zod.string().max(createRecordBodyNextActionMax).optional(),
+  "nextActionDate": zod.string().max(createRecordBodyNextActionDateMax).optional(),
+  "lastContactDate": zod.string().max(createRecordBodyLastContactDateMax).optional(),
+  "owner": zod.string().max(createRecordBodyOwnerMax).optional(),
+  "convertedClientId": zod.string().optional(),
+  "sourceOpportunityId": zod.string().optional(),
   "draftType": zod.enum(['message', 'offer']).optional()
 })
 
@@ -166,6 +222,24 @@ export const createRecordResponseOneAreaMax = 200;
 
 export const createRecordResponseOneNextStepMax = 2000;
 
+export const createRecordResponseOneContactMax = 500;
+
+export const createRecordResponseOneEstimatedValueMin = 0;
+export const createRecordResponseOneEstimatedValueMax = 1000000000;
+
+export const createRecordResponseOneProbabilityMin = 0;
+export const createRecordResponseOneProbabilityMax = 100;
+
+export const createRecordResponseOneNotesMax = 20000;
+
+export const createRecordResponseOneNextActionMax = 2000;
+
+export const createRecordResponseOneNextActionDateMax = 10;
+
+export const createRecordResponseOneLastContactDateMax = 10;
+
+export const createRecordResponseOneOwnerMax = 200;
+
 
 
 export const CreateRecordResponse = zod.object({
@@ -188,6 +262,16 @@ export const CreateRecordResponse = zod.object({
   "sector": zod.string().max(createRecordResponseOneSectorMax).optional(),
   "area": zod.string().max(createRecordResponseOneAreaMax).optional(),
   "nextStep": zod.string().max(createRecordResponseOneNextStepMax).optional(),
+  "contact": zod.string().max(createRecordResponseOneContactMax).optional(),
+  "estimatedValue": zod.number().min(createRecordResponseOneEstimatedValueMin).max(createRecordResponseOneEstimatedValueMax).optional(),
+  "probability": zod.number().int().min(createRecordResponseOneProbabilityMin).max(createRecordResponseOneProbabilityMax).optional(),
+  "notes": zod.string().max(createRecordResponseOneNotesMax).optional(),
+  "nextAction": zod.string().max(createRecordResponseOneNextActionMax).optional(),
+  "nextActionDate": zod.string().max(createRecordResponseOneNextActionDateMax).optional(),
+  "lastContactDate": zod.string().max(createRecordResponseOneLastContactDateMax).optional(),
+  "owner": zod.string().max(createRecordResponseOneOwnerMax).optional(),
+  "convertedClientId": zod.string().optional(),
+  "sourceOpportunityId": zod.string().optional(),
   "draftType": zod.enum(['message', 'offer']).optional()
 }).and(zod.object({
   "id": zod.string(),
@@ -232,6 +316,24 @@ export const updateRecordBodyAreaMax = 200;
 
 export const updateRecordBodyNextStepMax = 2000;
 
+export const updateRecordBodyContactMax = 500;
+
+export const updateRecordBodyEstimatedValueMin = 0;
+export const updateRecordBodyEstimatedValueMax = 1000000000;
+
+export const updateRecordBodyProbabilityMin = 0;
+export const updateRecordBodyProbabilityMax = 100;
+
+export const updateRecordBodyNotesMax = 20000;
+
+export const updateRecordBodyNextActionMax = 2000;
+
+export const updateRecordBodyNextActionDateMax = 10;
+
+export const updateRecordBodyLastContactDateMax = 10;
+
+export const updateRecordBodyOwnerMax = 200;
+
 
 
 export const UpdateRecordBody = zod.object({
@@ -254,6 +356,16 @@ export const UpdateRecordBody = zod.object({
   "sector": zod.string().max(updateRecordBodySectorMax).optional(),
   "area": zod.string().max(updateRecordBodyAreaMax).optional(),
   "nextStep": zod.string().max(updateRecordBodyNextStepMax).optional(),
+  "contact": zod.string().max(updateRecordBodyContactMax).optional(),
+  "estimatedValue": zod.number().min(updateRecordBodyEstimatedValueMin).max(updateRecordBodyEstimatedValueMax).optional(),
+  "probability": zod.number().int().min(updateRecordBodyProbabilityMin).max(updateRecordBodyProbabilityMax).optional(),
+  "notes": zod.string().max(updateRecordBodyNotesMax).optional(),
+  "nextAction": zod.string().max(updateRecordBodyNextActionMax).optional(),
+  "nextActionDate": zod.string().max(updateRecordBodyNextActionDateMax).optional(),
+  "lastContactDate": zod.string().max(updateRecordBodyLastContactDateMax).optional(),
+  "owner": zod.string().max(updateRecordBodyOwnerMax).optional(),
+  "convertedClientId": zod.string().optional(),
+  "sourceOpportunityId": zod.string().optional(),
   "draftType": zod.enum(['message', 'offer']).optional()
 })
 
@@ -285,6 +397,24 @@ export const updateRecordResponseOneAreaMax = 200;
 
 export const updateRecordResponseOneNextStepMax = 2000;
 
+export const updateRecordResponseOneContactMax = 500;
+
+export const updateRecordResponseOneEstimatedValueMin = 0;
+export const updateRecordResponseOneEstimatedValueMax = 1000000000;
+
+export const updateRecordResponseOneProbabilityMin = 0;
+export const updateRecordResponseOneProbabilityMax = 100;
+
+export const updateRecordResponseOneNotesMax = 20000;
+
+export const updateRecordResponseOneNextActionMax = 2000;
+
+export const updateRecordResponseOneNextActionDateMax = 10;
+
+export const updateRecordResponseOneLastContactDateMax = 10;
+
+export const updateRecordResponseOneOwnerMax = 200;
+
 
 
 export const UpdateRecordResponse = zod.object({
@@ -307,6 +437,16 @@ export const UpdateRecordResponse = zod.object({
   "sector": zod.string().max(updateRecordResponseOneSectorMax).optional(),
   "area": zod.string().max(updateRecordResponseOneAreaMax).optional(),
   "nextStep": zod.string().max(updateRecordResponseOneNextStepMax).optional(),
+  "contact": zod.string().max(updateRecordResponseOneContactMax).optional(),
+  "estimatedValue": zod.number().min(updateRecordResponseOneEstimatedValueMin).max(updateRecordResponseOneEstimatedValueMax).optional(),
+  "probability": zod.number().int().min(updateRecordResponseOneProbabilityMin).max(updateRecordResponseOneProbabilityMax).optional(),
+  "notes": zod.string().max(updateRecordResponseOneNotesMax).optional(),
+  "nextAction": zod.string().max(updateRecordResponseOneNextActionMax).optional(),
+  "nextActionDate": zod.string().max(updateRecordResponseOneNextActionDateMax).optional(),
+  "lastContactDate": zod.string().max(updateRecordResponseOneLastContactDateMax).optional(),
+  "owner": zod.string().max(updateRecordResponseOneOwnerMax).optional(),
+  "convertedClientId": zod.string().optional(),
+  "sourceOpportunityId": zod.string().optional(),
   "draftType": zod.enum(['message', 'offer']).optional()
 }).and(zod.object({
   "id": zod.string(),
@@ -324,6 +464,203 @@ export const DeleteRecordParams = zod.object({
 })
 
 export const DeleteRecordResponse = zod.void()
+
+
+export const GetOpportunityHistoryParams = zod.object({
+  "opportunityId": zod.coerce.string()
+})
+
+export const GetOpportunityHistoryResponseItem = zod.object({
+  "id": zod.string(),
+  "opportunityId": zod.string(),
+  "fromStage": zod.union([zod.literal('new'),zod.literal('qualified'),zod.literal('contact_due'),zod.literal('conversation'),zod.literal('proposal_sent'),zod.literal('negotiation'),zod.literal('won'),zod.literal('lost'),zod.literal(null)]).nullable(),
+  "toStage": zod.enum(['new', 'qualified', 'contact_due', 'conversation', 'proposal_sent', 'negotiation', 'won', 'lost']),
+  "changedAt": zod.coerce.date()
+})
+export const GetOpportunityHistoryResponse = zod.array(GetOpportunityHistoryResponseItem)
+
+
+export const ConvertWonOpportunityParams = zod.object({
+  "opportunityId": zod.coerce.string()
+})
+
+export const convertWonOpportunityResponseOpportunityOneTitleMax = 200;
+
+export const convertWonOpportunityResponseOpportunityOneContentMax = 60000;
+
+export const convertWonOpportunityResponseOpportunityOneStatusMax = 100;
+
+export const convertWonOpportunityResponseOpportunityOneObjectiveMax = 10000;
+
+export const convertWonOpportunityResponseOpportunityOneContextMax = 30000;
+
+export const convertWonOpportunityResponseOpportunityOneAudienceMax = 5000;
+
+export const convertWonOpportunityResponseOpportunityOneToneMax = 2000;
+
+export const convertWonOpportunityResponseOpportunityOneConstraintsMax = 10000;
+
+export const convertWonOpportunityResponseOpportunityOneFormatMax = 2000;
+
+export const convertWonOpportunityResponseOpportunityOneSourceMax = 2000;
+
+export const convertWonOpportunityResponseOpportunityOneWebsiteMax = 2000;
+
+export const convertWonOpportunityResponseOpportunityOneSectorMax = 200;
+
+export const convertWonOpportunityResponseOpportunityOneAreaMax = 200;
+
+export const convertWonOpportunityResponseOpportunityOneNextStepMax = 2000;
+
+export const convertWonOpportunityResponseOpportunityOneContactMax = 500;
+
+export const convertWonOpportunityResponseOpportunityOneEstimatedValueMin = 0;
+export const convertWonOpportunityResponseOpportunityOneEstimatedValueMax = 1000000000;
+
+export const convertWonOpportunityResponseOpportunityOneProbabilityMin = 0;
+export const convertWonOpportunityResponseOpportunityOneProbabilityMax = 100;
+
+export const convertWonOpportunityResponseOpportunityOneNotesMax = 20000;
+
+export const convertWonOpportunityResponseOpportunityOneNextActionMax = 2000;
+
+export const convertWonOpportunityResponseOpportunityOneNextActionDateMax = 10;
+
+export const convertWonOpportunityResponseOpportunityOneLastContactDateMax = 10;
+
+export const convertWonOpportunityResponseOpportunityOneOwnerMax = 200;
+
+export const convertWonOpportunityResponseClientOneTitleMax = 200;
+
+export const convertWonOpportunityResponseClientOneContentMax = 60000;
+
+export const convertWonOpportunityResponseClientOneStatusMax = 100;
+
+export const convertWonOpportunityResponseClientOneObjectiveMax = 10000;
+
+export const convertWonOpportunityResponseClientOneContextMax = 30000;
+
+export const convertWonOpportunityResponseClientOneAudienceMax = 5000;
+
+export const convertWonOpportunityResponseClientOneToneMax = 2000;
+
+export const convertWonOpportunityResponseClientOneConstraintsMax = 10000;
+
+export const convertWonOpportunityResponseClientOneFormatMax = 2000;
+
+export const convertWonOpportunityResponseClientOneSourceMax = 2000;
+
+export const convertWonOpportunityResponseClientOneWebsiteMax = 2000;
+
+export const convertWonOpportunityResponseClientOneSectorMax = 200;
+
+export const convertWonOpportunityResponseClientOneAreaMax = 200;
+
+export const convertWonOpportunityResponseClientOneNextStepMax = 2000;
+
+export const convertWonOpportunityResponseClientOneContactMax = 500;
+
+export const convertWonOpportunityResponseClientOneEstimatedValueMin = 0;
+export const convertWonOpportunityResponseClientOneEstimatedValueMax = 1000000000;
+
+export const convertWonOpportunityResponseClientOneProbabilityMin = 0;
+export const convertWonOpportunityResponseClientOneProbabilityMax = 100;
+
+export const convertWonOpportunityResponseClientOneNotesMax = 20000;
+
+export const convertWonOpportunityResponseClientOneNextActionMax = 2000;
+
+export const convertWonOpportunityResponseClientOneNextActionDateMax = 10;
+
+export const convertWonOpportunityResponseClientOneLastContactDateMax = 10;
+
+export const convertWonOpportunityResponseClientOneOwnerMax = 200;
+
+
+
+export const ConvertWonOpportunityResponse = zod.object({
+  "opportunity": zod.object({
+  "kind": zod.enum(['prompt', 'agent', 'opportunity', 'client', 'project', 'draft']),
+  "title": zod.string().min(1).max(convertWonOpportunityResponseOpportunityOneTitleMax),
+  "content": zod.string().max(convertWonOpportunityResponseOpportunityOneContentMax).optional(),
+  "clientId": zod.string().optional(),
+  "projectId": zod.string().optional(),
+  "status": zod.string().max(convertWonOpportunityResponseOpportunityOneStatusMax).optional(),
+  "dueDate": zod.string().optional(),
+  "objective": zod.string().max(convertWonOpportunityResponseOpportunityOneObjectiveMax).optional(),
+  "context": zod.string().max(convertWonOpportunityResponseOpportunityOneContextMax).optional(),
+  "audience": zod.string().max(convertWonOpportunityResponseOpportunityOneAudienceMax).optional(),
+  "tone": zod.string().max(convertWonOpportunityResponseOpportunityOneToneMax).optional(),
+  "constraints": zod.string().max(convertWonOpportunityResponseOpportunityOneConstraintsMax).optional(),
+  "format": zod.string().max(convertWonOpportunityResponseOpportunityOneFormatMax).optional(),
+  "agentType": zod.enum(['conversational', 'tools']).optional(),
+  "source": zod.string().max(convertWonOpportunityResponseOpportunityOneSourceMax).optional(),
+  "website": zod.string().max(convertWonOpportunityResponseOpportunityOneWebsiteMax).optional(),
+  "sector": zod.string().max(convertWonOpportunityResponseOpportunityOneSectorMax).optional(),
+  "area": zod.string().max(convertWonOpportunityResponseOpportunityOneAreaMax).optional(),
+  "nextStep": zod.string().max(convertWonOpportunityResponseOpportunityOneNextStepMax).optional(),
+  "contact": zod.string().max(convertWonOpportunityResponseOpportunityOneContactMax).optional(),
+  "estimatedValue": zod.number().min(convertWonOpportunityResponseOpportunityOneEstimatedValueMin).max(convertWonOpportunityResponseOpportunityOneEstimatedValueMax).optional(),
+  "probability": zod.number().int().min(convertWonOpportunityResponseOpportunityOneProbabilityMin).max(convertWonOpportunityResponseOpportunityOneProbabilityMax).optional(),
+  "notes": zod.string().max(convertWonOpportunityResponseOpportunityOneNotesMax).optional(),
+  "nextAction": zod.string().max(convertWonOpportunityResponseOpportunityOneNextActionMax).optional(),
+  "nextActionDate": zod.string().max(convertWonOpportunityResponseOpportunityOneNextActionDateMax).optional(),
+  "lastContactDate": zod.string().max(convertWonOpportunityResponseOpportunityOneLastContactDateMax).optional(),
+  "owner": zod.string().max(convertWonOpportunityResponseOpportunityOneOwnerMax).optional(),
+  "convertedClientId": zod.string().optional(),
+  "sourceOpportunityId": zod.string().optional(),
+  "draftType": zod.enum(['message', 'offer']).optional()
+}).and(zod.object({
+  "id": zod.string(),
+  "createdAt": zod.string(),
+  "updatedAt": zod.string(),
+  "versions": zod.array(zod.object({
+  "savedAt": zod.string(),
+  "content": zod.string()
+}))
+})),
+  "client": zod.object({
+  "kind": zod.enum(['prompt', 'agent', 'opportunity', 'client', 'project', 'draft']),
+  "title": zod.string().min(1).max(convertWonOpportunityResponseClientOneTitleMax),
+  "content": zod.string().max(convertWonOpportunityResponseClientOneContentMax).optional(),
+  "clientId": zod.string().optional(),
+  "projectId": zod.string().optional(),
+  "status": zod.string().max(convertWonOpportunityResponseClientOneStatusMax).optional(),
+  "dueDate": zod.string().optional(),
+  "objective": zod.string().max(convertWonOpportunityResponseClientOneObjectiveMax).optional(),
+  "context": zod.string().max(convertWonOpportunityResponseClientOneContextMax).optional(),
+  "audience": zod.string().max(convertWonOpportunityResponseClientOneAudienceMax).optional(),
+  "tone": zod.string().max(convertWonOpportunityResponseClientOneToneMax).optional(),
+  "constraints": zod.string().max(convertWonOpportunityResponseClientOneConstraintsMax).optional(),
+  "format": zod.string().max(convertWonOpportunityResponseClientOneFormatMax).optional(),
+  "agentType": zod.enum(['conversational', 'tools']).optional(),
+  "source": zod.string().max(convertWonOpportunityResponseClientOneSourceMax).optional(),
+  "website": zod.string().max(convertWonOpportunityResponseClientOneWebsiteMax).optional(),
+  "sector": zod.string().max(convertWonOpportunityResponseClientOneSectorMax).optional(),
+  "area": zod.string().max(convertWonOpportunityResponseClientOneAreaMax).optional(),
+  "nextStep": zod.string().max(convertWonOpportunityResponseClientOneNextStepMax).optional(),
+  "contact": zod.string().max(convertWonOpportunityResponseClientOneContactMax).optional(),
+  "estimatedValue": zod.number().min(convertWonOpportunityResponseClientOneEstimatedValueMin).max(convertWonOpportunityResponseClientOneEstimatedValueMax).optional(),
+  "probability": zod.number().int().min(convertWonOpportunityResponseClientOneProbabilityMin).max(convertWonOpportunityResponseClientOneProbabilityMax).optional(),
+  "notes": zod.string().max(convertWonOpportunityResponseClientOneNotesMax).optional(),
+  "nextAction": zod.string().max(convertWonOpportunityResponseClientOneNextActionMax).optional(),
+  "nextActionDate": zod.string().max(convertWonOpportunityResponseClientOneNextActionDateMax).optional(),
+  "lastContactDate": zod.string().max(convertWonOpportunityResponseClientOneLastContactDateMax).optional(),
+  "owner": zod.string().max(convertWonOpportunityResponseClientOneOwnerMax).optional(),
+  "convertedClientId": zod.string().optional(),
+  "sourceOpportunityId": zod.string().optional(),
+  "draftType": zod.enum(['message', 'offer']).optional()
+}).and(zod.object({
+  "id": zod.string(),
+  "createdAt": zod.string(),
+  "updatedAt": zod.string(),
+  "versions": zod.array(zod.object({
+  "savedAt": zod.string(),
+  "content": zod.string()
+}))
+})),
+  "alreadyConverted": zod.boolean()
+})
 
 
 export const getSummaryResponseRecentItemOneTitleMax = 200;
@@ -354,6 +691,24 @@ export const getSummaryResponseRecentItemOneAreaMax = 200;
 
 export const getSummaryResponseRecentItemOneNextStepMax = 2000;
 
+export const getSummaryResponseRecentItemOneContactMax = 500;
+
+export const getSummaryResponseRecentItemOneEstimatedValueMin = 0;
+export const getSummaryResponseRecentItemOneEstimatedValueMax = 1000000000;
+
+export const getSummaryResponseRecentItemOneProbabilityMin = 0;
+export const getSummaryResponseRecentItemOneProbabilityMax = 100;
+
+export const getSummaryResponseRecentItemOneNotesMax = 20000;
+
+export const getSummaryResponseRecentItemOneNextActionMax = 2000;
+
+export const getSummaryResponseRecentItemOneNextActionDateMax = 10;
+
+export const getSummaryResponseRecentItemOneLastContactDateMax = 10;
+
+export const getSummaryResponseRecentItemOneOwnerMax = 200;
+
 export const getSummaryResponseDeadlinesItemOneTitleMax = 200;
 
 export const getSummaryResponseDeadlinesItemOneContentMax = 60000;
@@ -381,6 +736,24 @@ export const getSummaryResponseDeadlinesItemOneSectorMax = 200;
 export const getSummaryResponseDeadlinesItemOneAreaMax = 200;
 
 export const getSummaryResponseDeadlinesItemOneNextStepMax = 2000;
+
+export const getSummaryResponseDeadlinesItemOneContactMax = 500;
+
+export const getSummaryResponseDeadlinesItemOneEstimatedValueMin = 0;
+export const getSummaryResponseDeadlinesItemOneEstimatedValueMax = 1000000000;
+
+export const getSummaryResponseDeadlinesItemOneProbabilityMin = 0;
+export const getSummaryResponseDeadlinesItemOneProbabilityMax = 100;
+
+export const getSummaryResponseDeadlinesItemOneNotesMax = 20000;
+
+export const getSummaryResponseDeadlinesItemOneNextActionMax = 2000;
+
+export const getSummaryResponseDeadlinesItemOneNextActionDateMax = 10;
+
+export const getSummaryResponseDeadlinesItemOneLastContactDateMax = 10;
+
+export const getSummaryResponseDeadlinesItemOneOwnerMax = 200;
 
 
 
@@ -411,6 +784,16 @@ export const GetSummaryResponse = zod.object({
   "sector": zod.string().max(getSummaryResponseRecentItemOneSectorMax).optional(),
   "area": zod.string().max(getSummaryResponseRecentItemOneAreaMax).optional(),
   "nextStep": zod.string().max(getSummaryResponseRecentItemOneNextStepMax).optional(),
+  "contact": zod.string().max(getSummaryResponseRecentItemOneContactMax).optional(),
+  "estimatedValue": zod.number().min(getSummaryResponseRecentItemOneEstimatedValueMin).max(getSummaryResponseRecentItemOneEstimatedValueMax).optional(),
+  "probability": zod.number().int().min(getSummaryResponseRecentItemOneProbabilityMin).max(getSummaryResponseRecentItemOneProbabilityMax).optional(),
+  "notes": zod.string().max(getSummaryResponseRecentItemOneNotesMax).optional(),
+  "nextAction": zod.string().max(getSummaryResponseRecentItemOneNextActionMax).optional(),
+  "nextActionDate": zod.string().max(getSummaryResponseRecentItemOneNextActionDateMax).optional(),
+  "lastContactDate": zod.string().max(getSummaryResponseRecentItemOneLastContactDateMax).optional(),
+  "owner": zod.string().max(getSummaryResponseRecentItemOneOwnerMax).optional(),
+  "convertedClientId": zod.string().optional(),
+  "sourceOpportunityId": zod.string().optional(),
   "draftType": zod.enum(['message', 'offer']).optional()
 }).and(zod.object({
   "id": zod.string(),
@@ -441,6 +824,16 @@ export const GetSummaryResponse = zod.object({
   "sector": zod.string().max(getSummaryResponseDeadlinesItemOneSectorMax).optional(),
   "area": zod.string().max(getSummaryResponseDeadlinesItemOneAreaMax).optional(),
   "nextStep": zod.string().max(getSummaryResponseDeadlinesItemOneNextStepMax).optional(),
+  "contact": zod.string().max(getSummaryResponseDeadlinesItemOneContactMax).optional(),
+  "estimatedValue": zod.number().min(getSummaryResponseDeadlinesItemOneEstimatedValueMin).max(getSummaryResponseDeadlinesItemOneEstimatedValueMax).optional(),
+  "probability": zod.number().int().min(getSummaryResponseDeadlinesItemOneProbabilityMin).max(getSummaryResponseDeadlinesItemOneProbabilityMax).optional(),
+  "notes": zod.string().max(getSummaryResponseDeadlinesItemOneNotesMax).optional(),
+  "nextAction": zod.string().max(getSummaryResponseDeadlinesItemOneNextActionMax).optional(),
+  "nextActionDate": zod.string().max(getSummaryResponseDeadlinesItemOneNextActionDateMax).optional(),
+  "lastContactDate": zod.string().max(getSummaryResponseDeadlinesItemOneLastContactDateMax).optional(),
+  "owner": zod.string().max(getSummaryResponseDeadlinesItemOneOwnerMax).optional(),
+  "convertedClientId": zod.string().optional(),
+  "sourceOpportunityId": zod.string().optional(),
   "draftType": zod.enum(['message', 'offer']).optional()
 }).and(zod.object({
   "id": zod.string(),
@@ -878,12 +1271,32 @@ export const exportBackupResponseRecordsItemOneAreaMax = 200;
 
 export const exportBackupResponseRecordsItemOneNextStepMax = 2000;
 
+export const exportBackupResponseRecordsItemOneContactMax = 500;
+
+export const exportBackupResponseRecordsItemOneEstimatedValueMin = 0;
+export const exportBackupResponseRecordsItemOneEstimatedValueMax = 1000000000;
+
+export const exportBackupResponseRecordsItemOneProbabilityMin = 0;
+export const exportBackupResponseRecordsItemOneProbabilityMax = 100;
+
+export const exportBackupResponseRecordsItemOneNotesMax = 20000;
+
+export const exportBackupResponseRecordsItemOneNextActionMax = 2000;
+
+export const exportBackupResponseRecordsItemOneNextActionDateMax = 10;
+
+export const exportBackupResponseRecordsItemOneLastContactDateMax = 10;
+
+export const exportBackupResponseRecordsItemOneOwnerMax = 200;
+
 export const exportBackupResponseRecordsMax = 10000;
 
 export const exportBackupResponseSettingsModelMax = 100;
 
 export const exportBackupResponseSettingsMaxTokensMin = 128;
 export const exportBackupResponseSettingsMaxTokensMax = 4096;
+
+export const exportBackupResponseOpportunityHistoryMax = 100000;
 
 
 
@@ -909,6 +1322,16 @@ export const ExportBackupResponse = zod.object({
   "sector": zod.string().max(exportBackupResponseRecordsItemOneSectorMax).optional(),
   "area": zod.string().max(exportBackupResponseRecordsItemOneAreaMax).optional(),
   "nextStep": zod.string().max(exportBackupResponseRecordsItemOneNextStepMax).optional(),
+  "contact": zod.string().max(exportBackupResponseRecordsItemOneContactMax).optional(),
+  "estimatedValue": zod.number().min(exportBackupResponseRecordsItemOneEstimatedValueMin).max(exportBackupResponseRecordsItemOneEstimatedValueMax).optional(),
+  "probability": zod.number().int().min(exportBackupResponseRecordsItemOneProbabilityMin).max(exportBackupResponseRecordsItemOneProbabilityMax).optional(),
+  "notes": zod.string().max(exportBackupResponseRecordsItemOneNotesMax).optional(),
+  "nextAction": zod.string().max(exportBackupResponseRecordsItemOneNextActionMax).optional(),
+  "nextActionDate": zod.string().max(exportBackupResponseRecordsItemOneNextActionDateMax).optional(),
+  "lastContactDate": zod.string().max(exportBackupResponseRecordsItemOneLastContactDateMax).optional(),
+  "owner": zod.string().max(exportBackupResponseRecordsItemOneOwnerMax).optional(),
+  "convertedClientId": zod.string().optional(),
+  "sourceOpportunityId": zod.string().optional(),
   "draftType": zod.enum(['message', 'offer']).optional()
 }).and(zod.object({
   "id": zod.string(),
@@ -923,7 +1346,14 @@ export const ExportBackupResponse = zod.object({
   "language": zod.enum(['it', 'es']),
   "model": zod.string().min(1).max(exportBackupResponseSettingsModelMax),
   "maxTokens": zod.number().int().min(exportBackupResponseSettingsMaxTokensMin).max(exportBackupResponseSettingsMaxTokensMax)
-})
+}),
+  "opportunityHistory": zod.array(zod.object({
+  "id": zod.string(),
+  "opportunityId": zod.string(),
+  "fromStage": zod.union([zod.literal('new'),zod.literal('qualified'),zod.literal('contact_due'),zod.literal('conversation'),zod.literal('proposal_sent'),zod.literal('negotiation'),zod.literal('won'),zod.literal('lost'),zod.literal(null)]).nullable(),
+  "toStage": zod.enum(['new', 'qualified', 'contact_due', 'conversation', 'proposal_sent', 'negotiation', 'won', 'lost']),
+  "changedAt": zod.coerce.date()
+})).max(exportBackupResponseOpportunityHistoryMax).optional()
 })
 
 
@@ -955,12 +1385,32 @@ export const restoreBackupBodyRecordsItemOneAreaMax = 200;
 
 export const restoreBackupBodyRecordsItemOneNextStepMax = 2000;
 
+export const restoreBackupBodyRecordsItemOneContactMax = 500;
+
+export const restoreBackupBodyRecordsItemOneEstimatedValueMin = 0;
+export const restoreBackupBodyRecordsItemOneEstimatedValueMax = 1000000000;
+
+export const restoreBackupBodyRecordsItemOneProbabilityMin = 0;
+export const restoreBackupBodyRecordsItemOneProbabilityMax = 100;
+
+export const restoreBackupBodyRecordsItemOneNotesMax = 20000;
+
+export const restoreBackupBodyRecordsItemOneNextActionMax = 2000;
+
+export const restoreBackupBodyRecordsItemOneNextActionDateMax = 10;
+
+export const restoreBackupBodyRecordsItemOneLastContactDateMax = 10;
+
+export const restoreBackupBodyRecordsItemOneOwnerMax = 200;
+
 export const restoreBackupBodyRecordsMax = 10000;
 
 export const restoreBackupBodySettingsModelMax = 100;
 
 export const restoreBackupBodySettingsMaxTokensMin = 128;
 export const restoreBackupBodySettingsMaxTokensMax = 4096;
+
+export const restoreBackupBodyOpportunityHistoryMax = 100000;
 
 
 
@@ -986,6 +1436,16 @@ export const RestoreBackupBody = zod.object({
   "sector": zod.string().max(restoreBackupBodyRecordsItemOneSectorMax).optional(),
   "area": zod.string().max(restoreBackupBodyRecordsItemOneAreaMax).optional(),
   "nextStep": zod.string().max(restoreBackupBodyRecordsItemOneNextStepMax).optional(),
+  "contact": zod.string().max(restoreBackupBodyRecordsItemOneContactMax).optional(),
+  "estimatedValue": zod.number().min(restoreBackupBodyRecordsItemOneEstimatedValueMin).max(restoreBackupBodyRecordsItemOneEstimatedValueMax).optional(),
+  "probability": zod.number().int().min(restoreBackupBodyRecordsItemOneProbabilityMin).max(restoreBackupBodyRecordsItemOneProbabilityMax).optional(),
+  "notes": zod.string().max(restoreBackupBodyRecordsItemOneNotesMax).optional(),
+  "nextAction": zod.string().max(restoreBackupBodyRecordsItemOneNextActionMax).optional(),
+  "nextActionDate": zod.string().max(restoreBackupBodyRecordsItemOneNextActionDateMax).optional(),
+  "lastContactDate": zod.string().max(restoreBackupBodyRecordsItemOneLastContactDateMax).optional(),
+  "owner": zod.string().max(restoreBackupBodyRecordsItemOneOwnerMax).optional(),
+  "convertedClientId": zod.string().optional(),
+  "sourceOpportunityId": zod.string().optional(),
   "draftType": zod.enum(['message', 'offer']).optional()
 }).and(zod.object({
   "id": zod.string(),
@@ -1000,7 +1460,14 @@ export const RestoreBackupBody = zod.object({
   "language": zod.enum(['it', 'es']),
   "model": zod.string().min(1).max(restoreBackupBodySettingsModelMax),
   "maxTokens": zod.number().int().min(restoreBackupBodySettingsMaxTokensMin).max(restoreBackupBodySettingsMaxTokensMax)
-})
+}),
+  "opportunityHistory": zod.array(zod.object({
+  "id": zod.string(),
+  "opportunityId": zod.string(),
+  "fromStage": zod.union([zod.literal('new'),zod.literal('qualified'),zod.literal('contact_due'),zod.literal('conversation'),zod.literal('proposal_sent'),zod.literal('negotiation'),zod.literal('won'),zod.literal('lost'),zod.literal(null)]).nullable(),
+  "toStage": zod.enum(['new', 'qualified', 'contact_due', 'conversation', 'proposal_sent', 'negotiation', 'won', 'lost']),
+  "changedAt": zod.coerce.date()
+})).max(restoreBackupBodyOpportunityHistoryMax).optional()
 })
 
 export const RestoreBackupResponse = zod.object({
