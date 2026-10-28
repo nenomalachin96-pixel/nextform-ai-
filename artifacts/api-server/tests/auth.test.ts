@@ -47,6 +47,11 @@ async function main() {
     assert.equal(initialState.setupRequired, true);
     assert.equal(initialState.authReady, true);
     assert.equal((await fetch(`${origin}/api/records`)).status, 401, "Private data APIs reject unauthenticated requests");
+    assert.equal((await fetch(`${origin}/api/activities`)).status, 401, "The activity list requires authentication");
+    assert.equal((await fetch(`${origin}/api/opportunities/unauthenticated/timeline`)).status, 401,
+      "Opportunity timelines require authentication");
+    assert.equal((await fetch(`${origin}/api/opportunities/unauthenticated/activities`, { method: "POST" })).status, 401,
+      "Creating opportunity activities requires authentication");
 
     const weakSetup = await post("/auth/setup", { email, password: "weak", confirmPassword: "weak" });
     assert.equal(weakSetup.status, 400, "Owner setup enforces strong passwords");
@@ -81,6 +86,9 @@ async function main() {
     const authenticatedRecords = await fetch(`${origin}/api/records`, { headers: { cookie } });
     assert.equal(authenticatedRecords.status, 200);
     assert.equal((await authenticatedRecords.json()).length, preservedRecords.length, "The owner retains access to existing records");
+    const authenticatedActivities = await fetch(`${origin}/api/activities`, { headers: { cookie } });
+    assert.equal(authenticatedActivities.status, 200, "The owner can access the activity API after login");
+    assert.deepEqual(await authenticatedActivities.json(), []);
 
     secondId = `auth-isolation-${randomUUID()}`;
     const secondEmail = `auth-isolation-${randomUUID()}@example.test`;

@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { and, eq } from "drizzle-orm";
-import { db, workRecords } from "@workspace/db";
+import { agentChatMessages, agentChats, db, workRecords } from "@workspace/db";
 import {
   ListRecordsQueryParams, ListRecordsResponse, CreateRecordBody,
   UpdateRecordBody, UpdateRecordParams, DeleteRecordParams, GetSummaryResponse,
@@ -33,9 +33,20 @@ router.delete("/records/:id", async (req, res) => {
   await db.transaction(async tx => {
     await userLock(tx, uid);
     const all = await records(uid, tx);
-    if (!all.some(r => r.id === id)) fail(404, "NOT_FOUND");
+    const target = all.find(r => r.id === id);
+    if (!target) fail(404, "NOT_FOUND");
     if (all.some(r => r.clientId === id || r.projectId === id || r.convertedClientId === id || r.sourceOpportunityId === id)) {
       fail(409, "RECORD_IN_USE");
+    }
+    if (target.kind === "opportunity") {
+      await tx.update(agentChats).set({ opportunityId: null }).where(and(
+        eq(agentChats.userId, uid),
+        eq(agentChats.opportunityId, id),
+      ));
+      await tx.update(agentChatMessages).set({ opportunityId: null }).where(and(
+        eq(agentChatMessages.userId, uid),
+        eq(agentChatMessages.opportunityId, id),
+      ));
     }
     await tx.delete(workRecords).where(and(eq(workRecords.id, id), eq(workRecords.userId, uid)));
   });

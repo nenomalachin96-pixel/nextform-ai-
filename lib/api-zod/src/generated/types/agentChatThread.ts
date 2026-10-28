@@ -15,6 +15,8 @@ export interface AgentChatThread {
   provider: AgentChatProvider;
   updatedAt: Date;
   isProcessing: boolean;
+  /** @nullable */
+  opportunityId: string | null;
   /** @maxItems 10000 */
   messages: AgentChatMessage[];
 }

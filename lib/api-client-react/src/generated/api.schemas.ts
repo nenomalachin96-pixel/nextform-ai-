@@ -159,6 +159,205 @@ export interface OpportunityConversion {
   alreadyConverted: boolean;
 }
 
+export type ActivityType = typeof ActivityType[keyof typeof ActivityType];
+
+
+export const ActivityType = {
+  call: 'call',
+  email: 'email',
+  meeting: 'meeting',
+  message: 'message',
+  note: 'note',
+  follow_up: 'follow_up',
+} as const;
+
+export type ActivityStatus = typeof ActivityStatus[keyof typeof ActivityStatus];
+
+
+export const ActivityStatus = {
+  open: 'open',
+  completed: 'completed',
+} as const;
+
+export type ActivityPriority = typeof ActivityPriority[keyof typeof ActivityPriority];
+
+
+export const ActivityPriority = {
+  low: 'low',
+  normal: 'normal',
+  high: 'high',
+} as const;
+
+export interface ActivityInput {
+  type: ActivityType;
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  title: string;
+  /** @maxLength 10000 */
+  description?: string;
+  /**
+     * @minLength 10
+     * @maxLength 10
+     */
+  dueDate: string;
+  status?: ActivityStatus;
+  priority?: ActivityPriority;
+}
+
+export interface ActivityUpdate {
+  type: ActivityType;
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  title: string;
+  /** @maxLength 10000 */
+  description: string;
+  /**
+     * @minLength 10
+     * @maxLength 10
+     */
+  dueDate: string;
+  status: ActivityStatus;
+  priority: ActivityPriority;
+}
+
+export interface Activity {
+  id: string;
+  opportunityId: string;
+  type: ActivityType;
+  title: string;
+  description: string;
+  /**
+     * @minLength 10
+     * @maxLength 10
+     */
+  dueDate: string;
+  status: ActivityStatus;
+  priority: ActivityPriority;
+  createdAt: string;
+  updatedAt: string;
+  /** @nullable */
+  completedAt: string | null;
+}
+
+export type ActivityListItem = Activity & {
+  opportunityTitle: string;
+};
+
+export type OpportunityTimelineEntryEntryType = typeof OpportunityTimelineEntryEntryType[keyof typeof OpportunityTimelineEntryEntryType];
+
+
+export const OpportunityTimelineEntryEntryType = {
+  stage_change: 'stage_change',
+  activity: 'activity',
+} as const;
+
+/**
+ * @nullable
+ */
+export type OpportunityTimelineEntryFromStage = typeof OpportunityTimelineEntryFromStage[keyof typeof OpportunityTimelineEntryFromStage] | null;
+
+
+export const OpportunityTimelineEntryFromStage = {
+  new: 'new',
+  qualified: 'qualified',
+  contact_due: 'contact_due',
+  conversation: 'conversation',
+  proposal_sent: 'proposal_sent',
+  negotiation: 'negotiation',
+  won: 'won',
+  lost: 'lost',
+} as const;
+
+/**
+ * @nullable
+ */
+export type OpportunityTimelineEntryToStage = typeof OpportunityTimelineEntryToStage[keyof typeof OpportunityTimelineEntryToStage] | null;
+
+
+export const OpportunityTimelineEntryToStage = {
+  new: 'new',
+  qualified: 'qualified',
+  contact_due: 'contact_due',
+  conversation: 'conversation',
+  proposal_sent: 'proposal_sent',
+  negotiation: 'negotiation',
+  won: 'won',
+  lost: 'lost',
+} as const;
+
+/**
+ * @nullable
+ */
+export type OpportunityTimelineEntryActivityType = typeof OpportunityTimelineEntryActivityType[keyof typeof OpportunityTimelineEntryActivityType] | null;
+
+
+export const OpportunityTimelineEntryActivityType = {
+  call: 'call',
+  email: 'email',
+  meeting: 'meeting',
+  message: 'message',
+  note: 'note',
+  follow_up: 'follow_up',
+} as const;
+
+/**
+ * @nullable
+ */
+export type OpportunityTimelineEntryStatus = typeof OpportunityTimelineEntryStatus[keyof typeof OpportunityTimelineEntryStatus] | null;
+
+
+export const OpportunityTimelineEntryStatus = {
+  open: 'open',
+  completed: 'completed',
+} as const;
+
+/**
+ * @nullable
+ */
+export type OpportunityTimelineEntryPriority = typeof OpportunityTimelineEntryPriority[keyof typeof OpportunityTimelineEntryPriority] | null;
+
+
+export const OpportunityTimelineEntryPriority = {
+  low: 'low',
+  normal: 'normal',
+  high: 'high',
+} as const;
+
+export interface OpportunityTimelineEntry {
+  id: string;
+  entryType: OpportunityTimelineEntryEntryType;
+  occurredAt: string;
+  /** @nullable */
+  fromStage: OpportunityTimelineEntryFromStage;
+  /** @nullable */
+  toStage: OpportunityTimelineEntryToStage;
+  /** @nullable */
+  activityType: OpportunityTimelineEntryActivityType;
+  /** @nullable */
+  title: string | null;
+  /** @nullable */
+  description: string | null;
+  /**
+     * @maxLength 10
+     * @nullable
+     */
+  dueDate: string | null;
+  /** @nullable */
+  status: OpportunityTimelineEntryStatus;
+  /** @nullable */
+  priority: OpportunityTimelineEntryPriority;
+  /** @nullable */
+  createdAt: string | null;
+  /** @nullable */
+  updatedAt: string | null;
+  /** @nullable */
+  completedAt: string | null;
+}
+
 export interface Summary {
   prompts: number;
   agents: number;
@@ -280,6 +479,11 @@ export interface AgentChatMessageInput {
   opportunityId?: string;
 }
 
+export interface AgentChatOpenInput {
+  /** @maxLength 200 */
+  opportunityId?: string;
+}
+
 export type AgentChatProvider = typeof AgentChatProvider[keyof typeof AgentChatProvider];
 
 
@@ -315,6 +519,8 @@ export interface AgentChatMessage {
   content: string;
   status: AgentChatMessageStatus;
   createdAt: string;
+  /** @nullable */
+  opportunityId: string | null;
 }
 
 export interface AgentChatThread {
@@ -324,6 +530,8 @@ export interface AgentChatThread {
   provider: AgentChatProvider;
   updatedAt: string;
   isProcessing: boolean;
+  /** @nullable */
+  opportunityId: string | null;
   /** @maxItems 10000 */
   messages: AgentChatMessage[];
 }
@@ -465,6 +673,7 @@ export type BackupSchemaVersion = typeof BackupSchemaVersion[keyof typeof Backup
 
 export const BackupSchemaVersion = {
   NUMBER_1: 1,
+  NUMBER_2: 2,
 } as const;
 
 export interface Backup {
@@ -474,6 +683,8 @@ export interface Backup {
   settings: SettingsInput;
   /** @maxItems 100000 */
   opportunityHistory?: OpportunityStageHistory[];
+  /** @maxItems 100000 */
+  opportunityActivities?: Activity[];
 }
 
 export interface HealthStatus {
@@ -483,6 +694,25 @@ export interface HealthStatus {
 export type ListRecordsParams = {
 kind?: RecordKind;
 search?: string;
+};
+
+export type ListActivitiesParams = {
+status?: ActivityStatus;
+priority?: ActivityPriority;
+/**
+ * @minLength 10
+ * @maxLength 10
+ */
+dueFrom?: string;
+/**
+ * @minLength 10
+ * @maxLength 10
+ */
+dueTo?: string;
+/**
+ * @maxLength 200
+ */
+opportunityId?: string;
 };
 
 export type CompleteInstagramOAuthParams = {

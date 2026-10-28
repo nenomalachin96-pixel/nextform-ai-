@@ -39,7 +39,7 @@ const calendarDateText = (value: string | Date) =>
   value instanceof Date
     ? Number.isNaN(value.getTime()) ? "" : value.toISOString().slice(0, 10)
     : value;
-const isCalendarDate = (value: string | Date) => {
+export const isCalendarDate = (value: string | Date) => {
   const text = calendarDateText(value);
   return /^\d{4}-\d{2}-\d{2}$/.test(text) &&
     !Number.isNaN(Date.parse(text)) &&

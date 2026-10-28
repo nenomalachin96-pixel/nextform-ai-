@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
-import { Bot, FileText, FlaskConical, FolderKanban, LayoutDashboard, LogOut, Plug, Settings, Share2, Target, Users } from 'lucide-react';
+import { Activity, Bot, FileText, FlaskConical, FolderKanban, LayoutDashboard, LogOut, Plug, Settings, Share2, Target, Users } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
 import { LangSwitch } from '@/components/lang-switch';
 import { Wordmark } from '@/components/wordmark';
@@ -16,6 +16,7 @@ export function Shell({ children }: { children: ReactNode }) {
     { href: '/prompts', icon: FlaskConical, label: t('Laboratorio prompt', 'Laboratorio de prompts'), id: 'prompts' },
     { href: '/agents', icon: Bot, label: t('Agenti', 'Agentes'), id: 'agents' },
     { href: '/opportunities', icon: Target, label: t('Opportunità', 'Oportunidades'), id: 'opportunities' },
+    { href: '/activities', icon: Activity, label: t('Attività', 'Actividades'), id: 'activities' },
     { href: '/clients', icon: Users, label: t('Clienti', 'Clientes'), id: 'clients' },
     { href: '/projects', icon: FolderKanban, label: t('Progetti', 'Proyectos'), id: 'projects' },
     { href: '/drafts', icon: FileText, label: t('Bozze', 'Borradores'), id: 'drafts' },

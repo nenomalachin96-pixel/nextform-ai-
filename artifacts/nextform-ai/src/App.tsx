@@ -15,6 +15,7 @@ import Prompts from '@/pages/prompts';
 import Agents from '@/pages/agents';
 import AgentChat from '@/pages/agent-chat';
 import Opportunities from '@/pages/opportunities';
+import Activities from '@/pages/activities';
 import Clients from '@/pages/clients';
 import Projects from '@/pages/projects';
 import Drafts from '@/pages/drafts';
@@ -62,6 +63,7 @@ function RoutedApp() {
         <Route path="/agents" component={page(Agents)} />
         <Route path="/agents/:agentId/chat" component={page(AgentChat)} />
         <Route path="/opportunities" component={page(Opportunities)} />
+        <Route path="/activities" component={page(Activities)} />
         <Route path="/clients" component={page(Clients)} />
         <Route path="/projects" component={page(Projects)} />
         <Route path="/drafts" component={page(Drafts)} />

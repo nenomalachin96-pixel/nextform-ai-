@@ -11,4 +11,5 @@ export type BackupSchemaVersion = typeof BackupSchemaVersion[keyof typeof Backup
 
 export const BackupSchemaVersion = {
   NUMBER_1: 1,
+  NUMBER_2: 2,
 } as const;

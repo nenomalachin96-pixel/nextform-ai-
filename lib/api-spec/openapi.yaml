@@ -108,6 +108,87 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/OpportunityConversion" }
+  /opportunities/{opportunityId}/timeline:
+    parameters:
+      - in: path
+        name: opportunityId
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getOpportunityTimeline
+      responses:
+        "200":
+          description: Combined opportunity stage and activity timeline
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/OpportunityTimelineEntry" }
+  /opportunities/{opportunityId}/activities:
+    parameters:
+      - in: path
+        name: opportunityId
+        required: true
+        schema: { type: string }
+    post:
+      operationId: createOpportunityActivity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ActivityInput" }
+      responses:
+        "201":
+          description: Activity created for the owned opportunity
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Activity" }
+  /activities:
+    get:
+      operationId: listActivities
+      parameters:
+        - in: query
+          name: status
+          schema: { $ref: "#/components/schemas/ActivityStatus" }
+        - in: query
+          name: priority
+          schema: { $ref: "#/components/schemas/ActivityPriority" }
+        - in: query
+          name: dueFrom
+          schema: { type: string, minLength: 10, maxLength: 10 }
+        - in: query
+          name: dueTo
+          schema: { type: string, minLength: 10, maxLength: 10 }
+        - in: query
+          name: opportunityId
+          schema: { type: string, maxLength: 200 }
+      responses:
+        "200":
+          description: Activities owned by the signed-in user
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ActivityListItem" }
+  /activities/{activityId}:
+    parameters:
+      - in: path
+        name: activityId
+        required: true
+        schema: { type: string }
+    put:
+      operationId: updateActivity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ActivityUpdate" }
+      responses:
+        "200":
+          description: Updated activity
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Activity" }
   /summary:
     get:
       operationId: getSummary
@@ -187,6 +268,11 @@ paths:
               schema: { $ref: "#/components/schemas/AgentChatThread" }
     post:
       operationId: openAgentChat
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AgentChatOpenInput" }
       responses:
         "200":
           description: Existing conversation or newly created one
@@ -447,6 +533,75 @@ components:
         opportunity: { $ref: "#/components/schemas/WorkRecord" }
         client: { $ref: "#/components/schemas/WorkRecord" }
         alreadyConverted: { type: boolean }
+    ActivityType:
+      type: string
+      enum: [call, email, meeting, message, note, follow_up]
+    ActivityStatus:
+      type: string
+      enum: [open, completed]
+    ActivityPriority:
+      type: string
+      enum: [low, normal, high]
+    ActivityInput:
+      type: object
+      required: [type, title, dueDate]
+      properties:
+        type: { $ref: "#/components/schemas/ActivityType" }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, maxLength: 10000 }
+        dueDate: { type: string, minLength: 10, maxLength: 10 }
+        status: { $ref: "#/components/schemas/ActivityStatus" }
+        priority: { $ref: "#/components/schemas/ActivityPriority" }
+    ActivityUpdate:
+      type: object
+      required: [type, title, description, dueDate, status, priority]
+      properties:
+        type: { $ref: "#/components/schemas/ActivityType" }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, maxLength: 10000 }
+        dueDate: { type: string, minLength: 10, maxLength: 10 }
+        status: { $ref: "#/components/schemas/ActivityStatus" }
+        priority: { $ref: "#/components/schemas/ActivityPriority" }
+    Activity:
+      type: object
+      required: [id, opportunityId, type, title, description, dueDate, status, priority, createdAt, updatedAt, completedAt]
+      properties:
+        id: { type: string }
+        opportunityId: { type: string }
+        type: { $ref: "#/components/schemas/ActivityType" }
+        title: { type: string }
+        description: { type: string }
+        dueDate: { type: string, minLength: 10, maxLength: 10 }
+        status: { $ref: "#/components/schemas/ActivityStatus" }
+        priority: { $ref: "#/components/schemas/ActivityPriority" }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        completedAt: { type: string, format: date-time, nullable: true }
+    ActivityListItem:
+      allOf:
+        - { $ref: "#/components/schemas/Activity" }
+        - type: object
+          required: [opportunityTitle]
+          properties:
+            opportunityTitle: { type: string }
+    OpportunityTimelineEntry:
+      type: object
+      required: [id, entryType, occurredAt, fromStage, toStage, activityType, title, description, dueDate, status, priority, createdAt, updatedAt, completedAt]
+      properties:
+        id: { type: string }
+        entryType: { type: string, enum: [stage_change, activity] }
+        occurredAt: { type: string, format: date-time }
+        fromStage: { type: ["string", "null"], enum: [new, qualified, contact_due, conversation, proposal_sent, negotiation, won, lost, null] }
+        toStage: { type: ["string", "null"], enum: [new, qualified, contact_due, conversation, proposal_sent, negotiation, won, lost, null] }
+        activityType: { type: ["string", "null"], enum: [call, email, meeting, message, note, follow_up, null] }
+        title: { type: ["string", "null"] }
+        description: { type: ["string", "null"] }
+        dueDate: { type: ["string", "null"], maxLength: 10 }
+        status: { type: ["string", "null"], enum: [open, completed, null] }
+        priority: { type: ["string", "null"], enum: [low, normal, high, null] }
+        createdAt: { type: ["string", "null"], format: date-time }
+        updatedAt: { type: ["string", "null"], format: date-time }
+        completedAt: { type: ["string", "null"], format: date-time }
     Version:
       type: object
       required: [savedAt, content]
@@ -540,6 +695,10 @@ components:
       properties:
         content: { type: string, minLength: 1, maxLength: 12000 }
         opportunityId: { type: string, maxLength: 200 }
+    AgentChatOpenInput:
+      type: object
+      properties:
+        opportunityId: { type: string, maxLength: 200 }
     AgentChatProvider:
       type: string
       enum: [openai, openclaw]
@@ -550,22 +709,24 @@ components:
         provider: { $ref: "#/components/schemas/AgentChatProvider" }
     AgentChatMessage:
       type: object
-      required: [id, role, content, status, createdAt]
+      required: [id, role, content, status, createdAt, opportunityId]
       properties:
         id: { type: string }
         role: { type: string, enum: [user, assistant] }
         content: { type: string, maxLength: 60000 }
         status: { type: string, enum: [complete, failed] }
         createdAt: { type: string, format: date-time }
+        opportunityId: { type: string, nullable: true }
     AgentChatThread:
       type: object
-      required: [agentId, agentTitle, provider, updatedAt, isProcessing, messages]
+      required: [agentId, agentTitle, provider, updatedAt, isProcessing, messages, opportunityId]
       properties:
         agentId: { type: string }
         agentTitle: { type: string, maxLength: 200 }
         provider: { $ref: "#/components/schemas/AgentChatProvider" }
         updatedAt: { type: string, format: date-time }
         isProcessing: { type: boolean }
+        opportunityId: { type: string, nullable: true }
         messages:
           type: array
           maxItems: 10000
@@ -671,13 +832,17 @@ components:
       type: object
       required: [schemaVersion, records, settings]
       properties:
-        schemaVersion: { type: integer, enum: [1] }
+        schemaVersion: { type: integer, enum: [1, 2] }
         records: { type: array, maxItems: 10000, items: { $ref: "#/components/schemas/WorkRecord" } }
         settings: { $ref: "#/components/schemas/SettingsInput" }
         opportunityHistory:
           type: array
           maxItems: 100000
           items: { $ref: "#/components/schemas/OpportunityStageHistory" }
+        opportunityActivities:
+          type: array
+          maxItems: 100000
+          items: { $ref: "#/components/schemas/Activity" }
     HealthStatus:
       type: object
       properties:

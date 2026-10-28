@@ -5,6 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { Activity } from './activity';
 import type { BackupSchemaVersion } from './backupSchemaVersion';
 import type { OpportunityStageHistory } from './opportunityStageHistory';
 import type { SettingsInput } from './settingsInput';
@@ -17,4 +18,6 @@ export interface Backup {
   settings: SettingsInput;
   /** @maxItems 100000 */
   opportunityHistory?: OpportunityStageHistory[];
+  /** @maxItems 100000 */
+  opportunityActivities?: Activity[];
 }

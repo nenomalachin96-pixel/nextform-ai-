@@ -77,10 +77,18 @@ export default function AgentChat() {
   const queryClient = useQueryClient();
   const agentParams = { kind: 'agent' as const };
   const opportunityParams = { kind: 'opportunity' as const };
-  const linkedOpportunityId = new URLSearchParams(window.location.search).get('opportunityId') ?? '';
+  const queryOpportunityId = new URLSearchParams(window.location.search).get('opportunityId') ?? '';
   const agents = useListRecords(agentParams, {
     query: { enabled: signedIn, queryKey: getListRecordsQueryKey(agentParams) },
   });
+  const [chatReady, setChatReady] = useState(false);
+  const chat = useGetAgentChat(agentId, {
+    query: {
+      enabled: signedIn && chatReady,
+      queryKey: getGetAgentChatQueryKey(agentId),
+    },
+  });
+  const linkedOpportunityId = queryOpportunityId || chat.data?.opportunityId || '';
   const opportunities = useListRecords(opportunityParams, {
     query: { enabled: signedIn && !!linkedOpportunityId, queryKey: getListRecordsQueryKey(opportunityParams) },
   });
@@ -90,7 +98,6 @@ export default function AgentChat() {
   const agent = agents.data?.find((record) => record.id === agentId);
   const linkedOpportunity = opportunities.data?.find((record) => record.id === linkedOpportunityId && record.kind === 'opportunity');
   const eligible = !!agent && agent.kind === 'agent' && agent.agentType !== 'tools';
-  const [chatReady, setChatReady] = useState(false);
   const [openError, setOpenError] = useState('');
   const [content, setContent] = useState('');
   const [opportunityEditor, setOpportunityEditor] = useState<{
@@ -110,12 +117,6 @@ export default function AgentChat() {
       staleTime: 30_000,
     },
   });
-  const chat = useGetAgentChat(agentId, {
-    query: {
-      enabled: signedIn && eligible && chatReady,
-      queryKey: getGetAgentChatQueryKey(agentId),
-    },
-  });
   useEffect(() => {
     if (chat.data?.provider === 'openai' || chat.data?.provider === 'openclaw') {
       setProviderChoice(chat.data.provider);
@@ -126,9 +127,10 @@ export default function AgentChat() {
     if (!agentId || !eligible || openChat.isPending) return;
     requestedId.current = agentId;
     setOpenError('');
-    openChat.mutate({ agentId }, {
-      onSuccess: () => {
+    openChat.mutate({ agentId, data: queryOpportunityId ? { opportunityId: queryOpportunityId } : {} }, {
+      onSuccess: (thread) => {
         setChatReady(true);
+        queryClient.setQueryData(getGetAgentChatQueryKey(agentId), thread);
         queryClient.invalidateQueries({ queryKey: getGetAgentChatQueryKey(agentId) });
       },
       onError: (error) => {

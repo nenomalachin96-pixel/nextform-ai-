@@ -6,10 +6,18 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from './activity';
+export * from './activityInput';
+export * from './activityListItem';
+export * from './activityPriority';
+export * from './activityStatus';
+export * from './activityType';
+export * from './activityUpdate';
 export * from './agentChatMessage';
 export * from './agentChatMessageInput';
 export * from './agentChatMessageRole';
 export * from './agentChatMessageStatus';
+export * from './agentChatOpenInput';
 export * from './agentChatProvider';
 export * from './agentChatProviderInput';
 export * from './agentChatThread';
@@ -31,6 +39,7 @@ export * from './csvInput';
 export * from './healthStatus';
 export * from './importReport';
 export * from './instagramOAuthStartResponse';
+export * from './listActivitiesParams';
 export * from './listRecordsParams';
 export * from './openClawHealthState';
 export * from './openClawHealthStateStatus';
@@ -38,6 +47,13 @@ export * from './opportunityConversion';
 export * from './opportunityStage';
 export * from './opportunityStageHistory';
 export * from './opportunityStageHistoryFromStage';
+export * from './opportunityTimelineEntry';
+export * from './opportunityTimelineEntryActivityType';
+export * from './opportunityTimelineEntryEntryType';
+export * from './opportunityTimelineEntryFromStage';
+export * from './opportunityTimelineEntryPriority';
+export * from './opportunityTimelineEntryStatus';
+export * from './opportunityTimelineEntryToStage';
 export * from './recordInput';
 export * from './recordInputAgentType';
 export * from './recordInputDraftType';

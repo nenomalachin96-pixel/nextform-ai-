@@ -10,6 +10,7 @@ import {
   SetAgentChatProviderBody,
   SetAgentChatProviderResponse,
   GetAgentChatResponse,
+  OpenAgentChatBody,
   OpenAgentChatResponse,
   SendAgentChatMessageBody,
   SendAgentChatMessageResponse,
@@ -254,6 +255,7 @@ async function thread(uid: string, agentId: string, schema: typeof GetAgentChatR
     agentId,
     agentTitle: agent.title,
     provider: chat.provider,
+    opportunityId: chat.opportunityId ?? null,
     updatedAt: chat.updatedAt.toISOString(),
     isProcessing: !!chat.activeUntil && chat.activeUntil > new Date(),
     messages: rows.map((message) => ({
@@ -262,6 +264,7 @@ async function thread(uid: string, agentId: string, schema: typeof GetAgentChatR
       content: message.content,
       status: message.status,
       createdAt: message.createdAt.toISOString(),
+      opportunityId: message.opportunityId ?? null,
     })),
   });
 }
@@ -273,8 +276,22 @@ router.get("/agents/:agentId/chat", async (req, res) => {
 router.post("/agents/:agentId/chat", async (req, res) => {
   const uid = userId(req), agentId = req.params.agentId;
   await getAgent(uid, agentId);
-  await db.insert(agentChats).values({ userId: uid, agentId })
-    .onConflictDoNothing({ target: [agentChats.userId, agentChats.agentId] });
+  const input = OpenAgentChatBody.parse(req.body ?? {});
+  if (input.opportunityId) {
+    const opportunity = await record(uid, input.opportunityId);
+    if (opportunity.kind !== "opportunity") fail(404, "NOT_FOUND");
+  }
+  await db.insert(agentChats).values({
+    userId: uid,
+    agentId,
+    opportunityId: input.opportunityId ?? null,
+  }).onConflictDoUpdate({
+    target: [agentChats.userId, agentChats.agentId],
+    set: {
+      ...(input.opportunityId ? { opportunityId: input.opportunityId } : {}),
+      updatedAt: new Date(),
+    },
+  });
   res.json(await thread(uid, agentId, OpenAgentChatResponse));
 });
 
@@ -305,13 +322,26 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
   if (!content) fail(400, "MESSAGE_REQUIRED");
 
   const agent = await getAgent(uid, agentId);
-  const relatedOpportunity = input.opportunityId ? await record(uid, input.opportunityId) : undefined;
-  if (relatedOpportunity && relatedOpportunity.kind !== "opportunity") fail(404, "NOT_FOUND");
-  const [chatConfig] = await db.select({ provider: agentChats.provider }).from(agentChats).where(and(
+  const [chatConfig] = await db.select({
+    provider: agentChats.provider,
+    opportunityId: agentChats.opportunityId,
+  }).from(agentChats).where(and(
     eq(agentChats.userId, uid),
     eq(agentChats.agentId, agentId),
   ));
   if (!chatConfig) fail(404, "NOT_FOUND");
+  const opportunityId = input.opportunityId ?? chatConfig.opportunityId ?? undefined;
+  const relatedOpportunity = opportunityId ? await record(uid, opportunityId) : undefined;
+  if (relatedOpportunity && relatedOpportunity.kind !== "opportunity") fail(404, "NOT_FOUND");
+  if (input.opportunityId && input.opportunityId !== chatConfig.opportunityId) {
+    await db.update(agentChats).set({
+      opportunityId: input.opportunityId,
+      updatedAt: new Date(),
+    }).where(and(
+      eq(agentChats.userId, uid),
+      eq(agentChats.agentId, agentId),
+    ));
+  }
   if (chatConfig.provider === "openai" && !providerAvailable()) fail(503, "OPENAI_NOT_CONFIGURED");
   if (chatConfig.provider === "openclaw") {
     const configError = openClawConfigurationError();
@@ -353,6 +383,7 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
       id: randomUUID(),
       role: "user",
       content,
+      opportunityId: opportunityId ?? null,
       status: "complete",
     }).returning();
 
@@ -394,6 +425,7 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
         id: randomUUID(),
         role: "assistant",
         content: safeCode,
+        opportunityId: opportunityId ?? null,
         status: "failed",
       });
       await db.update(agentChats).set({ updatedAt: new Date() }).where(and(
@@ -409,6 +441,7 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
       id: randomUUID(),
       role: "assistant",
       content: answerContent,
+      opportunityId: opportunityId ?? null,
       status: "complete",
     }).returning();
     await db.update(agentChats).set({ updatedAt: new Date() }).where(and(
@@ -419,10 +452,12 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
       userMessage: {
         id: userRow.id, role: userRow.role, content: userRow.content,
         status: userRow.status, createdAt: userRow.createdAt.toISOString(),
+        opportunityId: userRow.opportunityId ?? null,
       },
       assistantMessage: {
         id: assistantRow.id, role: assistantRow.role, content: assistantRow.content,
         status: assistantRow.status, createdAt: assistantRow.createdAt.toISOString(),
+        opportunityId: assistantRow.opportunityId ?? null,
       },
     }));
   } finally {

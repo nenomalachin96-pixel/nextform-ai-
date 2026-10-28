@@ -6,7 +6,7 @@ import {
   List, MessageCircle, Plus, RefreshCw, Search, Trash2, TrendingUp, UserRound,
 } from 'lucide-react';
 import {
-  getGetOpportunityHistoryQueryKey, getListRecordsQueryKey, useConvertWonOpportunity,
+  getGetOpportunityHistoryQueryKey, getGetOpportunityTimelineQueryKey, getListRecordsQueryKey, useConvertWonOpportunity,
   useCreateRecord, useDeleteRecord, useGetOpportunityHistory, useImportOpportunities,
   useListRecords, useUpdateRecord,
   type OpportunityStage, type RecordInput, type WorkRecord,
@@ -22,6 +22,7 @@ import { useI18n } from '@/lib/i18n';
 import { clean, errMsg, toInput } from '@/lib/records';
 import { useInvalidate, useSignedIn } from '@/lib/use-auth-query';
 import { toast } from '@/hooks/use-toast';
+import { OpportunityActivityTimeline } from '@/components/opportunity-activity-timeline';
 
 const stages: { value: OpportunityStage; label: [string, string]; tone: string }[] = [
   { value: 'new', label: ['Nuova', 'Nueva'], tone: 'stage-new' },
@@ -220,6 +221,7 @@ export default function Opportunities() {
         onSuccess: () => {
           invalidate();
           queryClient.invalidateQueries({ queryKey: getGetOpportunityHistoryQueryKey(editing.id) });
+          queryClient.invalidateQueries({ queryKey: getGetOpportunityTimelineQueryKey(editing.id) });
           setEditing(null);
           toast({ title: t('Opportunità salvata', 'Oportunidad guardada') });
         },
@@ -250,6 +252,7 @@ export default function Opportunities() {
       onSuccess: () => {
         invalidate();
         queryClient.invalidateQueries({ queryKey: getGetOpportunityHistoryQueryKey(record.id) });
+        queryClient.invalidateQueries({ queryKey: getGetOpportunityTimelineQueryKey(record.id) });
         toast({ title: t('Fase aggiornata', 'Fase actualizada') });
       },
       onError: (error) => toast({ variant: 'destructive', title: t('Aggiornamento non riuscito', 'No se pudo actualizar'), description: errMsg(error) }),
@@ -444,6 +447,7 @@ export default function Opportunities() {
           {editing.status === 'won' && (editing.convertedClientId ? <Badge variant="secondary">{t('Cliente già collegato', 'Cliente ya vinculado')}</Badge> : <Button variant="outline" size="sm" onClick={() => setConvertTarget(editing)}>{t('Converti in cliente', 'Convertir en cliente')}</Button>)}
           <Button variant="ghost" size="sm" className="text-destructive" onClick={() => setDeleteTarget(editing)}><Trash2 className="mr-2 h-4 w-4" />{t('Elimina', 'Eliminar')}</Button>
         </div>}
+        {editing !== 'new' && editing && <OpportunityActivityTimeline opportunityId={editing.id} opportunityName={editing.title} />}
         <DialogFooter><Button variant="ghost" onClick={() => setEditing(null)}>{t('Annulla', 'Cancelar')}</Button><Button onClick={save} disabled={pending}>{pending ? t('Salvataggio…', 'Guardando…') : t('Salva opportunità', 'Guardar oportunidad')}</Button></DialogFooter>
       </DialogContent>
     </Dialog>

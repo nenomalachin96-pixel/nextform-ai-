@@ -5,7 +5,7 @@ import { and, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
 import { z } from "zod/v4";
 import {
   agentChatMessages, agentChats, authPasswordResetTokens, authRateLimits,
-  authSessions, authUsers, db, opportunityStageHistory, socialAccounts, socialConnectionStates,
+  authSessions, authUsers, db, opportunityActivities, opportunityStageHistory, socialAccounts, socialConnectionStates,
   socialOAuthStates, socialQueueItems, workRecords, workSettings, workUsage,
 } from "@workspace/db";
 import { clearAuthCookie, createOpaqueToken, getRawSessionToken, getSessionUser, hashPasswordResetToken, hashRateLimitKey, hashSessionToken, isSessionSecretReady, issueSession } from "../lib/internalAuth";
@@ -209,6 +209,7 @@ async function collectLegacyUserIds(tx: any): Promise<Set<string>> {
   results.push(await tx.selectDistinct({ userId: socialConnectionStates.userId }).from(socialConnectionStates));
   results.push(await tx.selectDistinct({ userId: socialOAuthStates.userId }).from(socialOAuthStates));
   results.push(await tx.selectDistinct({ userId: opportunityStageHistory.userId }).from(opportunityStageHistory));
+  results.push(await tx.selectDistinct({ userId: opportunityActivities.userId }).from(opportunityActivities));
   return new Set(results.flatMap((rows: Array<{ userId: string }>) => rows.map((row) => row.userId)));
 }
 

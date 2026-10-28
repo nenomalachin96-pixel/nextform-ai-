@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import {
-  agentChatMessages, db, opportunityStageHistory, pool, socialAccounts, socialConnectionStates, socialOAuthStates,
+  agentChatMessages, db, opportunityActivities, opportunityStageHistory, pool, socialAccounts, socialConnectionStates, socialOAuthStates,
   socialQueueItems, workRecords, workSettings, workUsage,
 } from "@workspace/db";
 import { saveRecord, records, record, validateInput } from "../src/lib/workspace";
@@ -10,6 +10,7 @@ import { csvOpportunities } from "../src/lib/csvImport";
 import { privateAccess } from "../src/middlewares/privateAccess";
 import recordsRouter from "../src/routes/records";
 import opportunitiesRouter from "../src/routes/opportunities";
+import activitiesRouter from "../src/routes/activities";
 import backupRouter from "../src/routes/backup";
 import connectionsRouter from "../src/routes/connections";
 import { openAIProvider } from "../src/lib/aiProvider";
@@ -188,6 +189,51 @@ async function main() {
       { code: "RECORD_IN_USE" });
     assert.equal((await db.select().from(opportunityStageHistory).where(eq(opportunityStageHistory.userId, a))).length >= 3, true);
 
+    const activity = await invoke(activitiesRouter, "/opportunities/:opportunityId/activities", "post", a, {
+      type: "call", title: "Review proposal", description: "Confirm decision timeline",
+      dueDate: "2026-10-30", priority: "high",
+    }, { opportunityId });
+    assert.equal(activity.status, 201);
+    assert.equal(activity.body.status, "open");
+    assert.equal(activity.body.priority, "high");
+    assert.equal(activity.body.completedAt, null);
+    const activitiesAuthLayer = (activitiesRouter as any).stack.find((layer: any) => !layer.route);
+    assert.ok(activitiesAuthLayer, "The activities router registers an authentication middleware");
+    const unauthenticatedActivityResponse = response();
+    await activitiesAuthLayer.handle(request(null), unauthenticatedActivityResponse.res, (() => {}) as NextFunction);
+    assert.equal(unauthenticatedActivityResponse.state.status, 401,
+      "Unauthenticated requests are rejected by the activities router");
+    await assert.rejects(() => invoke(activitiesRouter, "/opportunities/:opportunityId/activities", "post", b, {
+      type: "call", title: "Cross-user", dueDate: "2026-10-30",
+    }, { opportunityId }), { code: "NOT_FOUND" });
+    await assert.rejects(() => invoke(activitiesRouter, "/opportunities/:opportunityId/activities", "post", a, {
+      type: "call", title: "Invalid date", dueDate: "2026-02-30",
+    }, { opportunityId }), { code: "INVALID_DATE" });
+    const activityTimeline = await invoke(activitiesRouter, "/opportunities/:opportunityId/timeline", "get", a, {}, { opportunityId });
+    assert.equal(activityTimeline.body.filter((entry: { entryType: string }) => entry.entryType === "stage_change").length, 3);
+    assert.equal(activityTimeline.body.some((entry: { id: string }) => entry.id === activity.body.id), true);
+    await assert.rejects(() => invoke(activitiesRouter, "/opportunities/:opportunityId/timeline", "get", b, {}, { opportunityId }),
+      { code: "NOT_FOUND" });
+    const activityList = await invoke(activitiesRouter, "/activities", "get", a, {}, {}, { status: "open", priority: "high", opportunityId });
+    assert.equal(activityList.body.length, 1);
+    assert.equal(activityList.body[0].opportunityTitle, opportunity.title);
+    assert.equal((await invoke(activitiesRouter, "/activities", "get", b)).body.length, 0);
+    await assert.rejects(() => invoke(activitiesRouter, "/activities/:activityId", "put", b, {
+      type: "call", title: "Cross-user", description: "", dueDate: "2026-10-30",
+      status: "completed", priority: "high",
+    }, { activityId: activity.body.id }), { code: "NOT_FOUND" });
+    const completedActivity = await invoke(activitiesRouter, "/activities/:activityId", "put", a, {
+      type: "call", title: "Review proposal", description: "Confirm decision timeline",
+      dueDate: "2026-10-30", status: "completed", priority: "high",
+    }, { activityId: activity.body.id });
+    assert.equal(completedActivity.body.status, "completed");
+    assert.ok(completedActivity.body.completedAt);
+    const reopenedActivity = await invoke(activitiesRouter, "/activities/:activityId", "put", a, {
+      type: "call", title: "Review proposal", description: "Confirm decision timeline",
+      dueDate: "2026-10-30", status: "open", priority: "high",
+    }, { activityId: activity.body.id });
+    assert.equal(reopenedActivity.body.completedAt, null);
+
     // Synthetic test-only domains are deliberately never seeded into user archives.
     const csv = 'title,source,website,sector,area,status,nextAction,nextActionDate\n"Verification, Inc",manual fixture,https://fixture.invalid,testing,Test,new,Review,2026-12-03\nVerification duplicate,manual fixture,https://www.fixture.invalid,testing,Test,new,Review,2026-12-03';
     assert.equal(csvOpportunities(csv).length, 2);
@@ -200,14 +246,18 @@ async function main() {
     }), { code: "SOURCE_REQUIRED" });
     assert.equal((await records(a)).length, count, "CSV validation failure rolls back all rows");
     const backup = (await invoke(backupRouter, "/backup", "get", a)).body;
-    assert.equal(backup.schemaVersion, 1);
+    assert.equal(backup.schemaVersion, 2);
     assert.ok(backup.opportunityHistory.some((entry: { opportunityId: string }) => entry.opportunityId === opportunityId));
+    assert.ok(backup.opportunityActivities.some((entry: { id: string }) => entry.id === activity.body.id));
     assert.ok(!JSON.stringify(backup).includes("userId"));
     assert.ok(!JSON.stringify(backup).includes("API_KEY"));
     await assert.rejects(() => invoke(backupRouter, "/backup", "post", b, { ...backup, schemaVersion: 999 }));
     assert.equal((await records(b)).length, 0, "Invalid backup makes no writes");
     const restored = await invoke(backupRouter, "/backup", "post", b, backup);
     assert.equal(restored.body.imported, backup.records.length);
+    const restoredActivities = await invoke(activitiesRouter, "/activities", "get", b);
+    assert.equal(restoredActivities.body.some((entry: { id: string }) => entry.id === activity.body.id), true,
+      "Backup and restore preserve opportunity activities");
     const restoredHistory = await invoke(opportunitiesRouter, "/opportunities/:opportunityId/history", "get", b, {}, { opportunityId });
     assert.equal(restoredHistory.body.length, 3, "Backup and restore preserve opportunity stage history");
     assert.equal((await record(b, id)).content, "Version two");
@@ -272,11 +322,24 @@ async function main() {
       nextAction: "Review the opportunity", nextActionDate: "2026-12-05",
     });
     await assert.rejects(() => record(b, privateChatOpportunity.id), { code: "NOT_FOUND" });
+    const linkedChat = await invoke(agentChatRouter, "/agents/:agentId/chat", "post", a,
+      { opportunityId: privateChatOpportunity.id }, { agentId: agent.id });
+    assert.equal(linkedChat.body.opportunityId, privateChatOpportunity.id);
+    const linkedChatReloaded = await invoke(agentChatRouter, "/agents/:agentId/chat", "get", a, {}, { agentId: agent.id });
+    assert.equal(linkedChatReloaded.body.opportunityId, privateChatOpportunity.id,
+      "The opportunity link survives reopening the persistent agent chat");
     const previousNodeEnv = process.env.NODE_ENV;
     const previousProvider = process.env.AI_PROVIDER;
     process.env.NODE_ENV = "development";
     process.env.AI_PROVIDER = "mock";
     try {
+      const linkedTurn = await invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a,
+        { content: "Prepare a brief follow-up" }, { agentId: agent.id });
+      assert.equal(linkedTurn.body.userMessage.opportunityId, privateChatOpportunity.id);
+      assert.equal(linkedTurn.body.assistantMessage.opportunityId, privateChatOpportunity.id);
+      const savedLinkedMessages = await db.select().from(agentChatMessages).where(eq(agentChatMessages.agentId, agent.id));
+      assert.ok(savedLinkedMessages.length >= 2 && savedLinkedMessages.every((message) => message.opportunityId === privateChatOpportunity.id),
+        "Both persistent chat messages retain the linked opportunity");
       const crossUserPayload = { content: "Attempt cross-user opportunity context", opportunityId: privateChatOpportunity.id };
       await assert.rejects(() => invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", b,
         crossUserPayload, { agentId: agentB.id }), { code: "NOT_FOUND" });
@@ -347,7 +410,7 @@ async function main() {
       assert.ok(requests[2].body.messages.some((message: { content: string }) => message.content === "Verified reply 2"),
         "The next model request includes persisted conversation history");
       const history = await invoke(agentChatRouter, "/agents/:agentId/chat", "get", a, {}, { agentId: agent.id });
-      assert.equal(history.body.messages.length, 4);
+      assert.equal(history.body.messages.length, 6);
       assert.equal(history.body.isProcessing, false);
 
       await db.delete(workUsage).where(eq(workUsage.userId, a));

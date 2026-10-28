@@ -15,4 +15,6 @@ export interface AgentChatMessage {
   content: string;
   status: AgentChatMessageStatus;
   createdAt: Date;
+  /** @nullable */
+  opportunityId: string | null;
 }

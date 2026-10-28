@@ -705,6 +705,158 @@ export const ConvertWonOpportunityResponse = zod.object({
 })
 
 
+export const GetOpportunityTimelineParams = zod.object({
+  "opportunityId": zod.coerce.string()
+})
+
+export const getOpportunityTimelineResponseDueDateMax = 10;
+
+
+
+export const GetOpportunityTimelineResponseItem = zod.object({
+  "id": zod.string(),
+  "entryType": zod.enum(['stage_change', 'activity']),
+  "occurredAt": zod.coerce.date(),
+  "fromStage": zod.union([zod.literal('new'),zod.literal('qualified'),zod.literal('contact_due'),zod.literal('conversation'),zod.literal('proposal_sent'),zod.literal('negotiation'),zod.literal('won'),zod.literal('lost'),zod.literal(null)]).nullable(),
+  "toStage": zod.union([zod.literal('new'),zod.literal('qualified'),zod.literal('contact_due'),zod.literal('conversation'),zod.literal('proposal_sent'),zod.literal('negotiation'),zod.literal('won'),zod.literal('lost'),zod.literal(null)]).nullable(),
+  "activityType": zod.union([zod.literal('call'),zod.literal('email'),zod.literal('meeting'),zod.literal('message'),zod.literal('note'),zod.literal('follow_up'),zod.literal(null)]).nullable(),
+  "title": zod.string().nullable(),
+  "description": zod.string().nullable(),
+  "dueDate": zod.string().max(getOpportunityTimelineResponseDueDateMax).nullable(),
+  "status": zod.union([zod.literal('open'),zod.literal('completed'),zod.literal(null)]).nullable(),
+  "priority": zod.union([zod.literal('low'),zod.literal('normal'),zod.literal('high'),zod.literal(null)]).nullable(),
+  "createdAt": zod.coerce.date().nullable(),
+  "updatedAt": zod.coerce.date().nullable(),
+  "completedAt": zod.coerce.date().nullable()
+})
+export const GetOpportunityTimelineResponse = zod.array(GetOpportunityTimelineResponseItem)
+
+
+export const CreateOpportunityActivityParams = zod.object({
+  "opportunityId": zod.coerce.string()
+})
+
+export const createOpportunityActivityBodyTitleMax = 200;
+
+export const createOpportunityActivityBodyDescriptionMax = 10000;
+
+export const createOpportunityActivityBodyDueDateMin = 10;
+export const createOpportunityActivityBodyDueDateMax = 10;
+
+
+
+export const CreateOpportunityActivityBody = zod.object({
+  "type": zod.enum(['call', 'email', 'meeting', 'message', 'note', 'follow_up']),
+  "title": zod.string().min(1).max(createOpportunityActivityBodyTitleMax),
+  "description": zod.string().max(createOpportunityActivityBodyDescriptionMax).optional(),
+  "dueDate": zod.string().min(createOpportunityActivityBodyDueDateMin).max(createOpportunityActivityBodyDueDateMax),
+  "status": zod.enum(['open', 'completed']).optional(),
+  "priority": zod.enum(['low', 'normal', 'high']).optional()
+})
+
+export const createOpportunityActivityResponseDueDateMin = 10;
+export const createOpportunityActivityResponseDueDateMax = 10;
+
+
+
+export const CreateOpportunityActivityResponse = zod.object({
+  "id": zod.string(),
+  "opportunityId": zod.string(),
+  "type": zod.enum(['call', 'email', 'meeting', 'message', 'note', 'follow_up']),
+  "title": zod.string(),
+  "description": zod.string(),
+  "dueDate": zod.string().min(createOpportunityActivityResponseDueDateMin).max(createOpportunityActivityResponseDueDateMax),
+  "status": zod.enum(['open', 'completed']),
+  "priority": zod.enum(['low', 'normal', 'high']),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date(),
+  "completedAt": zod.coerce.date().nullable()
+})
+
+
+export const listActivitiesQueryDueFromMin = 10;
+export const listActivitiesQueryDueFromMax = 10;
+
+export const listActivitiesQueryDueToMin = 10;
+export const listActivitiesQueryDueToMax = 10;
+
+export const listActivitiesQueryOpportunityIdMax = 200;
+
+
+
+export const ListActivitiesQueryParams = zod.object({
+  "status": zod.enum(['open', 'completed']).optional(),
+  "priority": zod.enum(['low', 'normal', 'high']).optional(),
+  "dueFrom": zod.coerce.string().min(listActivitiesQueryDueFromMin).max(listActivitiesQueryDueFromMax).optional(),
+  "dueTo": zod.coerce.string().min(listActivitiesQueryDueToMin).max(listActivitiesQueryDueToMax).optional(),
+  "opportunityId": zod.coerce.string().max(listActivitiesQueryOpportunityIdMax).optional()
+})
+
+export const listActivitiesResponseOneDueDateMin = 10;
+export const listActivitiesResponseOneDueDateMax = 10;
+
+
+
+export const ListActivitiesResponseItem = zod.object({
+  "id": zod.string(),
+  "opportunityId": zod.string(),
+  "type": zod.enum(['call', 'email', 'meeting', 'message', 'note', 'follow_up']),
+  "title": zod.string(),
+  "description": zod.string(),
+  "dueDate": zod.string().min(listActivitiesResponseOneDueDateMin).max(listActivitiesResponseOneDueDateMax),
+  "status": zod.enum(['open', 'completed']),
+  "priority": zod.enum(['low', 'normal', 'high']),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date(),
+  "completedAt": zod.coerce.date().nullable()
+}).and(zod.object({
+  "opportunityTitle": zod.string()
+}))
+export const ListActivitiesResponse = zod.array(ListActivitiesResponseItem)
+
+
+export const UpdateActivityParams = zod.object({
+  "activityId": zod.coerce.string()
+})
+
+export const updateActivityBodyTitleMax = 200;
+
+export const updateActivityBodyDescriptionMax = 10000;
+
+export const updateActivityBodyDueDateMin = 10;
+export const updateActivityBodyDueDateMax = 10;
+
+
+
+export const UpdateActivityBody = zod.object({
+  "type": zod.enum(['call', 'email', 'meeting', 'message', 'note', 'follow_up']),
+  "title": zod.string().min(1).max(updateActivityBodyTitleMax),
+  "description": zod.string().max(updateActivityBodyDescriptionMax),
+  "dueDate": zod.string().min(updateActivityBodyDueDateMin).max(updateActivityBodyDueDateMax),
+  "status": zod.enum(['open', 'completed']),
+  "priority": zod.enum(['low', 'normal', 'high'])
+})
+
+export const updateActivityResponseDueDateMin = 10;
+export const updateActivityResponseDueDateMax = 10;
+
+
+
+export const UpdateActivityResponse = zod.object({
+  "id": zod.string(),
+  "opportunityId": zod.string(),
+  "type": zod.enum(['call', 'email', 'meeting', 'message', 'note', 'follow_up']),
+  "title": zod.string(),
+  "description": zod.string(),
+  "dueDate": zod.string().min(updateActivityResponseDueDateMin).max(updateActivityResponseDueDateMax),
+  "status": zod.enum(['open', 'completed']),
+  "priority": zod.enum(['low', 'normal', 'high']),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date(),
+  "completedAt": zod.coerce.date().nullable()
+})
+
+
 export const getSummaryResponseRecentItemOneTitleMax = 200;
 
 export const getSummaryResponseRecentItemOneContentMax = 60000;
@@ -1014,18 +1166,28 @@ export const GetAgentChatResponse = zod.object({
   "provider": zod.enum(['openai', 'openclaw']),
   "updatedAt": zod.coerce.date(),
   "isProcessing": zod.boolean(),
+  "opportunityId": zod.string().nullable(),
   "messages": zod.array(zod.object({
   "id": zod.string(),
   "role": zod.enum(['user', 'assistant']),
   "content": zod.string().max(getAgentChatResponseMessagesItemContentMax),
   "status": zod.enum(['complete', 'failed']),
-  "createdAt": zod.coerce.date()
+  "createdAt": zod.coerce.date(),
+  "opportunityId": zod.string().nullable()
 })).max(getAgentChatResponseMessagesMax)
 })
 
 
 export const OpenAgentChatParams = zod.object({
   "agentId": zod.coerce.string()
+})
+
+export const openAgentChatBodyOpportunityIdMax = 200;
+
+
+
+export const OpenAgentChatBody = zod.object({
+  "opportunityId": zod.string().max(openAgentChatBodyOpportunityIdMax).optional()
 })
 
 export const openAgentChatResponseAgentTitleMax = 200;
@@ -1042,12 +1204,14 @@ export const OpenAgentChatResponse = zod.object({
   "provider": zod.enum(['openai', 'openclaw']),
   "updatedAt": zod.coerce.date(),
   "isProcessing": zod.boolean(),
+  "opportunityId": zod.string().nullable(),
   "messages": zod.array(zod.object({
   "id": zod.string(),
   "role": zod.enum(['user', 'assistant']),
   "content": zod.string().max(openAgentChatResponseMessagesItemContentMax),
   "status": zod.enum(['complete', 'failed']),
-  "createdAt": zod.coerce.date()
+  "createdAt": zod.coerce.date(),
+  "opportunityId": zod.string().nullable()
 })).max(openAgentChatResponseMessagesMax)
 })
 
@@ -1079,14 +1243,16 @@ export const SendAgentChatMessageResponse = zod.object({
   "role": zod.enum(['user', 'assistant']),
   "content": zod.string().max(sendAgentChatMessageResponseUserMessageContentMax),
   "status": zod.enum(['complete', 'failed']),
-  "createdAt": zod.coerce.date()
+  "createdAt": zod.coerce.date(),
+  "opportunityId": zod.string().nullable()
 }),
   "assistantMessage": zod.object({
   "id": zod.string(),
   "role": zod.enum(['user', 'assistant']),
   "content": zod.string().max(sendAgentChatMessageResponseAssistantMessageContentMax),
   "status": zod.enum(['complete', 'failed']),
-  "createdAt": zod.coerce.date()
+  "createdAt": zod.coerce.date(),
+  "opportunityId": zod.string().nullable()
 })
 })
 
@@ -1113,12 +1279,14 @@ export const SetAgentChatProviderResponse = zod.object({
   "provider": zod.enum(['openai', 'openclaw']),
   "updatedAt": zod.coerce.date(),
   "isProcessing": zod.boolean(),
+  "opportunityId": zod.string().nullable(),
   "messages": zod.array(zod.object({
   "id": zod.string(),
   "role": zod.enum(['user', 'assistant']),
   "content": zod.string().max(setAgentChatProviderResponseMessagesItemContentMax),
   "status": zod.enum(['complete', 'failed']),
-  "createdAt": zod.coerce.date()
+  "createdAt": zod.coerce.date(),
+  "opportunityId": zod.string().nullable()
 })).max(setAgentChatProviderResponseMessagesMax)
 })
 
@@ -1359,10 +1527,15 @@ export const exportBackupResponseSettingsMaxTokensMax = 4096;
 
 export const exportBackupResponseOpportunityHistoryMax = 100000;
 
+export const exportBackupResponseOpportunityActivitiesItemDueDateMin = 10;
+export const exportBackupResponseOpportunityActivitiesItemDueDateMax = 10;
+
+export const exportBackupResponseOpportunityActivitiesMax = 100000;
+
 
 
 export const ExportBackupResponse = zod.object({
-  "schemaVersion": zod.literal(1),
+  "schemaVersion": zod.union([zod.literal(1),zod.literal(2)]),
   "records": zod.array(zod.object({
   "kind": zod.enum(['prompt', 'agent', 'opportunity', 'client', 'project', 'draft']),
   "title": zod.string().min(1).max(exportBackupResponseRecordsItemOneTitleMax),
@@ -1416,7 +1589,20 @@ export const ExportBackupResponse = zod.object({
   "fromStage": zod.union([zod.literal('new'),zod.literal('qualified'),zod.literal('contact_due'),zod.literal('conversation'),zod.literal('proposal_sent'),zod.literal('negotiation'),zod.literal('won'),zod.literal('lost'),zod.literal(null)]).nullable(),
   "toStage": zod.enum(['new', 'qualified', 'contact_due', 'conversation', 'proposal_sent', 'negotiation', 'won', 'lost']),
   "changedAt": zod.coerce.date()
-})).max(exportBackupResponseOpportunityHistoryMax).optional()
+})).max(exportBackupResponseOpportunityHistoryMax).optional(),
+  "opportunityActivities": zod.array(zod.object({
+  "id": zod.string(),
+  "opportunityId": zod.string(),
+  "type": zod.enum(['call', 'email', 'meeting', 'message', 'note', 'follow_up']),
+  "title": zod.string(),
+  "description": zod.string(),
+  "dueDate": zod.string().min(exportBackupResponseOpportunityActivitiesItemDueDateMin).max(exportBackupResponseOpportunityActivitiesItemDueDateMax),
+  "status": zod.enum(['open', 'completed']),
+  "priority": zod.enum(['low', 'normal', 'high']),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date(),
+  "completedAt": zod.coerce.date().nullable()
+})).max(exportBackupResponseOpportunityActivitiesMax).optional()
 })
 
 
@@ -1479,10 +1665,15 @@ export const restoreBackupBodySettingsMaxTokensMax = 4096;
 
 export const restoreBackupBodyOpportunityHistoryMax = 100000;
 
+export const restoreBackupBodyOpportunityActivitiesItemDueDateMin = 10;
+export const restoreBackupBodyOpportunityActivitiesItemDueDateMax = 10;
+
+export const restoreBackupBodyOpportunityActivitiesMax = 100000;
+
 
 
 export const RestoreBackupBody = zod.object({
-  "schemaVersion": zod.literal(1),
+  "schemaVersion": zod.union([zod.literal(1),zod.literal(2)]),
   "records": zod.array(zod.object({
   "kind": zod.enum(['prompt', 'agent', 'opportunity', 'client', 'project', 'draft']),
   "title": zod.string().min(1).max(restoreBackupBodyRecordsItemOneTitleMax),
@@ -1536,7 +1727,20 @@ export const RestoreBackupBody = zod.object({
   "fromStage": zod.union([zod.literal('new'),zod.literal('qualified'),zod.literal('contact_due'),zod.literal('conversation'),zod.literal('proposal_sent'),zod.literal('negotiation'),zod.literal('won'),zod.literal('lost'),zod.literal(null)]).nullable(),
   "toStage": zod.enum(['new', 'qualified', 'contact_due', 'conversation', 'proposal_sent', 'negotiation', 'won', 'lost']),
   "changedAt": zod.coerce.date()
-})).max(restoreBackupBodyOpportunityHistoryMax).optional()
+})).max(restoreBackupBodyOpportunityHistoryMax).optional(),
+  "opportunityActivities": zod.array(zod.object({
+  "id": zod.string(),
+  "opportunityId": zod.string(),
+  "type": zod.enum(['call', 'email', 'meeting', 'message', 'note', 'follow_up']),
+  "title": zod.string(),
+  "description": zod.string(),
+  "dueDate": zod.string().min(restoreBackupBodyOpportunityActivitiesItemDueDateMin).max(restoreBackupBodyOpportunityActivitiesItemDueDateMax),
+  "status": zod.enum(['open', 'completed']),
+  "priority": zod.enum(['low', 'normal', 'high']),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date(),
+  "completedAt": zod.coerce.date().nullable()
+})).max(restoreBackupBodyOpportunityActivitiesMax).optional()
 })
 
 export const RestoreBackupResponse = zod.object({
