@@ -13,7 +13,7 @@ import opportunitiesRouter from "../src/routes/opportunities";
 import backupRouter from "../src/routes/backup";
 import connectionsRouter from "../src/routes/connections";
 import { openAIProvider } from "../src/lib/aiProvider";
-import agentChatRouter from "../src/routes/agent-chat";
+import agentChatRouter, { clampChatMaxTokens } from "../src/routes/agent-chat";
 import openclawRouter from "../src/routes/openclaw";
 import socialRouter from "../src/routes/social";
 import { decryptInstagramToken } from "../src/lib/metaInstagram";
@@ -46,6 +46,10 @@ async function invoke(router: any, path: string, method: string, uid: string, bo
 
 async function main() {
   const a = `verification-a-${randomUUID()}`, b = `verification-b-${randomUUID()}`;
+  assert.equal(clampChatMaxTokens(64), 128);
+  assert.equal(clampChatMaxTokens(256), 256);
+  assert.equal(clampChatMaxTokens(5000), 4096);
+  assert.equal(clampChatMaxTokens(Number.NaN), 128);
   const originalNodeEnv = process.env.NODE_ENV;
   process.env.NODE_ENV = "test";
   delete process.env.OPENAI_API_KEY;
@@ -267,6 +271,7 @@ async function main() {
         { status: 401, body: { error: { code: "invalid_api_key" } }, expected: "OPENAI_CREDENTIALS" },
         { status: 404, body: { error: { code: "model_not_found" } }, expected: "OPENAI_MODEL_UNAVAILABLE" },
         { status: 429, body: { error: { type: "requests", code: "rate_limit_exceeded" } }, expected: "OPENAI_RATE_LIMIT" },
+        { status: 502, body: { error: { code: "upstream_error" } }, expected: "OPENAI_PROVIDER_ERROR" },
       ];
       for (const item of errorCases) {
         globalThis.fetch = async () => new Response(JSON.stringify(item.body), {
@@ -319,15 +324,15 @@ async function main() {
       const outputErrorCases = [
         {
           body: { choices: [{ finish_reason: "length", message: { content: "partial text" } }] },
-          expected: "OPENAI_OUTPUT_TRUNCATED",
+          expected: "OPENAI_TRUNCATED",
         },
         {
           body: { choices: [{ finish_reason: "refusal", message: { content: "refusal text" } }] },
-          expected: "OPENAI_OUTPUT_REFUSED",
+          expected: "OPENAI_REFUSAL",
         },
         {
           body: { choices: [{ finish_reason: "stop", message: { content: [{ type: "refusal", refusal: "refusal text" }] } }] },
-          expected: "OPENAI_OUTPUT_REFUSED",
+          expected: "OPENAI_REFUSAL",
         },
         {
           body: { choices: [{ finish_reason: "stop", message: { content: "" } }] },
@@ -343,7 +348,7 @@ async function main() {
         },
         {
           body: { status: "incomplete", incomplete_details: { reason: "max_output_tokens" }, output: [] },
-          expected: "OPENAI_OUTPUT_TRUNCATED",
+          expected: "OPENAI_TRUNCATED",
         },
       ];
       for (const item of outputErrorCases) {
@@ -355,6 +360,20 @@ async function main() {
           { code: item.expected },
         );
       }
+
+      await db.delete(workUsage).where(eq(workUsage.userId, a));
+      globalThis.fetch = async () => new Response(JSON.stringify({
+        choices: [{ finish_reason: "length", message: { content: "partial response" } }],
+        usage: { prompt_tokens: 20, completion_tokens: 256 },
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+      await assert.rejects(() => invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a, {
+        content: "Persist a sanitized truncation error",
+      }, { agentId: agent.id }), { code: "OPENAI_TRUNCATED" });
+      const afterTruncation = await invoke(agentChatRouter, "/agents/:agentId/chat", "get", a, {}, { agentId: agent.id });
+      assert.equal(afterTruncation.body.messages.at(-1).status, "failed");
+      assert.equal(afterTruncation.body.messages.at(-1).content, "OPENAI_TRUNCATED");
+      assert.equal(afterTruncation.body.messages.at(-1).content.includes("partial response"), false,
+        "Failed chat messages persist only a sanitized code, not provider text");
     } finally {
       globalThis.fetch = providerFetch;
       delete process.env.OPENAI_API_KEY;

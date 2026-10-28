@@ -22,6 +22,11 @@ import { fail, record, settings } from "../lib/workspace";
 const router: IRouter = Router();
 router.use(privateAccess);
 
+export function clampChatMaxTokens(value: number): number {
+  if (!Number.isFinite(value)) return 128;
+  return Math.max(128, Math.min(4096, Math.trunc(value)));
+}
+
 async function getAgent(uid: string, agentId: string) {
   const agent = await record(uid, agentId);
   if (agent.kind !== "agent") fail(404, "NOT_FOUND");
@@ -147,6 +152,7 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
     }).returning();
 
     const prefs = await settings(uid);
+    const chatMaxTokens = clampChatMaxTokens(prefs.maxTokens);
     const system = [
       "You are a text-only assistant. You have no tools and cannot take external actions, send messages, browse websites or claim to have completed actions.",
       `Agent: ${agent.title}`,
@@ -165,16 +171,17 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
         { role: "user", content },
       ];
       if (chatConfig.provider === "openclaw") {
-        answerContent = await completeWithOpenClaw(messages, prefs.maxTokens);
+        answerContent = await completeWithOpenClaw(messages, chatMaxTokens);
       } else {
-        const answer = await runMetered(uid, prefs.model, prefs.maxTokens, messages);
+        const answer = await runMetered(uid, prefs.model, chatMaxTokens, messages);
         answerContent = answer.content;
       }
     } catch (error) {
       const allowedCodes = new Set([
         "AI_INPUT_LIMIT", "AI_TIMEOUT", "LOCAL_RATE_LIMIT", "OPENAI_CREDENTIALS",
         "OPENAI_ACCESS_DENIED", "OPENAI_EMPTY_RESPONSE", "OPENAI_MODEL_UNAVAILABLE",
-        "OPENAI_OUTPUT_TRUNCATED", "OPENAI_OUTPUT_REFUSED", "OPENAI_RESPONSE_FORMAT",
+        "OPENAI_TRUNCATED", "OPENAI_REFUSAL", "OPENAI_PROVIDER_ERROR", "OPENAI_RESPONSE_FORMAT",
+        "OPENAI_OUTPUT_TRUNCATED", "OPENAI_OUTPUT_REFUSED",
         "OPENAI_REQUEST_REJECTED", "OPENAI_NOT_CONFIGURED", "OPENAI_QUOTA_INSUFFICIENT",
         "OPENAI_RATE_LIMIT", "OPENAI_UNAVAILABLE", "OPENAI_USAGE_MISSING",
         "OPENCLAW_NOT_CONFIGURED", "OPENCLAW_URL_INVALID", "OPENCLAW_AUTH_FAILED",

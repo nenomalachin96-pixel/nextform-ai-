@@ -32,13 +32,31 @@ function chatError(error: unknown, t: (it: string, es: string) => string) {
   if (code === 'OPENAI_CREDENTIALS') {
     return t('La credenziale OpenAI non è valida. Verifica la configurazione in Connessioni.', 'La credencial de OpenAI no es válida. Revisa la configuración en Conexiones.');
   }
-  if (code === 'OPENAI_QUOTA_OR_RATE' || code === 'LOCAL_RATE_LIMIT') {
+  if (code === 'OPENAI_RATE_LIMIT' || code === 'OPENAI_QUOTA_INSUFFICIENT' || code === 'OPENAI_QUOTA_OR_RATE' || code === 'LOCAL_RATE_LIMIT') {
     return t('Limite o quota AI raggiunti. Attendi e riprova.', 'Se alcanzó el límite o la cuota de IA. Espera e inténtalo de nuevo.');
   }
-  if (code === 'OPENAI_MODEL_OR_REQUEST') {
+  if (code === 'OPENAI_MODEL_OR_REQUEST' || code === 'OPENAI_MODEL_UNAVAILABLE' || code === 'OPENAI_REQUEST_REJECTED') {
     return t('Il modello o la richiesta non sono validi. Verifica il modello in Connessioni.', 'El modelo o la solicitud no son válidos. Revisa el modelo en Conexiones.');
   }
-  if (code === 'AI_TIMEOUT' || code === 'OPENAI_UNAVAILABLE') {
+  if (code === 'OPENAI_TRUNCATED' || code === 'OPENAI_OUTPUT_TRUNCATED') {
+    return t('La risposta è stata interrotta dal limite di token. Aumenta maxTokens o riduci il contesto dell’agente.', 'La respuesta se truncó por el límite de tokens. Aumenta maxTokens o reduce el contexto del agente.');
+  }
+  if (code === 'OPENAI_REFUSAL' || code === 'OPENAI_OUTPUT_REFUSED') {
+    return t('OpenAI ha rifiutato questa richiesta.', 'OpenAI rechazó esta solicitud.');
+  }
+  if (code === 'OPENAI_EMPTY_RESPONSE') {
+    return t('OpenAI ha completato la richiesta senza restituire testo utilizzabile.', 'OpenAI completó la solicitud sin devolver texto utilizable.');
+  }
+  if (code === 'OPENAI_RESPONSE_FORMAT' || code === 'OPENAI_INVALID_RESPONSE') {
+    return t('OpenAI ha restituito un formato di risposta non riconosciuto.', 'OpenAI devolvió un formato de respuesta no reconocido.');
+  }
+  if (code === 'OPENAI_PROVIDER_ERROR' || code === 'OPENAI_UNAVAILABLE' || code === 'OPENAI_ACCESS_DENIED') {
+    return t('Errore del provider OpenAI. Riprova tra poco o verifica Connessioni.', 'Error del proveedor OpenAI. Inténtalo de nuevo más tarde o revisa Conexiones.');
+  }
+  if (code === 'OPENAI_USAGE_MISSING') {
+    return t('OpenAI non ha restituito i dati di utilizzo necessari.', 'OpenAI no devolvió los datos de uso necesarios.');
+  }
+  if (code === 'AI_TIMEOUT') {
     return t('Il servizio AI non ha risposto. Riprova tra poco.', 'El servicio de IA no respondió. Inténtalo de nuevo más tarde.');
   }
   if (code === 'AI_INPUT_LIMIT') {

@@ -56,7 +56,7 @@ function hasRefusal(value: unknown): boolean {
 function extractOpenAIText(result: JsonObject): string {
   const incomplete = asObject(result.incomplete_details);
   if (result.status === "incomplete" && incomplete?.reason === "max_output_tokens") {
-    fail(502, "OPENAI_OUTPUT_TRUNCATED");
+    fail(502, "OPENAI_TRUNCATED");
   }
 
   let recognizedShape = false;
@@ -64,17 +64,17 @@ function extractOpenAIText(result: JsonObject): string {
     recognizedShape = true;
     const choice = asObject(result.choices[0]);
     if (choice) {
-      if (choice.finish_reason === "length") fail(502, "OPENAI_OUTPUT_TRUNCATED");
+      if (choice.finish_reason === "length") fail(502, "OPENAI_TRUNCATED");
       if (choice.finish_reason === "content_filter" || choice.finish_reason === "refusal") {
-        fail(502, "OPENAI_OUTPUT_REFUSED");
+        fail(502, "OPENAI_REFUSAL");
       }
 
       const message = asObject(choice.message);
       if (message) {
         if (typeof message.refusal === "string" && message.refusal.trim()) {
-          fail(502, "OPENAI_OUTPUT_REFUSED");
+          fail(502, "OPENAI_REFUSAL");
         }
-        if (hasRefusal(message.content)) fail(502, "OPENAI_OUTPUT_REFUSED");
+        if (hasRefusal(message.content)) fail(502, "OPENAI_REFUSAL");
         const content = textFrom(message.content);
         if (content) return content;
       }
@@ -96,9 +96,9 @@ function extractOpenAIText(result: JsonObject): string {
       if (!item) continue;
       if (item.type === "refusal" ||
         (typeof item.refusal === "string" && item.refusal.trim())) {
-        fail(502, "OPENAI_OUTPUT_REFUSED");
+        fail(502, "OPENAI_REFUSAL");
       }
-      if (hasRefusal(item.content)) fail(502, "OPENAI_OUTPUT_REFUSED");
+      if (hasRefusal(item.content)) fail(502, "OPENAI_REFUSAL");
       const content = textFrom(item.content) ?? textFrom(item.text);
       if (content) return content;
     }
@@ -150,7 +150,7 @@ export const openAIProvider: TextProvider = {
         fail(429, "OPENAI_RATE_LIMIT");
       }
       if (status === 400) fail(400, "OPENAI_REQUEST_REJECTED");
-      fail(502, "OPENAI_UNAVAILABLE");
+      fail(502, "OPENAI_PROVIDER_ERROR");
     }
     let result: JsonObject;
     try {
