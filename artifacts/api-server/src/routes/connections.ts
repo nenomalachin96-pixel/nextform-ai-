@@ -49,7 +49,8 @@ router.post("/connection/test", async (req, res) => {
       ? String((error as { code: unknown }).code)
       : "";
     const safeCodes = new Set([
-      "OPENAI_CREDENTIALS", "OPENAI_QUOTA_OR_RATE", "OPENAI_MODEL_OR_REQUEST",
+      "OPENAI_CREDENTIALS", "OPENAI_ACCESS_DENIED", "OPENAI_QUOTA_INSUFFICIENT",
+      "OPENAI_RATE_LIMIT", "OPENAI_MODEL_UNAVAILABLE", "OPENAI_REQUEST_REJECTED",
       "OPENAI_UNAVAILABLE", "OPENAI_INVALID_RESPONSE", "OPENAI_EMPTY_RESPONSE", "OPENAI_USAGE_MISSING",
       "AI_TIMEOUT", "LOCAL_RATE_LIMIT",
     ]);

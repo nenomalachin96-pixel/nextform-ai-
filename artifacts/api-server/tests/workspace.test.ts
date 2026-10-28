@@ -12,6 +12,7 @@ import recordsRouter from "../src/routes/records";
 import opportunitiesRouter from "../src/routes/opportunities";
 import backupRouter from "../src/routes/backup";
 import connectionsRouter from "../src/routes/connections";
+import { openAIProvider } from "../src/lib/aiProvider";
 import agentChatRouter from "../src/routes/agent-chat";
 import openclawRouter from "../src/routes/openclaw";
 import socialRouter from "../src/routes/social";
@@ -195,13 +196,18 @@ async function main() {
     assert.equal((await db.select().from(agentChatMessages).where(eq(agentChatMessages.agentId, agent.id))).length, 0,
       "Unconfigured sends must not persist chat messages");
 
-    process.env.OPENAI_API_KEY = "test-only-not-a-real-key";
+    process.env.OPENAI_API_KEY = "  test-only-not-a-real-key \n";
     await db.update(workSettings).set({ model: "verification-model", maxTokens: 256 }).where(eq(workSettings.userId, a));
     const realFetch = globalThis.fetch;
-    const requests: Array<{ url: string; body: any }> = [];
+    const requests: Array<{ url: string; body: any; authorization?: string }> = [];
     globalThis.fetch = async (input, init) => {
       externalCalls++;
-      requests.push({ url: String(input), body: JSON.parse(String(init?.body)) });
+      const headers = init?.headers as Record<string, string> | undefined;
+      requests.push({
+        url: String(input),
+        body: JSON.parse(String(init?.body)),
+        authorization: headers?.Authorization,
+      });
       return new Response(JSON.stringify({
         choices: [{ message: { content: `Verified reply ${requests.length}` } }],
         usage: { prompt_tokens: 11, completion_tokens: 3 },
@@ -214,6 +220,7 @@ async function main() {
       assert.equal("content" in testResult.body, false, "The test endpoint must not return model output");
       assert.equal(requests[0].body.model, "verification-model");
       assert.equal(requests[0].body.max_completion_tokens, 16);
+      assert.equal(requests[0].authorization, "Bearer test-only-not-a-real-key", "Only outer Secret whitespace is removed");
       assert.deepEqual(requests[0].body.messages, [{ role: "user", content: "Reply OK." }]);
       const testState = (await invoke(connectionsRouter, "/settings", "get", a)).body;
       assert.match(testState.lastTest, /^ok:/);
@@ -240,21 +247,36 @@ async function main() {
       assert.equal(history.body.messages.length, 4);
       assert.equal(history.body.isProcessing, false);
 
-      globalThis.fetch = async () => new Response(JSON.stringify({ error: { message: "rate limited" } }), {
+      globalThis.fetch = async () => new Response(JSON.stringify({ error: { type: "insufficient_quota", code: "insufficient_quota" } }), {
         status: 429, headers: { "Content-Type": "application/json" },
       });
-      await assert.rejects(() => invoke(connectionsRouter, "/connection/test", "post", a), { code: "OPENAI_QUOTA_OR_RATE" });
+      await assert.rejects(() => invoke(connectionsRouter, "/connection/test", "post", a), { code: "OPENAI_QUOTA_INSUFFICIENT" });
       const failedTestState = (await invoke(connectionsRouter, "/settings", "get", a)).body;
       assert.match(failedTestState.lastTest, /^error:/);
-      assert.equal(failedTestState.lastTestError, "OPENAI_QUOTA_OR_RATE");
-      assert.notEqual(failedTestState.lastTestError, "rate limited",
+      assert.equal(failedTestState.lastTestError, "OPENAI_QUOTA_INSUFFICIENT");
+      assert.notEqual(failedTestState.lastTestError, "insufficient_quota",
         "Only a sanitized error code may be persisted from the provider response");
       await assert.rejects(() => invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a, {
         content: "Failure is also persisted",
-      }, { agentId: agent.id }), { code: "OPENAI_QUOTA_OR_RATE" });
+      }, { agentId: agent.id }), { code: "OPENAI_QUOTA_INSUFFICIENT" });
       const afterFailure = await invoke(agentChatRouter, "/agents/:agentId/chat", "get", a, {}, { agentId: agent.id });
       assert.equal(afterFailure.body.messages.at(-1).status, "failed");
-      assert.equal(afterFailure.body.messages.at(-1).content, "OPENAI_QUOTA_OR_RATE");
+      assert.equal(afterFailure.body.messages.at(-1).content, "OPENAI_QUOTA_INSUFFICIENT");
+
+      const errorCases = [
+        { status: 401, body: { error: { code: "invalid_api_key" } }, expected: "OPENAI_CREDENTIALS" },
+        { status: 404, body: { error: { code: "model_not_found" } }, expected: "OPENAI_MODEL_UNAVAILABLE" },
+        { status: 429, body: { error: { type: "requests", code: "rate_limit_exceeded" } }, expected: "OPENAI_RATE_LIMIT" },
+      ];
+      for (const item of errorCases) {
+        globalThis.fetch = async () => new Response(JSON.stringify(item.body), {
+          status: item.status, headers: { "Content-Type": "application/json" },
+        });
+        await assert.rejects(
+          () => openAIProvider.complete("gpt-5-mini", 16, [{ role: "user", content: "Reply OK." }]),
+          { code: item.expected },
+        );
+      }
     } finally {
       globalThis.fetch = providerFetch;
       delete process.env.OPENAI_API_KEY;

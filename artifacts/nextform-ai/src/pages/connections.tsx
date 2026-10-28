@@ -14,6 +14,22 @@ import { useInvalidateSettings, useSignedIn } from '@/lib/use-auth-query';
 import { toast } from '@/hooks/use-toast';
 import { SocialConnectionsPanel } from '@/components/social-connections-panel';
 
+const openAiTestErrorCodes = new Set([
+  'OPENAI_NOT_CONFIGURED', 'OPENAI_CREDENTIALS', 'OPENAI_ACCESS_DENIED',
+  'OPENAI_QUOTA_INSUFFICIENT', 'OPENAI_RATE_LIMIT', 'OPENAI_MODEL_UNAVAILABLE',
+  'OPENAI_REQUEST_REJECTED', 'OPENAI_UNAVAILABLE', 'OPENAI_INVALID_RESPONSE',
+  'OPENAI_EMPTY_RESPONSE', 'OPENAI_USAGE_MISSING', 'AI_TIMEOUT',
+  'LOCAL_RATE_LIMIT', 'AI_REQUEST_FAILED',
+]);
+
+function safeOpenAiTestErrorCode(error: unknown) {
+  if (!error || typeof error !== 'object') return 'AI_REQUEST_FAILED';
+  const data = (error as { data?: unknown }).data;
+  if (!data || typeof data !== 'object') return 'AI_REQUEST_FAILED';
+  const code = (data as { error?: unknown }).error;
+  return typeof code === 'string' && openAiTestErrorCodes.has(code) ? code : 'AI_REQUEST_FAILED';
+}
+
 export default function Connections() {
   const { t, locale } = useI18n();
   const signedIn = useSignedIn();
@@ -28,7 +44,7 @@ export default function Connections() {
   const [model, setModel] = useState('');
   const [max, setMax] = useState('');
   const [err, setErr] = useState('');
-  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [result, setResult] = useState<{ ok: boolean; testedAt: string; errorCode?: string } | null>(null);
   const init = useRef(false);
   useEffect(() => { if (q.data && !init.current) { init.current = true; setModel(q.data.model); setMax(String(q.data.maxTokens)); } }, [q.data]);
   const s = q.data;
@@ -41,11 +57,17 @@ export default function Connections() {
     : status === 'failed' ? t('Test fallito', 'Prueba fallida')
     : t('Chiave presente · non testata', 'Clave presente · sin probar');
   const lastTestErrorText = s?.lastTestError === 'OPENAI_CREDENTIALS'
-    ? t('Credenziale rifiutata da OpenAI.', 'OpenAI rechazó la credencial.')
-    : s?.lastTestError === 'OPENAI_QUOTA_OR_RATE'
-      ? t('Quota o limite OpenAI raggiunto.', 'Se alcanzó la cuota o el límite de OpenAI.')
-      : s?.lastTestError === 'OPENAI_MODEL_OR_REQUEST'
-        ? t('Modello o richiesta non validi.', 'El modelo o la solicitud no son válidos.')
+    ? t('OpenAI ha rifiutato la chiave (401). Sostituisci OPENAI_API_KEY nei Secrets con una chiave API valida.', 'OpenAI rechazó la clave (401). Sustituye OPENAI_API_KEY en Secrets por una clave API válida.')
+    : s?.lastTestError === 'OPENAI_ACCESS_DENIED'
+      ? t('OpenAI ha negato l’accesso API. Verifica i permessi del progetto.', 'OpenAI denegó el acceso a la API. Revisa los permisos del proyecto.')
+    : s?.lastTestError === 'OPENAI_QUOTA_INSUFFICIENT'
+      ? t('Quota API insufficiente. Verifica budget o quota dell’account OpenAI API.', 'Cuota de API insuficiente. Revisa el presupuesto o la cuota de la cuenta OpenAI API.')
+    : s?.lastTestError === 'OPENAI_RATE_LIMIT' || s?.lastTestError === 'OPENAI_QUOTA_OR_RATE'
+      ? t('Limite temporaneo di richieste OpenAI raggiunto. Riprova più tardi.', 'Se alcanzó el límite temporal de solicitudes de OpenAI. Inténtalo más tarde.')
+      : s?.lastTestError === 'OPENAI_MODEL_UNAVAILABLE'
+        ? t('Il modello selezionato non è disponibile per questa chiave o progetto.', 'El modelo seleccionado no está disponible para esta clave o proyecto.')
+        : s?.lastTestError === 'OPENAI_REQUEST_REJECTED' || s?.lastTestError === 'OPENAI_MODEL_OR_REQUEST'
+          ? t('OpenAI ha rifiutato la richiesta. Verifica modello e parametri.', 'OpenAI rechazó la solicitud. Revisa el modelo y los parámetros.')
         : s?.lastTestError === 'AI_TIMEOUT'
           ? t('Timeout durante il test.', 'Se agotó el tiempo de espera de la prueba.')
           : s?.lastTestError === 'OPENAI_UNAVAILABLE'
@@ -72,11 +94,15 @@ export default function Connections() {
     setResult(null);
     test.mutate(undefined, {
       onSuccess: (r) => {
-        setResult({ ok: true, text: `${t('Test OpenAI riuscito', 'Prueba de OpenAI correcta')} · ${new Date(r.testedAt).toLocaleString(locale)}` });
+        setResult({ ok: true, testedAt: r.testedAt });
         refresh();
       },
       onError: (e) => {
-        setResult({ ok: false, text: errStatus(e) === 503 ? t('Chiave assente: configura OPENAI_API_KEY nei Secrets di Replit.', 'Clave ausente: configura OPENAI_API_KEY en los Secrets de Replit.') : errMsg(e) });
+        setResult({
+          ok: false,
+          testedAt: new Date().toISOString(),
+          errorCode: errStatus(e) === 503 ? 'OPENAI_NOT_CONFIGURED' : safeOpenAiTestErrorCode(e),
+        });
         refresh();
       },
     });
@@ -107,13 +133,20 @@ export default function Connections() {
             </div>
             {!s.configured && <p className="mt-2 text-xs text-muted-foreground">{t('Il test OpenAI resta disattivato finché la chiave non è configurata.', 'La prueba de OpenAI permanece desactivada hasta que se configure la clave.')}</p>}
             {s.providerMode === 'development_mock' && <p className="mt-2 rounded-md border border-border bg-muted/40 p-3 text-xs text-muted-foreground" data-testid="text-mock-provider">{t('Fallback simulato di sviluppo attivo: non è una connessione OpenAI e non invia richieste esterne.', 'Respaldo simulado de desarrollo activo: no es una conexión OpenAI ni envía solicitudes externas.')}</p>}
-            {result && <p className={'mt-3 whitespace-pre-wrap rounded-md border p-3 text-sm ' + (result.ok ? 'border-primary/30' : 'border-destructive/40 text-destructive')} role="status" data-testid="text-test-result">{result.text}</p>}
+            {result && <p className={'mt-3 rounded-md border p-3 text-sm ' + (result.ok ? 'border-primary/30' : 'border-destructive/40 text-destructive')} role="status" data-testid="text-test-result">
+              {result.ok ? t('Test OpenAI riuscito', 'Prueba de OpenAI correcta') : t('Test OpenAI fallito', 'Prueba de OpenAI fallida')}
+              {' · '}{new Date(result.testedAt).toLocaleString(locale)}
+              {result.errorCode && <> · {t('codice', 'código')}: <span className="font-mono">{result.errorCode}</span></>}
+            </p>}
             <div className="mt-4 font-mono text-xs text-muted-foreground" data-testid="text-last-test">
               {t('Ultimo test: ', 'Última prueba: ')}
               {s.lastTest === 'never' ? t('mai', 'nunca') : s.lastTest.startsWith('ok:') || s.lastTest.startsWith('error:')
                 ? `${s.lastTest.startsWith('ok:') ? t('riuscito', 'correcto') : t('non riuscito', 'fallido')} · ${new Date(s.lastTest.slice(s.lastTest.indexOf(':') + 1)).toLocaleString(locale)}`
                 : t('stato non disponibile', 'estado no disponible')}
-              {status === 'failed' && lastTestErrorText && <span className="block text-destructive" data-testid="text-last-test-error">{lastTestErrorText}</span>}
+               {status === 'failed' && lastTestErrorText && <span className="block text-destructive" data-testid="text-last-test-error">
+                 {lastTestErrorText}
+                 {s.lastTestError && <> · {t('codice', 'código')}: <span className="font-mono">{s.lastTestError}</span></>}
+               </span>}
             </div>
           </section>
           <section className="space-y-5">
