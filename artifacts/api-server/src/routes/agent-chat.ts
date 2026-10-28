@@ -23,14 +23,31 @@ const router: IRouter = Router();
 router.use(privateAccess);
 
 const MAX_CHAT_INPUT_CHARS = 48_000;
-const MAX_CHAT_HISTORY_CHARS = 16_000;
-const MAX_AGENT_CONTEXT_CHARS = 20_000;
+const MAX_CHAT_HISTORY_CHARS = 8_000;
+const MAX_AGENT_CONTEXT_CHARS = 12_000;
 const HISTORY_OMISSION_MARKER = "[Earlier conversation content omitted]\n";
 const CONTEXT_OMISSION_MARKER = "\n[Reference context trimmed to fit the request]\n";
+const RETRY_USER_OMISSION_MARKER = "\n[Request excerpt omitted]\n";
+const DEFAULT_AGENT_CHAT_MODEL = "gpt-4o-mini";
+const FALLBACK_AGENT_CHAT_MODEL = "gpt-4.1-mini";
+const COMPATIBLE_AGENT_CHAT_MODELS = new Set([
+  DEFAULT_AGENT_CHAT_MODEL,
+  FALLBACK_AGENT_CHAT_MODEL,
+]);
 
 export function clampChatMaxTokens(value: number): number {
-  if (!Number.isFinite(value)) return 1024;
-  return Math.max(1024, Math.min(4096, Math.trunc(value)));
+  if (!Number.isFinite(value)) return 2048;
+  return Math.max(2048, Math.min(4096, Math.trunc(value)));
+}
+
+export function agentChatModelCandidates(configuredModel: string): [string, string] {
+  const primary = COMPATIBLE_AGENT_CHAT_MODELS.has(configuredModel)
+    ? configuredModel
+    : DEFAULT_AGENT_CHAT_MODEL;
+  const fallback = primary === DEFAULT_AGENT_CHAT_MODEL
+    ? FALLBACK_AGENT_CHAT_MODEL
+    : DEFAULT_AGENT_CHAT_MODEL;
+  return [primary, fallback];
 }
 
 type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
@@ -80,6 +97,7 @@ export function buildAgentChatMessages(
 ): ChatMessage[] {
   const systemPrefix = [
     "You are a text-only assistant. You have no tools and cannot take external actions, send messages, browse websites or claim to have completed actions.",
+    "By default, answer briefly and directly in the same language as the user, using a few concise sentences unless more detail is requested.",
     `Agent: ${agent.title}`,
     `Instructions:\n${agent.content ?? ""}`,
     `Limits:\n${agent.constraints ?? ""}`,
@@ -106,6 +124,73 @@ export function buildAgentChatMessages(
     fail(400, "AI_INPUT_LIMIT");
   }
   return messages;
+}
+
+export function buildAgentChatRetryMessages(
+  agent: {
+    title: string;
+    content?: string | null;
+    constraints?: string | null;
+  },
+  latestUserMessage: string,
+): ChatMessage[] {
+  const system = [
+    "You are a text-only assistant. You have no tools and cannot take external actions, send messages, browse websites or claim to have completed actions.",
+    "Answer the latest user request briefly and directly in the same language. Use only the agent instructions and limits below; no conversation history or documents are included.",
+    `Agent: ${agent.title}`,
+    `Instructions:\n${agent.content ?? ""}`,
+    `Limits:\n${agent.constraints ?? ""}`,
+  ].join("\n\n");
+  const user = fitTextToBudget(latestUserMessage, 8_000, RETRY_USER_OMISSION_MARKER);
+  if (system.length + user.length > MAX_CHAT_INPUT_CHARS) fail(400, "AI_INPUT_LIMIT");
+  return [
+    { role: "system", content: system },
+    { role: "user", content: user },
+  ];
+}
+
+function errorCode(error: unknown): string | undefined {
+  const code = error && typeof error === "object" && "code" in error
+    ? (error as { code?: unknown }).code
+    : undefined;
+  return typeof code === "string" ? code : undefined;
+}
+
+async function completeAgentChat(
+  uid: string,
+  configuredModel: string,
+  maxTokens: number,
+  agent: {
+    title: string;
+    content?: string | null;
+    constraints?: string | null;
+    context?: string | null;
+  },
+  priorMessages: Array<{ role: "user" | "assistant"; content: string }>,
+  latestUserMessage: string,
+): Promise<string> {
+  const [primaryModel, fallbackModel] = agentChatModelCandidates(configuredModel);
+  const primaryMessages = buildAgentChatMessages(agent, priorMessages, latestUserMessage);
+  try {
+    const answer = await runMetered(uid, primaryModel, maxTokens, primaryMessages, {
+      tokenParameter: "max_tokens",
+    });
+    return answer.content;
+  } catch (firstError) {
+    const retryableCodes = new Set([
+      "OPENAI_EMPTY_RESPONSE",
+      "OPENAI_TRUNCATED",
+      "OPENAI_MODEL_UNAVAILABLE",
+      "OPENAI_RESPONSE_FORMAT",
+      "OPENAI_INVALID_RESPONSE",
+    ]);
+    if (!retryableCodes.has(errorCode(firstError) ?? "")) throw firstError;
+    const retryMessages = buildAgentChatRetryMessages(agent, latestUserMessage);
+    const retryAnswer = await runMetered(uid, fallbackModel, maxTokens, retryMessages, {
+      tokenParameter: "max_tokens",
+    });
+    return retryAnswer.content;
+  }
 }
 
 async function getAgent(uid: string, agentId: string) {
@@ -222,7 +307,7 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
       eq(agentChatMessages.userId, uid),
       eq(agentChatMessages.agentId, agentId),
       eq(agentChatMessages.status, "complete"),
-    )).orderBy(desc(agentChatMessages.createdAt), desc(agentChatMessages.id)).limit(20);
+    )).orderBy(desc(agentChatMessages.createdAt), desc(agentChatMessages.id)).limit(5);
     const [userRow] = await db.insert(agentChatMessages).values({
       userId: uid,
       agentId,
@@ -236,15 +321,17 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
     const chatMaxTokens = clampChatMaxTokens(prefs.maxTokens);
     let answerContent: string;
     try {
-      const messages = buildAgentChatMessages(agent, priorMessages.reverse().map((message) => ({
+      const recentMessages = priorMessages.reverse().map((message) => ({
           role: message.role as "user" | "assistant",
           content: message.content,
-        })), content);
+        }));
       if (chatConfig.provider === "openclaw") {
+        const messages = buildAgentChatMessages(agent, recentMessages, content);
         answerContent = await completeWithOpenClaw(messages, chatMaxTokens);
       } else {
-        const answer = await runMetered(uid, prefs.model, chatMaxTokens, messages);
-        answerContent = answer.content;
+        answerContent = await completeAgentChat(
+          uid, prefs.model, chatMaxTokens, agent, recentMessages, content,
+        );
       }
     } catch (error) {
       const allowedCodes = new Set([

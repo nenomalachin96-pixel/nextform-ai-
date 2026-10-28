@@ -4,9 +4,12 @@ import { db, workUsage } from "@workspace/db";
 import { fail, userLock } from "./workspace";
 
 type Message = { role: "system" | "user" | "assistant"; content: string };
+export type CompletionOptions = {
+  tokenParameter?: "max_completion_tokens" | "max_tokens";
+};
 export interface TextProvider {
   configured(): boolean;
-  complete(model: string, maxTokens: number, messages: Message[]): Promise<{
+  complete(model: string, maxTokens: number, messages: Message[], options?: CompletionOptions): Promise<{
     content: string; inputTokens: number; outputTokens: number;
   }>;
 }
@@ -110,9 +113,10 @@ function extractOpenAIText(result: JsonObject): string {
 // Provider adapters are server-only. No browser keys, fabricated connectors or tool execution.
 export const openAIProvider: TextProvider = {
   configured: () => Boolean(openAIKey()),
-  async complete(model, maxTokens, messages) {
+  async complete(model, maxTokens, messages, options = {}) {
     const key = openAIKey();
     if (!key) fail(503, "OPENAI_NOT_CONFIGURED");
+    const tokenParameter = options.tokenParameter ?? "max_completion_tokens";
     let response: globalThis.Response;
     try {
       response = await fetch("https://api.openai.com/v1/chat/completions", {
@@ -121,7 +125,7 @@ export const openAIProvider: TextProvider = {
           Authorization: `Bearer ${key}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ model, max_completion_tokens: maxTokens, messages }),
+        body: JSON.stringify({ model, [tokenParameter]: maxTokens, messages }),
         signal: AbortSignal.timeout(60000),
       });
     } catch { fail(504, "AI_TIMEOUT"); }
@@ -190,7 +194,13 @@ export function providerAvailable(): boolean {
   return providerMode() !== "unavailable";
 }
 
-export async function runMetered(userId: string, model: string, maxTokens: number, messages: Message[]) {
+export async function runMetered(
+  userId: string,
+  model: string,
+  maxTokens: number,
+  messages: Message[],
+  options: CompletionOptions = {},
+) {
   const mode = providerMode();
   if (mode === "unavailable") fail(503, "OPENAI_NOT_CONFIGURED");
   if (messages.reduce((n, m) => n + m.content.length, 0) > 48000) fail(400, "AI_INPUT_LIMIT");
@@ -207,7 +217,7 @@ export async function runMetered(userId: string, model: string, maxTokens: numbe
     await tx.insert(workUsage).values({ id, userId });
   });
   try {
-    const result = await openAIProvider.complete(model, maxTokens, messages);
+    const result = await openAIProvider.complete(model, maxTokens, messages, options);
     await db.update(workUsage).set({ inputTokens: result.inputTokens, outputTokens: result.outputTokens, status: "success" })
       .where(and(eq(workUsage.id, id), eq(workUsage.userId, userId)));
     return result;

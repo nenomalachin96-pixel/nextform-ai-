@@ -13,7 +13,12 @@ import opportunitiesRouter from "../src/routes/opportunities";
 import backupRouter from "../src/routes/backup";
 import connectionsRouter from "../src/routes/connections";
 import { openAIProvider } from "../src/lib/aiProvider";
-import agentChatRouter, { buildAgentChatMessages, clampChatMaxTokens } from "../src/routes/agent-chat";
+import agentChatRouter, {
+  agentChatModelCandidates,
+  buildAgentChatMessages,
+  buildAgentChatRetryMessages,
+  clampChatMaxTokens,
+} from "../src/routes/agent-chat";
 import openclawRouter from "../src/routes/openclaw";
 import socialRouter from "../src/routes/social";
 import { decryptInstagramToken } from "../src/lib/metaInstagram";
@@ -46,11 +51,14 @@ async function invoke(router: any, path: string, method: string, uid: string, bo
 
 async function main() {
   const a = `verification-a-${randomUUID()}`, b = `verification-b-${randomUUID()}`;
-  assert.equal(clampChatMaxTokens(64), 1024);
-  assert.equal(clampChatMaxTokens(256), 1024);
-  assert.equal(clampChatMaxTokens(1536), 1536);
+  assert.equal(clampChatMaxTokens(64), 2048);
+  assert.equal(clampChatMaxTokens(256), 2048);
+  assert.equal(clampChatMaxTokens(1536), 2048);
+  assert.equal(clampChatMaxTokens(2048), 2048);
   assert.equal(clampChatMaxTokens(5000), 4096);
-  assert.equal(clampChatMaxTokens(Number.NaN), 1024);
+  assert.equal(clampChatMaxTokens(Number.NaN), 2048);
+  assert.deepEqual(agentChatModelCandidates("gpt-5-mini"), ["gpt-4o-mini", "gpt-4.1-mini"]);
+  assert.deepEqual(agentChatModelCandidates("gpt-4.1-mini"), ["gpt-4.1-mini", "gpt-4o-mini"]);
   const longInstructions = `KEEP_AGENT_PROMPT-${"P".repeat(12_000)}`;
   const longContext = `DOC_START-${"D".repeat(30_000)}-DOC_END`;
   const fittedMessages = buildAgentChatMessages(
@@ -75,6 +83,15 @@ async function main() {
     "Old history is dropped before the latest messages");
   assert.ok(fittedMessages.some((message) => message.content === "KEEP_LATEST_HISTORY"));
   assert.equal(fittedMessages.at(-1)?.content, "KEEP_LATEST_USER_MESSAGE");
+  const retryMessages = buildAgentChatRetryMessages({
+    title: "Retry fixture",
+    content: "KEEP_RETRY_INSTRUCTIONS",
+    constraints: "KEEP_RETRY_LIMITS",
+  }, "ONLY_LATEST_REQUEST");
+  assert.equal(retryMessages.length, 2);
+  assert.ok(retryMessages[0].content.includes("KEEP_RETRY_INSTRUCTIONS"));
+  assert.ok(retryMessages[0].content.includes("KEEP_RETRY_LIMITS"));
+  assert.equal(retryMessages[1].content, "ONLY_LATEST_REQUEST");
   const originalNodeEnv = process.env.NODE_ENV;
   process.env.NODE_ENV = "test";
   delete process.env.OPENAI_API_KEY;
@@ -260,16 +277,21 @@ async function main() {
       }, { agentId: agent.id });
       assert.equal(firstTurn.body.userMessage.content, "First persistent message");
       assert.equal(firstTurn.body.assistantMessage.content, "Verified reply 2");
-      assert.equal(requests[1].body.max_completion_tokens, 1536);
+      assert.equal(requests[1].body.model, "gpt-4o-mini");
+      assert.equal(requests[1].body.max_tokens, 2048);
+      assert.equal("max_completion_tokens" in requests[1].body, false);
       assert.equal(requests[1].body.messages[0].role, "system");
       assert.match(requests[1].body.messages[0].content, /Follow the agent instructions/);
       assert.match(requests[1].body.messages[0].content, /Keep responses concise/);
       assert.match(requests[1].body.messages[0].content, /Reference context fixture/);
+      assert.match(requests[1].body.messages[0].content, /answer briefly and directly/);
       const secondTurn = await invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a, {
         content: "Second persistent message",
       }, { agentId: agent.id });
       assert.equal(secondTurn.body.assistantMessage.content, "Verified reply 3");
-      assert.equal(requests[2].body.max_completion_tokens, 1536);
+      assert.equal(requests[2].body.model, "gpt-4o-mini");
+      assert.equal(requests[2].body.max_tokens, 2048);
+      assert.equal("max_completion_tokens" in requests[2].body, false);
       assert.equal(requests[2].body.messages.at(-1).content, "Second persistent message");
       assert.ok(requests[2].body.messages.some((message: { content: string }) => message.content === "Verified reply 2"),
         "The next model request includes persisted conversation history");
@@ -277,6 +299,61 @@ async function main() {
       assert.equal(history.body.messages.length, 4);
       assert.equal(history.body.isProcessing, false);
 
+      await db.delete(workUsage).where(eq(workUsage.userId, a));
+      await db.update(workSettings).set({ model: "gpt-4.1-mini", maxTokens: 1024 }).where(eq(workSettings.userId, a));
+      const fallbackRequests: any[] = [];
+      globalThis.fetch = async (input, init) => {
+        const body = JSON.parse(String(init?.body));
+        fallbackRequests.push({ url: String(input), body });
+        if (fallbackRequests.length === 1) {
+          return new Response(JSON.stringify({ error: { code: "model_not_found" } }), {
+            status: 404, headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify({
+          choices: [{ finish_reason: "stop", message: { content: "Safe fallback reply" } }],
+          usage: { prompt_tokens: 12, completion_tokens: 8 },
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      };
+      const fallbackTurn = await invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a, {
+        content: "Use fallback if the configured model is unavailable",
+      }, { agentId: agent.id });
+      assert.equal(fallbackTurn.body.assistantMessage.content, "Safe fallback reply");
+      assert.equal(fallbackRequests.length, 2, "A missing model triggers only one retry");
+      assert.equal(fallbackRequests[0].body.model, "gpt-4.1-mini");
+      assert.equal(fallbackRequests[1].body.model, "gpt-4o-mini");
+      assert.equal(fallbackRequests[0].body.max_tokens, 2048);
+      assert.equal(fallbackRequests[1].body.max_tokens, 2048);
+      assert.equal(fallbackRequests[1].body.messages.length, 2, "Fallback uses only the agent prompt and current request");
+      assert.ok(fallbackRequests[1].body.messages[0].content.includes("Follow the agent instructions"));
+      assert.equal(fallbackRequests[1].body.messages[1].content, "Use fallback if the configured model is unavailable");
+
+      await db.delete(workUsage).where(eq(workUsage.userId, a));
+      await db.update(workSettings).set({ model: "gpt-5-mini", maxTokens: 1024 }).where(eq(workSettings.userId, a));
+      const emptyRetryRequests: any[] = [];
+      globalThis.fetch = async (_input, init) => {
+        const body = JSON.parse(String(init?.body));
+        emptyRetryRequests.push(body);
+        const responseBody = emptyRetryRequests.length === 1
+          ? { choices: [{ finish_reason: "stop", message: { content: "" } }], usage: { prompt_tokens: 10, completion_tokens: 0 } }
+          : { choices: [{ finish_reason: "stop", message: { content: "Recovered concise reply" } }], usage: { prompt_tokens: 12, completion_tokens: 5 } };
+        return new Response(JSON.stringify(responseBody), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        });
+      };
+      const emptyRetryTurn = await invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a, {
+        content: "Retry one empty result briefly",
+      }, { agentId: agent.id });
+      assert.equal(emptyRetryTurn.body.assistantMessage.content, "Recovered concise reply");
+      assert.equal(emptyRetryRequests.length, 2, "An empty response triggers exactly one retry");
+      assert.equal(emptyRetryRequests[0].model, "gpt-4o-mini", "Reasoning models are not used for agent chat");
+      assert.equal(emptyRetryRequests[1].model, "gpt-4.1-mini");
+      assert.equal(emptyRetryRequests[0].max_tokens, 2048);
+      assert.equal(emptyRetryRequests[1].max_tokens, 2048);
+      assert.equal(emptyRetryRequests[1].messages.length, 2);
+
+      await db.delete(workUsage).where(eq(workUsage.userId, a));
+      await db.update(workSettings).set({ model: "verification-model", maxTokens: 1536 }).where(eq(workSettings.userId, a));
       globalThis.fetch = async () => new Response(JSON.stringify({ error: { type: "insufficient_quota", code: "insufficient_quota" } }), {
         status: 429, headers: { "Content-Type": "application/json" },
       });

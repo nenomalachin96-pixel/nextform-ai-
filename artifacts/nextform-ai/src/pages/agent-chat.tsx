@@ -39,13 +39,13 @@ function chatError(error: unknown, t: (it: string, es: string) => string) {
     return t('Il modello o la richiesta non sono validi. Verifica il modello in Connessioni.', 'El modelo o la solicitud no son válidos. Revisa el modelo en Conexiones.');
   }
   if (code === 'OPENAI_TRUNCATED' || code === 'OPENAI_OUTPUT_TRUNCATED') {
-    return t('La risposta ha raggiunto il limite di token senza testo utilizzabile. Riduci il contesto dell’agente o chiedi una risposta più breve.', 'La respuesta alcanzó el límite de tokens sin texto utilizable. Reduce el contexto del agente o pide una respuesta más breve.');
+    return t('OpenAI non ha restituito testo utilizzabile nemmeno dopo un tentativo breve. Riduci il contesto dell’agente o invia una richiesta più breve.', 'OpenAI no devolvió texto utilizable ni siquiera tras un intento breve. Reduce el contexto del agente o envía una solicitud más corta.');
   }
   if (code === 'OPENAI_REFUSAL' || code === 'OPENAI_OUTPUT_REFUSED') {
     return t('OpenAI ha rifiutato questa richiesta.', 'OpenAI rechazó esta solicitud.');
   }
   if (code === 'OPENAI_EMPTY_RESPONSE') {
-    return t('OpenAI ha completato la richiesta senza restituire testo utilizzabile.', 'OpenAI completó la solicitud sin devolver texto utilizable.');
+    return t('OpenAI non ha restituito testo utilizzabile nemmeno dopo un tentativo breve. Riduci il contesto dell’agente o invia una richiesta più breve.', 'OpenAI no devolvió texto utilizable ni siquiera tras un intento breve. Reduce el contexto del agente o envía una solicitud más corta.');
   }
   if (code === 'OPENAI_RESPONSE_FORMAT' || code === 'OPENAI_INVALID_RESPONSE') {
     return t('OpenAI ha restituito un formato di risposta non riconosciuto.', 'OpenAI devolvió un formato de respuesta no reconocido.');
