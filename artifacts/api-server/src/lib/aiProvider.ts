@@ -18,6 +18,96 @@ export function openAIKey() {
   return key || null;
 }
 
+type JsonObject = Record<string, unknown>;
+
+function asObject(value: unknown): JsonObject | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? value as JsonObject
+    : null;
+}
+
+function textFrom(value: unknown): string | null {
+  if (typeof value === "string") return value.trim() ? value : null;
+  if (Array.isArray(value)) {
+    const parts = value.map((part) => {
+      if (typeof part === "string") return part;
+      const item = asObject(part);
+      const type = item?.type;
+      return item && (type === "text" || type === "output_text" || type === undefined) &&
+        typeof item.text === "string" ? item.text : "";
+    });
+    const text = parts.join("");
+    return text.trim() ? text : null;
+  }
+  const item = asObject(value);
+  return item && (item.type === "text" || item.type === "output_text" || item.type === undefined) &&
+    typeof item.text === "string" && item.text.trim() ? item.text : null;
+}
+
+function hasRefusal(value: unknown): boolean {
+  const isRefusal = (part: unknown) => {
+    const item = asObject(part);
+    return item?.type === "refusal" ||
+      (typeof item?.refusal === "string" && item.refusal.trim().length > 0);
+  };
+  return Array.isArray(value) ? value.some(isRefusal) : isRefusal(value);
+}
+
+function extractOpenAIText(result: JsonObject): string {
+  const incomplete = asObject(result.incomplete_details);
+  if (result.status === "incomplete" && incomplete?.reason === "max_output_tokens") {
+    fail(502, "OPENAI_OUTPUT_TRUNCATED");
+  }
+
+  let recognizedShape = false;
+  if (Array.isArray(result.choices)) {
+    recognizedShape = true;
+    const choice = asObject(result.choices[0]);
+    if (choice) {
+      if (choice.finish_reason === "length") fail(502, "OPENAI_OUTPUT_TRUNCATED");
+      if (choice.finish_reason === "content_filter" || choice.finish_reason === "refusal") {
+        fail(502, "OPENAI_OUTPUT_REFUSED");
+      }
+
+      const message = asObject(choice.message);
+      if (message) {
+        if (typeof message.refusal === "string" && message.refusal.trim()) {
+          fail(502, "OPENAI_OUTPUT_REFUSED");
+        }
+        if (hasRefusal(message.content)) fail(502, "OPENAI_OUTPUT_REFUSED");
+        const content = textFrom(message.content);
+        if (content) return content;
+      }
+      const legacyText = textFrom(choice.text);
+      if (legacyText) return legacyText;
+    }
+  }
+
+  if (Object.hasOwn(result, "output_text")) {
+    recognizedShape = true;
+    const outputText = textFrom(result.output_text);
+    if (outputText) return outputText;
+  }
+
+  if (Array.isArray(result.output)) {
+    recognizedShape = true;
+    for (const itemValue of result.output) {
+      const item = asObject(itemValue);
+      if (!item) continue;
+      if (item.type === "refusal" ||
+        (typeof item.refusal === "string" && item.refusal.trim())) {
+        fail(502, "OPENAI_OUTPUT_REFUSED");
+      }
+      if (hasRefusal(item.content)) fail(502, "OPENAI_OUTPUT_REFUSED");
+      const content = textFrom(item.content) ?? textFrom(item.text);
+      if (content) return content;
+    }
+  }
+
+  if (!recognizedShape) fail(502, "OPENAI_RESPONSE_FORMAT");
+  fail(502, "OPENAI_EMPTY_RESPONSE");
+}
+
 // Provider adapters are server-only. No browser keys, fabricated connectors or tool execution.
 export const openAIProvider: TextProvider = {
   configured: () => Boolean(openAIKey()),
@@ -62,21 +152,21 @@ export const openAIProvider: TextProvider = {
       if (status === 400) fail(400, "OPENAI_REQUEST_REJECTED");
       fail(502, "OPENAI_UNAVAILABLE");
     }
-    let result: {
-      choices?: { message?: { content?: string } }[];
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
-    };
+    let result: JsonObject;
     try {
-      result = await response.json() as typeof result;
+      result = asObject(await response.json()) ?? {};
     } catch {
       fail(502, "OPENAI_INVALID_RESPONSE");
     }
-    const content = result.choices?.[0]?.message?.content;
-    if (!content) fail(502, "OPENAI_EMPTY_RESPONSE");
-    const inputTokens = result.usage?.prompt_tokens;
-    const outputTokens = result.usage?.completion_tokens;
-    if (!Number.isSafeInteger(inputTokens) || !Number.isSafeInteger(outputTokens)) fail(502, "OPENAI_USAGE_MISSING");
-    return { content, inputTokens: inputTokens!, outputTokens: outputTokens! };
+    const content = extractOpenAIText(result);
+    const usage = asObject(result.usage);
+    const inputTokens = usage?.prompt_tokens ?? usage?.input_tokens;
+    const outputTokens = usage?.completion_tokens ?? usage?.output_tokens;
+    if (typeof inputTokens !== "number" || !Number.isSafeInteger(inputTokens) ||
+      typeof outputTokens !== "number" || !Number.isSafeInteger(outputTokens)) {
+      fail(502, "OPENAI_USAGE_MISSING");
+    }
+    return { content, inputTokens, outputTokens };
   },
 };
 

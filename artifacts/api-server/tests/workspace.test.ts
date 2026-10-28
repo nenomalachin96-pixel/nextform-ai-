@@ -219,7 +219,7 @@ async function main() {
       assert.ok(Number.isFinite(Date.parse(testResult.body.testedAt)));
       assert.equal("content" in testResult.body, false, "The test endpoint must not return model output");
       assert.equal(requests[0].body.model, "verification-model");
-      assert.equal(requests[0].body.max_completion_tokens, 16);
+       assert.equal(requests[0].body.max_completion_tokens, 128);
       assert.equal(requests[0].authorization, "Bearer test-only-not-a-real-key", "Only outer Secret whitespace is removed");
       assert.deepEqual(requests[0].body.messages, [{ role: "user", content: "Reply OK." }]);
       const testState = (await invoke(connectionsRouter, "/settings", "get", a)).body;
@@ -274,6 +274,84 @@ async function main() {
         });
         await assert.rejects(
           () => openAIProvider.complete("gpt-5-mini", 16, [{ role: "user", content: "Reply OK." }]),
+          { code: item.expected },
+        );
+      }
+
+      const compatibleResponses = [
+        {
+          body: {
+            choices: [{ message: { content: [{ type: "text", text: "Chat text block" }] } }],
+            usage: { prompt_tokens: 9, completion_tokens: 4 },
+          },
+          expected: "Chat text block",
+          inputTokens: 9,
+          outputTokens: 4,
+        },
+        {
+          body: { output_text: "Responses-style text", usage: { input_tokens: 12, output_tokens: 3 } },
+          expected: "Responses-style text",
+          inputTokens: 12,
+          outputTokens: 3,
+        },
+        {
+          body: {
+            choices: [{ text: "Legacy completion text" }],
+            usage: { prompt_tokens: 7, completion_tokens: 2 },
+          },
+          expected: "Legacy completion text",
+          inputTokens: 7,
+          outputTokens: 2,
+        },
+      ];
+      for (const item of compatibleResponses) {
+        globalThis.fetch = async () => new Response(JSON.stringify(item.body), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        });
+        const parsed = await openAIProvider.complete("gpt-5-mini", 128, [{ role: "user", content: "Reply OK." }]);
+        assert.deepEqual(parsed, {
+          content: item.expected,
+          inputTokens: item.inputTokens,
+          outputTokens: item.outputTokens,
+        });
+      }
+
+      const outputErrorCases = [
+        {
+          body: { choices: [{ finish_reason: "length", message: { content: "partial text" } }] },
+          expected: "OPENAI_OUTPUT_TRUNCATED",
+        },
+        {
+          body: { choices: [{ finish_reason: "refusal", message: { content: "refusal text" } }] },
+          expected: "OPENAI_OUTPUT_REFUSED",
+        },
+        {
+          body: { choices: [{ finish_reason: "stop", message: { content: [{ type: "refusal", refusal: "refusal text" }] } }] },
+          expected: "OPENAI_OUTPUT_REFUSED",
+        },
+        {
+          body: { choices: [{ finish_reason: "stop", message: { content: "" } }] },
+          expected: "OPENAI_EMPTY_RESPONSE",
+        },
+        {
+          body: { choices: [], usage: { prompt_tokens: 1, completion_tokens: 0 } },
+          expected: "OPENAI_EMPTY_RESPONSE",
+        },
+        {
+          body: { unexpected_shape: true },
+          expected: "OPENAI_RESPONSE_FORMAT",
+        },
+        {
+          body: { status: "incomplete", incomplete_details: { reason: "max_output_tokens" }, output: [] },
+          expected: "OPENAI_OUTPUT_TRUNCATED",
+        },
+      ];
+      for (const item of outputErrorCases) {
+        globalThis.fetch = async () => new Response(JSON.stringify(item.body), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        });
+        await assert.rejects(
+          () => openAIProvider.complete("gpt-5-mini", 128, [{ role: "user", content: "Reply OK." }]),
           { code: item.expected },
         );
       }

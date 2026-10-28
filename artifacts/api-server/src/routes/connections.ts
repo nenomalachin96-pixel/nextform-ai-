@@ -37,7 +37,7 @@ router.post("/connection/test", async (req, res) => {
   if (!openAIProvider.configured()) fail(503, "OPENAI_NOT_CONFIGURED");
   const config = await settings(uid);
   try {
-    await runMetered(uid, config.model, 16, [{ role: "user", content: "Reply OK." }]);
+    await runMetered(uid, config.model, 128, [{ role: "user", content: "Reply OK." }]);
     const testedAt = new Date().toISOString();
     await db.update(workSettings)
       .set({ lastTest: `ok:${testedAt}`, lastTestError: null })
@@ -51,7 +51,9 @@ router.post("/connection/test", async (req, res) => {
     const safeCodes = new Set([
       "OPENAI_CREDENTIALS", "OPENAI_ACCESS_DENIED", "OPENAI_QUOTA_INSUFFICIENT",
       "OPENAI_RATE_LIMIT", "OPENAI_MODEL_UNAVAILABLE", "OPENAI_REQUEST_REJECTED",
-      "OPENAI_UNAVAILABLE", "OPENAI_INVALID_RESPONSE", "OPENAI_EMPTY_RESPONSE", "OPENAI_USAGE_MISSING",
+      "OPENAI_UNAVAILABLE", "OPENAI_INVALID_RESPONSE", "OPENAI_EMPTY_RESPONSE",
+      "OPENAI_OUTPUT_TRUNCATED", "OPENAI_OUTPUT_REFUSED", "OPENAI_RESPONSE_FORMAT",
+      "OPENAI_USAGE_MISSING",
       "AI_TIMEOUT", "LOCAL_RATE_LIMIT",
     ]);
     await db.update(workSettings)

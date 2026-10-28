@@ -18,7 +18,8 @@ const openAiTestErrorCodes = new Set([
   'OPENAI_NOT_CONFIGURED', 'OPENAI_CREDENTIALS', 'OPENAI_ACCESS_DENIED',
   'OPENAI_QUOTA_INSUFFICIENT', 'OPENAI_RATE_LIMIT', 'OPENAI_MODEL_UNAVAILABLE',
   'OPENAI_REQUEST_REJECTED', 'OPENAI_UNAVAILABLE', 'OPENAI_INVALID_RESPONSE',
-  'OPENAI_EMPTY_RESPONSE', 'OPENAI_USAGE_MISSING', 'AI_TIMEOUT',
+  'OPENAI_EMPTY_RESPONSE', 'OPENAI_OUTPUT_TRUNCATED', 'OPENAI_OUTPUT_REFUSED',
+  'OPENAI_RESPONSE_FORMAT', 'OPENAI_USAGE_MISSING', 'AI_TIMEOUT',
   'LOCAL_RATE_LIMIT', 'AI_REQUEST_FAILED',
 ]);
 
@@ -68,11 +69,19 @@ export default function Connections() {
         ? t('Il modello selezionato non è disponibile per questa chiave o progetto.', 'El modelo seleccionado no está disponible para esta clave o proyecto.')
         : s?.lastTestError === 'OPENAI_REQUEST_REJECTED' || s?.lastTestError === 'OPENAI_MODEL_OR_REQUEST'
           ? t('OpenAI ha rifiutato la richiesta. Verifica modello e parametri.', 'OpenAI rechazó la solicitud. Revisa el modelo y los parámetros.')
+         : s?.lastTestError === 'OPENAI_OUTPUT_TRUNCATED'
+           ? t('Risposta interrotta dal limite di token. Il test usa ora un budget più ampio; riprova.', 'Respuesta truncada por el límite de tokens. La prueba ahora usa un presupuesto mayor; inténtalo de nuevo.')
+           : s?.lastTestError === 'OPENAI_OUTPUT_REFUSED'
+             ? t('OpenAI ha rifiutato la richiesta di test.', 'OpenAI rechazó la solicitud de prueba.')
+             : s?.lastTestError === 'OPENAI_RESPONSE_FORMAT'
+               ? t('OpenAI ha restituito un formato di risposta non riconosciuto.', 'OpenAI devolvió un formato de respuesta no reconocido.')
+               : s?.lastTestError === 'OPENAI_EMPTY_RESPONSE'
+                 ? t('OpenAI ha completato la richiesta senza testo utilizzabile.', 'OpenAI completó la solicitud sin texto utilizable.')
         : s?.lastTestError === 'AI_TIMEOUT'
           ? t('Timeout durante il test.', 'Se agotó el tiempo de espera de la prueba.')
           : s?.lastTestError === 'OPENAI_UNAVAILABLE'
             ? t('OpenAI non disponibile.', 'OpenAI no está disponible.')
-            : s?.lastTestError === 'OPENAI_INVALID_RESPONSE' || s?.lastTestError === 'OPENAI_EMPTY_RESPONSE' || s?.lastTestError === 'OPENAI_USAGE_MISSING'
+            : s?.lastTestError === 'OPENAI_INVALID_RESPONSE' || s?.lastTestError === 'OPENAI_USAGE_MISSING'
               ? t('OpenAI ha restituito una risposta non valida.', 'OpenAI devolvió una respuesta no válida.')
             : s?.lastTestError
               ? t('Test non riuscito per un errore di connessione.', 'La prueba falló por un error de conexión.')
