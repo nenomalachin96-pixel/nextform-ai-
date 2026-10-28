@@ -68,6 +68,10 @@ export interface RecordInput {
   sector?: string;
   /** @maxLength 200 */
   area?: string;
+  /** @maxLength 10000 */
+  need?: string;
+  /** @maxLength 3000 */
+  interestedService?: string;
   /** @maxLength 2000 */
   nextStep?: string;
   /** @maxLength 500 */
@@ -272,6 +276,8 @@ export interface AgentChatMessageInput {
      * @maxLength 12000
      */
   content: string;
+  /** @maxLength 200 */
+  opportunityId?: string;
 }
 
 export type AgentChatProvider = typeof AgentChatProvider[keyof typeof AgentChatProvider];

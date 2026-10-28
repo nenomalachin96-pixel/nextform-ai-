@@ -44,6 +44,10 @@ export interface RecordInput {
   sector?: string;
   /** @maxLength 200 */
   area?: string;
+  /** @maxLength 10000 */
+  need?: string;
+  /** @maxLength 3000 */
+  interestedService?: string;
   /** @maxLength 2000 */
   nextStep?: string;
   /** @maxLength 500 */

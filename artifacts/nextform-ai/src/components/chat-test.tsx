@@ -59,7 +59,7 @@ export function ChatTest({ recordId, configured, providerMode, blocked }: {
         ))}
         {run.isPending && <div className="text-xs text-muted-foreground">{t('Richiesta in corso...', 'Solicitud en curso...')}</div>}
       </div>
-      {usage && <p className="mb-2 font-mono text-[11px] text-muted-foreground" data-testid="text-usage">tokens in {usage.i} / out {usage.o}</p>}
+      {usage && <p className="mb-2 font-mono text-[11px] text-muted-foreground" data-testid="text-usage">{t('Token in ingresso', 'Tokens de entrada')} {usage.i} / {t('in uscita', 'de salida')} {usage.o}</p>}
       <Textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} disabled={!!reason} placeholder={t('Messaggio di prova', 'Mensaje de prueba')} data-testid="input-chat" />
       <div className="mt-2 flex items-center justify-between gap-2">
         <p className="text-[11px] text-muted-foreground">{t('Le richieste possono comportare costi presso il provider.', 'Las solicitudes pueden generar costes en el proveedor.')}</p>

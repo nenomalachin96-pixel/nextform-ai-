@@ -4,6 +4,7 @@ import {
   type ErrorInfo,
   type ReactNode,
 } from 'react';
+import { translate, type Lang } from '@/lib/i18n';
 
 export interface ErrorFallbackProps {
   error: Error;
@@ -36,15 +37,15 @@ function toError(value: unknown): Error {
 }
 
 function DefaultFallback({ error, resetError }: ErrorFallbackProps) {
-  const es = document.documentElement.lang === 'es';
+  const lang: Lang = document.documentElement.lang === 'es' ? 'es' : 'it';
   return (
     <div className="min-h-screen w-full flex items-center justify-center bg-background p-6 text-foreground">
       <div className="max-w-lg w-full text-center">
         <h1 className="text-xl font-semibold">
-          {es ? 'Algo salió mal' : 'Si è verificato un errore'}
+          {translate(lang, 'Si è verificato un errore', 'Algo salió mal')}
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          {es ? 'No se pudo cargar esta sección. Puedes volver a intentarlo.' : 'Impossibile caricare questa sezione. Puoi riprovare.'}
+          {translate(lang, 'Impossibile caricare questa sezione. Puoi riprovare.', 'No se pudo cargar esta sección. Puedes volver a intentarlo.')}
         </p>
         {/* Dev only: messages can carry API responses and other internals. */}
         {import.meta.env.DEV ? (
@@ -57,7 +58,7 @@ function DefaultFallback({ error, resetError }: ErrorFallbackProps) {
           onClick={resetError}
           className="mt-4 rounded bg-primary px-4 py-2 text-sm text-primary-foreground hover:opacity-80"
         >
-          {es ? 'Reintentar' : 'Riprova'}
+          {translate(lang, 'Riprova', 'Reintentar')}
         </button>
       </div>
     </div>

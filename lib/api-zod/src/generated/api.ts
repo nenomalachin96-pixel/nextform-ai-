@@ -48,6 +48,10 @@ export const listRecordsResponseOneSectorMax = 200;
 
 export const listRecordsResponseOneAreaMax = 200;
 
+export const listRecordsResponseOneNeedMax = 10000;
+
+export const listRecordsResponseOneInterestedServiceMax = 3000;
+
 export const listRecordsResponseOneNextStepMax = 2000;
 
 export const listRecordsResponseOneContactMax = 500;
@@ -89,6 +93,8 @@ export const ListRecordsResponseItem = zod.object({
   "website": zod.string().max(listRecordsResponseOneWebsiteMax).optional(),
   "sector": zod.string().max(listRecordsResponseOneSectorMax).optional(),
   "area": zod.string().max(listRecordsResponseOneAreaMax).optional(),
+  "need": zod.string().max(listRecordsResponseOneNeedMax).optional(),
+  "interestedService": zod.string().max(listRecordsResponseOneInterestedServiceMax).optional(),
   "nextStep": zod.string().max(listRecordsResponseOneNextStepMax).optional(),
   "contact": zod.string().max(listRecordsResponseOneContactMax).optional(),
   "estimatedValue": zod.number().min(listRecordsResponseOneEstimatedValueMin).max(listRecordsResponseOneEstimatedValueMax).optional(),
@@ -139,6 +145,10 @@ export const createRecordBodySectorMax = 200;
 
 export const createRecordBodyAreaMax = 200;
 
+export const createRecordBodyNeedMax = 10000;
+
+export const createRecordBodyInterestedServiceMax = 3000;
+
 export const createRecordBodyNextStepMax = 2000;
 
 export const createRecordBodyContactMax = 500;
@@ -180,6 +190,8 @@ export const CreateRecordBody = zod.object({
   "website": zod.string().max(createRecordBodyWebsiteMax).optional(),
   "sector": zod.string().max(createRecordBodySectorMax).optional(),
   "area": zod.string().max(createRecordBodyAreaMax).optional(),
+  "need": zod.string().max(createRecordBodyNeedMax).optional(),
+  "interestedService": zod.string().max(createRecordBodyInterestedServiceMax).optional(),
   "nextStep": zod.string().max(createRecordBodyNextStepMax).optional(),
   "contact": zod.string().max(createRecordBodyContactMax).optional(),
   "estimatedValue": zod.number().min(createRecordBodyEstimatedValueMin).max(createRecordBodyEstimatedValueMax).optional(),
@@ -219,6 +231,10 @@ export const createRecordResponseOneWebsiteMax = 2000;
 export const createRecordResponseOneSectorMax = 200;
 
 export const createRecordResponseOneAreaMax = 200;
+
+export const createRecordResponseOneNeedMax = 10000;
+
+export const createRecordResponseOneInterestedServiceMax = 3000;
 
 export const createRecordResponseOneNextStepMax = 2000;
 
@@ -261,6 +277,8 @@ export const CreateRecordResponse = zod.object({
   "website": zod.string().max(createRecordResponseOneWebsiteMax).optional(),
   "sector": zod.string().max(createRecordResponseOneSectorMax).optional(),
   "area": zod.string().max(createRecordResponseOneAreaMax).optional(),
+  "need": zod.string().max(createRecordResponseOneNeedMax).optional(),
+  "interestedService": zod.string().max(createRecordResponseOneInterestedServiceMax).optional(),
   "nextStep": zod.string().max(createRecordResponseOneNextStepMax).optional(),
   "contact": zod.string().max(createRecordResponseOneContactMax).optional(),
   "estimatedValue": zod.number().min(createRecordResponseOneEstimatedValueMin).max(createRecordResponseOneEstimatedValueMax).optional(),
@@ -314,6 +332,10 @@ export const updateRecordBodySectorMax = 200;
 
 export const updateRecordBodyAreaMax = 200;
 
+export const updateRecordBodyNeedMax = 10000;
+
+export const updateRecordBodyInterestedServiceMax = 3000;
+
 export const updateRecordBodyNextStepMax = 2000;
 
 export const updateRecordBodyContactMax = 500;
@@ -355,6 +377,8 @@ export const UpdateRecordBody = zod.object({
   "website": zod.string().max(updateRecordBodyWebsiteMax).optional(),
   "sector": zod.string().max(updateRecordBodySectorMax).optional(),
   "area": zod.string().max(updateRecordBodyAreaMax).optional(),
+  "need": zod.string().max(updateRecordBodyNeedMax).optional(),
+  "interestedService": zod.string().max(updateRecordBodyInterestedServiceMax).optional(),
   "nextStep": zod.string().max(updateRecordBodyNextStepMax).optional(),
   "contact": zod.string().max(updateRecordBodyContactMax).optional(),
   "estimatedValue": zod.number().min(updateRecordBodyEstimatedValueMin).max(updateRecordBodyEstimatedValueMax).optional(),
@@ -394,6 +418,10 @@ export const updateRecordResponseOneWebsiteMax = 2000;
 export const updateRecordResponseOneSectorMax = 200;
 
 export const updateRecordResponseOneAreaMax = 200;
+
+export const updateRecordResponseOneNeedMax = 10000;
+
+export const updateRecordResponseOneInterestedServiceMax = 3000;
 
 export const updateRecordResponseOneNextStepMax = 2000;
 
@@ -436,6 +464,8 @@ export const UpdateRecordResponse = zod.object({
   "website": zod.string().max(updateRecordResponseOneWebsiteMax).optional(),
   "sector": zod.string().max(updateRecordResponseOneSectorMax).optional(),
   "area": zod.string().max(updateRecordResponseOneAreaMax).optional(),
+  "need": zod.string().max(updateRecordResponseOneNeedMax).optional(),
+  "interestedService": zod.string().max(updateRecordResponseOneInterestedServiceMax).optional(),
   "nextStep": zod.string().max(updateRecordResponseOneNextStepMax).optional(),
   "contact": zod.string().max(updateRecordResponseOneContactMax).optional(),
   "estimatedValue": zod.number().min(updateRecordResponseOneEstimatedValueMin).max(updateRecordResponseOneEstimatedValueMax).optional(),
@@ -510,6 +540,10 @@ export const convertWonOpportunityResponseOpportunityOneSectorMax = 200;
 
 export const convertWonOpportunityResponseOpportunityOneAreaMax = 200;
 
+export const convertWonOpportunityResponseOpportunityOneNeedMax = 10000;
+
+export const convertWonOpportunityResponseOpportunityOneInterestedServiceMax = 3000;
+
 export const convertWonOpportunityResponseOpportunityOneNextStepMax = 2000;
 
 export const convertWonOpportunityResponseOpportunityOneContactMax = 500;
@@ -556,6 +590,10 @@ export const convertWonOpportunityResponseClientOneSectorMax = 200;
 
 export const convertWonOpportunityResponseClientOneAreaMax = 200;
 
+export const convertWonOpportunityResponseClientOneNeedMax = 10000;
+
+export const convertWonOpportunityResponseClientOneInterestedServiceMax = 3000;
+
 export const convertWonOpportunityResponseClientOneNextStepMax = 2000;
 
 export const convertWonOpportunityResponseClientOneContactMax = 500;
@@ -598,6 +636,8 @@ export const ConvertWonOpportunityResponse = zod.object({
   "website": zod.string().max(convertWonOpportunityResponseOpportunityOneWebsiteMax).optional(),
   "sector": zod.string().max(convertWonOpportunityResponseOpportunityOneSectorMax).optional(),
   "area": zod.string().max(convertWonOpportunityResponseOpportunityOneAreaMax).optional(),
+  "need": zod.string().max(convertWonOpportunityResponseOpportunityOneNeedMax).optional(),
+  "interestedService": zod.string().max(convertWonOpportunityResponseOpportunityOneInterestedServiceMax).optional(),
   "nextStep": zod.string().max(convertWonOpportunityResponseOpportunityOneNextStepMax).optional(),
   "contact": zod.string().max(convertWonOpportunityResponseOpportunityOneContactMax).optional(),
   "estimatedValue": zod.number().min(convertWonOpportunityResponseOpportunityOneEstimatedValueMin).max(convertWonOpportunityResponseOpportunityOneEstimatedValueMax).optional(),
@@ -638,6 +678,8 @@ export const ConvertWonOpportunityResponse = zod.object({
   "website": zod.string().max(convertWonOpportunityResponseClientOneWebsiteMax).optional(),
   "sector": zod.string().max(convertWonOpportunityResponseClientOneSectorMax).optional(),
   "area": zod.string().max(convertWonOpportunityResponseClientOneAreaMax).optional(),
+  "need": zod.string().max(convertWonOpportunityResponseClientOneNeedMax).optional(),
+  "interestedService": zod.string().max(convertWonOpportunityResponseClientOneInterestedServiceMax).optional(),
   "nextStep": zod.string().max(convertWonOpportunityResponseClientOneNextStepMax).optional(),
   "contact": zod.string().max(convertWonOpportunityResponseClientOneContactMax).optional(),
   "estimatedValue": zod.number().min(convertWonOpportunityResponseClientOneEstimatedValueMin).max(convertWonOpportunityResponseClientOneEstimatedValueMax).optional(),
@@ -689,6 +731,10 @@ export const getSummaryResponseRecentItemOneSectorMax = 200;
 
 export const getSummaryResponseRecentItemOneAreaMax = 200;
 
+export const getSummaryResponseRecentItemOneNeedMax = 10000;
+
+export const getSummaryResponseRecentItemOneInterestedServiceMax = 3000;
+
 export const getSummaryResponseRecentItemOneNextStepMax = 2000;
 
 export const getSummaryResponseRecentItemOneContactMax = 500;
@@ -734,6 +780,10 @@ export const getSummaryResponseDeadlinesItemOneWebsiteMax = 2000;
 export const getSummaryResponseDeadlinesItemOneSectorMax = 200;
 
 export const getSummaryResponseDeadlinesItemOneAreaMax = 200;
+
+export const getSummaryResponseDeadlinesItemOneNeedMax = 10000;
+
+export const getSummaryResponseDeadlinesItemOneInterestedServiceMax = 3000;
 
 export const getSummaryResponseDeadlinesItemOneNextStepMax = 2000;
 
@@ -783,6 +833,8 @@ export const GetSummaryResponse = zod.object({
   "website": zod.string().max(getSummaryResponseRecentItemOneWebsiteMax).optional(),
   "sector": zod.string().max(getSummaryResponseRecentItemOneSectorMax).optional(),
   "area": zod.string().max(getSummaryResponseRecentItemOneAreaMax).optional(),
+  "need": zod.string().max(getSummaryResponseRecentItemOneNeedMax).optional(),
+  "interestedService": zod.string().max(getSummaryResponseRecentItemOneInterestedServiceMax).optional(),
   "nextStep": zod.string().max(getSummaryResponseRecentItemOneNextStepMax).optional(),
   "contact": zod.string().max(getSummaryResponseRecentItemOneContactMax).optional(),
   "estimatedValue": zod.number().min(getSummaryResponseRecentItemOneEstimatedValueMin).max(getSummaryResponseRecentItemOneEstimatedValueMax).optional(),
@@ -823,6 +875,8 @@ export const GetSummaryResponse = zod.object({
   "website": zod.string().max(getSummaryResponseDeadlinesItemOneWebsiteMax).optional(),
   "sector": zod.string().max(getSummaryResponseDeadlinesItemOneSectorMax).optional(),
   "area": zod.string().max(getSummaryResponseDeadlinesItemOneAreaMax).optional(),
+  "need": zod.string().max(getSummaryResponseDeadlinesItemOneNeedMax).optional(),
+  "interestedService": zod.string().max(getSummaryResponseDeadlinesItemOneInterestedServiceMax).optional(),
   "nextStep": zod.string().max(getSummaryResponseDeadlinesItemOneNextStepMax).optional(),
   "contact": zod.string().max(getSummaryResponseDeadlinesItemOneContactMax).optional(),
   "estimatedValue": zod.number().min(getSummaryResponseDeadlinesItemOneEstimatedValueMin).max(getSummaryResponseDeadlinesItemOneEstimatedValueMax).optional(),
@@ -1004,10 +1058,13 @@ export const SendAgentChatMessageParams = zod.object({
 
 export const sendAgentChatMessageBodyContentMax = 12000;
 
+export const sendAgentChatMessageBodyOpportunityIdMax = 200;
+
 
 
 export const SendAgentChatMessageBody = zod.object({
-  "content": zod.string().min(1).max(sendAgentChatMessageBodyContentMax)
+  "content": zod.string().min(1).max(sendAgentChatMessageBodyContentMax),
+  "opportunityId": zod.string().max(sendAgentChatMessageBodyOpportunityIdMax).optional()
 })
 
 export const sendAgentChatMessageResponseUserMessageContentMax = 60000;
@@ -1269,6 +1326,10 @@ export const exportBackupResponseRecordsItemOneSectorMax = 200;
 
 export const exportBackupResponseRecordsItemOneAreaMax = 200;
 
+export const exportBackupResponseRecordsItemOneNeedMax = 10000;
+
+export const exportBackupResponseRecordsItemOneInterestedServiceMax = 3000;
+
 export const exportBackupResponseRecordsItemOneNextStepMax = 2000;
 
 export const exportBackupResponseRecordsItemOneContactMax = 500;
@@ -1321,6 +1382,8 @@ export const ExportBackupResponse = zod.object({
   "website": zod.string().max(exportBackupResponseRecordsItemOneWebsiteMax).optional(),
   "sector": zod.string().max(exportBackupResponseRecordsItemOneSectorMax).optional(),
   "area": zod.string().max(exportBackupResponseRecordsItemOneAreaMax).optional(),
+  "need": zod.string().max(exportBackupResponseRecordsItemOneNeedMax).optional(),
+  "interestedService": zod.string().max(exportBackupResponseRecordsItemOneInterestedServiceMax).optional(),
   "nextStep": zod.string().max(exportBackupResponseRecordsItemOneNextStepMax).optional(),
   "contact": zod.string().max(exportBackupResponseRecordsItemOneContactMax).optional(),
   "estimatedValue": zod.number().min(exportBackupResponseRecordsItemOneEstimatedValueMin).max(exportBackupResponseRecordsItemOneEstimatedValueMax).optional(),
@@ -1383,6 +1446,10 @@ export const restoreBackupBodyRecordsItemOneSectorMax = 200;
 
 export const restoreBackupBodyRecordsItemOneAreaMax = 200;
 
+export const restoreBackupBodyRecordsItemOneNeedMax = 10000;
+
+export const restoreBackupBodyRecordsItemOneInterestedServiceMax = 3000;
+
 export const restoreBackupBodyRecordsItemOneNextStepMax = 2000;
 
 export const restoreBackupBodyRecordsItemOneContactMax = 500;
@@ -1435,6 +1502,8 @@ export const RestoreBackupBody = zod.object({
   "website": zod.string().max(restoreBackupBodyRecordsItemOneWebsiteMax).optional(),
   "sector": zod.string().max(restoreBackupBodyRecordsItemOneSectorMax).optional(),
   "area": zod.string().max(restoreBackupBodyRecordsItemOneAreaMax).optional(),
+  "need": zod.string().max(restoreBackupBodyRecordsItemOneNeedMax).optional(),
+  "interestedService": zod.string().max(restoreBackupBodyRecordsItemOneInterestedServiceMax).optional(),
   "nextStep": zod.string().max(restoreBackupBodyRecordsItemOneNextStepMax).optional(),
   "contact": zod.string().max(restoreBackupBodyRecordsItemOneContactMax).optional(),
   "estimatedValue": zod.number().min(restoreBackupBodyRecordsItemOneEstimatedValueMin).max(restoreBackupBodyRecordsItemOneEstimatedValueMax).optional(),

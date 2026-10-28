@@ -86,7 +86,7 @@ export function SocialConnectionsPanel() {
                     </ul>
                     {missing.includes('META_REDIRECT_URI') && (
                       <p className="mt-2 break-all text-muted-foreground">
-                        META_REDIRECT_URI: <span className="font-mono">{callbackUri}</span>
+                        {t('URI di reindirizzamento Meta (Secret):', 'URI de redirección de Meta (Secret):')} <code className="font-mono">META_REDIRECT_URI</code> <span className="font-mono">{callbackUri}</span>
                       </p>
                     )}
                     <p className="mt-2 text-muted-foreground">{t('Non incollare credenziali nell’interfaccia o nei log. Riavvia il workflow API dopo averle salvate.', 'No pegues credenciales en la interfaz ni en los registros. Reinicia el workflow API después de guardarlas.')}</p>

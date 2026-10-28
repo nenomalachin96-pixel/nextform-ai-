@@ -2,8 +2,19 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 
 export type Lang = 'it' | 'es';
 const KEY = 'nextform-lang';
-type Ctx = { lang: Lang; setLang: (l: Lang) => void; t: (it: string, es: string) => string; locale: string };
+type Ctx = {
+  lang: Lang;
+  setLang: (l: Lang) => void;
+  setProfileLang: (l: Lang) => void;
+  manualChoiceVersion: number;
+  t: (it: string, es: string) => string;
+  locale: string;
+};
 const I18nCtx = createContext<Ctx | null>(null);
+
+export function translate(lang: Lang, it: string, es: string): string {
+  return lang === 'es' ? es : it;
+}
 
 function initial(): Lang {
   try {
@@ -15,16 +26,22 @@ function initial(): Lang {
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(initial);
-  const setLang = useCallback((l: Lang) => {
+  const [manualChoiceVersion, setManualChoiceVersion] = useState(0);
+  const persistLocal = useCallback((l: Lang) => {
     setLangState(l);
     try { localStorage.setItem(KEY, l); } catch { /* ignore */ }
   }, []);
+  const setLang = useCallback((l: Lang) => {
+    persistLocal(l);
+    setManualChoiceVersion((version) => version + 1);
+  }, [persistLocal]);
+  const setProfileLang = useCallback((l: Lang) => persistLocal(l), [persistLocal]);
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
   const value = useMemo<Ctx>(() => ({
-    lang, setLang,
-    t: (it, es) => (lang === 'es' ? es : it),
+    lang, setLang, setProfileLang, manualChoiceVersion,
+    t: (it, es) => translate(lang, it, es),
     locale: lang === 'es' ? 'es-ES' : 'it-IT',
-  }), [lang, setLang]);
+  }), [lang, setLang, setProfileLang, manualChoiceVersion]);
   return <I18nCtx.Provider value={value}>{children}</I18nCtx.Provider>;
 }
 

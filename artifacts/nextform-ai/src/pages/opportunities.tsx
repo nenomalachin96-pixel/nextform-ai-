@@ -1,8 +1,9 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation } from 'wouter';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   BriefcaseBusiness, CalendarDays, ChevronDown, Clock3, Columns3, FileUp, History,
-  List, Plus, RefreshCw, Search, Trash2, TrendingUp, UserRound,
+  List, MessageCircle, Plus, RefreshCw, Search, Trash2, TrendingUp, UserRound,
 } from 'lucide-react';
 import {
   getGetOpportunityHistoryQueryKey, getListRecordsQueryKey, useConvertWonOpportunity,
@@ -37,11 +38,12 @@ const STAGE_PROBABILITY: Record<OpportunityStage, number> = {
   new: 10, qualified: 25, contact_due: 30, conversation: 50,
   proposal_sent: 65, negotiation: 80, won: 100, lost: 0,
 };
-const HEADER = 'title,source,website,sector,area,status,nextAction,nextActionDate,contact,estimatedValue,probability,notes,owner\n';
+const HEADER = 'title,source,website,sector,area,status,nextAction,nextActionDate,contact,estimatedValue,probability,need,interestedService,notes,owner\n';
 
 type FormValues = Record<string, string>;
 const fresh = (): FormValues => ({
   title: '', contact: '', estimatedValue: '', probability: '', source: '', notes: '',
+  need: '', interestedService: '',
   nextAction: '', nextActionDate: '', lastContactDate: '', owner: '', website: '', sector: '',
   area: '', status: 'new',
 });
@@ -78,6 +80,8 @@ function toRecordInput(values: FormValues): RecordInput {
     title: values.title.trim(),
     status: values.status as OpportunityStage,
     contact: values.contact,
+    need: values.need,
+    interestedService: values.interestedService,
     estimatedValue: values.estimatedValue === '' ? undefined : Number(values.estimatedValue),
     probability: values.probability === '' ? undefined : Number(values.probability),
     source: values.source,
@@ -146,8 +150,11 @@ export default function Opportunities() {
   const signedIn = useSignedIn();
   const invalidate = useInvalidate();
   const queryClient = useQueryClient();
+  const [, setLocation] = useLocation();
   const params = { kind: 'opportunity' as const };
+  const agentParams = { kind: 'agent' as const };
   const list = useListRecords(params, { query: { enabled: signedIn, queryKey: getListRecordsQueryKey(params), refetchOnMount: 'always' } });
+  const agentList = useListRecords(agentParams, { query: { enabled: signedIn, queryKey: getListRecordsQueryKey(agentParams) } });
   const create = useCreateRecord();
   const update = useUpdateRecord();
   const removeMutation = useDeleteRecord();
@@ -165,16 +172,22 @@ export default function Opportunities() {
   const [historyTarget, setHistoryTarget] = useState<WorkRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<WorkRecord | null>(null);
   const [convertTarget, setConvertTarget] = useState<WorkRecord | null>(null);
+  const [chatTarget, setChatTarget] = useState<WorkRecord | null>(null);
+  const [chatAgentId, setChatAgentId] = useState('');
   const [savingStageId, setSavingStageId] = useState('');
   const history = useGetOpportunityHistory(historyTarget?.id ?? '', {
     query: { enabled: !!historyTarget && signedIn, queryKey: getGetOpportunityHistoryQueryKey(historyTarget?.id ?? '') },
   });
 
   const sources = useMemo(() => [...new Set(records.map((record) => record.source).filter((value): value is string => !!value))].sort((a, b) => a.localeCompare(b)), [records]);
+  const chatAgents = (agentList.data ?? []).filter((record) => record.kind === 'agent' && record.agentType !== 'tools');
+  useEffect(() => {
+    if (chatTarget && !chatAgentId && chatAgents.length) setChatAgentId(chatAgents[0].id);
+  }, [chatTarget, chatAgentId, chatAgents]);
   const filtered = useMemo(() => {
     const term = search.trim().toLocaleLowerCase();
     return records.filter((record) => {
-      const matchesTerm = !term || [record.title, record.contact, record.source, record.owner, record.sector, record.area]
+      const matchesTerm = !term || [record.title, record.contact, record.source, record.owner, record.sector, record.area, record.need, record.interestedService]
         .some((value) => value?.toLocaleLowerCase().includes(term));
       const actionDate = record.nextActionDate?.slice(0, 10) ?? '';
       return matchesTerm && (!stageFilter || record.status === stageFilter) && (!sourceFilter || record.source === sourceFilter)
@@ -261,6 +274,15 @@ export default function Opportunities() {
       onError: (error) => toast({ variant: 'destructive', title: t('Conversione non riuscita', 'No se pudo convertir'), description: errMsg(error) }),
     });
   };
+  const openAgentChat = (record: WorkRecord) => {
+    setChatTarget(record);
+    setChatAgentId(chatAgents[0]?.id ?? '');
+  };
+  const goToAgentChat = () => {
+    if (!chatTarget || !chatAgentId) return;
+    setLocation(`/agents/${encodeURIComponent(chatAgentId)}/chat?opportunityId=${encodeURIComponent(chatTarget.id)}`);
+    setChatTarget(null);
+  };
   const weightedTotal = filtered.reduce((total, record) => total + (record.estimatedValue ?? 0) * ((record.probability ?? 0) / 100), 0);
   const pending = create.isPending || update.isPending;
 
@@ -318,9 +340,12 @@ export default function Opportunities() {
               {stageRecords.map((record) => <article key={record.id} className="panel group p-3 transition-colors hover:border-primary/35" data-testid={`card-opportunity-${record.id}`}>
                 <div className="flex items-start justify-between gap-2">
                   <button className="min-w-0 text-left" onClick={() => openForm(record)}><h3 className="truncate text-sm font-semibold">{record.title}</h3><p className="mt-0.5 truncate text-xs text-muted-foreground">{record.contact || record.source}</p></button>
+                   <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0 opacity-70" onClick={() => openAgentChat(record)} aria-label={t('Apri chat agente', 'Abrir chat del agente')} title={t('Apri chat agente', 'Abrir chat del agente')}><MessageCircle className="h-3.5 w-3.5" /></Button>
                   <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0 opacity-70" onClick={() => setHistoryTarget(record)} aria-label={t('Cronologia fasi', 'Historial de fases')}><History className="h-3.5 w-3.5" /></Button>
                 </div>
                 <div className="mt-3 flex items-center justify-between gap-2"><span className="font-mono text-xs font-medium">{money(record.estimatedValue, locale)}</span><span className="font-mono text-[11px] text-muted-foreground">{record.probability ?? 0}%</span></div>
+                 {record.need && <p className="mt-2 line-clamp-2 text-xs text-muted-foreground"><span className="font-medium">{t('Esigenza:', 'Necesidad:')}</span> {record.need}</p>}
+                 {record.interestedService && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground"><span className="font-medium">{t('Servizio:', 'Servicio:')}</span> {record.interestedService}</p>}
                 {record.nextAction && <div className="mt-2 flex items-start gap-1.5 text-xs text-muted-foreground"><Clock3 className="mt-0.5 h-3 w-3 shrink-0" /><span className="line-clamp-2">{record.nextAction}</span></div>}
                 {record.nextActionDate && <p className="mt-1 pl-[18px] text-[11px] text-muted-foreground">{dateLabel(record.nextActionDate, locale)}</p>}
                 <div className="mt-3 flex items-center justify-between border-t border-border pt-2">
@@ -353,6 +378,7 @@ export default function Opportunities() {
               <td className="px-4 py-3"><div className="flex justify-end gap-1">
                 {record.status === 'won' && !record.convertedClientId && <Button size="sm" variant="outline" onClick={() => setConvertTarget(record)}>{t('Crea cliente', 'Crear cliente')}</Button>}
                 <Button size="icon" variant="ghost" onClick={() => setHistoryTarget(record)} aria-label={t('Cronologia', 'Historial')}><History className="h-4 w-4" /></Button>
+               <Button size="icon" variant="ghost" onClick={() => openAgentChat(record)} aria-label={t('Apri chat agente', 'Abrir chat del agente')} title={t('Apri chat agente', 'Abrir chat del agente')}><MessageCircle className="h-4 w-4" /></Button>
                 <Button size="icon" variant="ghost" onClick={() => setDeleteTarget(record)} aria-label={t('Elimina', 'Eliminar')}><Trash2 className="h-4 w-4" /></Button>
               </div></td>
             </tr>)}
@@ -360,12 +386,41 @@ export default function Opportunities() {
         </table>
       </div>}
 
+    <Dialog open={!!chatTarget} onOpenChange={(open) => !open && setChatTarget(null)}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{t('Apri la chat per questa opportunità', 'Abrir el chat para esta oportunidad')}</DialogTitle>
+          <DialogDescription>{chatTarget?.title}</DialogDescription>
+        </DialogHeader>
+        {agentList.isLoading ? <LoadingRows n={2} /> : agentList.isError ? (
+          <ErrorBlock message={errMsg(agentList.error)} onRetry={() => agentList.refetch()} />
+        ) : !chatAgents.length ? (
+          <EmptyBlock title={t('Nessun agente conversazionale', 'No hay agentes conversacionales')} desc={t('Crea prima un agente testuale di tipo conversazionale.', 'Crea primero un agente textual de tipo conversacional.')} />
+        ) : (
+          <Field label={t('Agente', 'Agente')}>
+            <Select value={chatAgentId || chatAgents[0]?.id || ''} onValueChange={setChatAgentId}>
+              <SelectTrigger data-testid="select-opportunity-chat-agent"><SelectValue placeholder={t('Seleziona agente', 'Selecciona agente')} /></SelectTrigger>
+              <SelectContent>{chatAgents.map((agent) => <SelectItem key={agent.id} value={agent.id}>{agent.title}</SelectItem>)}</SelectContent>
+            </Select>
+          </Field>
+        )}
+        <DialogFooter>
+          <Button variant="ghost" onClick={() => setChatTarget(null)}>{t('Annulla', 'Cancelar')}</Button>
+          <Button onClick={goToAgentChat} disabled={agentList.isLoading || agentList.isError || !chatAgents.length || !(chatAgentId || chatAgents[0]?.id)} data-testid="button-open-opportunity-chat">
+            <MessageCircle className="mr-1.5 h-4 w-4" />{t('Apri chat', 'Abrir chat')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
     <Dialog open={!!editing} onOpenChange={(open) => !open && setEditing(null)}>
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader><DialogTitle>{editing === 'new' ? t('Nuova opportunità', 'Nueva oportunidad') : t('Modifica opportunità', 'Editar oportunidad')}</DialogTitle><DialogDescription>{t('Record privato dell’agenzia. Fonte e fase commerciale sono sempre esplicite.', 'Registro privado de la agencia. La fuente y la fase comercial siempre son explícitas.')}</DialogDescription></DialogHeader>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('Azienda / titolo *', 'Empresa / título *')}><Input maxLength={200} value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} autoFocus /></Field>
           <Field label={t('Contatto', 'Contacto')}><Input value={form.contact} onChange={(event) => setForm({ ...form, contact: event.target.value })} /></Field>
+          <div className="sm:col-span-2"><Field label={t('Esigenza', 'Necesidad')}><Textarea maxLength={10000} rows={3} value={form.need} onChange={(event) => setForm({ ...form, need: event.target.value })} /></Field></div>
+          <div className="sm:col-span-2"><Field label={t('Servizio interessato', 'Servicio de interés')}><Textarea maxLength={3000} rows={2} value={form.interestedService} onChange={(event) => setForm({ ...form, interestedService: event.target.value })} /></Field></div>
           <Field label={t('Fase', 'Fase')}><Select value={form.status} onValueChange={(status) => setForm({
             ...form, status,
             probability: Number(form.probability) === STAGE_PROBABILITY[form.status as OpportunityStage]

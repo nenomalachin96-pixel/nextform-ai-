@@ -21,6 +21,7 @@ import Drafts from '@/pages/drafts';
 import Connections from '@/pages/connections';
 import Social from '@/pages/social';
 import SettingsPage from '@/pages/settings';
+import { useI18n } from '@/lib/i18n';
 
 const queryClient = new QueryClient();
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -32,14 +33,16 @@ function RoutedErrorBoundary({ children }: { children: ReactNode }) {
 
 function Home() {
   const auth = useInternalAuth();
-  if (!auth.loaded) return <div className="p-8 text-sm text-muted-foreground">NEXTFORM AI · Verifica accesso…</div>;
+  const { t } = useI18n();
+  if (!auth.loaded) return <div className="p-8 text-sm text-muted-foreground">{t('NEXTFORM AI · Verifica accesso…', 'NEXTFORM AI · Verificando acceso…')}</div>;
   if (auth.setupRequired) return <Redirect to="/setup" />;
   return <Redirect to={auth.authenticated ? "/dashboard" : "/sign-in"} />;
 }
 
 function Protected({ children }: { children: ReactNode }) {
   const auth = useInternalAuth();
-  if (!auth.loaded) return <div className="p-8 text-sm text-muted-foreground">NEXTFORM AI · Verifica accesso…</div>;
+  const { t } = useI18n();
+  if (!auth.loaded) return <div className="p-8 text-sm text-muted-foreground">{t('NEXTFORM AI · Verifica accesso…', 'NEXTFORM AI · Verificando acceso…')}</div>;
   if (!auth.authenticated) return <Redirect to={auth.setupRequired ? "/setup" : "/sign-in"} />;
   return <Shell>{children}</Shell>;
 }

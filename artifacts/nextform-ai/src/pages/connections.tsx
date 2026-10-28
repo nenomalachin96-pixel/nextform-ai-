@@ -133,7 +133,7 @@ export default function Connections() {
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label={t('Modello', 'Modelo')}><Input value={model} onChange={(e) => setModel(e.target.value)} data-testid="input-model" /></Field>
-              <Field label="maxTokens (128-4096)"><Input type="number" value={max} onChange={(e) => setMax(e.target.value)} data-testid="input-maxTokens" /></Field>
+              <Field label={t('Token massimi (128-4096)', 'Tokens máximos (128-4096)')}><Input type="number" value={max} onChange={(e) => setMax(e.target.value)} data-testid="input-maxTokens" /></Field>
             </div>
             {err && <p className="mt-3 text-sm text-destructive" role="alert" data-testid="text-form-error">{err}</p>}
             <div className="mt-4 flex flex-wrap gap-2">
@@ -182,7 +182,7 @@ export default function Connections() {
         <div className="mb-4 flex items-center gap-3">
           <Plug className="h-5 w-5 text-primary" />
           <div>
-            <div className="font-semibold">OpenClaw Gateway</div>
+            <div className="font-semibold">{t('Gateway OpenClaw', 'Pasarela OpenClaw')}</div>
             <div className="text-xs text-muted-foreground">{t('Adapter separato. Nessun fallback automatico su OpenAI.', 'Adaptador separado. Sin respaldo automático con OpenAI.')}</div>
           </div>
           <span className={'ml-auto flex items-center gap-1.5 font-mono text-xs ' + (

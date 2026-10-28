@@ -5,15 +5,27 @@ import { useInternalAuth } from '@/lib/internal-auth';
 
 export function LanguageSync() {
   const { authenticated } = useInternalAuth();
-  const { setLang } = useI18n();
+  const { setProfileLang, manualChoiceVersion } = useI18n();
   const { data } = useGetSettings({ query: { enabled: authenticated, queryKey: getGetSettingsQueryKey() } });
   const applied = useRef(false);
-  useEffect(() => { if (!authenticated) applied.current = false; }, [authenticated]);
+  const wasAuthenticated = useRef(false);
+  const versionAtLogin = useRef(0);
+  useEffect(() => {
+    if (!authenticated) {
+      applied.current = false;
+      wasAuthenticated.current = false;
+      return;
+    }
+    if (!wasAuthenticated.current) {
+      wasAuthenticated.current = true;
+      versionAtLogin.current = manualChoiceVersion;
+    }
+  }, [authenticated, manualChoiceVersion]);
   useEffect(() => {
     if (authenticated && data && !applied.current) {
       applied.current = true;
-      setLang(data.language);
+      if (manualChoiceVersion === versionAtLogin.current) setProfileLang(data.language);
     }
-  }, [authenticated, data, setLang]);
+  }, [authenticated, data, manualChoiceVersion, setProfileLang]);
   return null;
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Bot, CircleAlert, LoaderCircle, Send, UserRound } from 'lucide-react';
+import { ArrowLeft, Bot, BriefcaseBusiness, CircleAlert, LoaderCircle, Send, UserRound } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   getGetAgentChatQueryKey, getGetSettingsQueryKey, getListRecordsQueryKey,
@@ -12,6 +12,9 @@ import { Textarea } from '@/components/ui/textarea';
 import { EmptyBlock, ErrorBlock, LoadingRows, PageHeader } from '@/components/kit';
 import { useI18n } from '@/lib/i18n';
 import { useSignedIn } from '@/lib/use-auth-query';
+import { AgentOpportunityDialog } from '@/components/agent-opportunity-dialog';
+import { parseAgentOpportunityDraft, visibleAgentMessage, type AgentOpportunityDraft } from '@/lib/agent-opportunity';
+import type { WorkRecord } from '@workspace/api-client-react';
 
 function chatError(error: unknown, t: (it: string, es: string) => string) {
   const code = error && typeof error === 'object'
@@ -73,17 +76,28 @@ export default function AgentChat() {
   const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
   const agentParams = { kind: 'agent' as const };
+  const opportunityParams = { kind: 'opportunity' as const };
+  const linkedOpportunityId = new URLSearchParams(window.location.search).get('opportunityId') ?? '';
   const agents = useListRecords(agentParams, {
     query: { enabled: signedIn, queryKey: getListRecordsQueryKey(agentParams) },
+  });
+  const opportunities = useListRecords(opportunityParams, {
+    query: { enabled: signedIn && !!linkedOpportunityId, queryKey: getListRecordsQueryKey(opportunityParams) },
   });
   const settings = useGetSettings({
     query: { enabled: signedIn, queryKey: getGetSettingsQueryKey() },
   });
   const agent = agents.data?.find((record) => record.id === agentId);
+  const linkedOpportunity = opportunities.data?.find((record) => record.id === linkedOpportunityId && record.kind === 'opportunity');
   const eligible = !!agent && agent.kind === 'agent' && agent.agentType !== 'tools';
   const [chatReady, setChatReady] = useState(false);
   const [openError, setOpenError] = useState('');
   const [content, setContent] = useState('');
+  const [opportunityEditor, setOpportunityEditor] = useState<{
+    mode: 'create' | 'update';
+    opportunity?: WorkRecord;
+    draft?: AgentOpportunityDraft;
+  } | null>(null);
   const [providerChoice, setProviderChoice] = useState<'openai' | 'openclaw'>('openai');
   const requestedId = useRef<string | null>(null);
   const openChat = useOpenAgentChat();
@@ -130,10 +144,10 @@ export default function AgentChat() {
 
   const send = () => {
     const message = content.trim();
-    if (!message || !agentId || !eligible || !providerReady || sendMessage.isPending || chat.data?.isProcessing) return;
+    if (!message || !agentId || !eligible || !providerReady || !opportunityContextReady || sendMessage.isPending || chat.data?.isProcessing) return;
     setOpenError('');
     setContent('');
-    sendMessage.mutate({ agentId, data: { content: message } }, {
+    sendMessage.mutate({ agentId, data: { content: message, ...(linkedOpportunity ? { opportunityId: linkedOpportunity.id } : {}) } }, {
       onSuccess: () => {
         queryClient.invalidateQueries({ queryKey: getGetAgentChatQueryKey(agentId) });
         queryClient.invalidateQueries({ queryKey: getGetSettingsQueryKey() });
@@ -150,6 +164,9 @@ export default function AgentChat() {
   const providerReady = providerChoice === 'openai'
     ? openAIAvailable
     : gatewayHealth.data?.status === 'reachable';
+  const opportunityContextReady = !linkedOpportunityId || (
+    !!linkedOpportunity && providerChoice === 'openai'
+  );
   const unavailableMessage = providerChoice === 'openai'
     ? !openAIAvailable && settings.data
       ? t('OpenAI non è configurato. L’invio è disattivato: verifica Connessioni.', 'OpenAI no está configurado. El envío está desactivado: revisa Conexiones.')
@@ -184,11 +201,26 @@ export default function AgentChat() {
         title={agent?.title ?? t('Chat agente', 'Chat del agente')}
         desc={t('Una conversazione salvata nel tuo spazio di lavoro.', 'Una conversación guardada en tu espacio de trabajo.')}
         actions={
-          <Button variant="outline" onClick={() => setLocation('/agents')} data-testid="button-back-agents">
-            <ArrowLeft className="mr-1.5 h-4 w-4" />{t('Torna agli agenti', 'Volver a agentes')}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {linkedOpportunity && <Button variant="outline" onClick={() => setOpportunityEditor({ mode: 'update', opportunity: linkedOpportunity })} data-testid="button-update-opportunity">
+              <BriefcaseBusiness className="mr-1.5 h-4 w-4" />{t('Aggiorna opportunità', 'Actualizar oportunidad')}
+            </Button>}
+            <Button variant="outline" onClick={() => setLocation('/agents')} data-testid="button-back-agents">
+              <ArrowLeft className="mr-1.5 h-4 w-4" />{t('Torna agli agenti', 'Volver a agentes')}
+            </Button>
+          </div>
         }
       />
+      {linkedOpportunityId && opportunities.isError && (
+        <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive" role="alert">
+          {t('Impossibile caricare l’opportunità collegata. Riprova o riapri la chat dal CRM.', 'No se pudo cargar la oportunidad vinculada. Inténtalo de nuevo o vuelve a abrir el chat desde el CRM.')}
+        </div>
+      )}
+      {linkedOpportunityId && !opportunities.isLoading && !opportunities.isError && !linkedOpportunity && (
+        <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive" role="alert" data-testid="text-chat-opportunity-not-found">
+          {t('L’opportunità collegata non è disponibile nel tuo CRM. La chat non invierà messaggi finché non riapri un’opportunità valida.', 'La oportunidad vinculada no está disponible en tu CRM. El chat no enviará mensajes hasta que vuelvas a abrir una oportunidad válida.')}
+        </div>
+      )}
 
       {agents.isLoading ? <LoadingRows n={2} /> : agents.isError ? (
         <ErrorBlock onRetry={() => agents.refetch()} message={t('Impossibile verificare l’agente.', 'No se pudo verificar el agente.')} />
@@ -207,7 +239,7 @@ export default function AgentChat() {
             </span>
             <div className="min-w-0">
               <div className="truncate text-sm font-semibold" data-testid="text-chat-agent-title">{agent.title}</div>
-              <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{t('Conversazionale', 'Conversacional')} · {providerChoice === 'openai' ? 'OpenAI' : 'OpenClaw'}</div>
+              <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{t('Conversazionale', 'Conversacional')} · {providerChoice === 'openai' ? 'OpenAI' : 'OpenClaw'}{linkedOpportunity ? ` · ${linkedOpportunity.title}` : ''}</div>
             </div>
             <label className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
               <span>{t('Provider', 'Proveedor')}</span>
@@ -216,7 +248,7 @@ export default function AgentChat() {
                 className="h-9 rounded-md border border-input bg-background px-2 text-foreground"
                 data-testid="select-agent-chat-provider">
                 <option value="openai">OpenAI</option>
-                <option value="openclaw">OpenClaw Gateway</option>
+                <option value="openclaw">{t('Gateway OpenClaw', 'Pasarela OpenClaw')}</option>
               </select>
             </label>
             {chat.data?.updatedAt && (
@@ -243,8 +275,14 @@ export default function AgentChat() {
             {chatReady && !chat.isLoading && !chat.isError && (chat.data?.messages.length ?? 0) === 0 && (
               <EmptyBlock title={t('La conversazione inizia qui', 'La conversación empieza aquí')} desc={t('Scrivi un messaggio per avviare il dialogo con questo agente.', 'Escribe un mensaje para iniciar el diálogo con este agente.')} />
             )}
-            {chat.data?.messages.map((message) => (
-              <article key={message.id} className={'flex gap-2.5 ' + (message.role === 'user' ? 'flex-row-reverse' : '')}
+            {chat.data?.messages.map((message) => {
+              const draft = message.role === 'assistant' && message.status === 'complete'
+                ? parseAgentOpportunityDraft(message.content)
+                : null;
+              const displayContent = message.status === 'failed'
+                ? chatError({ data: { error: message.content } }, t)
+                : visibleAgentMessage(message.content);
+              return <article key={message.id} className={'flex gap-2.5 ' + (message.role === 'user' ? 'flex-row-reverse' : '')}
                 data-testid={'message-chat-' + message.id}>
                 <span className={'mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border ' + (message.role === 'user' ? 'border-primary/30 bg-primary/10 text-primary' : 'border-border bg-muted text-muted-foreground')}>
                   {message.role === 'user' ? <UserRound className="h-3.5 w-3.5" /> : <Bot className="h-3.5 w-3.5" />}
@@ -255,12 +293,22 @@ export default function AgentChat() {
                     <time dateTime={message.createdAt}>{new Date(message.createdAt).toLocaleString(locale)}</time>
                     {message.status === 'failed' && <span className="text-destructive">{t('Non riuscito', 'Fallido')}</span>}
                   </div>
-                  <p className="whitespace-pre-wrap break-words text-sm leading-relaxed" data-testid={'text-message-content-' + message.id}>
-                    {message.status === 'failed' ? chatError({ data: { error: message.content } }, t) : message.content}
-                  </p>
+                  {displayContent && <p className="whitespace-pre-wrap break-words text-sm leading-relaxed" data-testid={'text-message-content-' + message.id}>{displayContent}</p>}
+                  {draft && (!linkedOpportunityId || linkedOpportunity) && (
+                    <Button size="sm" variant="outline" className="mt-3" onClick={() => setOpportunityEditor({
+                      mode: linkedOpportunity ? 'update' : 'create',
+                      ...(linkedOpportunity ? { opportunity: linkedOpportunity } : {}),
+                      draft,
+                    })} data-testid={`button-opportunity-from-message-${message.id}`}>
+                      <BriefcaseBusiness className="mr-1.5 h-3.5 w-3.5" />
+                      {linkedOpportunity
+                        ? t('Aggiorna opportunità', 'Actualizar oportunidad')
+                        : t('Crea opportunità', 'Crear oportunidad')}
+                    </Button>
+                  )}
                 </div>
-              </article>
-            ))}
+              </article>;
+            })}
             {(sendMessage.isPending || chat.data?.isProcessing) && (
               <div className="flex items-center gap-2 pl-9 text-xs text-muted-foreground" role="status" data-testid="status-chat-processing">
                 <LoaderCircle className="h-3.5 w-3.5 animate-spin" />{t('Risposta in elaborazione...', 'Respuesta en proceso...')}
@@ -277,6 +325,11 @@ export default function AgentChat() {
                 <button type="button" onClick={() => setLocation('/connections')} className="font-medium text-primary underline underline-offset-4" data-testid="link-chat-connections">
                   {t('Apri Connessioni', 'Abrir Conexiones')}
                 </button>
+              </p>
+            )}
+            {linkedOpportunity && providerChoice !== 'openai' && (
+              <p className="mb-3 rounded-md border border-border bg-muted/40 p-3 text-xs text-muted-foreground" role="status" data-testid="text-opportunity-openai-required">
+                {t('Per lavorare sull’opportunità collegata, seleziona OpenAI. I dati CRM non verranno inviati a OpenClaw.', 'Para trabajar con la oportunidad vinculada, selecciona OpenAI. Los datos del CRM no se enviarán a OpenClaw.')}
               </p>
             )}
             {providerChoice === 'openclaw' && gatewayHealth.data?.status === 'reachable' && (
@@ -305,20 +358,27 @@ export default function AgentChat() {
                   send();
                 }
               }}
-              disabled={!chatReady || settings.isLoading || settings.isError || !providerReady || !!chat.data?.isProcessing || sendMessage.isPending}
+              disabled={!chatReady || settings.isLoading || settings.isError || !providerReady || !opportunityContextReady || !!chat.data?.isProcessing || sendMessage.isPending}
               placeholder={unavailableMessage || t('Scrivi un messaggio… (Invio per inviare)', 'Escribe un mensaje… (Intro para enviar)')}
               maxLength={12000}
               data-testid="input-agent-chat"
             />
             <div className="mt-2 flex items-center justify-between gap-3">
               <span className="text-[11px] text-muted-foreground">{t('Mai inserire credenziali o chiavi segrete in chat.', 'No incluyas credenciales ni claves secretas en el chat.')}</span>
-              <Button size="sm" onClick={send} disabled={!content.trim() || !chatReady || settings.isLoading || settings.isError || !providerReady || sendMessage.isPending || !!chat.data?.isProcessing} data-testid="button-send-agent-chat">
+              <Button size="sm" onClick={send} disabled={!content.trim() || !chatReady || settings.isLoading || settings.isError || !providerReady || !opportunityContextReady || sendMessage.isPending || !!chat.data?.isProcessing} data-testid="button-send-agent-chat">
                 <Send className="mr-1.5 h-3.5 w-3.5" />{sendMessage.isPending ? t('Invio...', 'Enviando...') : t('Invia', 'Enviar')}
               </Button>
             </div>
           </div>
         </section>
       )}
+      {agent && <AgentOpportunityDialog
+        open={!!opportunityEditor}
+        onOpenChange={(open) => !open && setOpportunityEditor(null)}
+        agentTitle={agent.title}
+        opportunity={opportunityEditor?.opportunity}
+        draft={opportunityEditor?.draft}
+      />}
     </div>
   );
 }

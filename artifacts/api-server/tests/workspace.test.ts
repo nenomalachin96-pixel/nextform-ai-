@@ -18,6 +18,7 @@ import agentChatRouter, {
   buildAgentChatMessages,
   buildAgentChatRetryMessages,
   clampChatMaxTokens,
+  stripOpportunityDraftMetadata,
 } from "../src/routes/agent-chat";
 import openclawRouter from "../src/routes/openclaw";
 import socialRouter from "../src/routes/social";
@@ -59,6 +60,9 @@ async function main() {
   assert.equal(clampChatMaxTokens(Number.NaN), 2048);
   assert.deepEqual(agentChatModelCandidates("gpt-5-mini"), ["gpt-4o-mini", "gpt-4.1-mini"]);
   assert.deepEqual(agentChatModelCandidates("gpt-4.1-mini"), ["gpt-4.1-mini", "gpt-4o-mini"]);
+  assert.equal(stripOpportunityDraftMetadata(
+    'Qualifichiamo il lead.\n<NEXTFORM_OPPORTUNITY_DRAFT>{"companyName":"Acme"}</NEXTFORM_OPPORTUNITY_DRAFT>',
+  ), "Qualifichiamo il lead.");
   const longInstructions = `KEEP_AGENT_PROMPT-${"P".repeat(12_000)}`;
   const longContext = `DOC_START-${"D".repeat(30_000)}-DOC_END`;
   const fittedMessages = buildAgentChatMessages(
@@ -109,6 +113,18 @@ async function main() {
     assert.equal(unauth.state.status, 401);
     assert.equal(nextCalled, false);
 
+    const defaultSettings = await invoke(connectionsRouter, "/settings", "get", a);
+    assert.equal(defaultSettings.body.language, "it", "New and existing profiles default to Italian");
+    const spanishSettings = await invoke(connectionsRouter, "/settings", "put", a, {
+      language: "es", model: defaultSettings.body.model, maxTokens: defaultSettings.body.maxTokens,
+    });
+    assert.equal(spanishSettings.body.language, "es");
+    assert.equal((await invoke(connectionsRouter, "/settings", "get", b)).body.language, "it",
+      "Language preferences are isolated per user");
+    await invoke(connectionsRouter, "/settings", "put", a, {
+      language: "it", model: defaultSettings.body.model, maxTokens: defaultSettings.body.maxTokens,
+    });
+
     const create = await invoke(recordsRouter, "/records", "post", a, { kind: "prompt", title: "Verification prompt", content: "Version one" });
     assert.equal(create.status, 201);
     const id = create.body.id;
@@ -135,11 +151,17 @@ async function main() {
     const opportunity = await saveRecord(a, {
       kind: "opportunity", title: "Pipeline fixture", source: "manual", status: "new",
       contact: "Ada Test", estimatedValue: 10000, probability: 20,
+      need: "Automatizzare la qualificazione dei contatti",
+      interestedService: "Consulenza IA",
       notes: "Private sales note", nextAction: "Send introduction",
       nextActionDate: "2026-12-02", lastContactDate: "2026-11-01", owner: "Stefano",
     });
     assert.equal(opportunity.probability, 20);
+    assert.equal(opportunity.need, "Automatizzare la qualificazione dei contatti");
+    assert.equal(opportunity.interestedService, "Consulenza IA");
     const opportunityId = opportunity.id;
+    assert.equal(typeof opportunityId, "string");
+    assert.ok(opportunityId.length > 0);
     const opportunityInput = Object.fromEntries(Object.entries(opportunity)
       .filter(([key]) => !["id", "createdAt", "updatedAt"].includes(key)));
     const qualified = await invoke(recordsRouter, "/records/:id", "put", a,
@@ -241,6 +263,26 @@ async function main() {
     assert.equal(externalCalls, 0);
     assert.equal((await db.select().from(agentChatMessages).where(eq(agentChatMessages.agentId, agent.id))).length, 0,
       "Unconfigured sends must not persist chat messages");
+    const agentB = await saveRecord(b, {
+      kind: "agent", title: "Private agent fixture", content: "Private instructions", agentType: "conversational",
+    });
+    await invoke(agentChatRouter, "/agents/:agentId/chat", "post", b, {}, { agentId: agentB.id });
+    await assert.rejects(() => record(b, opportunityId), { code: "NOT_FOUND" });
+    const previousNodeEnv = process.env.NODE_ENV;
+    const previousProvider = process.env.AI_PROVIDER;
+    process.env.NODE_ENV = "development";
+    process.env.AI_PROVIDER = "mock";
+    try {
+      await assert.rejects(() => invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", b, {
+        content: "Attempt cross-user opportunity context", opportunityId,
+      }, { agentId: agentB.id }), { code: "NOT_FOUND" });
+    } finally {
+      process.env.NODE_ENV = previousNodeEnv ?? "test";
+      if (previousProvider === undefined) delete process.env.AI_PROVIDER;
+      else process.env.AI_PROVIDER = previousProvider;
+    }
+    assert.equal((await db.select().from(agentChatMessages).where(eq(agentChatMessages.agentId, agentB.id))).length, 0,
+      "Cross-user CRM context must be rejected before chat persistence");
 
     process.env.OPENAI_API_KEY = "  test-only-not-a-real-key \n";
     await db.update(workSettings).set({ model: "verification-model", maxTokens: 1536 }).where(eq(workSettings.userId, a));
@@ -287,8 +329,13 @@ async function main() {
       assert.match(requests[1].body.messages[0].content, /answer briefly and directly/);
       const secondTurn = await invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a, {
         content: "Second persistent message",
+        opportunityId,
       }, { agentId: agent.id });
       assert.equal(secondTurn.body.assistantMessage.content, "Verified reply 3");
+      assert.match(requests[2].body.messages[0].content, /Commercial CRM handoff/);
+      assert.match(requests[2].body.messages[0].content, /Company: Pipeline fixture/);
+      assert.match(requests[2].body.messages[0].content, /Need: Automatizzare la qualificazione dei contatti/);
+      assert.match(requests[2].body.messages[0].content, /<NEXTFORM_OPPORTUNITY_DRAFT>/);
       assert.equal(requests[2].body.model, "gpt-4o-mini");
       assert.equal(requests[2].body.max_tokens, 2048);
       assert.equal("max_completion_tokens" in requests[2].body, false);

@@ -1,4 +1,5 @@
 import type { RecordInput, WorkRecord } from '@workspace/api-client-react';
+import { translate, type Lang } from '@/lib/i18n';
 
 export function toInput(rec: WorkRecord): RecordInput {
   const { id, createdAt, updatedAt, versions, ...rest } = rec;
@@ -17,6 +18,7 @@ export function clean<T extends Record<string, unknown>>(o: T): T {
 }
 
 export function errMsg(e: unknown): string {
+  const lang: Lang = typeof document !== 'undefined' && document.documentElement.lang === 'es' ? 'es' : 'it';
   if (e && typeof e === 'object') {
     const anyE = e as { data?: { error?: string; message?: string }; message?: string; status?: number };
     const code = anyE.data?.error;
@@ -73,10 +75,10 @@ export function errMsg(e: unknown): string {
       INVALID_AI_RECORD: ['Salva prima un prompt o un agente testuale.', 'Guarda primero un prompt o agente textual.'],
       TOOLS_NOT_CONNECTED: ['Gli agenti con strumenti non eseguono azioni: prova disattivata.', 'Los agentes con herramientas no ejecutan acciones: prueba desactivada.'],
     };
-    if (code && messages[code]) return messages[code][document.documentElement.lang === 'es' ? 1 : 0];
-    return anyE.data?.message || (anyE.status ? (document.documentElement.lang === 'es' ? 'La operación falló.' : 'Operazione non riuscita.') : anyE.message) || 'Errore';
+    if (code && messages[code]) return translate(lang, ...messages[code]);
+    return translate(lang, 'Operazione non riuscita. Riprova.', 'La operación ha fallado. Inténtalo de nuevo.');
   }
-  return document.documentElement.lang === 'es' ? 'La operación falló.' : 'Operazione non riuscita.';
+  return translate(lang, 'Operazione non riuscita. Riprova.', 'La operación ha fallado. Inténtalo de nuevo.');
 }
 export function errStatus(e: unknown): number | undefined {
   return e && typeof e === 'object' ? (e as { status?: number }).status : undefined;
