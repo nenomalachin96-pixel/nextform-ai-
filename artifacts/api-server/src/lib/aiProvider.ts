@@ -55,16 +55,14 @@ function hasRefusal(value: unknown): boolean {
 
 function extractOpenAIText(result: JsonObject): string {
   const incomplete = asObject(result.incomplete_details);
-  if (result.status === "incomplete" && incomplete?.reason === "max_output_tokens") {
-    fail(502, "OPENAI_TRUNCATED");
-  }
+  let truncated = result.status === "incomplete" && incomplete?.reason === "max_output_tokens";
 
   let recognizedShape = false;
   if (Array.isArray(result.choices)) {
     recognizedShape = true;
     const choice = asObject(result.choices[0]);
     if (choice) {
-      if (choice.finish_reason === "length") fail(502, "OPENAI_TRUNCATED");
+      if (choice.finish_reason === "length") truncated = true;
       if (choice.finish_reason === "content_filter" || choice.finish_reason === "refusal") {
         fail(502, "OPENAI_REFUSAL");
       }
@@ -104,6 +102,7 @@ function extractOpenAIText(result: JsonObject): string {
     }
   }
 
+  if (truncated) fail(502, "OPENAI_TRUNCATED");
   if (!recognizedShape) fail(502, "OPENAI_RESPONSE_FORMAT");
   fail(502, "OPENAI_EMPTY_RESPONSE");
 }

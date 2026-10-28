@@ -60,7 +60,7 @@ export function errMsg(e: unknown): string {
       OPENAI_UNAVAILABLE: ['OpenAI non disponibile. Riprova più tardi.', 'OpenAI no está disponible. Inténtalo más tarde.'],
       OPENAI_PROVIDER_ERROR: ['Errore del provider OpenAI. Riprova tra poco.', 'Error del proveedor OpenAI. Inténtalo de nuevo más tarde.'],
       OPENAI_EMPTY_RESPONSE: ['OpenAI non ha restituito una risposta utilizzabile.', 'OpenAI no devolvió una respuesta utilizable.'],
-      OPENAI_TRUNCATED: ['La risposta OpenAI è stata interrotta dal limite di token. Aumenta maxTokens e riprova.', 'La respuesta de OpenAI se truncó por el límite de tokens. Aumenta maxTokens e inténtalo de nuevo.'],
+      OPENAI_TRUNCATED: ['La risposta OpenAI ha raggiunto il limite di token senza testo utilizzabile. Riduci il contesto o chiedi una risposta più breve.', 'La respuesta de OpenAI alcanzó el límite de tokens sin texto utilizable. Reduce el contexto o pide una respuesta más breve.'],
       OPENAI_REFUSAL: ['OpenAI ha rifiutato la richiesta.', 'OpenAI rechazó la solicitud.'],
       OPENAI_OUTPUT_TRUNCATED: ['La risposta OpenAI è stata interrotta dal limite di token. Aumenta il budget di output e riprova.', 'La respuesta de OpenAI se truncó por el límite de tokens. Aumenta el presupuesto de salida e inténtalo de nuevo.'],
       OPENAI_OUTPUT_REFUSED: ['OpenAI ha rifiutato la richiesta.', 'OpenAI rechazó la solicitud.'],

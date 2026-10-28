@@ -13,7 +13,7 @@ import opportunitiesRouter from "../src/routes/opportunities";
 import backupRouter from "../src/routes/backup";
 import connectionsRouter from "../src/routes/connections";
 import { openAIProvider } from "../src/lib/aiProvider";
-import agentChatRouter, { clampChatMaxTokens } from "../src/routes/agent-chat";
+import agentChatRouter, { buildAgentChatMessages, clampChatMaxTokens } from "../src/routes/agent-chat";
 import openclawRouter from "../src/routes/openclaw";
 import socialRouter from "../src/routes/social";
 import { decryptInstagramToken } from "../src/lib/metaInstagram";
@@ -46,10 +46,35 @@ async function invoke(router: any, path: string, method: string, uid: string, bo
 
 async function main() {
   const a = `verification-a-${randomUUID()}`, b = `verification-b-${randomUUID()}`;
-  assert.equal(clampChatMaxTokens(64), 128);
-  assert.equal(clampChatMaxTokens(256), 256);
+  assert.equal(clampChatMaxTokens(64), 1024);
+  assert.equal(clampChatMaxTokens(256), 1024);
+  assert.equal(clampChatMaxTokens(1536), 1536);
   assert.equal(clampChatMaxTokens(5000), 4096);
-  assert.equal(clampChatMaxTokens(Number.NaN), 128);
+  assert.equal(clampChatMaxTokens(Number.NaN), 1024);
+  const longInstructions = `KEEP_AGENT_PROMPT-${"P".repeat(12_000)}`;
+  const longContext = `DOC_START-${"D".repeat(30_000)}-DOC_END`;
+  const fittedMessages = buildAgentChatMessages(
+    { title: "Long context fixture", content: longInstructions, constraints: "KEEP_AGENT_LIMITS", context: longContext },
+    [
+      { role: "user", content: `OLD_HISTORY-${"O".repeat(1_000)}` },
+      ...Array.from({ length: 19 }, (_, index) => ({
+        role: "assistant" as const,
+        content: `history-${index}-${"H".repeat(1_000)}`,
+      })),
+      { role: "assistant", content: "KEEP_LATEST_HISTORY" },
+    ],
+    "KEEP_LATEST_USER_MESSAGE",
+  );
+  const fittedSystem = fittedMessages[0].content;
+  assert.ok(fittedMessages.reduce((total, message) => total + message.content.length, 0) <= 48_000);
+  assert.ok(fittedSystem.includes(longInstructions), "The complete agent prompt is retained");
+  assert.ok(fittedSystem.includes("KEEP_AGENT_LIMITS"), "Agent limits are retained");
+  assert.ok(fittedSystem.includes("DOC_START-") && fittedSystem.includes("-DOC_END"));
+  assert.ok(fittedSystem.includes("Reference context trimmed"), "Large document context is trimmed with a marker");
+  assert.ok(!fittedMessages.some((message) => message.content.includes("OLD_HISTORY-")),
+    "Old history is dropped before the latest messages");
+  assert.ok(fittedMessages.some((message) => message.content === "KEEP_LATEST_HISTORY"));
+  assert.equal(fittedMessages.at(-1)?.content, "KEEP_LATEST_USER_MESSAGE");
   const originalNodeEnv = process.env.NODE_ENV;
   process.env.NODE_ENV = "test";
   delete process.env.OPENAI_API_KEY;
@@ -201,7 +226,7 @@ async function main() {
       "Unconfigured sends must not persist chat messages");
 
     process.env.OPENAI_API_KEY = "  test-only-not-a-real-key \n";
-    await db.update(workSettings).set({ model: "verification-model", maxTokens: 256 }).where(eq(workSettings.userId, a));
+    await db.update(workSettings).set({ model: "verification-model", maxTokens: 1536 }).where(eq(workSettings.userId, a));
     const realFetch = globalThis.fetch;
     const requests: Array<{ url: string; body: any; authorization?: string }> = [];
     globalThis.fetch = async (input, init) => {
@@ -223,7 +248,7 @@ async function main() {
       assert.ok(Number.isFinite(Date.parse(testResult.body.testedAt)));
       assert.equal("content" in testResult.body, false, "The test endpoint must not return model output");
       assert.equal(requests[0].body.model, "verification-model");
-       assert.equal(requests[0].body.max_completion_tokens, 128);
+      assert.equal(requests[0].body.max_completion_tokens, 128);
       assert.equal(requests[0].authorization, "Bearer test-only-not-a-real-key", "Only outer Secret whitespace is removed");
       assert.deepEqual(requests[0].body.messages, [{ role: "user", content: "Reply OK." }]);
       const testState = (await invoke(connectionsRouter, "/settings", "get", a)).body;
@@ -235,7 +260,7 @@ async function main() {
       }, { agentId: agent.id });
       assert.equal(firstTurn.body.userMessage.content, "First persistent message");
       assert.equal(firstTurn.body.assistantMessage.content, "Verified reply 2");
-      assert.equal(requests[1].body.max_completion_tokens, 256);
+      assert.equal(requests[1].body.max_completion_tokens, 1536);
       assert.equal(requests[1].body.messages[0].role, "system");
       assert.match(requests[1].body.messages[0].content, /Follow the agent instructions/);
       assert.match(requests[1].body.messages[0].content, /Keep responses concise/);
@@ -244,6 +269,7 @@ async function main() {
         content: "Second persistent message",
       }, { agentId: agent.id });
       assert.equal(secondTurn.body.assistantMessage.content, "Verified reply 3");
+      assert.equal(requests[2].body.max_completion_tokens, 1536);
       assert.equal(requests[2].body.messages.at(-1).content, "Second persistent message");
       assert.ok(requests[2].body.messages.some((message: { content: string }) => message.content === "Verified reply 2"),
         "The next model request includes persisted conversation history");
@@ -294,6 +320,15 @@ async function main() {
           outputTokens: 4,
         },
         {
+          body: {
+            choices: [{ finish_reason: "length", message: { content: "Partial completion text" } }],
+            usage: { prompt_tokens: 11, completion_tokens: 128 },
+          },
+          expected: "Partial completion text",
+          inputTokens: 11,
+          outputTokens: 128,
+        },
+        {
           body: { output_text: "Responses-style text", usage: { input_tokens: 12, output_tokens: 3 } },
           expected: "Responses-style text",
           inputTokens: 12,
@@ -323,7 +358,7 @@ async function main() {
 
       const outputErrorCases = [
         {
-          body: { choices: [{ finish_reason: "length", message: { content: "partial text" } }] },
+          body: { choices: [{ finish_reason: "length", message: { content: "" } }] },
           expected: "OPENAI_TRUNCATED",
         },
         {
@@ -366,14 +401,26 @@ async function main() {
         choices: [{ finish_reason: "length", message: { content: "partial response" } }],
         usage: { prompt_tokens: 20, completion_tokens: 256 },
       }), { status: 200, headers: { "Content-Type": "application/json" } });
-      await assert.rejects(() => invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a, {
-        content: "Persist a sanitized truncation error",
-      }, { agentId: agent.id }), { code: "OPENAI_TRUNCATED" });
+      const partialTurn = await invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a, {
+        content: "Show text from a token-limited answer",
+      }, { agentId: agent.id });
       const afterTruncation = await invoke(agentChatRouter, "/agents/:agentId/chat", "get", a, {}, { agentId: agent.id });
-      assert.equal(afterTruncation.body.messages.at(-1).status, "failed");
-      assert.equal(afterTruncation.body.messages.at(-1).content, "OPENAI_TRUNCATED");
-      assert.equal(afterTruncation.body.messages.at(-1).content.includes("partial response"), false,
-        "Failed chat messages persist only a sanitized code, not provider text");
+      assert.equal(partialTurn.body.assistantMessage.status, "complete");
+      assert.equal(partialTurn.body.assistantMessage.content, "partial response");
+      assert.equal(afterTruncation.body.messages.at(-1).content, "partial response",
+        "Text returned with finish_reason=length is shown and persisted");
+
+      await db.delete(workUsage).where(eq(workUsage.userId, a));
+      globalThis.fetch = async () => new Response(JSON.stringify({
+        choices: [{ finish_reason: "length", message: { content: "" } }],
+        usage: { prompt_tokens: 20, completion_tokens: 0 },
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+      await assert.rejects(() => invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a, {
+        content: "Persist only a sanitized truncation code",
+      }, { agentId: agent.id }), { code: "OPENAI_TRUNCATED" });
+      const afterEmptyTruncation = await invoke(agentChatRouter, "/agents/:agentId/chat", "get", a, {}, { agentId: agent.id });
+      assert.equal(afterEmptyTruncation.body.messages.at(-1).status, "failed");
+      assert.equal(afterEmptyTruncation.body.messages.at(-1).content, "OPENAI_TRUNCATED");
     } finally {
       globalThis.fetch = providerFetch;
       delete process.env.OPENAI_API_KEY;

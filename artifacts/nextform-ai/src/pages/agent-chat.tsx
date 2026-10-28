@@ -39,7 +39,7 @@ function chatError(error: unknown, t: (it: string, es: string) => string) {
     return t('Il modello o la richiesta non sono validi. Verifica il modello in Connessioni.', 'El modelo o la solicitud no son válidos. Revisa el modelo en Conexiones.');
   }
   if (code === 'OPENAI_TRUNCATED' || code === 'OPENAI_OUTPUT_TRUNCATED') {
-    return t('La risposta è stata interrotta dal limite di token. Aumenta maxTokens o riduci il contesto dell’agente.', 'La respuesta se truncó por el límite de tokens. Aumenta maxTokens o reduce el contexto del agente.');
+    return t('La risposta ha raggiunto il limite di token senza testo utilizzabile. Riduci il contesto dell’agente o chiedi una risposta più breve.', 'La respuesta alcanzó el límite de tokens sin texto utilizable. Reduce el contexto del agente o pide una respuesta más breve.');
   }
   if (code === 'OPENAI_REFUSAL' || code === 'OPENAI_OUTPUT_REFUSED') {
     return t('OpenAI ha rifiutato questa richiesta.', 'OpenAI rechazó esta solicitud.');
