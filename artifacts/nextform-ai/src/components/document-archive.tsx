@@ -9,6 +9,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { Progress } from '@/components/ui/progress';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ConfirmDialog, EmptyBlock, ErrorBlock, Field, LoadingRows, PageHeader, Pick } from '@/components/kit';
 import { useI18n } from '@/lib/i18n';
@@ -44,6 +45,24 @@ function uploadError(error: unknown, t: (it: string, es: string) => string) {
   if (code.includes('UPLOAD_SIZE_MISMATCH')) return t('La dimensione del file caricato non corrisponde.', 'El tamaño del archivo cargado no coincide.');
   if (code.includes('DOCUMENT_STORAGE_UNAVAILABLE') || code.includes('OBJECT_STORAGE')) return t('Archivio file non disponibile. Riprova più tardi.', 'El archivo no está disponible. Inténtalo más tarde.');
   return t('Operazione non riuscita. Controlla la connessione e riprova.', 'No se pudo completar. Comprueba la conexión e inténtalo de nuevo.');
+}
+
+function uploadWithProgress(url: string, file: File, contentType: string, onProgress: (percent: number) => void) {
+  return new Promise<void>((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open('PUT', url);
+    request.setRequestHeader('Content-Type', contentType);
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+    };
+    request.onload = () => {
+      if (request.status >= 200 && request.status < 300) resolve();
+      else reject(new Error('SIGNED_UPLOAD_FAILED'));
+    };
+    request.onerror = () => reject(new Error('SIGNED_UPLOAD_FAILED'));
+    request.onabort = () => reject(new Error('SIGNED_UPLOAD_FAILED'));
+    request.send(file);
+  });
 }
 
 function entityKindLabel(kind: DocumentEntityKind, t: (it: string, es: string) => string) {
@@ -134,26 +153,47 @@ function DocumentCard({ document, onDeleted }: { document: DocumentItem; onDelet
   );
 }
 
-export function DocumentAttachments({ entityKind, entityId }: { entityKind: DocumentEntityKind; entityId: string }) {
+type DocumentRecordChoice = { id: string; title: string };
+type DocumentRecordOptions = Record<DocumentEntityKind, DocumentRecordChoice[]>;
+
+export function DocumentAttachments({
+  entityKind,
+  entityId,
+  mode = 'attachments',
+  records,
+}: {
+  entityKind?: DocumentEntityKind;
+  entityId?: string;
+  mode?: 'attachments' | 'global';
+  records?: DocumentRecordOptions;
+}) {
   const { t } = useI18n();
   const signedIn = useSignedIn();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [category, setCategory] = useState<DocumentCategory>('other');
+  const [selectedKind, setSelectedKind] = useState<DocumentEntityKind>('client');
+  const [selectedEntityId, setSelectedEntityId] = useState('');
   const [documentDate, setDocumentDate] = useState(new Date().toISOString().slice(0, 10));
   const [description, setDescription] = useState('');
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [cancelConfirm, setCancelConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState('');
+  const globalMode = mode === 'global';
+  const activeKind = entityKind ?? selectedKind;
+  const activeEntityId = entityId ?? selectedEntityId;
+  const entityRecords = records?.[selectedKind] ?? [];
   const params: ListDocumentsParams = entityKind === 'client'
     ? { clientId: entityId }
     : entityKind === 'opportunity' ? { opportunityId: entityId } : { projectId: entityId };
   const query = useQuery({
     queryKey: ['documents', 'entity', entityKind, entityId],
     queryFn: () => listDocuments(params),
-    enabled: signedIn && !!entityId,
+    enabled: signedIn && !globalMode && !!entityId,
   });
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['documents'] });
@@ -163,11 +203,15 @@ export function DocumentAttachments({ entityKind, entityId }: { entityKind: Docu
     setDocumentDate(new Date().toISOString().slice(0, 10));
     setDescription('');
     setPendingId(null);
+    setProgress(null);
+    setVerifying(false);
     setError('');
   };
 
   const finalize = async (id: string) => {
     setBusy(true);
+    setVerifying(true);
+    setProgress(100);
     setError('');
     try {
       await finalizeDocumentUpload(id);
@@ -185,6 +229,7 @@ export function DocumentAttachments({ entityKind, entityId }: { entityKind: Docu
       setError(uploadError(e, t));
     } finally {
       setBusy(false);
+      setVerifying(false);
     }
   };
 
@@ -193,39 +238,44 @@ export function DocumentAttachments({ entityKind, entityId }: { entityKind: Docu
       setError(t('Seleziona un file da caricare.', 'Selecciona un archivo.'));
       return;
     }
+    if (!activeEntityId) {
+      setError(t('Collega il documento a un cliente, un’opportunità o un progetto.', 'Vincula el documento a un cliente, una oportunidad o un proyecto.'));
+      return;
+    }
     if (file.size <= 0 || file.size > maxBytes) {
       setError(t('Il file deve essere inferiore a 20 MB.', 'El archivo debe ser menor de 20 MB.'));
       return;
     }
     setBusy(true);
+    setVerifying(false);
+    setProgress(0);
     setError('');
     let id: string | null = null;
+    let uploadedToStorage = false;
     try {
       const grant = await requestDocumentUpload({
         fileName: file.name,
         fileSize: file.size,
-        entityKind,
-        entityId,
+        entityKind: activeKind,
+        entityId: activeEntityId,
         category,
         documentDate,
         description: description.trim(),
       });
       id = grant.id;
-      const uploaded = await fetch(grant.uploadUrl, {
-        method: 'PUT',
-        headers: { 'Content-Type': grant.contentType },
-        body: file,
-      });
-      if (!uploaded.ok) throw new Error('SIGNED_UPLOAD_FAILED');
+      await uploadWithProgress(grant.uploadUrl, file, grant.contentType, setProgress);
+      uploadedToStorage = true;
       setPendingId(grant.id);
-      setBusy(false);
+      setVerifying(true);
       await finalize(grant.id);
     } catch (e) {
-      if (id && !pendingId) {
+      if (id && !uploadedToStorage) {
         await deleteDocument(id).catch(() => undefined);
       }
       setError(uploadError(e, t));
+    } finally {
       setBusy(false);
+      setVerifying(false);
     }
   };
 
@@ -245,31 +295,61 @@ export function DocumentAttachments({ entityKind, entityId }: { entityKind: Docu
   };
 
   return (
-    <section className="space-y-3 border-t border-border pt-4" data-testid={`attachments-${entityKind}-${entityId}`}>
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h3 className="text-sm font-semibold">{t('Documenti e allegati', 'Documentos y archivos')}</h3>
-          <p className="text-xs text-muted-foreground">{t('File privati, massimo 20 MB ciascuno.', 'Archivos privados, máximo 20 MB cada uno.')}</p>
-        </div>
-        <Button type="button" size="sm" variant="outline" onClick={() => { resetForm(); setOpen(true); }}>
-          <Plus className="mr-1.5 h-4 w-4" />{t('Allega', 'Adjuntar')}
+    <>
+      {globalMode ? (
+        <Button type="button" onClick={() => { resetForm(); setOpen(true); }} data-testid="button-global-document-upload">
+          <Upload className="mr-1.5 h-4 w-4" />{t('Carica documento', 'Subir documento')}
         </Button>
-      </div>
-      {query.isLoading ? <LoadingRows n={2} /> : query.isError ? <ErrorBlock message={t('Impossibile caricare gli allegati.', 'No se pudieron cargar los archivos.')} onRetry={() => void query.refetch()} /> :
-        query.data?.length ? <div className="grid gap-3 sm:grid-cols-2">{query.data.map((item) => <DocumentCard key={item.id} document={item} onDeleted={() => void invalidate()} />)}</div> :
-          <p className="rounded-md border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">{t('Nessun allegato collegato.', 'No hay archivos vinculados.')}</p>}
+      ) : (
+        <section className="space-y-3 border-t border-border pt-4" data-testid={`attachments-${entityKind}-${entityId}`}>
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-semibold">{t('Documenti e allegati', 'Documentos y archivos')}</h3>
+              <p className="text-xs text-muted-foreground">{t('File privati, massimo 20 MB ciascuno.', 'Archivos privados, máximo 20 MB cada uno.')}</p>
+            </div>
+            <Button type="button" size="sm" variant="outline" onClick={() => { resetForm(); setOpen(true); }}>
+              <Plus className="mr-1.5 h-4 w-4" />{t('Allega', 'Adjuntar')}
+            </Button>
+          </div>
+          {query.isLoading ? <LoadingRows n={2} /> : query.isError ? <ErrorBlock message={t('Impossibile caricare gli allegati.', 'No se pudieron cargar los archivos.')} onRetry={() => void query.refetch()} /> :
+            query.data?.length ? <div className="grid gap-3 sm:grid-cols-2">{query.data.map((item) => <DocumentCard key={item.id} document={item} onDeleted={() => void invalidate()} />)}</div> :
+              <p className="rounded-md border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">{t('Nessun allegato collegato.', 'No hay archivos vinculados.')}</p>}
+        </section>
+      )}
 
       <Dialog open={open} onOpenChange={(value) => { if (!busy && (!pendingId || value)) setOpen(value); }}>
         <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-xl">
           <DialogHeader>
-            <DialogTitle>{t('Aggiungi un allegato', 'Añadir un archivo')}</DialogTitle>
-            <DialogDescription>{t('PNG, JPG, WEBP, PDF, DOCX, XLSX o CSV. Massimo 20 MB.', 'PNG, JPG, WEBP, PDF, DOCX, XLSX o CSV. Máximo 20 MB.')}</DialogDescription>
+            <DialogTitle>{t('Carica documento', 'Subir documento')}</DialogTitle>
+            <DialogDescription>{t('Immagini e documenti: PNG, JPG, WEBP, PDF, DOCX, XLSX o CSV. Massimo 20 MB.', 'Imágenes y documentos: PNG, JPG, WEBP, PDF, DOCX, XLSX o CSV. Máximo 20 MB.')}</DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <Field label={t('File', 'Archivo')}>
               <Input type="file" accept={acceptedFiles} disabled={busy || !!pendingId} onChange={(event) => setFile(event.target.files?.[0] ?? null)} data-testid="input-document-file" />
               {file && <p className="mt-1 text-xs text-muted-foreground">{file.name} · {(file.size / 1024 / 1024).toFixed(2)} MB</p>}
             </Field>
+            {globalMode && (
+              <>
+                <Field label={t('Collega a', 'Vincular a')}>
+                  <Pick value={selectedKind} onChange={(value) => { setSelectedKind(value as DocumentEntityKind); setSelectedEntityId(''); }}
+                    disabled={busy || !!pendingId}
+                    options={[
+                      { value: 'client', label: t('Cliente', 'Cliente') },
+                      { value: 'opportunity', label: t('Opportunità', 'Oportunidad') },
+                      { value: 'project', label: t('Progetto', 'Proyecto') },
+                    ]}
+                    testid="select-document-entity-kind" />
+                </Field>
+                <Field label={entityKindLabel(selectedKind, t)} hint={t('Obbligatorio: il documento va collegato a un record.', 'Obligatorio: el documento debe vincularse a un registro.')}>
+                  <Pick value={selectedEntityId} onChange={setSelectedEntityId}
+                    disabled={busy || !!pendingId || entityRecords.length === 0}
+                    placeholder={t('Seleziona un record', 'Selecciona un registro')}
+                    options={entityRecords.map((record) => ({ value: record.id, label: record.title }))}
+                    testid="select-document-entity" />
+                  {entityRecords.length === 0 && <p className="text-xs text-muted-foreground">{t('Non ci sono record disponibili di questo tipo.', 'No hay registros disponibles de este tipo.')}</p>}
+                </Field>
+              </>
+            )}
             <Field label={t('Categoria', 'Categoría')}>
               <Pick value={category} onChange={(value) => setCategory(value as DocumentCategory)} disabled={busy || !!pendingId} options={categories.map((item) => ({ value: item.value, label: t(...item.label) }))} testid="select-document-category" />
             </Field>
@@ -280,6 +360,18 @@ export function DocumentAttachments({ entityKind, entityId }: { entityKind: Docu
               <Textarea value={description} disabled={busy || !!pendingId} maxLength={2000} rows={3} onChange={(event) => setDescription(event.target.value)} data-testid="input-document-description" />
             </Field>
           </div>
+          {progress !== null && (busy || !!pendingId) && (
+            <div className="space-y-2" aria-live="polite">
+              <Progress value={progress} aria-label={verifying ? t('Verifica del file', 'Verificación del archivo') : t('Avanzamento caricamento', 'Progreso de carga')} />
+              <p className="text-xs text-muted-foreground">
+                {verifying
+                  ? t('Verifica del file e salvataggio…', 'Verificando y guardando el archivo…')
+                  : pendingId
+                    ? t('File trasferito al 100%.', 'Archivo transferido al 100%.')
+                    : `${t('Caricamento', 'Cargando')} ${progress}%`}
+              </p>
+            </div>
+          )}
           {error && <p className="text-sm text-destructive" role="alert" data-testid="document-upload-error">{error}</p>}
           {pendingId && <p className="text-xs text-muted-foreground">{t('File caricato. Completa la verifica prima di salvarlo.', 'Archivo cargado. Completa la verificación antes de guardarlo.')}</p>}
           <DialogFooter className="flex-wrap">
@@ -291,7 +383,9 @@ export function DocumentAttachments({ entityKind, entityId }: { entityKind: Docu
             ) : (
               <>
                 <Button type="button" variant="ghost" disabled={busy} onClick={() => setOpen(false)}>{t('Annulla', 'Cancelar')}</Button>
-                <Button type="button" disabled={busy} onClick={() => void upload()}>{busy ? t('Caricamento…', 'Cargando…') : <><Upload className="mr-1.5 h-4 w-4" />{t('Carica allegato', 'Subir archivo')}</>}</Button>
+                <Button type="button" disabled={busy || !file || (globalMode && !selectedEntityId)} onClick={() => void upload()}>
+                  {busy ? t('Caricamento…', 'Cargando…') : <><Upload className="mr-1.5 h-4 w-4" />{globalMode ? t('Carica documento', 'Subir documento') : t('Carica allegato', 'Subir archivo')}</>}
+                </Button>
               </>
             )}
           </DialogFooter>
@@ -301,7 +395,7 @@ export function DocumentAttachments({ entityKind, entityId }: { entityKind: Docu
         title={t('Eliminare il caricamento incompleto?', '¿Eliminar la carga incompleta?')}
         desc={t('Il file caricato e la relativa scheda verranno rimossi.', 'Se eliminarán el archivo cargado y su ficha.')}
         confirmLabel={busy ? t('Eliminazione…', 'Eliminando…') : t('Elimina', 'Eliminar')} />
-    </section>
+    </>
   );
 }
 
@@ -336,7 +430,12 @@ export function DocumentsPage() {
   return (
     <div>
       <PageHeader kicker={t('Archivio privato', 'Archivo privado')} title={t('Documenti', 'Documentos')}
-        desc={t('Fatture, pagamenti, contratti e file collegati a clienti, opportunità e progetti.', 'Facturas, pagos, contratos y archivos vinculados a clientes, oportunidades y proyectos.')} />
+        desc={t('Fatture, pagamenti, contratti e file collegati a clienti, opportunità e progetti.', 'Facturas, pagos, contratos y archivos vinculados a clientes, oportunidades y proyectos.')}
+        actions={<DocumentAttachments mode="global" records={{
+          client: (clients.data ?? []).map((item) => ({ id: item.id, title: item.title })),
+          opportunity: (opportunities.data ?? []).map((item) => ({ id: item.id, title: item.title })),
+          project: (projects.data ?? []).map((item) => ({ id: item.id, title: item.title })),
+        }} />} />
       <div className="panel mb-5 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
         <Field label={t('Cerca', 'Buscar')}>
           <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t('Nome, descrizione o record', 'Nombre, descripción o registro')} data-testid="input-documents-search" />
@@ -356,7 +455,7 @@ export function DocumentsPage() {
       </div>
       {query.isLoading ? <LoadingRows /> : query.isError ? <ErrorBlock message={t('Impossibile caricare i documenti.', 'No se pudieron cargar los documentos.')} onRetry={() => void query.refetch()} /> :
         query.data?.length ? <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{query.data.map((item) => <DocumentCard key={item.id} document={item} onDeleted={() => void invalidate()} />)}</div> :
-          <EmptyBlock title={t('Nessun documento trovato', 'No se encontraron documentos')} desc={t('Carica un file dalla scheda di un cliente, un’opportunità o un progetto.', 'Sube un archivo desde la ficha de un cliente, una oportunidad o un proyecto.')} />}
+          <EmptyBlock title={t('Nessun documento trovato', 'No se encontraron documentos')} desc={t('Usa “Carica documento” qui sopra oppure allega un file dalla scheda di un cliente, un’opportunità o un progetto.', 'Usa “Subir documento” aquí o adjunta un archivo desde la ficha de un cliente, una oportunidad o un proyecto.')} />}
     </div>
   );
 }
