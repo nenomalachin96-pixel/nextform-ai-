@@ -30,7 +30,8 @@ const aiDiagnosticErrorCodes = new Set([
   'OPENAI_INVALID_RESPONSE', 'OPENAI_RESPONSE_FORMAT', 'OPENAI_EMPTY_RESPONSE', 'OPENAI_TRUNCATED',
   'OPENAI_REFUSAL', 'OPENAI_USAGE_MISSING', 'AI_TIMEOUT', 'AI_INPUT_LIMIT', 'AI_MONTHLY_TOKEN_LIMIT',
   'LOCAL_RATE_LIMIT', 'AI_DIAGNOSTIC_RATE_LIMIT', 'AI_OUTPUT_INVALID_JSON', 'AI_OUTPUT_SCHEMA_INVALID',
-  'AI_TOOL_NOT_ENABLED', 'AI_TOOL_SIMULATION_INVALID',
+  'AI_TOOL_NOT_ENABLED', 'AI_TOOL_SIMULATION_INVALID', 'AI_PROVIDER_UNAVAILABLE',
+  'AGENT_ACTION_PERMISSION_INVALID', 'AGENT_ACTION_UNAVAILABLE', 'AI_REQUEST_FAILED',
 ]);
 
 function aiDiagnosticErrorCode(error: unknown) {
@@ -178,6 +179,11 @@ export default function Connections() {
       AI_MONTHLY_TOKEN_LIMIT: ['È stato raggiunto il limite token configurato.', 'Se alcanzó el límite de tokens configurado.'],
       AI_TOOL_NOT_ENABLED: ['Attiva almeno un’azione CRM nell’agente. La simulazione non modifica dati.', 'Activa al menos una acción CRM en el agente. La simulación no modifica datos.'],
       AI_TOOL_SIMULATION_INVALID: ['Il provider non ha prodotto una proposta CRM di simulazione valida.', 'El proveedor no generó una propuesta de simulación CRM válida.'],
+      AI_PROVIDER_UNAVAILABLE: ['Il provider OpenAI non è disponibile per l’agente selezionato.', 'El proveedor OpenAI no está disponible para el agente seleccionado.'],
+      OPENAI_PROVIDER_ERROR: ['OpenAI ha restituito un errore del provider. Riprova o verifica la connessione.', 'OpenAI devolvió un error del proveedor. Reintenta o comprueba la conexión.'],
+      AGENT_ACTION_PERMISSION_INVALID: ['Le autorizzazioni CRM dell’agente non sono valide. Controllale nella sezione Agenti.', 'Los permisos CRM del agente no son válidos. Revísalos en la sección Agentes.'],
+      AGENT_ACTION_UNAVAILABLE: ['Una delle azioni CRM configurate non è disponibile.', 'Una de las acciones CRM configuradas no está disponible.'],
+      AI_REQUEST_FAILED: ['Il test non è stato completato. Riprova; nessun dettaglio tecnico grezzo è stato esposto.', 'La prueba no se completó. Reintenta; no se expusieron detalles técnicos sin filtrar.'],
       OPENAI_REFUSAL: ['Il provider ha rifiutato la richiesta di test.', 'El proveedor rechazó la solicitud de prueba.'],
       OPENAI_EMPTY_RESPONSE: ['Il provider non ha restituito testo utilizzabile.', 'El proveedor no devolvió texto utilizable.'],
       OPENAI_TRUNCATED: ['La risposta è stata interrotta dal limite token.', 'La respuesta se interrumpió por el límite de tokens.'],

@@ -65,6 +65,7 @@ async function main() {
   const priorSessionSecret = process.env.SESSION_SECRET;
   const originalFetch = globalThis.fetch;
   const fetchCalls: Array<{ model: string; prompt: string }> = [];
+  const unavailableModels = new Set<string>();
   let forceFallback = false;
   let forceCredentialsError = false;
   process.env.SESSION_SECRET = "isolated-ai-diagnostic-test-session-secret";
@@ -77,8 +78,8 @@ async function main() {
       context: "Synthetic test context only.",
       constraints: "Never perform external actions.",
       aiProvider: "openai",
-      aiModel: "gpt-5-mini",
-      aiFallbackModel: "gpt-4o-mini",
+      aiModel: "gpt-4o-mini",
+      aiFallbackModel: "gpt-4.1-mini",
       maxTokens: 2048,
       allowedActions: ["crm.opportunity.create"],
     });
@@ -87,8 +88,8 @@ async function main() {
       title: "Diagnostic agent B",
       content: "Respond briefly.",
       aiProvider: "openai",
-      aiModel: "gpt-5-mini",
-      aiFallbackModel: "gpt-4o-mini",
+      aiModel: "gpt-4o-mini",
+      aiFallbackModel: "gpt-4.1-mini",
       maxTokens: 2048,
       allowedActions: [],
     });
@@ -125,8 +126,11 @@ async function main() {
         forceCredentialsError = false;
         return new Response(JSON.stringify({ error: { code: "invalid_api_key" } }), { status: 401 });
       }
-      if (forceFallback && payload.model === "gpt-5-mini") {
+      if (forceFallback && payload.model === "gpt-4o-mini") {
         forceFallback = false;
+        return new Response(JSON.stringify({ error: { code: "model_not_found" } }), { status: 404 });
+      }
+      if (unavailableModels.has(payload.model)) {
         return new Response(JSON.stringify({ error: { code: "model_not_found" } }), { status: 404 });
       }
       const content = prompt.includes("azione CRM")
@@ -145,7 +149,8 @@ async function main() {
     const textRun = await invokeTest(ownerA, agentA.id, "text");
     assert.equal(textRun.body.status, "success");
     assert.equal(textRun.body.provider, "openai");
-    assert.equal(textRun.body.model, "gpt-5-mini");
+    assert.equal(textRun.body.model, "gpt-4o-mini");
+    assert.ok(textRun.body.latencyMs > 0);
     assert.equal(textRun.body.keyStatus, "valid");
     assert.equal(textRun.body.inputTokens, 14);
     assert.equal(textRun.body.outputTokens, 6);
@@ -162,8 +167,21 @@ async function main() {
     forceFallback = true;
     const fallbackRun = await invokeTest(ownerA, agentA.id, "text");
     assert.equal(fallbackRun.body.status, "success");
-    assert.equal(fallbackRun.body.model, "gpt-4o-mini");
+    assert.equal(fallbackRun.body.model, "gpt-4.1-mini");
     assert.equal(fallbackRun.body.fallbackUsed, true);
+
+    unavailableModels.add("gpt-4o-mini");
+    unavailableModels.add("gpt-4.1-mini");
+    const registryFallback = await invokeTest(ownerB, agentB.id, "text");
+    assert.equal(registryFallback.body.status, "success");
+    assert.equal(registryFallback.body.model, "gpt-5-mini");
+    assert.equal(registryFallback.body.fallbackUsed, true);
+    assert.deepEqual(fetchCalls.slice(-3).map(({ model }) => model), [
+      "gpt-4o-mini",
+      "gpt-4.1-mini",
+      "gpt-5-mini",
+    ], "Unavailable preferred and fallback models advance through the enabled provider registry");
+    unavailableModels.clear();
 
     forceCredentialsError = true;
     const rejectedRun = await invokeTest(ownerB, agentB.id, "text");
@@ -183,14 +201,14 @@ async function main() {
     assert.equal("content" in persisted, false);
     assert.equal("prompt" in persisted, false);
     assert.equal("secret" in persisted, false);
-    assert.equal(fetchCalls.length, 6);
+    assert.equal(fetchCalls.length, 9);
     assert.ok(!JSON.stringify(fetchCalls).includes(process.env.OPENAI_API_KEY));
     const stateA = await invokeState(ownerA);
     const stateB = await invokeState(ownerB);
     assert.equal(stateA.body.runs.length, 5);
     assert.ok(stateA.body.runs.every((run: { agentId: string }) => run.agentId === agentA.id));
-    assert.equal(stateB.body.runs.length, 1);
-    assert.equal(stateB.body.runs[0].agentId, agentB.id);
+    assert.equal(stateB.body.runs.length, 2);
+    assert.ok(stateB.body.runs.every((run: { agentId: string }) => run.agentId === agentB.id));
     assert.equal(stateB.body.keyStatus, "rejected");
   } finally {
     globalThis.fetch = originalFetch;

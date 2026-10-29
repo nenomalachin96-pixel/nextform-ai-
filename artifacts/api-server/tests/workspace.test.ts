@@ -60,8 +60,9 @@ async function main() {
   assert.equal(clampChatMaxTokens(2048), 2048);
   assert.equal(clampChatMaxTokens(5000), 4096);
   assert.equal(clampChatMaxTokens(Number.NaN), 2048);
-  assert.deepEqual(agentChatModelCandidates("gpt-5-mini"), ["gpt-5-mini", "gpt-4o-mini"]);
+  assert.deepEqual(agentChatModelCandidates("gpt-5-mini"), ["gpt-5-mini", "gpt-4.1-mini"]);
   assert.deepEqual(agentChatModelCandidates("gpt-4.1-mini"), ["gpt-4.1-mini", "gpt-4o-mini"]);
+  assert.deepEqual(agentChatModelCandidates("unregistered-model"), ["gpt-4o-mini", "gpt-4.1-mini"]);
   assert.equal(stripOpportunityDraftMetadata(
     'Qualifichiamo il lead.\n<NEXTFORM_OPPORTUNITY_DRAFT>{"companyName":"Acme"}</NEXTFORM_OPPORTUNITY_DRAFT>',
   ), "Qualifichiamo il lead.");
@@ -501,7 +502,7 @@ async function main() {
       assert.equal(emptyRetryTurn.body.assistantMessage.content, "Recovered concise reply");
       assert.equal(emptyRetryRequests.length, 2, "An empty response triggers exactly one retry");
       assert.equal(emptyRetryRequests[0].model, "gpt-5-mini", "Agent chat uses the configured model first");
-      assert.equal(emptyRetryRequests[1].model, "gpt-4o-mini");
+      assert.equal(emptyRetryRequests[1].model, "gpt-4.1-mini");
       assert.equal(emptyRetryRequests[0].max_completion_tokens, 2048);
       assert.equal(emptyRetryRequests[1].max_completion_tokens, 2048);
       assert.equal(emptyRetryRequests[1].messages.length, 2);

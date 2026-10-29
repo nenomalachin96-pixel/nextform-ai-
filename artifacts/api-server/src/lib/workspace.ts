@@ -177,7 +177,7 @@ export async function saveRecord(userId: string, input: Input, id?: string, stor
     const agentConfig = data.kind === "agent" ? {
       aiProvider: data.aiProvider ?? "openai",
       ...(data.aiModel ? { aiModel: data.aiModel } : {}),
-      aiFallbackModel: data.aiFallbackModel ?? "gpt-4o-mini",
+      aiFallbackModel: data.aiFallbackModel ?? "gpt-4.1-mini",
       maxTokens: Math.max(1024, Math.min(4096, data.maxTokens ?? 2048)),
     } : {};
     const versions = [...(old?.versions ?? [])];

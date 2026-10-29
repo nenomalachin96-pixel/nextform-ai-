@@ -248,9 +248,9 @@ router.post("/ai/diagnostics/test", async (req, res) => {
     let completed = false;
     for (let index = 0; index < modelCandidates.length; index += 1) {
       effectiveModel = modelCandidates[index]!;
+      fallbackUsed = index > 0;
       try {
         await attempt(effectiveModel, index > 0);
-        fallbackUsed = index > 0;
         completed = true;
         break;
       } catch (error) {

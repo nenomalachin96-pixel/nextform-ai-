@@ -13,7 +13,7 @@ export const workRecords = pgTable("nextform_records", {
 export const workSettings = pgTable("nextform_settings", {
   userId: text("user_id").primaryKey(),
   language: text("language").notNull().default("it"),
-  model: text("model").notNull().default("gpt-5-mini"),
+  model: text("model").notNull().default("gpt-4o-mini"),
   maxTokens: integer("max_tokens").notNull().default(1024),
   maxMonthlyTokens: integer("max_monthly_tokens").notNull().default(250000),
   lastTest: text("last_test").notNull().default("never"),
