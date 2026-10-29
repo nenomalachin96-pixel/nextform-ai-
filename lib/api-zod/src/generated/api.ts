@@ -1923,6 +1923,11 @@ export const getAiDiagnosticsResponseRunsItemLatencyMsMin = 0;
 export const getAiDiagnosticsResponseRunsMax = 20;
 
 
+export const getAiDiagnosticsResponseQuotaUsedMin = 0;
+
+export const getAiDiagnosticsResponseQuotaRemainingMin = 0;
+
+
 
 export const GetAiDiagnosticsResponse = zod.object({
   "keyStatus": zod.enum(['not_configured', 'present_unverified', 'valid', 'rejected']),
@@ -1941,7 +1946,13 @@ export const GetAiDiagnosticsResponse = zod.object({
   "testedAt": zod.coerce.date(),
   "errorCode": zod.string().nullable(),
   "keyStatus": zod.enum(['not_configured', 'present_unverified', 'valid', 'rejected'])
-})).max(getAiDiagnosticsResponseRunsMax)
+})).max(getAiDiagnosticsResponseRunsMax),
+  "quota": zod.object({
+  "limit": zod.number().int().min(1),
+  "used": zod.number().int().min(getAiDiagnosticsResponseQuotaUsedMin),
+  "remaining": zod.number().int().min(getAiDiagnosticsResponseQuotaRemainingMin),
+  "resetAt": zod.coerce.date().nullable()
+})
 })
 
 

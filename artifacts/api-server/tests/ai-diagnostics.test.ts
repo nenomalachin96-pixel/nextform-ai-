@@ -4,6 +4,7 @@ import type { NextFunction, Request, Response } from "express";
 import { and, eq, sql } from "drizzle-orm";
 import {
   agentInstructionVersions,
+  aiDiagnosticCalls,
   aiDiagnosticRuns,
   db,
   pool,
@@ -13,6 +14,11 @@ import {
 } from "@workspace/db";
 import { saveRecord } from "../src/lib/workspace";
 import { resolveAgentProvider } from "../src/lib/aiModels";
+import {
+  AI_DIAGNOSTIC_WINDOW_MS,
+  getAiDiagnosticQuota,
+  reserveAiDiagnosticCall,
+} from "../src/lib/aiDiagnosticQuota";
 import { privateAccess } from "../src/middlewares/privateAccess";
 import aiDiagnosticsRouter from "../src/routes/ai-diagnostics";
 
@@ -62,6 +68,8 @@ async function invokeState(uid: string) {
 async function main() {
   const ownerA = `diagnostic-a-${randomUUID()}`;
   const ownerB = `diagnostic-b-${randomUUID()}`;
+  const ownerC = `diagnostic-c-${randomUUID()}`;
+  const ownerD = `diagnostic-d-${randomUUID()}`;
   assert.deepEqual(resolveAgentProvider(undefined), { provider: "openai", supported: true, inherited: true });
   assert.deepEqual(resolveAgentProvider("openclaw"), { provider: "openclaw", supported: false, inherited: false });
   const priorSecret = process.env.OPENAI_API_KEY;
@@ -116,6 +124,9 @@ async function main() {
     assert.equal(missingKey.body.errorCode, "OPENAI_NOT_CONFIGURED");
     assert.equal(missingKey.body.keyStatus, "not_configured");
     assert.equal(fetchCalls.length, 0, "missing credentials must not call the provider");
+    const missingKeyQuota = await getAiDiagnosticQuota(ownerA);
+    assert.equal(missingKeyQuota.used, 0, "missing-key failures do not consume provider-call quota");
+    assert.equal(missingKeyQuota.remaining, 10);
 
     // This fake key is used only while fetch is replaced below; no real provider request can occur.
     process.env.OPENAI_API_KEY = "test-only-not-a-real-openai-key";
@@ -168,6 +179,11 @@ async function main() {
       .from(workRecords).where(eq(workRecords.userId, ownerA));
     assert.equal(afterRecords[0]?.count, beforeRecords[0]?.count, "CRM simulation must not mutate records");
 
+    const callsBeforeUnavailableProvider = fetchCalls.length;
+    await assert.rejects(invokeTest(ownerB, agentB.id, "unsupported-test-type"));
+    assert.equal(fetchCalls.length, callsBeforeUnavailableProvider, "invalid test types fail before dispatch");
+    assert.equal((await getAiDiagnosticQuota(ownerB)).used, 0, "validation failures do not consume quota");
+
     forceFallback = true;
     const fallbackRun = await invokeTest(ownerA, agentA.id, "text");
     assert.equal(fallbackRun.body.status, "success");
@@ -196,11 +212,48 @@ async function main() {
     assert.equal(rejectedRun.body.errorCode, "OPENAI_CREDENTIALS");
     assert.equal(rejectedRun.body.keyStatus, "rejected");
 
-    const limited = await assert.rejects(
-      invokeTest(ownerA, agentA.id, "text"),
-      { code: "AI_DIAGNOSTIC_RATE_LIMIT" },
+    const ownerCAgent = await saveRecord(ownerC, {
+      kind: "agent",
+      title: "Quota concurrency agent",
+      content: "Respond briefly.",
+      aiProvider: "openai",
+      aiModel: "gpt-4o-mini",
+      maxTokens: 1024,
+      allowedActions: [],
+    });
+    const reservations = await Promise.allSettled(
+      Array.from({ length: 11 }, (_, index) => reserveAiDiagnosticCall(ownerC, `concurrent-${index}`)),
     );
-    assert.equal(limited, undefined);
+    assert.equal(reservations.filter((result) => result.status === "fulfilled").length, 10);
+    const denied = reservations.find((result) => result.status === "rejected");
+    assert.equal(denied?.status, "rejected");
+    assert.equal((denied as PromiseRejectedResult).reason?.code, "AI_DIAGNOSTIC_RATE_LIMIT");
+    const fullQuota = await getAiDiagnosticQuota(ownerC);
+    assert.deepEqual(
+      { limit: fullQuota.limit, used: fullQuota.used, remaining: fullQuota.remaining },
+      { limit: 10, used: 10, remaining: 0 },
+    );
+    assert.ok(fullQuota.resetAt, "the full sliding window exposes its next reset time");
+    const callsBeforeLimit = fetchCalls.length;
+    const limitedRun = await invokeTest(ownerC, ownerCAgent.id, "text");
+    assert.equal(limitedRun.body.status, "error");
+    assert.equal(limitedRun.body.errorCode, "AI_DIAGNOSTIC_RATE_LIMIT");
+    assert.equal(fetchCalls.length, callsBeforeLimit, "the request over quota is blocked before OpenAI dispatch");
+
+    await db.insert(aiDiagnosticCalls).values({
+      id: randomUUID(),
+      userId: ownerD,
+      runId: "expired-window-entry",
+      calledAt: new Date(Date.now() - AI_DIAGNOSTIC_WINDOW_MS - 1_000),
+    });
+    const expiredQuota = await getAiDiagnosticQuota(ownerD);
+    assert.equal(expiredQuota.used, 0, "calls outside the rolling hour are excluded");
+    assert.equal(expiredQuota.resetAt, null);
+    await reserveAiDiagnosticCall(ownerD, "current-window-entry");
+    const rollingQuota = await getAiDiagnosticQuota(ownerD);
+    assert.equal(rollingQuota.used, 1);
+    assert.equal(rollingQuota.remaining, 9);
+    assert.ok(rollingQuota.resetAt);
 
     const [persisted] = await db.select().from(aiDiagnosticRuns)
       .where(eq(aiDiagnosticRuns.userId, ownerA));
@@ -212,11 +265,17 @@ async function main() {
     assert.ok(!JSON.stringify(fetchCalls).includes(process.env.OPENAI_API_KEY));
     const stateA = await invokeState(ownerA);
     const stateB = await invokeState(ownerB);
+    const stateC = await invokeState(ownerC);
     assert.equal(stateA.body.runs.length, 5);
     assert.ok(stateA.body.runs.every((run: { agentId: string }) => run.agentId === agentA.id));
+    assert.equal(stateA.body.quota.used, 5);
+    assert.equal(stateA.body.quota.remaining, 5);
     assert.equal(stateB.body.runs.length, 2);
     assert.ok(stateB.body.runs.every((run: { agentId: string }) => run.agentId === agentB.id));
     assert.equal(stateB.body.keyStatus, "rejected");
+    assert.equal(stateB.body.quota.used, 4, "pre-dispatch provider errors do not consume quota");
+    assert.equal(stateC.body.quota.used, 10);
+    assert.equal(stateC.body.quota.remaining, 0);
   } finally {
     globalThis.fetch = originalFetch;
     if (priorSecret === undefined) delete process.env.OPENAI_API_KEY;
@@ -227,14 +286,23 @@ async function main() {
       eq(aiDiagnosticRuns.userId, ownerA),
     ));
     await db.delete(aiDiagnosticRuns).where(eq(aiDiagnosticRuns.userId, ownerB));
+    await db.delete(aiDiagnosticRuns).where(eq(aiDiagnosticRuns.userId, ownerC));
+    await db.delete(aiDiagnosticCalls).where(eq(aiDiagnosticCalls.userId, ownerA));
+    await db.delete(aiDiagnosticCalls).where(eq(aiDiagnosticCalls.userId, ownerB));
+    await db.delete(aiDiagnosticCalls).where(eq(aiDiagnosticCalls.userId, ownerC));
+    await db.delete(aiDiagnosticCalls).where(eq(aiDiagnosticCalls.userId, ownerD));
     await db.delete(agentInstructionVersions).where(eq(agentInstructionVersions.userId, ownerA));
     await db.delete(agentInstructionVersions).where(eq(agentInstructionVersions.userId, ownerB));
+    await db.delete(agentInstructionVersions).where(eq(agentInstructionVersions.userId, ownerC));
     await db.delete(workRecords).where(eq(workRecords.userId, ownerA));
     await db.delete(workRecords).where(eq(workRecords.userId, ownerB));
+    await db.delete(workRecords).where(eq(workRecords.userId, ownerC));
     await db.delete(workSettings).where(eq(workSettings.userId, ownerA));
     await db.delete(workSettings).where(eq(workSettings.userId, ownerB));
+    await db.delete(workSettings).where(eq(workSettings.userId, ownerC));
     await db.delete(workUsage).where(eq(workUsage.userId, ownerA));
     await db.delete(workUsage).where(eq(workUsage.userId, ownerB));
+    await db.delete(workUsage).where(eq(workUsage.userId, ownerC));
     await pool.end();
   }
   console.log("AI diagnostics tests passed");

@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { AiDiagnosticKeyStatus } from './aiDiagnosticKeyStatus';
+import type { AiDiagnosticQuota } from './aiDiagnosticQuota';
 import type { AiDiagnosticRun } from './aiDiagnosticRun';
 
 export interface AiDiagnosticsState {
@@ -14,4 +15,5 @@ export interface AiDiagnosticsState {
   keyLastTestAt: Date | null;
   /** @maxItems 20 */
   runs: AiDiagnosticRun[];
+  quota: AiDiagnosticQuota;
 }

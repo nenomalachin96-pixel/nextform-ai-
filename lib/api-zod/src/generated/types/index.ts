@@ -28,6 +28,7 @@ export * from './agentInstructionVersion';
 export * from './agentInstructionVersionOutputSchema';
 export * from './aiDiagnosticInput';
 export * from './aiDiagnosticKeyStatus';
+export * from './aiDiagnosticQuota';
 export * from './aiDiagnosticRun';
 export * from './aiDiagnosticRunStatus';
 export * from './aiDiagnosticsState';

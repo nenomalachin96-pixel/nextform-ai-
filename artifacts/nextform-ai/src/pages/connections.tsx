@@ -98,8 +98,20 @@ export default function Connections() {
   const [selectedDiagnosticType, setSelectedDiagnosticType] = useState<AiDiagnosticTestType>('text');
   const [diagnosticResult, setDiagnosticResult] = useState<AiDiagnosticRun | null>(null);
   const [diagnosticError, setDiagnosticError] = useState('');
+  const [quotaNow, setQuotaNow] = useState(Date.now());
   const init = useRef(false);
   useEffect(() => { if (q.data && !init.current) { init.current = true; setModel(q.data.model); setMax(String(q.data.maxTokens)); } }, [q.data]);
+  useEffect(() => {
+    const timer = window.setInterval(() => setQuotaNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    const resetAt = diagnostics.data?.quota.resetAt;
+    if (!resetAt) return;
+    const delay = Math.max(0, Date.parse(resetAt) - Date.now() + 500);
+    const timer = window.setTimeout(() => { void diagnostics.refetch(); }, delay);
+    return () => window.clearTimeout(timer);
+  }, [diagnostics.data?.quota.resetAt, diagnostics.refetch]);
   useEffect(() => {
     if (!selectedAgentId && agents.data?.length) setSelectedAgentId(agents.data[0].id);
   }, [agents.data, selectedAgentId]);
@@ -116,6 +128,16 @@ export default function Connections() {
     }
   };
   const s = q.data;
+  const diagnosticQuota = diagnostics.data?.quota;
+  const resetMinutes = diagnosticQuota?.resetAt
+    ? Math.max(0, Math.ceil((Date.parse(diagnosticQuota.resetAt) - quotaNow) / 60_000))
+    : null;
+  const resetDuration = resetMinutes === null ? null
+    : resetMinutes >= 60 ? `${Math.floor(resetMinutes / 60)} h ${resetMinutes % 60} min`
+      : `${resetMinutes} min`;
+  const quotaResetLabel = resetDuration
+    ? t(`Reset tra ${resetDuration}`, `Restablecimiento en ${resetDuration}`)
+    : t('Nessun invio OpenAI nell’ultima ora', 'Sin solicitudes enviadas a OpenAI en la última hora');
   const status = !s?.configured ? 'missing'
     : s.lastTest.startsWith('ok:') ? 'success'
     : s.lastTest.startsWith('error:') ? 'failed'
@@ -172,7 +194,7 @@ export default function Connections() {
       OPENAI_ACCESS_DENIED: ['Accesso negato dal provider: verifica i permessi API.', 'El proveedor denegó el acceso: revisa los permisos de la API.'],
       OPENAI_QUOTA_INSUFFICIENT: ['Quota o budget API insufficiente.', 'Cuota o presupuesto de API insuficiente.'],
       OPENAI_RATE_LIMIT: ['Limite temporaneo del provider raggiunto; riprova più tardi.', 'Se alcanzó el límite temporal del proveedor; inténtalo más tarde.'],
-      AI_DIAGNOSTIC_RATE_LIMIT: ['Limite di test raggiunto. Attendi prima di riprovare.', 'Se alcanzó el límite de pruebas. Espera antes de volver a intentarlo.'],
+      AI_DIAGNOSTIC_RATE_LIMIT: ['Raggiunto il limite orario di chiamate OpenAI. Attendi il reset indicato nel pannello.', 'Se alcanzó el límite horario de llamadas a OpenAI. Espera al restablecimiento indicado en el panel.'],
       LOCAL_RATE_LIMIT: ['Limite locale di richieste raggiunto; riprova tra poco.', 'Se alcanzó el límite local de solicitudes; inténtalo más tarde.'],
       OPENAI_MODEL_UNAVAILABLE: ['Il modello non è disponibile per questa chiave o progetto.', 'El modelo no está disponible para esta clave o proyecto.'],
       AI_TIMEOUT: ['La richiesta ha superato il tempo massimo.', 'La solicitud superó el tiempo máximo.'],
@@ -373,23 +395,30 @@ export default function Connections() {
           </Field>
           <div>
             <div className="mb-2 text-sm font-medium">{t('Tipo di prova', 'Tipo de prueba')}</div>
+            <p className="mb-2 text-xs text-muted-foreground" data-testid="text-ai-diagnostic-quota">
+              {diagnostics.isLoading
+                ? t('Caricamento quota…', 'Cargando cuota…')
+                : diagnosticQuota
+                  ? `${t('Chiamate OpenAI rimanenti', 'Llamadas a OpenAI restantes')}: ${diagnosticQuota.remaining}/${diagnosticQuota.limit} · ${quotaResetLabel}`
+                  : t('Quota non disponibile.', 'Cuota no disponible.')}
+            </p>
             <div className="flex flex-wrap gap-2">
               <Button
                 variant="outline"
                 onClick={() => runAiDiagnostic('text')}
-                disabled={!s?.configured || !selectedAgentId || runDiagnostic.isPending}
+                disabled={!s?.configured || !selectedAgentId || runDiagnostic.isPending || diagnosticQuota?.remaining === 0}
                 data-testid="button-ai-test-text"
               >{t('Risposta testuale', 'Respuesta de texto')}</Button>
               <Button
                 variant="outline"
                 onClick={() => runAiDiagnostic('structured')}
-                disabled={!s?.configured || !selectedAgentId || runDiagnostic.isPending}
+                disabled={!s?.configured || !selectedAgentId || runDiagnostic.isPending || diagnosticQuota?.remaining === 0}
                 data-testid="button-ai-test-structured"
               >{t('Output strutturato', 'Salida estructurada')}</Button>
               <Button
                 variant="outline"
                 onClick={() => runAiDiagnostic('crm_tool_simulation')}
-                disabled={!s?.configured || !selectedAgentId || runDiagnostic.isPending}
+                disabled={!s?.configured || !selectedAgentId || runDiagnostic.isPending || diagnosticQuota?.remaining === 0}
                 data-testid="button-ai-test-crm-simulation"
               >{t('Simulazione tool CRM', 'Simulación de herramienta CRM')}</Button>
               {runDiagnostic.isPending && <span className="flex items-center gap-2 text-sm text-muted-foreground" role="status"><LoaderCircle className="h-4 w-4 animate-spin" />{t('Test in corso…', 'Prueba en curso…')}</span>}
@@ -401,14 +430,14 @@ export default function Connections() {
         </div>
 
         <div className="mt-3 rounded-md border border-border bg-muted/20 p-3 text-xs text-muted-foreground">
-          {t('La richiesta invia a OpenAI le istruzioni, i limiti e una parte del contesto dell’agente selezionato. Per contenere l’uso, ogni prova è breve e sono consentite al massimo 5 prove ogni ora per utente. Nessuna chiave o risposta grezza viene mostrata o registrata.', 'La solicitud envía a OpenAI las instrucciones, los límites y parte del contexto del agente seleccionado. Para limitar el uso, cada prueba es breve y se permiten como máximo 5 pruebas por hora y usuario. No se muestra ni registra ninguna clave o respuesta sin filtrar.')}
+          {t('La richiesta invia a OpenAI le istruzioni, i limiti e una parte del contesto dell’agente selezionato. Il limite è 10 chiamate OpenAI per ora mobile e utente; vengono conteggiate solo le richieste inviate, inclusi i fallback. Errori di configurazione o validazione prima dell’invio non consumano quota.', 'La solicitud envía a OpenAI las instrucciones, los límites y parte del contexto del agente seleccionado. El límite es de 10 llamadas a OpenAI por hora móvil y usuario; solo cuentan las solicitudes enviadas, incluidos los fallbacks. Los errores de configuración o validación previos al envío no consumen cuota.')}
         </div>
 
         {diagnosticError && (
           <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm" role="alert" data-testid="text-ai-diagnostic-error">
             <p>{diagnosticErrorText(diagnosticError)}</p>
             <p className="mt-1 font-mono text-xs">{t('Codice:', 'Código:')} {diagnosticError}</p>
-            <Button className="mt-2" size="sm" variant="outline" onClick={() => runAiDiagnostic(selectedDiagnosticType)} disabled={!s?.configured || !selectedAgentId || runDiagnostic.isPending || diagnosticError === 'AI_DIAGNOSTIC_RATE_LIMIT'}>
+            <Button className="mt-2" size="sm" variant="outline" onClick={() => runAiDiagnostic(selectedDiagnosticType)} disabled={!s?.configured || !selectedAgentId || runDiagnostic.isPending || diagnosticQuota?.remaining === 0}>
               {t('Riprova', 'Reintentar')}
             </Button>
           </div>
@@ -442,7 +471,7 @@ export default function Connections() {
                   </div>
                   {run.errorCode && <div className="mt-2 text-xs text-destructive" data-testid="text-ai-diagnostic-run-error">
                     {diagnosticErrorText(run.errorCode)} · <span className="font-mono">{run.errorCode}</span>
-                    <Button className="ml-2 h-7" size="sm" variant="outline" onClick={() => runAiDiagnostic(run.testType)} disabled={!s?.configured || !selectedAgentId || runDiagnostic.isPending}>
+                    <Button className="ml-2 h-7" size="sm" variant="outline" onClick={() => runAiDiagnostic(run.testType)} disabled={!s?.configured || !selectedAgentId || runDiagnostic.isPending || diagnosticQuota?.remaining === 0}>
                       {t('Riprova', 'Reintentar')}
                     </Button>
                   </div>}

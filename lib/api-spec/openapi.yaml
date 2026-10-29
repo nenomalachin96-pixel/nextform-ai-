@@ -1133,9 +1133,17 @@ components:
         testedAt: { type: string, format: date-time }
         errorCode: { type: string, nullable: true }
         keyStatus: { $ref: "#/components/schemas/AiDiagnosticKeyStatus" }
+    AiDiagnosticQuota:
+      type: object
+      required: [limit, used, remaining, resetAt]
+      properties:
+        limit: { type: integer, minimum: 1 }
+        used: { type: integer, minimum: 0 }
+        remaining: { type: integer, minimum: 0 }
+        resetAt: { type: [string, "null"], format: date-time }
     AiDiagnosticsState:
       type: object
-      required: [keyStatus, keyLastTestAt, runs]
+      required: [keyStatus, keyLastTestAt, runs, quota]
       properties:
         keyStatus: { $ref: "#/components/schemas/AiDiagnosticKeyStatus" }
         keyLastTestAt: { type: string, format: date-time, nullable: true }
@@ -1143,6 +1151,7 @@ components:
           type: array
           maxItems: 20
           items: { $ref: "#/components/schemas/AiDiagnosticRun" }
+        quota: { $ref: "#/components/schemas/AiDiagnosticQuota" }
     OpenClawHealthState:
       type: object
       required: [status, missingSecrets, checkedAt, errorCode]

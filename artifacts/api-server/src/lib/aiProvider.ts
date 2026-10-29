@@ -9,6 +9,7 @@ export type CompletionOptions = {
   timeoutMs?: number;
   responseSchema?: Record<string, unknown>;
   provider?: "openai";
+  onProviderRequest?: () => void | Promise<void>;
 };
 export interface TextProvider {
   configured(): boolean;
@@ -121,6 +122,7 @@ export const openAIProvider: TextProvider = {
     if (!key) fail(503, "OPENAI_NOT_CONFIGURED");
     const tokenParameter = options.tokenParameter ?? "max_completion_tokens";
     let response: globalThis.Response;
+    await options.onProviderRequest?.();
     try {
       response = await fetch("https://api.openai.com/v1/chat/completions", {
         method: "POST",

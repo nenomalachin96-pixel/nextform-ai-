@@ -143,3 +143,13 @@ export const aiDiagnosticRuns = pgTable("nextform_ai_diagnostic_runs", {
 }, (t) => [
   index("nextform_ai_diagnostic_runs_owner_time_idx").on(t.userId, t.testedAt),
 ]);
+
+export const aiDiagnosticCalls = pgTable("nextform_ai_diagnostic_calls", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  runId: text("run_id").notNull(),
+  calledAt: timestamp("called_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index("nextform_ai_diagnostic_calls_owner_time_idx").on(t.userId, t.calledAt),
+  index("nextform_ai_diagnostic_calls_run_idx").on(t.runId),
+]);

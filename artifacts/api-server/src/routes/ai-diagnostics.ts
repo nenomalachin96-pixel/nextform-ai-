@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { Router, type IRouter } from "express";
 import {
   aiDiagnosticRuns,
@@ -16,13 +16,13 @@ import { privateAccess, userId } from "../middlewares/privateAccess";
 import { fail, record, settings } from "../lib/workspace";
 import { openAIProvider, runMetered } from "../lib/aiProvider";
 import { getAiModel, resolveAgentChatModelCandidates, resolveAgentProvider } from "../lib/aiModels";
+import { getAiDiagnosticQuota, reserveAiDiagnosticCall } from "../lib/aiDiagnosticQuota";
 import { AGENT_ACTIONS, validateAllowedActions } from "../lib/agentActions";
 import { validateStructuredOutput } from "../lib/structuredOutput";
 
 const router: IRouter = Router();
 router.use(privateAccess);
 
-const MAX_RUNS_PER_HOUR = 5;
 const MAX_OUTPUT_TOKENS = 1024;
 const SAFE_ERROR_CODES = new Set([
   "OPENAI_NOT_CONFIGURED",
@@ -47,6 +47,7 @@ const SAFE_ERROR_CODES = new Set([
   "AI_OUTPUT_SCHEMA_INVALID",
   "AI_TOOL_NOT_ENABLED",
   "AI_TOOL_SIMULATION_INVALID",
+  "AI_DIAGNOSTIC_RATE_LIMIT",
   "AI_PROVIDER_UNAVAILABLE",
   "AGENT_ACTION_PERMISSION_INVALID",
   "AGENT_ACTION_UNAVAILABLE",
@@ -178,6 +179,7 @@ router.get("/ai/diagnostics", async (req, res) => {
     .orderBy(desc(aiDiagnosticRuns.testedAt))
     .limit(20);
   const configured = openAIProvider.configured();
+  const quota = await getAiDiagnosticQuota(uid);
   const state = {
     keyStatus: !configured ? "not_configured"
       : runs[0]?.keyStatus === "valid" ? "valid"
@@ -186,6 +188,7 @@ router.get("/ai/diagnostics", async (req, res) => {
             : keyStatus(configured, prefs.lastTest, prefs.lastTestError),
     keyLastTestAt: runs[0]?.testedAt.toISOString() ?? testTimestamp(prefs.lastTest),
     runs: runs.map(safeRun),
+    quota,
   };
   res.json(GetAiDiagnosticsResponse.parse(state));
 });
@@ -197,16 +200,10 @@ router.post("/ai/diagnostics/test", async (req, res) => {
   const agent = await record(uid, input.agentId);
   if (agent.kind !== "agent") fail(404, "NOT_FOUND");
   const prefs = await settings(uid);
-  const [recent] = await db.select({ count: sql<number>`count(*)::int` })
-    .from(aiDiagnosticRuns)
-    .where(and(
-      eq(aiDiagnosticRuns.userId, uid),
-      gte(aiDiagnosticRuns.testedAt, new Date(Date.now() - 60 * 60 * 1000)),
-    ));
-  if ((recent?.count ?? 0) >= MAX_RUNS_PER_HOUR) fail(429, "AI_DIAGNOSTIC_RATE_LIMIT");
 
   const provider = resolveAgentProvider(agent.aiProvider);
   const configured = openAIProvider.configured();
+  const runId = randomUUID();
   const modelCandidates = resolveAgentChatModelCandidates(
     agent.aiModel || prefs.model,
     agent.aiFallbackModel,
@@ -239,6 +236,7 @@ router.post("/ai/diagnostics/test", async (req, res) => {
         tokenParameter: model.tokenParameter,
         timeoutMs: 20_000,
         responseSchema: schema,
+        onProviderRequest: () => reserveAiDiagnosticCall(uid, runId),
       });
       inputTokens = (inputTokens ?? 0) + result.inputTokens;
       outputTokens = (outputTokens ?? 0) + result.outputTokens;
@@ -275,7 +273,7 @@ router.post("/ai/diagnostics/test", async (req, res) => {
   const testedAt = new Date().toISOString();
   const latencyMs = Math.max(1, Math.ceil(performance.now() - startedAt));
   const run = {
-    id: randomUUID(),
+    id: runId,
     userId: uid,
     agentId: agent.id,
     testType: input.testType,

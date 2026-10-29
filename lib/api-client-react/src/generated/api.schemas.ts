@@ -598,12 +598,24 @@ export interface AiDiagnosticRun {
   keyStatus: AiDiagnosticKeyStatus;
 }
 
+export interface AiDiagnosticQuota {
+  /** @minimum 1 */
+  limit: number;
+  /** @minimum 0 */
+  used: number;
+  /** @minimum 0 */
+  remaining: number;
+  /** @nullable */
+  resetAt: string | null;
+}
+
 export interface AiDiagnosticsState {
   keyStatus: AiDiagnosticKeyStatus;
   /** @nullable */
   keyLastTestAt: string | null;
   /** @maxItems 20 */
   runs: AiDiagnosticRun[];
+  quota: AiDiagnosticQuota;
 }
 
 export type OpenClawHealthStateStatus = typeof OpenClawHealthStateStatus[keyof typeof OpenClawHealthStateStatus];
