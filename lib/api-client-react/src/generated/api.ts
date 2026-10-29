@@ -36,6 +36,9 @@ import type {
   AgentChatThread,
   AgentChatTurn,
   AgentInstructionVersion,
+  AiDiagnosticInput,
+  AiDiagnosticRun,
+  AiDiagnosticsState,
   AiInput,
   AiModelCatalog,
   AiResult,
@@ -2373,6 +2376,183 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
         TContext
       > => {
       return useMutation(getTestConnectionMutationOptions(options), queryClient);
+    }
+
+export const getGetAiDiagnosticsUrl = () => {
+
+
+
+
+  return `/api/ai/diagnostics`
+}
+
+export const getAiDiagnostics = async ( options?: Parameters<typeof customFetch>[1]): Promise<AiDiagnosticsState> => {
+
+  return customFetch<AiDiagnosticsState>(getGetAiDiagnosticsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAiDiagnosticsQueryKey = () => {
+    return [
+    `/api/ai/diagnostics`
+    ] as const;
+    }
+
+
+export const getGetAiDiagnosticsQueryOptions = <TData = Awaited<ReturnType<typeof getAiDiagnostics>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAiDiagnostics>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAiDiagnosticsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAiDiagnostics>>> = ({ signal }) => getAiDiagnostics({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAiDiagnostics>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetAiDiagnosticsQueryResult = NonNullable<Awaited<ReturnType<typeof getAiDiagnostics>>>
+export type GetAiDiagnosticsQueryError = ErrorType<unknown>
+
+
+export function useGetAiDiagnostics<TData = Awaited<ReturnType<typeof getAiDiagnostics>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAiDiagnostics>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAiDiagnostics>>,
+          TError,
+          Awaited<ReturnType<typeof getAiDiagnostics>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAiDiagnostics<TData = Awaited<ReturnType<typeof getAiDiagnostics>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAiDiagnostics>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAiDiagnostics>>,
+          TError,
+          Awaited<ReturnType<typeof getAiDiagnostics>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAiDiagnostics<TData = Awaited<ReturnType<typeof getAiDiagnostics>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAiDiagnostics>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useGetAiDiagnostics<TData = Awaited<ReturnType<typeof getAiDiagnostics>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAiDiagnostics>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetAiDiagnosticsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getRunAiDiagnosticsTestUrl = () => {
+
+
+
+
+  return `/api/ai/diagnostics/test`
+}
+
+export const runAiDiagnosticsTest = async (aiDiagnosticInput: AiDiagnosticInput, options?: Parameters<typeof customFetch>[1]): Promise<AiDiagnosticRun> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<AiDiagnosticRun>(getRunAiDiagnosticsTestUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(aiDiagnosticInput)
+  }
+);}
+
+
+
+
+
+export const getRunAiDiagnosticsTestMutationKey = () => ['runAiDiagnosticsTest'] as const;
+
+export const getRunAiDiagnosticsTestMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof runAiDiagnosticsTest>>, TError,RunAiDiagnosticsTestMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof runAiDiagnosticsTest>>, TError,RunAiDiagnosticsTestMutationVariables, TContext> => {
+
+const mutationKey = getRunAiDiagnosticsTestMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof runAiDiagnosticsTest>>, RunAiDiagnosticsTestMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  runAiDiagnosticsTest(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RunAiDiagnosticsTestMutationResult = NonNullable<Awaited<ReturnType<typeof runAiDiagnosticsTest>>>
+    export type RunAiDiagnosticsTestMutationBody = BodyType<AiDiagnosticInput>
+    export type RunAiDiagnosticsTestMutationError = ErrorType<unknown>
+    export type RunAiDiagnosticsTestMutationVariables = {data: BodyType<AiDiagnosticInput>}
+
+    export const useRunAiDiagnosticsTest = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof runAiDiagnosticsTest>>, TError,RunAiDiagnosticsTestMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof runAiDiagnosticsTest>>,
+        TError,
+        RunAiDiagnosticsTestMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRunAiDiagnosticsTestMutationOptions(options), queryClient);
     }
 
 export const getGetOpenClawHealthUrl = () => {

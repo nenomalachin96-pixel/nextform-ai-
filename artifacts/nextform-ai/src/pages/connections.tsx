@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, CircleDashed, LoaderCircle, Plug, RefreshCw } from 'lucide-react';
+import { CheckCircle2, CircleDashed, LoaderCircle, Plug, RefreshCw, ShieldCheck } from 'lucide-react';
 import {
-  getGetSettingsQueryKey, getGetIntegrationHubQueryKey, useGetIntegrationHub, useGetOpenClawHealth, useGetSettings,
-  revokeIntegration, useTestConnection, useUpdateSettings,
+  getGetSettingsQueryKey, getGetIntegrationHubQueryKey, getGetAiDiagnosticsQueryKey, getListRecordsQueryKey,
+  useGetAiDiagnostics, useGetIntegrationHub, useGetOpenClawHealth, useGetSettings, useListRecords,
+  revokeIntegration, useRunAiDiagnosticsTest, useTestConnection, useUpdateSettings,
+  type AiDiagnosticRun, type AiDiagnosticTestType,
 } from '@workspace/api-client-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
@@ -22,6 +24,22 @@ const openAiTestErrorCodes = new Set([
   'OPENAI_RESPONSE_FORMAT', 'OPENAI_USAGE_MISSING', 'AI_TIMEOUT',
   'LOCAL_RATE_LIMIT', 'AI_REQUEST_FAILED',
 ]);
+const aiDiagnosticErrorCodes = new Set([
+  'OPENAI_NOT_CONFIGURED', 'OPENAI_CREDENTIALS', 'OPENAI_ACCESS_DENIED', 'OPENAI_QUOTA_INSUFFICIENT',
+  'OPENAI_RATE_LIMIT', 'OPENAI_MODEL_UNAVAILABLE', 'OPENAI_REQUEST_REJECTED', 'OPENAI_PROVIDER_ERROR',
+  'OPENAI_INVALID_RESPONSE', 'OPENAI_RESPONSE_FORMAT', 'OPENAI_EMPTY_RESPONSE', 'OPENAI_TRUNCATED',
+  'OPENAI_REFUSAL', 'OPENAI_USAGE_MISSING', 'AI_TIMEOUT', 'AI_INPUT_LIMIT', 'AI_MONTHLY_TOKEN_LIMIT',
+  'LOCAL_RATE_LIMIT', 'AI_DIAGNOSTIC_RATE_LIMIT', 'AI_OUTPUT_INVALID_JSON', 'AI_OUTPUT_SCHEMA_INVALID',
+  'AI_TOOL_NOT_ENABLED', 'AI_TOOL_SIMULATION_INVALID',
+]);
+
+function aiDiagnosticErrorCode(error: unknown) {
+  if (!error || typeof error !== 'object') return 'AI_PROVIDER_ERROR';
+  const data = (error as { data?: unknown }).data;
+  if (!data || typeof data !== 'object') return 'AI_PROVIDER_ERROR';
+  const code = (data as { error?: unknown }).error;
+  return typeof code === 'string' && aiDiagnosticErrorCodes.has(code) ? code : 'AI_PROVIDER_ERROR';
+}
 
 function safeOpenAiTestErrorCode(error: unknown) {
   if (!error || typeof error !== 'object') return 'AI_REQUEST_FAILED';
@@ -61,14 +79,41 @@ export default function Connections() {
   const openClaw = useGetOpenClawHealth({
     query: { enabled: signedIn, refetchOnWindowFocus: false, staleTime: 30_000 },
   });
+  const agentParams = { kind: 'agent' as const };
+  const agents = useListRecords(agentParams, {
+    query: { enabled: signedIn, queryKey: getListRecordsQueryKey(agentParams) },
+  });
+  const diagnostics = useGetAiDiagnostics({
+    query: { enabled: signedIn, queryKey: getGetAiDiagnosticsQueryKey(), refetchOnWindowFocus: false },
+  });
   const upd = useUpdateSettings();
   const test = useTestConnection();
+  const runDiagnostic = useRunAiDiagnosticsTest();
   const [model, setModel] = useState('');
   const [max, setMax] = useState('');
   const [err, setErr] = useState('');
   const [result, setResult] = useState<{ ok: boolean; testedAt: string; errorCode?: string } | null>(null);
+  const [selectedAgentId, setSelectedAgentId] = useState('');
+  const [selectedDiagnosticType, setSelectedDiagnosticType] = useState<AiDiagnosticTestType>('text');
+  const [diagnosticResult, setDiagnosticResult] = useState<AiDiagnosticRun | null>(null);
+  const [diagnosticError, setDiagnosticError] = useState('');
   const init = useRef(false);
   useEffect(() => { if (q.data && !init.current) { init.current = true; setModel(q.data.model); setMax(String(q.data.maxTokens)); } }, [q.data]);
+  useEffect(() => {
+    if (!selectedAgentId && agents.data?.length) setSelectedAgentId(agents.data[0].id);
+  }, [agents.data, selectedAgentId]);
+  const runAiDiagnostic = async (testType: AiDiagnosticTestType) => {
+    setSelectedDiagnosticType(testType);
+    setDiagnosticError('');
+    try {
+      const response = await runDiagnostic.mutateAsync({ data: { agentId: selectedAgentId, testType } });
+      setDiagnosticResult(response);
+      await qc.invalidateQueries({ queryKey: getGetAiDiagnosticsQueryKey() });
+      await refresh();
+    } catch (error) {
+      setDiagnosticError(aiDiagnosticErrorCode(error));
+    }
+  };
   const s = q.data;
   const status = !s?.configured ? 'missing'
     : s.lastTest.startsWith('ok:') ? 'success'
@@ -107,6 +152,42 @@ export default function Connections() {
             : s?.lastTestError
               ? t('Test non riuscito per un errore di connessione.', 'La prueba falló por un error de conexión.')
               : '';
+
+  const diagnosticKeyStatus = diagnosticResult?.keyStatus ?? diagnostics.data?.keyStatus ?? 'present_unverified';
+  const diagnosticKeyStatusText = diagnosticKeyStatus === 'not_configured'
+    ? t('Chiave non configurata', 'Clave no configurada')
+    : diagnosticKeyStatus === 'valid'
+      ? t('Chiave valida all’ultimo test', 'Clave válida en la última prueba')
+      : diagnosticKeyStatus === 'rejected'
+        ? t('Chiave rifiutata', 'Clave rechazada')
+        : t('Chiave presente · non verificata', 'Clave presente · sin verificar');
+  const diagnosticRuns = diagnosticResult
+    ? [diagnosticResult, ...(diagnostics.data?.runs ?? []).filter((run) => run.id !== diagnosticResult.id)]
+    : diagnostics.data?.runs ?? [];
+  const diagnosticErrorText = (code: string) => {
+    const messages: Record<string, [string, string]> = {
+      OPENAI_NOT_CONFIGURED: ['Configura OPENAI_API_KEY nei Secrets protetti di Replit.', 'Configura OPENAI_API_KEY en los Secrets protegidos de Replit.'],
+      OPENAI_CREDENTIALS: ['OpenAI ha rifiutato la chiave (401). Sostituiscila nei Secrets di Replit.', 'OpenAI rechazó la clave (401). Sustitúyela en los Secrets de Replit.'],
+      OPENAI_ACCESS_DENIED: ['Accesso negato dal provider: verifica i permessi API.', 'El proveedor denegó el acceso: revisa los permisos de la API.'],
+      OPENAI_QUOTA_INSUFFICIENT: ['Quota o budget API insufficiente.', 'Cuota o presupuesto de API insuficiente.'],
+      OPENAI_RATE_LIMIT: ['Limite temporaneo del provider raggiunto; riprova più tardi.', 'Se alcanzó el límite temporal del proveedor; inténtalo más tarde.'],
+      AI_DIAGNOSTIC_RATE_LIMIT: ['Limite di test raggiunto. Attendi prima di riprovare.', 'Se alcanzó el límite de pruebas. Espera antes de volver a intentarlo.'],
+      LOCAL_RATE_LIMIT: ['Limite locale di richieste raggiunto; riprova tra poco.', 'Se alcanzó el límite local de solicitudes; inténtalo más tarde.'],
+      OPENAI_MODEL_UNAVAILABLE: ['Il modello non è disponibile per questa chiave o progetto.', 'El modelo no está disponible para esta clave o proyecto.'],
+      AI_TIMEOUT: ['La richiesta ha superato il tempo massimo.', 'La solicitud superó el tiempo máximo.'],
+      AI_MONTHLY_TOKEN_LIMIT: ['È stato raggiunto il limite token configurato.', 'Se alcanzó el límite de tokens configurado.'],
+      AI_TOOL_NOT_ENABLED: ['Attiva almeno un’azione CRM nell’agente. La simulazione non modifica dati.', 'Activa al menos una acción CRM en el agente. La simulación no modifica datos.'],
+      AI_TOOL_SIMULATION_INVALID: ['Il provider non ha prodotto una proposta CRM di simulazione valida.', 'El proveedor no generó una propuesta de simulación CRM válida.'],
+      OPENAI_REFUSAL: ['Il provider ha rifiutato la richiesta di test.', 'El proveedor rechazó la solicitud de prueba.'],
+      OPENAI_EMPTY_RESPONSE: ['Il provider non ha restituito testo utilizzabile.', 'El proveedor no devolvió texto utilizable.'],
+      OPENAI_TRUNCATED: ['La risposta è stata interrotta dal limite token.', 'La respuesta se interrumpió por el límite de tokens.'],
+      OPENAI_RESPONSE_FORMAT: ['Il formato della risposta non è stato riconosciuto.', 'No se reconoció el formato de respuesta.'],
+      AI_OUTPUT_INVALID_JSON: ['L’output strutturato non è JSON valido.', 'La salida estructurada no es JSON válido.'],
+      AI_OUTPUT_SCHEMA_INVALID: ['L’output non rispetta lo schema richiesto.', 'La salida no cumple el esquema solicitado.'],
+    };
+    const message = messages[code];
+    return message ? t(message[0], message[1]) : t('Provider non disponibile o richiesta non completata.', 'Proveedor no disponible o solicitud incompleta.');
+  };
 
   const save = () => {
     const n = Number(max);
@@ -247,6 +328,123 @@ export default function Connections() {
           </section>
         </div>
       )}
+      <section className="panel mt-5 p-5" data-testid="panel-ai-diagnostics">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="kicker mb-1">{t('Diagnostica', 'Diagnóstico')}</div>
+            <h2 className="flex items-center gap-2 text-lg font-semibold">
+              <ShieldCheck className="h-5 w-5 text-primary" />
+              {t('Test motore IA', 'Prueba del motor de IA')}
+            </h2>
+            <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
+              {t('Esegue una richiesta breve usando l’agente selezionato. Le prove non restituiscono né salvano il testo generato; la simulazione CRM non modifica opportunità o altri dati.', 'Ejecuta una solicitud breve con el agente seleccionado. Las pruebas no devuelven ni guardan el texto generado; la simulación CRM no modifica oportunidades ni otros datos.')}
+            </p>
+          </div>
+          <div className={'rounded-md border px-3 py-2 text-xs font-medium ' + (
+            diagnosticKeyStatus === 'valid' ? 'border-primary/40 text-primary'
+              : diagnosticKeyStatus === 'rejected' ? 'border-destructive/40 text-destructive'
+                : 'border-border text-muted-foreground'
+          )} data-testid="status-ai-diagnostic-key">
+            {diagnostics.isLoading ? t('Verifica stato chiave…', 'Comprobando la clave…') : diagnosticKeyStatusText}
+            {diagnostics.data?.keyLastTestAt && diagnosticKeyStatus !== 'present_unverified' && (
+              <span className="ml-2 font-normal">{new Date(diagnostics.data.keyLastTestAt).toLocaleString(locale)}</span>
+            )}
+          </div>
+        </div>
+
+        <div className="mt-4 grid gap-4 md:grid-cols-[minmax(220px,1fr)_2fr]">
+          <Field label={t('Agente da testare', 'Agente que se probará')}>
+            <select
+              className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              value={selectedAgentId}
+              onChange={(event) => setSelectedAgentId(event.target.value)}
+              disabled={agents.isLoading || !agents.data?.length}
+              data-testid="select-ai-diagnostic-agent"
+            >
+              <option value="">{agents.isLoading ? t('Caricamento agenti…', 'Cargando agentes…') : t('Seleziona un agente', 'Selecciona un agente')}</option>
+              {agents.data?.map((agent) => <option key={agent.id} value={agent.id}>{agent.title}</option>)}
+            </select>
+          </Field>
+          <div>
+            <div className="mb-2 text-sm font-medium">{t('Tipo di prova', 'Tipo de prueba')}</div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                onClick={() => runAiDiagnostic('text')}
+                disabled={!s?.configured || !selectedAgentId || runDiagnostic.isPending}
+                data-testid="button-ai-test-text"
+              >{t('Risposta testuale', 'Respuesta de texto')}</Button>
+              <Button
+                variant="outline"
+                onClick={() => runAiDiagnostic('structured')}
+                disabled={!s?.configured || !selectedAgentId || runDiagnostic.isPending}
+                data-testid="button-ai-test-structured"
+              >{t('Output strutturato', 'Salida estructurada')}</Button>
+              <Button
+                variant="outline"
+                onClick={() => runAiDiagnostic('crm_tool_simulation')}
+                disabled={!s?.configured || !selectedAgentId || runDiagnostic.isPending}
+                data-testid="button-ai-test-crm-simulation"
+              >{t('Simulazione tool CRM', 'Simulación de herramienta CRM')}</Button>
+              {runDiagnostic.isPending && <span className="flex items-center gap-2 text-sm text-muted-foreground" role="status"><LoaderCircle className="h-4 w-4 animate-spin" />{t('Test in corso…', 'Prueba en curso…')}</span>}
+            </div>
+            {!s?.configured && <p className="mt-2 text-xs text-muted-foreground">{t('Test disabilitati: aggiungi OPENAI_API_KEY nei Secrets protetti di Replit e riavvia il workflow API.', 'Pruebas desactivadas: añade OPENAI_API_KEY en los Secrets protegidos de Replit y reinicia el workflow API.')}</p>}
+            {agents.isError && <p className="mt-2 text-sm text-destructive" role="alert">{t('Non è stato possibile caricare gli agenti.', 'No se pudieron cargar los agentes.')}</p>}
+            {!agents.isLoading && agents.data?.length === 0 && <p className="mt-2 text-xs text-muted-foreground">{t('Crea prima un agente nella sezione Agenti.', 'Primero crea un agente en la sección Agentes.')}</p>}
+          </div>
+        </div>
+
+        <div className="mt-3 rounded-md border border-border bg-muted/20 p-3 text-xs text-muted-foreground">
+          {t('La richiesta invia a OpenAI le istruzioni, i limiti e una parte del contesto dell’agente selezionato. Per contenere l’uso, ogni prova è breve e sono consentite al massimo 5 prove ogni ora per utente. Nessuna chiave o risposta grezza viene mostrata o registrata.', 'La solicitud envía a OpenAI las instrucciones, los límites y parte del contexto del agente seleccionado. Para limitar el uso, cada prueba es breve y se permiten como máximo 5 pruebas por hora y usuario. No se muestra ni registra ninguna clave o respuesta sin filtrar.')}
+        </div>
+
+        {diagnosticError && (
+          <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm" role="alert" data-testid="text-ai-diagnostic-error">
+            <p>{diagnosticErrorText(diagnosticError)}</p>
+            <p className="mt-1 font-mono text-xs">{t('Codice:', 'Código:')} {diagnosticError}</p>
+            <Button className="mt-2" size="sm" variant="outline" onClick={() => runAiDiagnostic(selectedDiagnosticType)} disabled={!s?.configured || !selectedAgentId || runDiagnostic.isPending || diagnosticError === 'AI_DIAGNOSTIC_RATE_LIMIT'}>
+              {t('Riprova', 'Reintentar')}
+            </Button>
+          </div>
+        )}
+
+        {diagnostics.isError && <div className="mt-4 flex items-center justify-between gap-3 rounded-md border border-destructive/30 p-3 text-sm text-destructive" role="alert">
+          <span>{t('Impossibile leggere le diagnostiche salvate.', 'No se pudieron leer los diagnósticos guardados.')}</span>
+          <Button size="sm" variant="outline" onClick={() => diagnostics.refetch()}>{t('Riprova', 'Reintentar')}</Button>
+        </div>}
+
+        <div className="mt-5">
+          <h3 className="mb-2 text-sm font-semibold">{t('Esiti recenti', 'Resultados recientes')}</h3>
+          {diagnostics.isLoading ? <LoadingRows /> : diagnosticRuns.length === 0
+            ? <p className="rounded-md border border-dashed border-border p-4 text-sm text-muted-foreground">{t('Nessun test ancora eseguito.', 'Todavía no se ejecutaron pruebas.')}</p>
+            : <div className="space-y-2">
+              {diagnosticRuns.slice(0, 5).map((run) => (
+                <article key={run.id} className="rounded-md border border-border bg-card p-3 text-sm" data-testid="item-ai-diagnostic-run">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className={run.status === 'success' ? 'font-semibold text-primary' : 'font-semibold text-destructive'}>
+                      {run.status === 'success' ? t('Riuscito', 'Correcto') : t('Fallito', 'Fallido')}
+                    </span>
+                    <span>{run.testType === 'text' ? t('Testo', 'Texto') : run.testType === 'structured' ? t('Output strutturato', 'Salida estructurada') : t('Simulazione tool CRM', 'Simulación de herramienta CRM')}</span>
+                    <span className="font-mono text-xs text-muted-foreground">{run.provider} · {run.model}</span>
+                  </div>
+                  <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                    <span>{t('Latenza', 'Latencia')}: {run.latencyMs} ms</span>
+                    {run.inputTokens !== null && <span>{t('Token input', 'Tokens de entrada')}: {run.inputTokens}</span>}
+                    {run.outputTokens !== null && <span>{t('Token output', 'Tokens de salida')}: {run.outputTokens}</span>}
+                    <span>{t('Fallback', 'Respaldo')}: {run.fallbackUsed ? t('usato', 'usado') : t('no', 'no')}</span>
+                    <span>{new Date(run.testedAt).toLocaleString(locale)}</span>
+                  </div>
+                  {run.errorCode && <div className="mt-2 text-xs text-destructive" data-testid="text-ai-diagnostic-run-error">
+                    {diagnosticErrorText(run.errorCode)} · <span className="font-mono">{run.errorCode}</span>
+                    <Button className="ml-2 h-7" size="sm" variant="outline" onClick={() => runAiDiagnostic(run.testType)} disabled={!s?.configured || !selectedAgentId || runDiagnostic.isPending}>
+                      {t('Riprova', 'Reintentar')}
+                    </Button>
+                  </div>}
+                </article>
+              ))}
+            </div>}
+        </div>
+      </section>
       <section className="panel mt-5 p-5" data-testid="panel-openclaw-connection">
         <div className="mb-4 flex items-center gap-3">
           <Plug className="h-5 w-5 text-primary" />

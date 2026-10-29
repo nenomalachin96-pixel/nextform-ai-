@@ -1918,6 +1918,63 @@ export const TestConnectionResponse = zod.object({
 })
 
 
+export const getAiDiagnosticsResponseRunsItemLatencyMsMin = 0;
+
+export const getAiDiagnosticsResponseRunsMax = 20;
+
+
+
+export const GetAiDiagnosticsResponse = zod.object({
+  "keyStatus": zod.enum(['not_configured', 'present_unverified', 'valid', 'rejected']),
+  "keyLastTestAt": zod.coerce.date().nullable(),
+  "runs": zod.array(zod.object({
+  "id": zod.string(),
+  "agentId": zod.string(),
+  "testType": zod.enum(['text', 'structured', 'crm_tool_simulation']),
+  "status": zod.enum(['success', 'error']),
+  "provider": zod.string(),
+  "model": zod.string(),
+  "latencyMs": zod.number().int().min(getAiDiagnosticsResponseRunsItemLatencyMsMin),
+  "inputTokens": zod.number().int().nullable(),
+  "outputTokens": zod.number().int().nullable(),
+  "fallbackUsed": zod.boolean(),
+  "testedAt": zod.coerce.date(),
+  "errorCode": zod.string().nullable(),
+  "keyStatus": zod.enum(['not_configured', 'present_unverified', 'valid', 'rejected'])
+})).max(getAiDiagnosticsResponseRunsMax)
+})
+
+
+export const runAiDiagnosticsTestBodyAgentIdMax = 200;
+
+
+
+export const RunAiDiagnosticsTestBody = zod.object({
+  "agentId": zod.string().min(1).max(runAiDiagnosticsTestBodyAgentIdMax),
+  "testType": zod.enum(['text', 'structured', 'crm_tool_simulation'])
+})
+
+export const runAiDiagnosticsTestResponseLatencyMsMin = 0;
+
+
+
+export const RunAiDiagnosticsTestResponse = zod.object({
+  "id": zod.string(),
+  "agentId": zod.string(),
+  "testType": zod.enum(['text', 'structured', 'crm_tool_simulation']),
+  "status": zod.enum(['success', 'error']),
+  "provider": zod.string(),
+  "model": zod.string(),
+  "latencyMs": zod.number().int().min(runAiDiagnosticsTestResponseLatencyMsMin),
+  "inputTokens": zod.number().int().nullable(),
+  "outputTokens": zod.number().int().nullable(),
+  "fallbackUsed": zod.boolean(),
+  "testedAt": zod.coerce.date(),
+  "errorCode": zod.string().nullable(),
+  "keyStatus": zod.enum(['not_configured', 'present_unverified', 'valid', 'rejected'])
+})
+
+
 export const GetOpenClawHealthResponse = zod.object({
   "status": zod.enum(['not_configured', 'reachable', 'unreachable']),
   "missingSecrets": zod.array(zod.string()),

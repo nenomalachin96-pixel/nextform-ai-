@@ -22,6 +22,8 @@ export type AiEventType =
 export type ApiKeyScope =
   | "events:read"
   | "leads:write";
+export type AiDiagnosticTestType = "text" | "structured" | "crm_tool_simulation";
+export type AiDiagnosticKeyStatus = "not_configured" | "present_unverified" | "valid" | "rejected";
 
 export const agentInstructionVersions = pgTable("nextform_agent_instruction_versions", {
   userId: text("user_id").notNull(),
@@ -121,4 +123,23 @@ export const webhookDeliveries = pgTable("nextform_webhook_deliveries", {
     foreignColumns: [domainEvents.id, domainEvents.userId],
     name: "nextform_webhook_deliveries_event_fk",
   }).onDelete("cascade"),
+]);
+
+export const aiDiagnosticRuns = pgTable("nextform_ai_diagnostic_runs", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  agentId: text("agent_id").notNull(),
+  testType: text("test_type").$type<AiDiagnosticTestType>().notNull(),
+  status: text("status").notNull(),
+  provider: text("provider").notNull(),
+  model: text("model").notNull(),
+  latencyMs: integer("latency_ms").notNull(),
+  inputTokens: integer("input_tokens"),
+  outputTokens: integer("output_tokens"),
+  fallbackUsed: boolean("fallback_used").notNull().default(false),
+  testedAt: timestamp("tested_at", { withTimezone: true }).notNull().defaultNow(),
+  errorCode: text("error_code"),
+  keyStatus: text("key_status").$type<AiDiagnosticKeyStatus>().notNull(),
+}, (t) => [
+  index("nextform_ai_diagnostic_runs_owner_time_idx").on(t.userId, t.testedAt),
 ]);

@@ -1,3 +1,4 @@
 - [Product scope](product-scope.md) — private operational software with sourced data, inactive optional providers, and a persisted Italian/Spanish UI preference.
 - [Access verification](access-verification.md) — distinguish direct-handler identity fixtures from live Clerk sessions when validating protected pages.
 - [Tenant-scoped foreign keys](tenant-scoped-foreign-keys.md) — PostgreSQL composite foreign keys need a matching unique or primary key on the referenced column pair.
+- [Isolated PostgreSQL tests](isolated-postgres-tests.md) — temporary local PostgreSQL clusters must use a writable socket directory instead of the absent system socket path.

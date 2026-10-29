@@ -414,6 +414,29 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ConnectionTestResult" }
+  /ai/diagnostics:
+    get:
+      operationId: getAiDiagnostics
+      responses:
+        "200":
+          description: Sanitized engine status and recent diagnostic metrics for the signed-in user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AiDiagnosticsState" }
+  /ai/diagnostics/test:
+    post:
+      operationId: runAiDiagnosticsTest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AiDiagnosticInput" }
+      responses:
+        "200":
+          description: Sanitized test metrics only; no model text, prompt, or credential is returned
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AiDiagnosticRun" }
   /openclaw/health:
     get:
       operationId: getOpenClawHealth
@@ -1081,6 +1104,45 @@ components:
       properties:
         status: { type: string, enum: [success] }
         testedAt: { type: string, format: date-time }
+    AiDiagnosticTestType:
+      type: string
+      enum: [text, structured, crm_tool_simulation]
+    AiDiagnosticKeyStatus:
+      type: string
+      enum: [not_configured, present_unverified, valid, rejected]
+    AiDiagnosticInput:
+      type: object
+      required: [agentId, testType]
+      properties:
+        agentId: { type: string, minLength: 1, maxLength: 200 }
+        testType: { $ref: "#/components/schemas/AiDiagnosticTestType" }
+    AiDiagnosticRun:
+      type: object
+      required: [id, agentId, testType, status, provider, model, latencyMs, inputTokens, outputTokens, fallbackUsed, testedAt, errorCode, keyStatus]
+      properties:
+        id: { type: string }
+        agentId: { type: string }
+        testType: { $ref: "#/components/schemas/AiDiagnosticTestType" }
+        status: { type: string, enum: [success, error] }
+        provider: { type: string }
+        model: { type: string }
+        latencyMs: { type: integer, minimum: 0 }
+        inputTokens: { type: integer, nullable: true }
+        outputTokens: { type: integer, nullable: true }
+        fallbackUsed: { type: boolean }
+        testedAt: { type: string, format: date-time }
+        errorCode: { type: string, nullable: true }
+        keyStatus: { $ref: "#/components/schemas/AiDiagnosticKeyStatus" }
+    AiDiagnosticsState:
+      type: object
+      required: [keyStatus, keyLastTestAt, runs]
+      properties:
+        keyStatus: { $ref: "#/components/schemas/AiDiagnosticKeyStatus" }
+        keyLastTestAt: { type: string, format: date-time, nullable: true }
+        runs:
+          type: array
+          maxItems: 20
+          items: { $ref: "#/components/schemas/AiDiagnosticRun" }
     OpenClawHealthState:
       type: object
       required: [status, missingSecrets, checkedAt, errorCode]

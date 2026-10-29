@@ -542,6 +542,70 @@ export interface ConnectionTestResult {
   testedAt: string;
 }
 
+export type AiDiagnosticTestType = typeof AiDiagnosticTestType[keyof typeof AiDiagnosticTestType];
+
+
+export const AiDiagnosticTestType = {
+  text: 'text',
+  structured: 'structured',
+  crm_tool_simulation: 'crm_tool_simulation',
+} as const;
+
+export type AiDiagnosticKeyStatus = typeof AiDiagnosticKeyStatus[keyof typeof AiDiagnosticKeyStatus];
+
+
+export const AiDiagnosticKeyStatus = {
+  not_configured: 'not_configured',
+  present_unverified: 'present_unverified',
+  valid: 'valid',
+  rejected: 'rejected',
+} as const;
+
+export interface AiDiagnosticInput {
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  agentId: string;
+  testType: AiDiagnosticTestType;
+}
+
+export type AiDiagnosticRunStatus = typeof AiDiagnosticRunStatus[keyof typeof AiDiagnosticRunStatus];
+
+
+export const AiDiagnosticRunStatus = {
+  success: 'success',
+  error: 'error',
+} as const;
+
+export interface AiDiagnosticRun {
+  id: string;
+  agentId: string;
+  testType: AiDiagnosticTestType;
+  status: AiDiagnosticRunStatus;
+  provider: string;
+  model: string;
+  /** @minimum 0 */
+  latencyMs: number;
+  /** @nullable */
+  inputTokens: number | null;
+  /** @nullable */
+  outputTokens: number | null;
+  fallbackUsed: boolean;
+  testedAt: string;
+  /** @nullable */
+  errorCode: string | null;
+  keyStatus: AiDiagnosticKeyStatus;
+}
+
+export interface AiDiagnosticsState {
+  keyStatus: AiDiagnosticKeyStatus;
+  /** @nullable */
+  keyLastTestAt: string | null;
+  /** @maxItems 20 */
+  runs: AiDiagnosticRun[];
+}
+
 export type OpenClawHealthStateStatus = typeof OpenClawHealthStateStatus[keyof typeof OpenClawHealthStateStatus];
 
 
