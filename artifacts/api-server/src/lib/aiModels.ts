@@ -8,11 +8,14 @@ export type OpenAIModel = {
   recommended: boolean;
 };
 
+export const DEFAULT_AGENT_CHAT_MODEL = "gpt-4o-mini";
+export const DEFAULT_AGENT_CHAT_FALLBACK_MODEL = "gpt-4.1-mini";
+
 export const AI_MODELS: OpenAIModel[] = [
   {
     provider: "openai",
-    id: "gpt-5-mini",
-    label: "GPT-5 mini",
+    id: "gpt-4o-mini",
+    label: "GPT-4o mini",
     tokenParameter: "max_completion_tokens",
     maxOutputTokens: 4096,
     supportsStructuredOutput: true,
@@ -29,8 +32,8 @@ export const AI_MODELS: OpenAIModel[] = [
   },
   {
     provider: "openai",
-    id: "gpt-4o-mini",
-    label: "GPT-4o mini",
+    id: "gpt-5-mini",
+    label: "GPT-5 mini",
     tokenParameter: "max_completion_tokens",
     maxOutputTokens: 4096,
     supportsStructuredOutput: true,
@@ -49,4 +52,25 @@ export const AI_PROVIDER_REGISTRY = {
 
 export function getAiModel(modelId: string) {
   return AI_MODELS.find((model) => model.id === modelId) ?? null;
+}
+
+export function resolveAgentChatModelCandidates(
+  configuredModel?: string | null,
+  configuredFallback?: string | null,
+): string[] {
+  const enabled = AI_MODELS.filter((model) => model.provider === "openai");
+  if (enabled.length === 0) return [];
+
+  const primary = enabled.find((model) => model.id === configuredModel)
+    ?? enabled.find((model) => model.id === DEFAULT_AGENT_CHAT_MODEL)
+    ?? enabled[0]!;
+  const fallback = enabled.find((model) => model.id === configuredFallback && model.id !== primary.id)
+    ?? enabled.find((model) => model.id === DEFAULT_AGENT_CHAT_FALLBACK_MODEL && model.id !== primary.id)
+    ?? enabled.find((model) => model.id !== primary.id);
+
+  return [
+    primary.id,
+    ...(fallback ? [fallback.id] : []),
+    ...enabled.filter((model) => model.id !== primary.id && model.id !== fallback?.id).map((model) => model.id),
+  ];
 }

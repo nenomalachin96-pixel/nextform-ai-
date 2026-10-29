@@ -22,7 +22,12 @@ import { privateAccess, userId } from "../middlewares/privateAccess";
 import { providerAvailable, runMetered } from "../lib/aiProvider";
 import { completeWithOpenClaw, openClawConfigurationError } from "../lib/openclawProvider";
 import { fail, record, settings, type RecordData } from "../lib/workspace";
-import { AI_MODELS, getAiModel } from "../lib/aiModels";
+import {
+  DEFAULT_AGENT_CHAT_FALLBACK_MODEL,
+  DEFAULT_AGENT_CHAT_MODEL,
+  getAiModel,
+  resolveAgentChatModelCandidates,
+} from "../lib/aiModels";
 import { validateStructuredOutput, parseOutputSchema } from "../lib/structuredOutput";
 import { AGENT_ACTIONS } from "../lib/agentActions";
 import { publishDomainEvent } from "../lib/webhookDelivery";
@@ -36,8 +41,6 @@ const MAX_AGENT_CONTEXT_CHARS = 12_000;
 const HISTORY_OMISSION_MARKER = "[Earlier conversation content omitted]\n";
 const CONTEXT_OMISSION_MARKER = "\n[Reference context trimmed to fit the request]\n";
 const RETRY_USER_OMISSION_MARKER = "\n[Request excerpt omitted]\n";
-const DEFAULT_AGENT_CHAT_MODEL = "gpt-5-mini";
-const FALLBACK_AGENT_CHAT_MODEL = "gpt-4o-mini";
 const OPPORTUNITY_DRAFT_INSTRUCTION = [
   "Commercial CRM handoff: qualify leads by asking for missing information; do not invent or infer company, contact, need, service, source, value, stage, probability, next action, or date.",
   "When the conversation contains enough concrete information to create or update a B2B opportunity, append one block after your normal reply using exactly this format:",
@@ -45,7 +48,6 @@ const OPPORTUNITY_DRAFT_INSTRUCTION = [
   "Use only facts stated by the user or present in the provided CRM opportunity. Keep null for unknown fields. status, when explicitly supported, must be one of: new, qualified, contact_due, conversation, proposal_sent, negotiation, won, lost. estimatedValue must be a number in EUR, probability an integer from 0 to 100, and nextActionDate an explicit YYYY-MM-DD date. Do not generate a next action as a fact; if none was stated, keep null so the user can review a separate suggestion. Emit no block when there is not enough real information to identify a company and a concrete need or a meaningful update.",
   "The block is application metadata, not part of the user-facing reply. Do not wrap it in Markdown or add other keys.",
 ].join("\n");
-const COMPATIBLE_AGENT_CHAT_MODELS = new Set(AI_MODELS.map((model) => model.id));
 const OPPORTUNITY_DRAFT_BLOCK = /<NEXTFORM_OPPORTUNITY_DRAFT>[\s\S]*?(?:<\/NEXTFORM_OPPORTUNITY_DRAFT>|$)/gi;
 
 export function clampChatMaxTokens(value: number): number {
@@ -53,14 +55,13 @@ export function clampChatMaxTokens(value: number): number {
   return Math.max(1024, Math.min(4096, Math.trunc(value)));
 }
 
-export function agentChatModelCandidates(configuredModel: string, fallbackModel = FALLBACK_AGENT_CHAT_MODEL): [string, string] {
-  const primary = COMPATIBLE_AGENT_CHAT_MODELS.has(configuredModel)
-    ? configuredModel
-    : DEFAULT_AGENT_CHAT_MODEL;
-  const fallback = COMPATIBLE_AGENT_CHAT_MODELS.has(fallbackModel) && fallbackModel !== primary
-    ? fallbackModel
-    : primary === DEFAULT_AGENT_CHAT_MODEL ? FALLBACK_AGENT_CHAT_MODEL : DEFAULT_AGENT_CHAT_MODEL;
-  return [primary, fallback];
+export function agentChatModelCandidates(
+  configuredModel: string,
+  fallbackModel = DEFAULT_AGENT_CHAT_FALLBACK_MODEL,
+): [string, string] {
+  const candidates = resolveAgentChatModelCandidates(configuredModel, fallbackModel);
+  const primary = candidates[0] ?? DEFAULT_AGENT_CHAT_MODEL;
+  return [primary, candidates[1] ?? primary];
 }
 
 type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
@@ -260,10 +261,11 @@ async function completeAgentChat(
   relatedClient?: RecordData,
 ): Promise<string> {
   if (agent.aiProvider && agent.aiProvider !== "openai") fail(400, "AI_PROVIDER_UNSUPPORTED");
-  const [primaryModel, fallbackModel] = agentChatModelCandidates(
+  const modelCandidates = resolveAgentChatModelCandidates(
     agent.aiModel ?? configuredModel,
-    agent.aiFallbackModel ?? FALLBACK_AGENT_CHAT_MODEL,
+    agent.aiFallbackModel,
   );
+  if (modelCandidates.length === 0) fail(503, "AI_PROVIDER_UNAVAILABLE");
   const maxOutputTokens = clampChatMaxTokens(agent.maxTokens ?? maxTokens);
   const outputSchema = parseOutputSchema(agent.outputSchema);
   const effectiveAllowedActions = agent.allowedActions ?? [
@@ -279,39 +281,42 @@ async function completeAgentChat(
     .filter(Boolean).join("\n\n");
   const effectiveAgent = { ...agent, allowedActions: effectiveAllowedActions };
   const primaryMessages = buildAgentChatMessages(effectiveAgent, priorMessages, latestUserMessage, extraSystemContext);
-  try {
-    const model = getAiModel(primaryModel);
-    if (!model) fail(400, "OPENAI_MODEL_UNAVAILABLE");
-    const answer = await runMetered(uid, primaryModel, maxOutputTokens, primaryMessages, {
-      provider: "openai",
-      tokenParameter: model.tokenParameter,
-      timeoutMs: 45_000,
-      responseSchema: outputSchema,
-    });
-    return outputSchema ? validateStructuredOutput(outputSchema, answer.content) : answer.content;
-  } catch (firstError) {
-    const retryableCodes = new Set([
-      "OPENAI_EMPTY_RESPONSE",
-      "OPENAI_TRUNCATED",
-      "OPENAI_MODEL_UNAVAILABLE",
-      "OPENAI_MODEL_UNAVAILABLE",
-      "OPENAI_RESPONSE_FORMAT",
-      "OPENAI_INVALID_RESPONSE",
-      "AI_OUTPUT_INVALID_JSON",
-      "AI_OUTPUT_SCHEMA_INVALID",
-    ]);
-    if (!retryableCodes.has(errorCode(firstError) ?? "")) throw firstError;
-    const retryMessages = buildAgentChatRetryMessages(effectiveAgent, latestUserMessage, extraSystemContext);
-    const model = getAiModel(fallbackModel);
-    if (!model) fail(400, "OPENAI_MODEL_UNAVAILABLE");
-    const retryAnswer = await runMetered(uid, fallbackModel, maxOutputTokens, retryMessages, {
-      provider: "openai",
-      tokenParameter: model.tokenParameter,
-      timeoutMs: 45_000,
-      responseSchema: outputSchema,
-    });
-    return outputSchema ? validateStructuredOutput(outputSchema, retryAnswer.content) : retryAnswer.content;
+  const retryableCodes = new Set([
+    "OPENAI_EMPTY_RESPONSE",
+    "OPENAI_TRUNCATED",
+    "OPENAI_MODEL_UNAVAILABLE",
+    "OPENAI_RESPONSE_FORMAT",
+    "OPENAI_INVALID_RESPONSE",
+    "AI_OUTPUT_INVALID_JSON",
+    "AI_OUTPUT_SCHEMA_INVALID",
+  ]);
+  let responseRetryUsed = false;
+  for (let index = 0; index < modelCandidates.length; index += 1) {
+    const modelId = modelCandidates[index]!;
+    try {
+      const model = getAiModel(modelId);
+      if (!model || (outputSchema && !model.supportsStructuredOutput)) {
+        fail(400, "OPENAI_MODEL_UNAVAILABLE");
+      }
+      const messages = index === 0
+        ? primaryMessages
+        : buildAgentChatRetryMessages(effectiveAgent, latestUserMessage, extraSystemContext);
+      const answer = await runMetered(uid, modelId, maxOutputTokens, messages, {
+        provider: "openai",
+        tokenParameter: model.tokenParameter,
+        timeoutMs: 45_000,
+        responseSchema: outputSchema,
+      });
+      return outputSchema ? validateStructuredOutput(outputSchema, answer.content) : answer.content;
+    } catch (error) {
+      const code = errorCode(error) ?? "";
+      const modelUnavailable = code === "OPENAI_MODEL_UNAVAILABLE";
+      const retryableResponse = retryableCodes.has(code) && !responseRetryUsed;
+      if (index === modelCandidates.length - 1 || (!modelUnavailable && !retryableResponse)) throw error;
+      if (!modelUnavailable) responseRetryUsed = true;
+    }
   }
+  fail(503, "AI_PROVIDER_UNAVAILABLE");
 }
 
 async function getAgent(uid: string, agentId: string) {

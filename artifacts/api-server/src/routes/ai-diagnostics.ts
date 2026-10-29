@@ -15,8 +15,7 @@ import {
 import { privateAccess, userId } from "../middlewares/privateAccess";
 import { fail, record, settings } from "../lib/workspace";
 import { openAIProvider, runMetered } from "../lib/aiProvider";
-import { getAiModel } from "../lib/aiModels";
-import { agentChatModelCandidates } from "./agent-chat";
+import { getAiModel, resolveAgentChatModelCandidates } from "../lib/aiModels";
 import { AGENT_ACTIONS, validateAllowedActions } from "../lib/agentActions";
 import { validateStructuredOutput } from "../lib/structuredOutput";
 
@@ -48,10 +47,13 @@ const SAFE_ERROR_CODES = new Set([
   "AI_OUTPUT_SCHEMA_INVALID",
   "AI_TOOL_NOT_ENABLED",
   "AI_TOOL_SIMULATION_INVALID",
+  "AI_PROVIDER_UNAVAILABLE",
+  "AGENT_ACTION_PERMISSION_INVALID",
+  "AGENT_ACTION_UNAVAILABLE",
+  "AI_REQUEST_FAILED",
 ]);
 const RETRYABLE_CODES = new Set([
   "OPENAI_MODEL_UNAVAILABLE",
-  "OPENAI_REQUEST_REJECTED",
   "OPENAI_INVALID_RESPONSE",
   "OPENAI_RESPONSE_FORMAT",
   "OPENAI_EMPTY_RESPONSE",
@@ -74,7 +76,7 @@ function errorCode(error: unknown) {
   const code = error && typeof error === "object" && "code" in error
     ? String((error as { code: unknown }).code)
     : "";
-  return SAFE_ERROR_CODES.has(code) ? code : "OPENAI_PROVIDER_ERROR";
+  return SAFE_ERROR_CODES.has(code) ? code : "AI_REQUEST_FAILED";
 }
 
 function keyStatus(configured: boolean, lastTest: string, lastTestError: string | null): AiDiagnosticKeyStatus {
@@ -191,6 +193,7 @@ router.get("/ai/diagnostics", async (req, res) => {
 router.post("/ai/diagnostics/test", async (req, res) => {
   const input = RunAiDiagnosticsTestBody.parse(req.body);
   const uid = userId(req);
+  const startedAt = performance.now();
   const agent = await record(uid, input.agentId);
   if (agent.kind !== "agent") fail(404, "NOT_FOUND");
   const prefs = await settings(uid);
@@ -202,24 +205,24 @@ router.post("/ai/diagnostics/test", async (req, res) => {
     ));
   if ((recent?.count ?? 0) >= MAX_RUNS_PER_HOUR) fail(429, "AI_DIAGNOSTIC_RATE_LIMIT");
 
-  const now = new Date();
-  const startedAt = performance.now();
   const configured = openAIProvider.configured();
-  const configuredModel = agent.aiModel || prefs.model;
-  const configuredFallback = agent.aiFallbackModel || "gpt-4o-mini";
-  const [primaryModel, fallbackModel] = agentChatModelCandidates(configuredModel, configuredFallback);
-  let effectiveModel = primaryModel;
+  const modelCandidates = resolveAgentChatModelCandidates(
+    agent.aiModel || prefs.model,
+    agent.aiFallbackModel,
+  );
+  let effectiveModel = modelCandidates[0] ?? "unavailable";
   let fallbackUsed = false;
   let inputTokens: number | null = null;
   let outputTokens: number | null = null;
   let failure: string | null = null;
   let status: "success" | "error" = "error";
   let currentKeyStatus: AiDiagnosticKeyStatus = keyStatus(configured, prefs.lastTest, prefs.lastTestError);
-  const allowedActions = validateAllowedActions(agent.allowedActions ?? []);
 
   try {
     if (!configured) fail(503, "OPENAI_NOT_CONFIGURED");
-    if (agent.aiProvider !== "openai") fail(503, "OPENAI_PROVIDER_ERROR");
+    if (agent.aiProvider !== "openai") fail(503, "AI_PROVIDER_UNAVAILABLE");
+    if (modelCandidates.length === 0) fail(503, "AI_PROVIDER_UNAVAILABLE");
+    const allowedActions = validateAllowedActions(agent.allowedActions ?? []);
     if (input.testType === "crm_tool_simulation" &&
       !allowedActions.some((action) => action === "crm.opportunity.create" || action === "crm.opportunity.update")) {
       fail(400, "AI_TOOL_NOT_ENABLED");
@@ -229,7 +232,7 @@ router.post("/ai/diagnostics/test", async (req, res) => {
       action === "crm.opportunity.create" || action === "crm.opportunity.update"));
     const attempt = async (modelId: string, compact: boolean) => {
       const model = getAiModel(modelId);
-      if (!model) fail(400, "OPENAI_MODEL_UNAVAILABLE");
+      if (!model || (schema && !model.supportsStructuredOutput)) fail(400, "OPENAI_MODEL_UNAVAILABLE");
       const result = await runMetered(uid, modelId, MAX_OUTPUT_TOKENS, requestMessages(agent, input.testType, compact), {
         provider: "openai",
         tokenParameter: model.tokenParameter,
@@ -241,14 +244,24 @@ router.post("/ai/diagnostics/test", async (req, res) => {
       validateResult(input.testType, result.content, schema, allowedActions);
     };
 
-    try {
-      await attempt(primaryModel, false);
-    } catch (error) {
-      if (primaryModel === fallbackModel || !RETRYABLE_CODES.has(errorCode(error))) throw error;
-      fallbackUsed = true;
-      effectiveModel = fallbackModel;
-      await attempt(fallbackModel, true);
+    let responseRetryUsed = false;
+    let completed = false;
+    for (let index = 0; index < modelCandidates.length; index += 1) {
+      effectiveModel = modelCandidates[index]!;
+      try {
+        await attempt(effectiveModel, index > 0);
+        fallbackUsed = index > 0;
+        completed = true;
+        break;
+      } catch (error) {
+        const code = errorCode(error);
+        const modelUnavailable = code === "OPENAI_MODEL_UNAVAILABLE";
+        const retryableResponse = RETRYABLE_CODES.has(code) && !responseRetryUsed;
+        if (index === modelCandidates.length - 1 || (!modelUnavailable && !retryableResponse)) throw error;
+        if (!modelUnavailable) responseRetryUsed = true;
+      }
     }
+    if (!completed) fail(503, "AI_PROVIDER_UNAVAILABLE");
     status = "success";
     failure = null;
     currentKeyStatus = "valid";
@@ -259,7 +272,7 @@ router.post("/ai/diagnostics/test", async (req, res) => {
   }
 
   const testedAt = new Date().toISOString();
-  const latencyMs = Math.max(0, Math.round(performance.now() - startedAt));
+  const latencyMs = Math.max(1, Math.ceil(performance.now() - startedAt));
   const run = {
     id: randomUUID(),
     userId: uid,
