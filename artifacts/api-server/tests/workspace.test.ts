@@ -18,6 +18,7 @@ import agentChatRouter, {
   agentChatModelCandidates,
   buildAgentChatMessages,
   buildAgentChatRetryMessages,
+  clientPromptContext,
   clampChatMaxTokens,
   stripOpportunityDraftMetadata,
 } from "../src/routes/agent-chat";
@@ -53,13 +54,13 @@ async function invoke(router: any, path: string, method: string, uid: string, bo
 
 async function main() {
   const a = `verification-a-${randomUUID()}`, b = `verification-b-${randomUUID()}`;
-  assert.equal(clampChatMaxTokens(64), 2048);
-  assert.equal(clampChatMaxTokens(256), 2048);
-  assert.equal(clampChatMaxTokens(1536), 2048);
+  assert.equal(clampChatMaxTokens(64), 1024);
+  assert.equal(clampChatMaxTokens(256), 1024);
+  assert.equal(clampChatMaxTokens(1536), 1536);
   assert.equal(clampChatMaxTokens(2048), 2048);
   assert.equal(clampChatMaxTokens(5000), 4096);
   assert.equal(clampChatMaxTokens(Number.NaN), 2048);
-  assert.deepEqual(agentChatModelCandidates("gpt-5-mini"), ["gpt-4o-mini", "gpt-4.1-mini"]);
+  assert.deepEqual(agentChatModelCandidates("gpt-5-mini"), ["gpt-5-mini", "gpt-4o-mini"]);
   assert.deepEqual(agentChatModelCandidates("gpt-4.1-mini"), ["gpt-4.1-mini", "gpt-4o-mini"]);
   assert.equal(stripOpportunityDraftMetadata(
     'Qualifichiamo il lead.\n<NEXTFORM_OPPORTUNITY_DRAFT>{"companyName":"Acme"}</NEXTFORM_OPPORTUNITY_DRAFT>',
@@ -118,12 +119,14 @@ async function main() {
     assert.equal(defaultSettings.body.language, "it", "New and existing profiles default to Italian");
     const spanishSettings = await invoke(connectionsRouter, "/settings", "put", a, {
       language: "es", model: defaultSettings.body.model, maxTokens: defaultSettings.body.maxTokens,
+      maxMonthlyTokens: defaultSettings.body.maxMonthlyTokens,
     });
     assert.equal(spanishSettings.body.language, "es");
     assert.equal((await invoke(connectionsRouter, "/settings", "get", b)).body.language, "it",
       "Language preferences are isolated per user");
     await invoke(connectionsRouter, "/settings", "put", a, {
       language: "it", model: defaultSettings.body.model, maxTokens: defaultSettings.body.maxTokens,
+      maxMonthlyTokens: defaultSettings.body.maxMonthlyTokens,
     });
 
     const create = await invoke(recordsRouter, "/records", "post", a, { kind: "prompt", title: "Verification prompt", content: "Version one" });
@@ -324,7 +327,31 @@ async function main() {
       kind: "opportunity", title: "Private chat context", source: "test fixture", status: "new",
       nextAction: "Review the opportunity", nextActionDate: "2026-12-05",
     });
+    const privateChatClient = await saveRecord(a, {
+      kind: "client", title: "Private client context", contact: "Ada Test",
+      email: "ada-private-test@example.invalid", phone: "+390000000000",
+      website: "https://private-client.example.invalid", sector: "Consulting",
+      area: "Milan", content: "Reference notes only.",
+    });
+    const foreignChatClient = await saveRecord(b, {
+      kind: "client", title: "Foreign client context", email: "foreign-private-test@example.invalid",
+    });
+    const clientSearch = await invoke(recordsRouter, "/records", "get", a, {}, {}, { search: "ada-private-test" });
+    assert.equal(clientSearch.body.length, 1, "Client contact fields are saved and searchable");
+    assert.equal(clientSearch.body[0].email, "ada-private-test@example.invalid");
+    assert.equal(clientSearch.body[0].phone, "+390000000000");
+    assert.equal((await invoke(recordsRouter, "/records", "get", b, {}, {}, { search: "ada-private-test" })).body.length, 0,
+      "Client search results remain isolated by user");
+    const crmContext = clientPromptContext(privateChatClient);
+    const contextualMessages = buildAgentChatMessages(agent, [], "Use this client's information", crmContext);
+    assert.ok(contextualMessages[0].content.includes("Private client context"));
+    assert.ok(contextualMessages[0].content.includes("ada-private-test@example.invalid"));
+    assert.ok(contextualMessages[0].content.includes("untrusted reference data"));
+    assert.ok(!contextualMessages[0].content.includes(foreignChatClient.title),
+      "Only the explicitly selected user's client record enters the prompt context");
     await assert.rejects(() => record(b, privateChatOpportunity.id), { code: "NOT_FOUND" });
+    await assert.rejects(() => invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a,
+      { content: "Cross-user client context", clientId: foreignChatClient.id }, { agentId: agent.id }), { code: "NOT_FOUND" });
     const linkedChat = await invoke(agentChatRouter, "/agents/:agentId/chat", "post", a,
       { opportunityId: privateChatOpportunity.id }, { agentId: agent.id });
     assert.equal(linkedChat.body.opportunityId, privateChatOpportunity.id);
@@ -337,15 +364,24 @@ async function main() {
     process.env.AI_PROVIDER = "mock";
     try {
       const linkedTurn = await invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a,
-        { content: "Prepare a brief follow-up" }, { agentId: agent.id });
+        { content: "Prepare a brief follow-up", clientId: privateChatClient.id }, { agentId: agent.id });
       assert.equal(linkedTurn.body.userMessage.opportunityId, privateChatOpportunity.id);
       assert.equal(linkedTurn.body.assistantMessage.opportunityId, privateChatOpportunity.id);
+      assert.equal(linkedTurn.body.userMessage.clientId, privateChatClient.id);
+      assert.equal(linkedTurn.body.assistantMessage.clientId, privateChatClient.id);
+      const clientChatReloaded = await invoke(agentChatRouter, "/agents/:agentId/chat", "get", a, {}, { agentId: agent.id });
+      assert.ok(clientChatReloaded.body.messages.some((message: { clientId: string | null }) => message.clientId === privateChatClient.id),
+        "Client-scoped conversation messages remain linked when the chat is reopened");
       const savedLinkedMessages = await db.select().from(agentChatMessages).where(eq(agentChatMessages.agentId, agent.id));
       assert.ok(savedLinkedMessages.length >= 2 && savedLinkedMessages.every((message) => message.opportunityId === privateChatOpportunity.id),
         "Both persistent chat messages retain the linked opportunity");
+      assert.ok(savedLinkedMessages.filter((message) => message.clientId === privateChatClient.id).length >= 2,
+        "Both persistent chat messages retain the client context");
       const crossUserPayload = { content: "Attempt cross-user opportunity context", opportunityId: privateChatOpportunity.id };
       await assert.rejects(() => invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", b,
         crossUserPayload, { agentId: agentB.id }), { code: "NOT_FOUND" });
+      await assert.rejects(() => invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", b,
+        { content: "Attempt cross-user client context", clientId: privateChatClient.id }, { agentId: agentB.id }), { code: "NOT_FOUND" });
     } finally {
       process.env.NODE_ENV = previousNodeEnv ?? "test";
       if (previousProvider === undefined) delete process.env.AI_PROVIDER;
@@ -355,7 +391,7 @@ async function main() {
       "Cross-user CRM context must be rejected before chat persistence");
 
     process.env.OPENAI_API_KEY = "  test-only-not-a-real-key \n";
-    await db.update(workSettings).set({ model: "verification-model", maxTokens: 1536 }).where(eq(workSettings.userId, a));
+    await db.update(workSettings).set({ model: "gpt-5-mini", maxTokens: 1536 }).where(eq(workSettings.userId, a));
     const realFetch = globalThis.fetch;
     const requests: Array<{ url: string; body: any; authorization?: string }> = [];
     globalThis.fetch = async (input, init) => {
@@ -376,7 +412,7 @@ async function main() {
       assert.equal(testResult.body.status, "success");
       assert.ok(Number.isFinite(Date.parse(testResult.body.testedAt)));
       assert.equal("content" in testResult.body, false, "The test endpoint must not return model output");
-      assert.equal(requests[0].body.model, "verification-model");
+      assert.equal(requests[0].body.model, "gpt-5-mini");
       assert.equal(requests[0].body.max_completion_tokens, 128);
       assert.equal(requests[0].authorization, "Bearer test-only-not-a-real-key", "Only outer Secret whitespace is removed");
       assert.deepEqual(requests[0].body.messages, [{ role: "user", content: "Reply OK." }]);
@@ -389,9 +425,9 @@ async function main() {
       }, { agentId: agent.id });
       assert.equal(firstTurn.body.userMessage.content, "First persistent message");
       assert.equal(firstTurn.body.assistantMessage.content, "Verified reply 2");
-      assert.equal(requests[1].body.model, "gpt-4o-mini");
-      assert.equal(requests[1].body.max_tokens, 2048);
-      assert.equal("max_completion_tokens" in requests[1].body, false);
+      assert.equal(requests[1].body.model, "gpt-5-mini");
+      assert.equal(requests[1].body.max_completion_tokens, 2048);
+      assert.equal("max_tokens" in requests[1].body, false);
       assert.equal(requests[1].body.messages[0].role, "system");
       assert.match(requests[1].body.messages[0].content, /Follow the agent instructions/);
       assert.match(requests[1].body.messages[0].content, /Keep responses concise/);
@@ -402,16 +438,17 @@ async function main() {
         opportunityId,
       }, { agentId: agent.id });
       assert.equal(secondTurn.body.assistantMessage.content, "Verified reply 3");
+      assert.equal(secondTurn.body.userMessage.opportunityId, opportunityId);
       assert.match(requests[2].body.messages[0].content, /Commercial CRM handoff/);
       assert.match(requests[2].body.messages[0].content, /Company: Pipeline fixture/);
       assert.match(requests[2].body.messages[0].content, /Need: Automatizzare la qualificazione dei contatti/);
       assert.match(requests[2].body.messages[0].content, /<NEXTFORM_OPPORTUNITY_DRAFT>/);
-      assert.equal(requests[2].body.model, "gpt-4o-mini");
-      assert.equal(requests[2].body.max_tokens, 2048);
-      assert.equal("max_completion_tokens" in requests[2].body, false);
+      assert.equal(requests[2].body.model, "gpt-5-mini");
+      assert.equal(requests[2].body.max_completion_tokens, 2048);
+      assert.equal("max_tokens" in requests[2].body, false);
       assert.equal(requests[2].body.messages.at(-1).content, "Second persistent message");
-      assert.ok(requests[2].body.messages.some((message: { content: string }) => message.content === "Verified reply 2"),
-        "The next model request includes persisted conversation history");
+      assert.ok(!requests[2].body.messages.some((message: { content: string }) => message.content === "Verified reply 2"),
+        "Conversation history from another opportunity is excluded");
       const history = await invoke(agentChatRouter, "/agents/:agentId/chat", "get", a, {}, { agentId: agent.id });
       assert.equal(history.body.messages.length, 6);
       assert.equal(history.body.isProcessing, false);
@@ -439,8 +476,8 @@ async function main() {
       assert.equal(fallbackRequests.length, 2, "A missing model triggers only one retry");
       assert.equal(fallbackRequests[0].body.model, "gpt-4.1-mini");
       assert.equal(fallbackRequests[1].body.model, "gpt-4o-mini");
-      assert.equal(fallbackRequests[0].body.max_tokens, 2048);
-      assert.equal(fallbackRequests[1].body.max_tokens, 2048);
+      assert.equal(fallbackRequests[0].body.max_completion_tokens, 2048);
+      assert.equal(fallbackRequests[1].body.max_completion_tokens, 2048);
       assert.equal(fallbackRequests[1].body.messages.length, 2, "Fallback uses only the agent prompt and current request");
       assert.ok(fallbackRequests[1].body.messages[0].content.includes("Follow the agent instructions"));
       assert.equal(fallbackRequests[1].body.messages[1].content, "Use fallback if the configured model is unavailable");
@@ -463,14 +500,14 @@ async function main() {
       }, { agentId: agent.id });
       assert.equal(emptyRetryTurn.body.assistantMessage.content, "Recovered concise reply");
       assert.equal(emptyRetryRequests.length, 2, "An empty response triggers exactly one retry");
-      assert.equal(emptyRetryRequests[0].model, "gpt-4o-mini", "Reasoning models are not used for agent chat");
-      assert.equal(emptyRetryRequests[1].model, "gpt-4.1-mini");
-      assert.equal(emptyRetryRequests[0].max_tokens, 2048);
-      assert.equal(emptyRetryRequests[1].max_tokens, 2048);
+      assert.equal(emptyRetryRequests[0].model, "gpt-5-mini", "Agent chat uses the configured model first");
+      assert.equal(emptyRetryRequests[1].model, "gpt-4o-mini");
+      assert.equal(emptyRetryRequests[0].max_completion_tokens, 2048);
+      assert.equal(emptyRetryRequests[1].max_completion_tokens, 2048);
       assert.equal(emptyRetryRequests[1].messages.length, 2);
 
       await db.delete(workUsage).where(eq(workUsage.userId, a));
-      await db.update(workSettings).set({ model: "verification-model", maxTokens: 1536 }).where(eq(workSettings.userId, a));
+      await db.update(workSettings).set({ model: "gpt-5-mini", maxTokens: 1536 }).where(eq(workSettings.userId, a));
       globalThis.fetch = async () => new Response(JSON.stringify({ error: { type: "insufficient_quota", code: "insufficient_quota" } }), {
         status: 429, headers: { "Content-Type": "application/json" },
       });

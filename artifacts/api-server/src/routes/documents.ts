@@ -19,6 +19,7 @@ import { privateAccess, userId } from "../middlewares/privateAccess";
 import { fail, isCalendarDate, record } from "../lib/workspace";
 import { PrivateObjectStorage } from "../lib/privateObjectStorage";
 import { actualDocumentMime, expectedDocumentMime } from "../lib/documentValidation";
+import { publishDomainEvent } from "../lib/webhookDelivery";
 
 const router: IRouter = Router();
 const storage = new PrivateObjectStorage();
@@ -193,6 +194,7 @@ router.post("/documents/:documentId/finalize", async (req, res): Promise<void> =
     eq(documentAttachments.status, "pending"),
   )).returning();
   if (!ready) fail(409, "UPLOAD_STATE_CHANGED");
+  await publishDomainEvent(uid, "document.uploaded", "document", ready.id);
   res.json(FinalizeDocumentUploadResponse.parse(itemResponse(ready, parent.title)));
 });
 

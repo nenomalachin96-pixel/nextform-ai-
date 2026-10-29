@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Save, Trash2, TriangleAlert } from 'lucide-react';
 import {
-  getListRecordsQueryKey, useCreateRecord, useDeleteRecord, useGetSettings, getGetSettingsQueryKey,
+  getListRecordsQueryKey, getListAiModelsQueryKey, getListAgentActionsQueryKey,
+  getListAgentInstructionVersionsQueryKey, useListAiModels, useListAgentActions,
+  useListAgentInstructionVersions, useCreateRecord, useDeleteRecord, useGetSettings, getGetSettingsQueryKey,
   useListRecords, useUpdateRecord, type RecordInput, type WorkRecord,
 } from '@workspace/api-client-react';
 import { useLocation } from 'wouter';
@@ -16,11 +19,12 @@ import { clean, errMsg } from '@/lib/records';
 import { useDebounced, useInvalidate, useSignedIn } from '@/lib/use-auth-query';
 import { toast } from '@/hooks/use-toast';
 
-type F = { title: string; content: string; context: string; constraints: string; clientId: string; agentType: string };
-const empty = (): F => ({ title: '', content: '', context: '', constraints: '', clientId: '', agentType: 'conversational' });
+type F = { title: string; content: string; context: string; constraints: string; clientId: string; agentType: string; aiModel: string; aiFallbackModel: string; maxTokens: string; outputSchema: string; allowedActions: string[] };
+const empty = (): F => ({ title: '', content: '', context: '', constraints: '', clientId: '', agentType: 'conversational', aiModel: '', aiFallbackModel: '', maxTokens: '2048', outputSchema: '', allowedActions: [] });
 
 export default function Agents() {
   const { t } = useI18n();
+  const queryClient = useQueryClient();
   const signedIn = useSignedIn();
   const [, setLocation] = useLocation();
   const invalidate = useInvalidate();
@@ -31,10 +35,13 @@ export default function Agents() {
   const cp = { kind: 'client' as const };
   const clients = useListRecords(cp, { query: { enabled: signedIn, queryKey: getListRecordsQueryKey(cp) } });
   const settings = useGetSettings({ query: { enabled: signedIn, queryKey: getGetSettingsQueryKey() } });
+  const models = useListAiModels({ query: { enabled: signedIn, queryKey: getListAiModelsQueryKey() } });
+  const actions = useListAgentActions({ query: { enabled: signedIn, queryKey: getListAgentActionsQueryKey() } });
   const create = useCreateRecord();
   const update = useUpdateRecord();
   const del = useDeleteRecord();
   const [current, setCurrent] = useState<WorkRecord | null>(null);
+  const versions = useListAgentInstructionVersions(current?.id ?? '', { query: { enabled: signedIn && !!current?.id, queryKey: getListAgentInstructionVersionsQueryKey(current?.id ?? '') } });
   const [f, setF] = useState<F>(empty());
   const [confirm, setConfirm] = useState(false);
   const [err, setErr] = useState('');
@@ -48,13 +55,24 @@ export default function Agents() {
 
   const select = (r: WorkRecord) => {
     setCurrent(r); setErr('');
-    setF({ title: r.title, content: r.content ?? '', context: r.context ?? '', constraints: r.constraints ?? '', clientId: r.clientId ?? '', agentType: r.agentType ?? 'conversational' });
+    setF({ title: r.title, content: r.content ?? '', context: r.context ?? '', constraints: r.constraints ?? '', clientId: r.clientId ?? '', agentType: r.agentType ?? 'conversational', aiModel: r.aiModel ?? '', aiFallbackModel: r.aiFallbackModel ?? '', maxTokens: String(r.maxTokens ?? 2048), outputSchema: r.outputSchema ?? '', allowedActions: r.allowedActions ?? [] });
   };
   const fresh = () => { setCurrent(null); setF(empty()); setErr(''); };
   const save = () => {
     if (!f.title.trim()) { setErr(t('Il titolo è obbligatorio.', 'El título es obligatorio.')); return; }
-    const body = clean({ ...f, kind: 'agent' as const }) as unknown as RecordInput;
-    const ok = (r: WorkRecord) => { invalidate(); setCurrent(r); setErr(''); toast({ title: t('Agente salvato', 'Agente guardado') }); };
+    const maxTokens = Number(f.maxTokens);
+    if (!Number.isInteger(maxTokens) || maxTokens < 1024 || maxTokens > 4096) { setErr(t('maxTokens deve essere un intero tra 1024 e 4096.', 'maxTokens debe ser un entero entre 1024 y 4096.')); return; }
+    if (f.outputSchema.trim()) {
+      try {
+        const schema = JSON.parse(f.outputSchema);
+        if (!schema || typeof schema !== 'object' || Array.isArray(schema)) throw new Error('schema');
+      } catch { setErr(t('Lo schema di output deve essere un oggetto JSON valido.', 'El esquema de salida debe ser un objeto JSON válido.')); return; }
+    }
+    const body = clean({ ...f, maxTokens, aiProvider: 'openai' as const, kind: 'agent' as const }) as unknown as RecordInput;
+    body.aiModel = f.aiModel.trim();
+    body.aiFallbackModel = f.aiFallbackModel.trim();
+    body.outputSchema = f.outputSchema.trim();
+    const ok = (r: WorkRecord) => { invalidate(); setCurrent(r); setErr(''); void queryClient.invalidateQueries({ queryKey: getListAgentInstructionVersionsQueryKey(r.id) }); toast({ title: t('Agente salvato', 'Agente guardado') }); };
     const bad = (e: unknown) => setErr(errMsg(e));
     if (current) update.mutate({ id: current.id, data: body }, { onSuccess: ok, onError: bad });
     else create.mutate({ data: body }, { onSuccess: ok, onError: bad });
@@ -75,8 +93,8 @@ export default function Agents() {
 
   return (
     <div>
-      <PageHeader kicker={t('Costruttore', 'Constructor')} title={t('Agenti testuali', 'Agentes textuales')}
-        desc={t('Definisci istruzioni, documentazione di contesto e vincoli. Gli agenti sono solo testo: nessuna azione esterna viene eseguita.', 'Define instrucciones, documentación de contexto y restricciones. Los agentes son solo texto: no se ejecuta ninguna acción externa.')} />
+      <PageHeader kicker={t('Configurazione AI', 'Configuración de IA')} title={t('Agenti', 'Agentes')}
+        desc={t('Istruzioni versionate, configurazione del modello e permessi espliciti. Le azioni indicate sono solo permessi pianificati: nessuna operazione esterna viene eseguita da questa configurazione.', 'Instrucciones versionadas, configuración del modelo y permisos explícitos. Las acciones indicadas son permisos planificados: esta configuración no ejecuta operaciones externas.')} />
       <div className="grid gap-5 lg:grid-cols-[260px_1fr]">
         <RecordList items={list.data} loading={list.isLoading} error={list.error} onRetry={() => list.refetch()} selected={current?.id ?? null}
           onSelect={select} onNew={fresh} search={search} onSearch={setSearch} testid="agent"
@@ -102,12 +120,48 @@ export default function Agents() {
             <div className="sm:col-span-2"><Field label={t('Istruzioni', 'Instrucciones')}><Textarea rows={8} className="font-mono text-sm" value={f.content} onChange={(e) => set('content', e.target.value)} data-testid="input-content" /></Field></div>
             <div className="sm:col-span-2"><Field label={t('Documentazione di contesto (testo)', 'Documentación de contexto (texto)')}><Textarea rows={6} value={f.context} onChange={(e) => set('context', e.target.value)} data-testid="input-context" /></Field></div>
             <div className="sm:col-span-2"><Field label={t('Vincoli', 'Restricciones')}><Textarea rows={3} value={f.constraints} onChange={(e) => set('constraints', e.target.value)} data-testid="input-constraints" /></Field></div>
+            <div className="sm:col-span-2 border-t border-border pt-4">
+              <div className="kicker mb-3">{t('Runtime AI', 'Runtime de IA')}</div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label={t('Provider', 'Proveedor')}><Input value="OpenAI" readOnly aria-readonly="true" data-testid="input-ai-provider" /><p className="mt-1 text-[11px] text-muted-foreground">{t('Provider disponibile nel catalogo attuale; nessuna richiesta viene inviata da questa pagina.', 'Proveedor disponible en el catálogo actual; esta página no envía solicitudes.')}</p></Field>
+                <Field label={t('Modello principale', 'Modelo principal')}>
+                  <select value={f.aiModel} onChange={(e) => set('aiModel', e.target.value)} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" data-testid="select-ai-model">
+                    <option value="">{t('Usa modello predefinito workspace', 'Usar el modelo predeterminado del espacio')}</option>
+                    {(models.data?.models ?? []).map((model) => <option key={model.id} value={model.id}>{model.label}{model.recommended ? ` · ${t('consigliato', 'recomendado')}` : ''}</option>)}
+                  </select>
+                  {models.isError && <p className="mt-1 text-xs text-destructive" role="alert">{t('Catalogo modelli non disponibile; il modello workspace resta invariato.', 'Catálogo de modelos no disponible; se mantiene el modelo del espacio.')}</p>}
+                </Field>
+                <Field label={t('Fallback (opzionale)', 'Fallback (opcional)')}>
+                  <select value={f.aiFallbackModel} onChange={(e) => set('aiFallbackModel', e.target.value)} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" data-testid="select-ai-fallback">
+                    <option value="">{t('Nessun fallback', 'Sin fallback')}</option>
+                    {(models.data?.models ?? []).filter((model) => model.id !== f.aiModel).map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
+                  </select>
+                  <p className="mt-1 text-[11px] text-muted-foreground">{t('È solo una preferenza salvata; non commuta provider automaticamente.', 'Solo es una preferencia guardada; no cambia de proveedor automáticamente.')}</p>
+                </Field>
+                <Field label={t('maxTokens (1024–4096)', 'maxTokens (1024–4096)')}><Input type="number" min={1024} max={4096} step={1} value={f.maxTokens} onChange={(e) => set('maxTokens', e.target.value)} data-testid="input-agent-max-tokens" /></Field>
+                <div className="sm:col-span-2"><Field label={t('Schema JSON di output (opzionale)', 'Esquema JSON de salida (opcional)')}><Textarea rows={5} className="font-mono text-xs" value={f.outputSchema} onChange={(e) => set('outputSchema', e.target.value)} placeholder={'{\n  "type": "object",\n  "properties": {}\n}'} data-testid="input-output-schema" /></Field></div>
+              </div>
+            </div>
+            <div className="sm:col-span-2 border-t border-border pt-4">
+              <div className="kicker mb-1">{t('Permessi azione', 'Permisos de acción')}</div>
+              <p className="mb-3 text-xs text-muted-foreground">{t('Seleziona solo le capacità richieste. Sono permessi pianificati, non un’esecuzione o un collegamento attivo.', 'Selecciona solo las capacidades necesarias. Son permisos planificados, no una ejecución ni una conexión activa.')}</p>
+              {actions.isLoading ? <div className="h-16 animate-pulse rounded bg-muted/50" /> : actions.isError ? <p className="text-xs text-destructive" role="alert">{t('Elenco azioni non disponibile. Nessun permesso modificato.', 'Lista de acciones no disponible. No se modificaron permisos.')}</p> : !actions.data?.length ? <p className="rounded border border-dashed border-border p-3 text-xs text-muted-foreground">{t('Nessuna azione configurabile disponibile.', 'No hay acciones configurables disponibles.')}</p> :
+                <div className="grid gap-2 sm:grid-cols-2">{actions.data.map((action) => <label key={action.id} className="flex items-start gap-2 rounded-md border border-border p-3 text-sm">
+                  <input type="checkbox" checked={f.allowedActions.includes(action.id)} onChange={(e) => setF((prev) => ({ ...prev, allowedActions: e.target.checked ? [...prev.allowedActions, action.id] : prev.allowedActions.filter((id) => id !== action.id) }))} data-testid={`checkbox-agent-action-${action.id}`} />
+                  <span className="min-w-0"><span className="block font-medium">{action.permission}</span><span className="block font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{action.category} · {action.id}</span><span className="mt-1 block text-[11px] text-muted-foreground">{action.available ? t('Previsto, non attivato', 'Planificado, no activado') : t('Non disponibile', 'No disponible')}{action.requiresConfirmation ? ` · ${t('richiederà conferma', 'requerirá confirmación')}` : ''}</span></span>
+                </label>)}</div>}
+            </div>
             {err && <p className="text-sm text-destructive sm:col-span-2" role="alert" data-testid="text-form-error">{err}</p>}
             <div className="flex flex-wrap gap-2 sm:col-span-2">
               <Button onClick={save} disabled={create.isPending || update.isPending} data-testid="button-save"><Save className="mr-1.5 h-4 w-4" />{current ? t('Aggiorna', 'Actualizar') : t('Salva', 'Guardar')}</Button>
               {current && <Button variant="ghost" onClick={() => setConfirm(true)} data-testid="button-delete"><Trash2 className="mr-1.5 h-4 w-4" />{t('Elimina', 'Eliminar')}</Button>}
             </div>
           </div>
+          {current && <section className="panel p-4" data-testid="panel-agent-instruction-versions">
+            <div className="flex items-center justify-between gap-3"><div><div className="kicker">{t('Registro istruzioni', 'Historial de instrucciones')}</div><h3 className="font-semibold">{t('Versioni salvate', 'Versiones guardadas')}</h3></div><Button size="sm" variant="outline" onClick={() => versions.refetch()} disabled={versions.isFetching} data-testid="button-refresh-versions">{t('Aggiorna', 'Actualizar')}</Button></div>
+            {versions.isLoading ? <div className="mt-3 h-12 animate-pulse rounded bg-muted/50" /> : versions.isError ? <p className="mt-3 text-sm text-destructive" role="alert">{t('Cronologia non disponibile.', 'Historial no disponible.')}</p> : !versions.data?.length ? <p className="mt-3 text-sm text-muted-foreground">{t('Nessuna versione registrata.', 'No hay versiones registradas.')}</p> : <ol className="mt-3 divide-y divide-border">{versions.data.map((version) => <li key={version.version} className="flex flex-wrap items-start justify-between gap-3 py-3 first:pt-0" data-testid={`row-instruction-version-${version.version}`}><div><span className="font-mono text-xs text-primary">v{version.version}</span><span className="ml-2 text-sm font-medium">{version.title}</span><p className="mt-1 max-w-2xl whitespace-pre-wrap text-xs text-muted-foreground">{version.instructions.slice(0, 220)}{version.instructions.length > 220 ? '…' : ''}</p></div><time className="font-mono text-[10px] text-muted-foreground">{new Date(version.createdAt).toLocaleString()}</time></li>)}</ol>}
+            <p className="mt-2 text-[11px] text-muted-foreground">{t('Le versioni vengono registrate dal server al salvataggio. Le istruzioni scritte dall’utente non vengono tradotte.', 'El servidor registra las versiones al guardar. Las instrucciones escritas por el usuario no se traducen.')}</p>
+          </section>}
           <ChatTest key={current?.id ?? 'new'} recordId={current?.id} configured={settings.data?.configured} providerMode={settings.data?.providerMode}
             blocked={savedTools || isTools ? t('Gli agenti con strumenti non sono eseguibili: il test è disattivato.', 'Los agentes con herramientas no son ejecutables: la prueba está desactivada.') : undefined} />
         </div>

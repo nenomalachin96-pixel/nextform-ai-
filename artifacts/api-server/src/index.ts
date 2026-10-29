@@ -1,5 +1,8 @@
 import app from "./app";
 import { logger } from "./lib/logger";
+import { startWebhookWorker } from "./lib/webhookDelivery";
+
+startWebhookWorker();
 
 const rawPort = process.env["PORT"];
 

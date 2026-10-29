@@ -77,7 +77,9 @@ export default function AgentChat() {
   const queryClient = useQueryClient();
   const agentParams = { kind: 'agent' as const };
   const opportunityParams = { kind: 'opportunity' as const };
+  const clientParams = { kind: 'client' as const };
   const queryOpportunityId = new URLSearchParams(window.location.search).get('opportunityId') ?? '';
+  const queryClientId = new URLSearchParams(window.location.search).get('clientId') ?? '';
   const agents = useListRecords(agentParams, {
     query: { enabled: signedIn, queryKey: getListRecordsQueryKey(agentParams) },
   });
@@ -92,11 +94,18 @@ export default function AgentChat() {
   const opportunities = useListRecords(opportunityParams, {
     query: { enabled: signedIn && !!linkedOpportunityId, queryKey: getListRecordsQueryKey(opportunityParams) },
   });
+  const clients = useListRecords(clientParams, {
+    query: { enabled: signedIn && !!queryClientId, queryKey: getListRecordsQueryKey(clientParams) },
+  });
   const settings = useGetSettings({
     query: { enabled: signedIn, queryKey: getGetSettingsQueryKey() },
   });
   const agent = agents.data?.find((record) => record.id === agentId);
   const linkedOpportunity = opportunities.data?.find((record) => record.id === linkedOpportunityId && record.kind === 'opportunity');
+  const linkedClient = clients.data?.find((record) => record.id === queryClientId && record.kind === 'client');
+  const visibleMessages = (chat.data?.messages ?? []).filter((message) =>
+    queryClientId ? message.clientId === queryClientId : !message.clientId,
+  );
   const eligible = !!agent && agent.kind === 'agent' && agent.agentType !== 'tools';
   const [openError, setOpenError] = useState('');
   const [content, setContent] = useState('');
@@ -146,10 +155,14 @@ export default function AgentChat() {
 
   const send = () => {
     const message = content.trim();
-    if (!message || !agentId || !eligible || !providerReady || !opportunityContextReady || sendMessage.isPending || chat.data?.isProcessing) return;
+    if (!message || !agentId || !eligible || !providerReady || !opportunityContextReady || !clientContextReady || sendMessage.isPending || chat.data?.isProcessing) return;
     setOpenError('');
     setContent('');
-    sendMessage.mutate({ agentId, data: { content: message, ...(linkedOpportunity ? { opportunityId: linkedOpportunity.id } : {}) } }, {
+    sendMessage.mutate({ agentId, data: {
+      content: message,
+      ...(linkedOpportunity ? { opportunityId: linkedOpportunity.id } : {}),
+      ...(linkedClient ? { clientId: linkedClient.id } : {}),
+    } }, {
       onSuccess: () => {
         queryClient.invalidateQueries({ queryKey: getGetAgentChatQueryKey(agentId) });
         queryClient.invalidateQueries({ queryKey: getGetSettingsQueryKey() });
@@ -169,6 +182,7 @@ export default function AgentChat() {
   const opportunityContextReady = !linkedOpportunityId || (
     !!linkedOpportunity && providerChoice === 'openai'
   );
+  const clientContextReady = !queryClientId || !!linkedClient;
   const unavailableMessage = providerChoice === 'openai'
     ? !openAIAvailable && settings.data
       ? t('OpenAI non è configurato. L’invio è disattivato: verifica Connessioni.', 'OpenAI no está configurado. El envío está desactivado: revisa Conexiones.')
@@ -223,6 +237,17 @@ export default function AgentChat() {
           {t('L’opportunità collegata non è disponibile nel tuo CRM. La chat non invierà messaggi finché non riapri un’opportunità valida.', 'La oportunidad vinculada no está disponible en tu CRM. El chat no enviará mensajes hasta que vuelvas a abrir una oportunidad válida.')}
         </div>
       )}
+      {queryClientId && clients.isError && (
+        <ErrorBlock onRetry={() => clients.refetch()} message={t('Impossibile caricare il cliente collegato. Riprova.', 'No se pudo cargar el cliente vinculado. Inténtalo de nuevo.')} />
+      )}
+      {queryClientId && !clients.isLoading && !clients.isError && !linkedClient && (
+        <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive" role="alert" data-testid="text-chat-client-not-found">
+          {t('Il cliente collegato non è disponibile nel tuo CRM. La chat non invierà messaggi finché non riapri il cliente.', 'El cliente vinculado no está disponible en tu CRM. El chat no enviará mensajes hasta que vuelvas a abrir el cliente.')}
+        </div>
+      )}
+      {linkedClient && <p className="mb-4 rounded-md border border-border bg-muted/30 p-3 text-xs text-muted-foreground" role="note" data-testid="text-chat-client-context">
+        {t('I dati CRM di questo cliente vengono inclusi nei messaggi inviati al provider selezionato. Nessuna email o messaggio esterno viene inviato automaticamente.', 'Los datos CRM de este cliente se incluyen en los mensajes enviados al proveedor seleccionado. No se envía automáticamente ningún correo ni mensaje externo.')}
+      </p>}
 
       {agents.isLoading ? <LoadingRows n={2} /> : agents.isError ? (
         <ErrorBlock onRetry={() => agents.refetch()} message={t('Impossibile verificare l’agente.', 'No se pudo verificar el agente.')} />
@@ -241,7 +266,7 @@ export default function AgentChat() {
             </span>
             <div className="min-w-0">
               <div className="truncate text-sm font-semibold" data-testid="text-chat-agent-title">{agent.title}</div>
-              <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{t('Conversazionale', 'Conversacional')} · {providerChoice === 'openai' ? 'OpenAI' : 'OpenClaw'}{linkedOpportunity ? ` · ${linkedOpportunity.title}` : ''}</div>
+              <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{t('Conversazionale', 'Conversacional')} · {providerChoice === 'openai' ? 'OpenAI' : 'OpenClaw'}{linkedOpportunity ? ` · ${linkedOpportunity.title}` : ''}{linkedClient ? ` · ${linkedClient.title}` : ''}</div>
             </div>
             <label className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
               <span>{t('Provider', 'Proveedor')}</span>
@@ -274,10 +299,10 @@ export default function AgentChat() {
             {chatReady && chat.isError && (
               <ErrorBlock onRetry={() => chat.refetch()} message={chatError(chat.error, t)} />
             )}
-            {chatReady && !chat.isLoading && !chat.isError && (chat.data?.messages.length ?? 0) === 0 && (
+            {chatReady && !chat.isLoading && !chat.isError && visibleMessages.length === 0 && (
               <EmptyBlock title={t('La conversazione inizia qui', 'La conversación empieza aquí')} desc={t('Scrivi un messaggio per avviare il dialogo con questo agente.', 'Escribe un mensaje para iniciar el diálogo con este agente.')} />
             )}
-            {chat.data?.messages.map((message) => {
+            {visibleMessages.map((message) => {
               const draft = message.role === 'assistant' && message.status === 'complete'
                 ? parseAgentOpportunityDraft(message.content)
                 : null;
@@ -360,7 +385,7 @@ export default function AgentChat() {
                   send();
                 }
               }}
-              disabled={!chatReady || settings.isLoading || settings.isError || !providerReady || !opportunityContextReady || !!chat.data?.isProcessing || sendMessage.isPending}
+              disabled={!chatReady || settings.isLoading || settings.isError || !providerReady || !opportunityContextReady || !clientContextReady || !!chat.data?.isProcessing || sendMessage.isPending}
               placeholder={unavailableMessage || t('Scrivi un messaggio… (Invio per inviare)', 'Escribe un mensaje… (Intro para enviar)')}
               maxLength={12000}
               data-testid="input-agent-chat"

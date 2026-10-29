@@ -1,9 +1,12 @@
 import { useState, type ReactNode } from 'react';
 import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import {
-  useCreateRecord, useDeleteRecord, useListRecords, useUpdateRecord, getListRecordsQueryKey,
-  type RecordInput, type RecordKind, type WorkRecord,
+  getListActivitiesQueryKey, getListRecordsQueryKey, listDocuments, useCreateOpportunityActivity,
+  useCreateRecord, useDeleteRecord, useListActivities, useListRecords, useUpdateRecord,
+  type ActivityInput, type ActivityUpdate, type RecordInput, type RecordKind, type WorkRecord,
 } from '@workspace/api-client-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useLocation } from 'wouter';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -15,16 +18,18 @@ import { clean, errMsg, toInput } from '@/lib/records';
 import { useDebounced, useInvalidate, useSignedIn } from '@/lib/use-auth-query';
 import { toast } from '@/hooks/use-toast';
 import { DocumentAttachments } from '@/components/document-archive';
+import { ClientWorkspace, type ClientWorkspaceSection } from '@/components/client-workspace';
+import { ActivityEditor } from '@/components/activity-editor';
 
 export type FieldDef = {
-  key: keyof RecordInput; label: [string, string]; type?: 'text' | 'textarea' | 'date' | 'url';
+  key: keyof RecordInput; label: [string, string]; type?: 'text' | 'textarea' | 'date' | 'url' | 'email' | 'tel';
   required?: boolean; options?: { value: string; label: [string, string] }[]; wide?: boolean;
 };
 
 type Props = {
   kind: RecordKind; fields: FieldDef[]; kicker: [string, string]; heading: [string, string]; desc: [string, string];
   newLabel: [string, string]; emptyTitle: [string, string]; emptyDesc: [string, string];
-  withClient?: boolean; showDocuments?: boolean; extraActions?: ReactNode; testid: string;
+  withClient?: boolean; showDocuments?: boolean; clientWorkspace?: boolean; extraActions?: ReactNode; testid: string;
   meta?: (r: WorkRecord) => string;
 };
 
@@ -32,19 +37,45 @@ export function RecordManager(p: Props) {
   const { t, locale } = useI18n();
   const signedIn = useSignedIn();
   const invalidate = useInvalidate();
+  const queryClient = useQueryClient();
+  const [, setLocation] = useLocation();
   const [search, setSearch] = useState('');
   const dq = useDebounced(search.trim());
   const params = dq ? { kind: p.kind, search: dq } : { kind: p.kind };
   const list = useListRecords(params, { query: { enabled: signedIn, queryKey: getListRecordsQueryKey(params) } });
   const cp = { kind: 'client' as const };
   const clients = useListRecords(cp, { query: { enabled: signedIn && !!p.withClient, queryKey: getListRecordsQueryKey(cp) } });
+  const [editing, setEditing] = useState<WorkRecord | 'new' | null>(null);
+  const opportunityParams = { kind: 'opportunity' as const };
+  const projectParams = { kind: 'project' as const };
+  const agentParams = { kind: 'agent' as const };
+  const isClientWorkspaceRecord = p.kind === 'client' && !!p.clientWorkspace && !!editing && editing !== 'new';
+  const opportunities = useListRecords(opportunityParams, { query: { enabled: signedIn && isClientWorkspaceRecord, queryKey: getListRecordsQueryKey(opportunityParams) } });
+  const projects = useListRecords(projectParams, { query: { enabled: signedIn && isClientWorkspaceRecord, queryKey: getListRecordsQueryKey(projectParams) } });
+  const agents = useListRecords(agentParams, { query: { enabled: signedIn && isClientWorkspaceRecord, queryKey: getListRecordsQueryKey(agentParams) } });
+  const activityList = useListActivities({}, { query: { enabled: signedIn && isClientWorkspaceRecord, queryKey: getListActivitiesQueryKey() } });
+  const activeClient = isClientWorkspaceRecord && editing.kind === 'client' ? editing : undefined;
+  const clientDocuments = useQuery({
+    queryKey: ['documents', 'entity', 'client', activeClient?.id],
+    queryFn: () => listDocuments({ clientId: activeClient!.id }),
+    enabled: signedIn && !!activeClient,
+  });
   const create = useCreateRecord();
   const update = useUpdateRecord();
   const del = useDeleteRecord();
-  const [editing, setEditing] = useState<WorkRecord | 'new' | null>(null);
+  const createActivity = useCreateOpportunityActivity();
   const [form, setForm] = useState<Record<string, string>>({});
   const [delTarget, setDelTarget] = useState<WorkRecord | null>(null);
   const [err, setErr] = useState('');
+  const [workspaceSection, setWorkspaceSection] = useState<ClientWorkspaceSection>('profile');
+  const [workspaceSearch, setWorkspaceSearch] = useState('');
+  const [documentsCount, setDocumentsCount] = useState(0);
+  const [uploadRequested, setUploadRequested] = useState(false);
+  const [activityPickerOpen, setActivityPickerOpen] = useState(false);
+  const [activityEditorOpen, setActivityEditorOpen] = useState(false);
+  const [activityOpportunityId, setActivityOpportunityId] = useState('');
+  const [activityError, setActivityError] = useState('');
+  const [agentPickerOpen, setAgentPickerOpen] = useState(false);
 
   const clientName = (id?: string) => clients.data?.find((c) => c.id === id)?.title;
   const open = (r: WorkRecord | 'new') => {
@@ -54,12 +85,18 @@ export function RecordManager(p: Props) {
       f[fd.key] = fd.type === 'date' ? String(v).slice(0, 10) : String(v);
     }
     f.clientId = r === 'new' ? '' : r.clientId ?? '';
-    setForm(f); setErr(''); setEditing(r);
+    setForm(f); setErr(''); setEditing(r); setWorkspaceSection('profile'); setWorkspaceSearch('');
+    setDocumentsCount(0); setUploadRequested(false); setActivityError('');
   };
   const missing = p.fields.some((fd) => fd.required && !(form[fd.key] ?? '').trim());
   const save = () => {
     if (missing) { setErr(t('Compila i campi obbligatori.', 'Completa los campos obligatorios.')); return; }
+    if (p.kind === 'client' && form.email?.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
+      setErr(t('Inserisci un indirizzo email valido.', 'Introduce una dirección de correo válida.'));
+      return;
+    }
     const vals: Record<string, string> = { ...form };
+    if (p.kind === 'client' && vals.email) vals.email = vals.email.trim();
     if (!p.withClient) delete vals.clientId;
     const base = editing && editing !== 'new' ? toInput(editing) : ({} as Partial<RecordInput>);
     const body = clean({ ...base, ...Object.fromEntries(p.fields.map((f) => [f.key, undefined])), clientId: undefined, ...vals, kind: p.kind }) as unknown as RecordInput;
@@ -83,6 +120,65 @@ export function RecordManager(p: Props) {
   const statusLabel = (v?: string) => {
     const o = statusFd?.options?.find((x) => x.value === v);
     return o ? t(o.label[0], o.label[1]) : v;
+  };
+  const linkedOpportunities = (opportunities.data ?? []).filter((record) => record.kind === 'opportunity' && record.clientId === activeClient?.id);
+  const linkedOpportunityIds = new Set(linkedOpportunities.map((record) => record.id));
+  const linkedActivities = (activityList.data ?? []).filter((activity) => linkedOpportunityIds.has(activity.opportunityId));
+  const linkedProjects = (projects.data ?? []).filter((record) => record.kind === 'project' && record.clientId === activeClient?.id);
+  const linkedAgents = (agents.data ?? []).filter((record) =>
+    record.kind === 'agent' && record.agentType !== 'tools' && (!record.clientId || record.clientId === activeClient?.id),
+  );
+  const workspaceLoading = opportunities.isLoading || activityList.isLoading || projects.isLoading || agents.isLoading;
+  const workspaceError = opportunities.isError || activityList.isError || projects.isError || agents.isError;
+  const retryWorkspace = () => {
+    void Promise.all([opportunities.refetch(), activityList.refetch(), projects.refetch(), agents.refetch(), clientDocuments.refetch()]);
+  };
+  const profileContent = (
+    <div className="grid gap-4 sm:grid-cols-2">
+      {p.fields.map((fd) => (
+        <div key={fd.key} className={fd.wide || fd.type === 'textarea' ? 'sm:col-span-2' : ''}>
+          <Field label={t(...fd.label) + (fd.required ? ' *' : '')}>
+            {fd.options ? (
+              <Pick value={form[fd.key] ?? ''} onChange={(v) => setForm({ ...form, [fd.key]: v })} options={fd.options.map(lab)} allowNone="-" testid={'select-' + fd.key} />
+            ) : fd.type === 'textarea' ? (
+              <Textarea rows={4} value={form[fd.key] ?? ''} onChange={(e) => setForm({ ...form, [fd.key]: e.target.value })} data-testid={'input-' + fd.key} />
+            ) : (
+              <Input
+                type={fd.type === 'date' ? 'date' : fd.type === 'email' ? 'email' : fd.type === 'tel' ? 'tel' : fd.type === 'url' ? 'url' : 'text'}
+                value={form[fd.key] ?? ''}
+                onChange={(e) => setForm({ ...form, [fd.key]: e.target.value })}
+                data-testid={'input-' + fd.key}
+              />
+            )}
+          </Field>
+        </div>
+      ))}
+    </div>
+  );
+  const openNewActivity = () => {
+    setActivityError('');
+    setActivityOpportunityId(linkedOpportunities.length === 1 ? linkedOpportunities[0].id : '');
+    setActivityPickerOpen(true);
+  };
+  const saveActivity = (values: ActivityInput | ActivityUpdate) => {
+    if (!activityOpportunityId) return;
+    setActivityError('');
+    createActivity.mutate({ opportunityId: activityOpportunityId, data: values as ActivityInput }, {
+      onSuccess: () => {
+        setActivityEditorOpen(false);
+        setActivityPickerOpen(false);
+        queryClient.invalidateQueries({ queryKey: getListActivitiesQueryKey() });
+        queryClient.invalidateQueries({ queryKey: getListActivitiesQueryKey({ opportunityId: activityOpportunityId }) });
+        toast({ title: t('Attività salvata', 'Actividad guardada') });
+      },
+      onError: (error) => setActivityError(errMsg(error)),
+    });
+  };
+  const openClientAgent = (agentId: string) => {
+    if (!activeClient) return;
+    setAgentPickerOpen(false);
+    setEditing(null);
+    setLocation(`/agents/${encodeURIComponent(agentId)}/chat?clientId=${encodeURIComponent(activeClient.id)}`);
   };
 
   return (
@@ -118,35 +214,77 @@ export function RecordManager(p: Props) {
           </ul>
         )}
       <Dialog open={!!editing} onOpenChange={(o) => !o && setEditing(null)}>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent className={`max-h-[92dvh] overflow-y-auto ${isClientWorkspaceRecord ? 'sm:max-w-5xl' : 'sm:max-w-2xl'}`}>
           <DialogHeader>
             <DialogTitle>{editing === 'new' ? t(...p.newLabel) : t('Modifica record', 'Editar registro')}</DialogTitle>
             <DialogDescription>{t('Tutti i dati restano nel tuo archivio privato.', 'Todos los datos permanecen en tu archivo privado.')}</DialogDescription>
           </DialogHeader>
-          <div className="grid gap-4 sm:grid-cols-2">
-            {p.fields.map((fd) => (
-              <div key={fd.key} className={fd.wide || fd.type === 'textarea' ? 'sm:col-span-2' : ''}>
-                <Field label={t(...fd.label) + (fd.required ? ' *' : '')}>
-                  {fd.options ? (
-                    <Pick value={form[fd.key] ?? ''} onChange={(v) => setForm({ ...form, [fd.key]: v })} options={fd.options.map(lab)} allowNone="-" testid={'select-' + fd.key} />
-                  ) : fd.type === 'textarea' ? (
-                    <Textarea rows={4} value={form[fd.key] ?? ''} onChange={(e) => setForm({ ...form, [fd.key]: e.target.value })} data-testid={'input-' + fd.key} />
-                  ) : (
-                    <Input type={fd.type === 'date' ? 'date' : 'text'} value={form[fd.key] ?? ''} onChange={(e) => setForm({ ...form, [fd.key]: e.target.value })} data-testid={'input-' + fd.key} />
-                  )}
-                </Field>
-              </div>
-            ))}
-            {p.withClient && (
-              <div className="sm:col-span-2">
-                <Field label={t('Cliente', 'Cliente')}>
-                  <Pick value={form.clientId ?? ''} onChange={(v) => setForm({ ...form, clientId: v })} allowNone={t('Nessun cliente', 'Sin cliente')}
-                    options={(clients.data ?? []).map((c) => ({ value: c.id, label: c.title }))} testid="select-clientId" />
-                </Field>
-              </div>
-            )}
-          </div>
-          {p.showDocuments && editing !== 'new' && editing && (p.kind === 'client' || p.kind === 'project') && (
+          {isClientWorkspaceRecord && activeClient ? (
+            <ClientWorkspace
+              client={activeClient}
+              opportunities={linkedOpportunities}
+              activities={linkedActivities}
+              projects={linkedProjects}
+              agents={linkedAgents}
+              activeSection={workspaceSection}
+              onSectionChange={setWorkspaceSection}
+              search={workspaceSearch}
+              onSearchChange={setWorkspaceSearch}
+              documentsCount={clientDocuments.data?.length ?? documentsCount}
+              isLoading={workspaceLoading}
+              dataError={workspaceError}
+              onRetry={retryWorkspace}
+              profileContent={profileContent}
+              documentsContent={
+                <DocumentAttachments
+                  entityKind="client"
+                  entityId={activeClient.id}
+                  searchTerm={workspaceSearch}
+                  onCountChange={setDocumentsCount}
+                  requestUpload={uploadRequested}
+                  onRequestUploadHandled={() => setUploadRequested(false)}
+                />
+              }
+              onNewOpportunity={() => {
+                setEditing(null);
+                setLocation(`/opportunities?new=1&clientId=${encodeURIComponent(activeClient.id)}`);
+              }}
+              onNewActivity={openNewActivity}
+              onUploadDocument={() => { setWorkspaceSection('documents'); setUploadRequested(true); }}
+              onOpenAgent={() => setAgentPickerOpen(true)}
+              onSelectAgent={openClientAgent}
+            />
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2">
+              {p.fields.map((fd) => (
+                <div key={fd.key} className={fd.wide || fd.type === 'textarea' ? 'sm:col-span-2' : ''}>
+                  <Field label={t(...fd.label) + (fd.required ? ' *' : '')}>
+                    {fd.options ? (
+                      <Pick value={form[fd.key] ?? ''} onChange={(v) => setForm({ ...form, [fd.key]: v })} options={fd.options.map(lab)} allowNone="-" testid={'select-' + fd.key} />
+                    ) : fd.type === 'textarea' ? (
+                      <Textarea rows={4} value={form[fd.key] ?? ''} onChange={(e) => setForm({ ...form, [fd.key]: e.target.value })} data-testid={'input-' + fd.key} />
+                    ) : (
+                      <Input
+                        type={fd.type === 'date' ? 'date' : fd.type === 'email' ? 'email' : fd.type === 'tel' ? 'tel' : fd.type === 'url' ? 'url' : 'text'}
+                        value={form[fd.key] ?? ''}
+                        onChange={(e) => setForm({ ...form, [fd.key]: e.target.value })}
+                        data-testid={'input-' + fd.key}
+                      />
+                    )}
+                  </Field>
+                </div>
+              ))}
+            </div>
+          )}
+          {!isClientWorkspaceRecord && p.withClient && (
+            <div className="sm:col-span-2">
+              <Field label={t('Cliente', 'Cliente')}>
+                <Pick value={form.clientId ?? ''} onChange={(v) => setForm({ ...form, clientId: v })} allowNone={t('Nessun cliente', 'Sin cliente')}
+                  options={(clients.data ?? []).map((c) => ({ value: c.id, label: c.title }))} testid="select-clientId" />
+              </Field>
+            </div>
+          )}
+          {p.showDocuments && !p.clientWorkspace && editing !== 'new' && editing && (p.kind === 'client' || p.kind === 'project') && (
             <DocumentAttachments entityKind={p.kind} entityId={editing.id} />
           )}
           {err && <p className="text-sm text-destructive" role="alert" data-testid="text-form-error">{err}</p>}
@@ -154,6 +292,51 @@ export function RecordManager(p: Props) {
             <Button variant="ghost" onClick={() => setEditing(null)} data-testid="button-cancel">{t('Annulla', 'Cancelar')}</Button>
             <Button onClick={save} disabled={pending} data-testid="button-save">{pending ? t('Salvataggio...', 'Guardando...') : t('Salva', 'Guardar')}</Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={activityPickerOpen} onOpenChange={setActivityPickerOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{t('Nuova attività', 'Nueva actividad')}</DialogTitle>
+            <DialogDescription>{t('Collega l’attività a una delle opportunità del cliente.', 'Vincula la actividad a una de las oportunidades del cliente.')}</DialogDescription>
+          </DialogHeader>
+          {linkedOpportunities.length ? (
+            <Field label={t('Opportunità', 'Oportunidad')}>
+              <Pick value={activityOpportunityId} onChange={setActivityOpportunityId}
+                options={linkedOpportunities.map((record) => ({ value: record.id, label: record.title }))}
+                placeholder={t('Seleziona un’opportunità', 'Selecciona una oportunidad')} testid="select-client-activity-opportunity" />
+            </Field>
+          ) : <p className="rounded-md border border-dashed border-border p-4 text-sm text-muted-foreground">
+            {t('Per creare un’attività, collega prima un’opportunità a questo cliente.', 'Para crear una actividad, primero vincula una oportunidad a este cliente.')}
+          </p>}
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={() => setActivityPickerOpen(false)}>{t('Annulla', 'Cancelar')}</Button>
+            {linkedOpportunities.length > 0 && <Button type="button" onClick={() => { setActivityError(''); setActivityPickerOpen(false); setActivityEditorOpen(true); }} disabled={!activityOpportunityId}>
+              {t('Continua', 'Continuar')}
+            </Button>}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <ActivityEditor
+        open={activityEditorOpen}
+        onOpenChange={setActivityEditorOpen}
+        onSave={saveActivity}
+        pending={createActivity.isPending}
+        externalError={activityError}
+        opportunityName={linkedOpportunities.find((record) => record.id === activityOpportunityId)?.title}
+      />
+      <Dialog open={agentPickerOpen} onOpenChange={setAgentPickerOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{t('Apri agente', 'Abrir agente')}</DialogTitle>
+            <DialogDescription>{t('La chat riceverà i dati del cliente come contesto.', 'El chat recibirá los datos del cliente como contexto.')}</DialogDescription>
+          </DialogHeader>
+          <ul className="max-h-72 divide-y divide-border overflow-y-auto rounded-md border border-border">
+            {linkedAgents.map((agent) => <li key={agent.id} className="flex items-center gap-3 px-3 py-2">
+              <span className="min-w-0 flex-1 truncate text-sm">{agent.title}</span>
+              <Button type="button" size="sm" variant="outline" onClick={() => openClientAgent(agent.id)}>{t('Apri chat', 'Abrir chat')}</Button>
+            </li>)}
+          </ul>
         </DialogContent>
       </Dialog>
       <ConfirmDialog open={!!delTarget} onOpenChange={(o) => !o && setDelTarget(null)} onConfirm={remove}

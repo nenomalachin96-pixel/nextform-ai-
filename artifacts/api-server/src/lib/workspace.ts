@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, desc, sql } from "drizzle-orm";
-import { db, opportunityStageHistory, workRecords, workSettings } from "@workspace/db";
+import { db, agentInstructionVersions, opportunityStageHistory, workRecords, workSettings } from "@workspace/db";
 import { CreateRecordBody, CreateRecordResponse } from "@workspace/api-zod";
 import { z } from "zod";
+import { validateAllowedActions } from "./agentActions";
+import { parseOutputSchema } from "./structuredOutput";
+import { getAiModel } from "./aiModels";
 
 export type Input = z.infer<typeof CreateRecordBody>;
 export type RecordData = z.infer<typeof CreateRecordResponse>;
@@ -123,6 +126,13 @@ export function isDuplicate(a: Input, b: Input) {
 
 export function validateInput(data: Input, all: RecordData[], options?: { allowLegacyIncompleteAction?: boolean }) {
   if (!data.title.trim()) fail(400, "TITLE_REQUIRED");
+  if (data.kind === "agent") {
+    validateAllowedActions(data.allowedActions);
+    parseOutputSchema(data.outputSchema);
+    if ((data.aiProvider ?? "openai") !== "openai") fail(400, "AI_PROVIDER_UNSUPPORTED");
+    if (data.aiModel && !getAiModel(data.aiModel)) fail(400, "AI_MODEL_UNSUPPORTED");
+    if (data.aiFallbackModel && !getAiModel(data.aiFallbackModel)) fail(400, "AI_MODEL_UNSUPPORTED");
+  }
   if (data.kind === "opportunity") {
     const stage = normalizeOpportunityStage(data.status);
     if (!data.source?.trim()) fail(400, "SOURCE_REQUIRED");
@@ -150,8 +160,8 @@ export function validateInput(data: Input, all: RecordData[], options?: { allowL
   if (data.sourceOpportunityId && data.kind !== "client") fail(400, "INVALID_REFERENCE");
 }
 
-export async function saveRecord(userId: string, input: Input, id?: string) {
-  return db.transaction(async tx => {
+export async function saveRecord(userId: string, input: Input, id?: string, store: Store = db) {
+  const persist = async (tx: Transaction) => {
     await userLock(tx, userId);
     const data = normalizeInput(input);
     const all = await records(userId, tx);
@@ -162,6 +172,14 @@ export async function saveRecord(userId: string, input: Input, id?: string) {
     if (all.some(r => r.id !== id && isDuplicate(data, r))) fail(409, "DUPLICATE");
     const now = new Date();
     const content = data.content ?? "";
+    const allowedActions = data.kind === "agent" ? validateAllowedActions(data.allowedActions) : undefined;
+    const structuredSchema = data.kind === "agent" ? parseOutputSchema(data.outputSchema) ?? null : null;
+    const agentConfig = data.kind === "agent" ? {
+      aiProvider: data.aiProvider ?? "openai",
+      ...(data.aiModel ? { aiModel: data.aiModel } : {}),
+      aiFallbackModel: data.aiFallbackModel ?? "gpt-4o-mini",
+      maxTokens: Math.max(1024, Math.min(4096, data.maxTokens ?? 2048)),
+    } : {};
     const versions = [...(old?.versions ?? [])];
     if (!old || content !== old.content) {
       if (versions.length >= 1000) fail(400, "VERSION_LIMIT");
@@ -170,7 +188,9 @@ export async function saveRecord(userId: string, input: Input, id?: string) {
     const recordId = id ?? randomUUID();
     const priorStage = old?.kind === "opportunity" ? normalizeOpportunityStage(old.status) : undefined;
     const payload = {
-      ...data, title: data.title.trim(), content, versions,
+      ...data,
+      ...(data.kind === "agent" ? { allowedActions, ...agentConfig } : {}),
+      title: data.title.trim(), content, versions,
       ...(data.kind === "opportunity" ? {
         nextActionDate: data.nextActionDate ? calendarDateText(data.nextActionDate) : undefined,
         lastContactDate: data.lastContactDate ? calendarDateText(data.lastContactDate) : undefined,
@@ -193,6 +213,33 @@ export async function saveRecord(userId: string, input: Input, id?: string) {
         });
       }
     }
+    if (data.kind === "agent" && (
+      !old ||
+      old.title !== data.title ||
+      (old.content ?? "") !== content ||
+      (old.context ?? "") !== (data.context ?? "") ||
+      (old.constraints ?? "") !== (data.constraints ?? "") ||
+      (old.outputSchema ?? "") !== (data.outputSchema ?? "")
+    )) {
+      const [latest] = await tx.select({
+        version: sql<number>`coalesce(max(${agentInstructionVersions.version}), 0)::int`,
+      }).from(agentInstructionVersions).where(and(
+        eq(agentInstructionVersions.userId, userId),
+        eq(agentInstructionVersions.agentId, recordId),
+      ));
+      await tx.insert(agentInstructionVersions).values({
+        userId,
+        agentId: recordId,
+        version: (latest?.version ?? 0) + 1,
+        title: data.title.trim(),
+        instructions: content,
+        context: data.context ?? "",
+        constraints: data.constraints ?? "",
+        outputSchema: structuredSchema,
+        createdAt: now,
+      });
+    }
     return toRecord(row!);
-  });
+  };
+  return store === db ? db.transaction(persist) : persist(store as Transaction);
 }

@@ -19,4 +19,9 @@ export interface SettingsInput {
      * @maximum 4096
      */
   maxTokens: number;
+  /**
+     * @minimum 10000
+     * @maximum 5000000
+     */
+  maxMonthlyTokens?: number;
 }

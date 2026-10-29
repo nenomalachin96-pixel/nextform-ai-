@@ -20,10 +20,12 @@ import Clients from '@/pages/clients';
 import Projects from '@/pages/projects';
 import Drafts from '@/pages/drafts';
 import Connections from '@/pages/connections';
+import ApiWebhooks from '@/pages/api-webhooks';
 import Social from '@/pages/social';
 import { DocumentsPage } from '@/components/document-archive';
 import SettingsPage from '@/pages/settings';
 import { useI18n } from '@/lib/i18n';
+import LeadInbox from '@/pages/lead-inbox';
 
 const queryClient = new QueryClient();
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -70,6 +72,8 @@ function RoutedApp() {
         <Route path="/documents" component={page(DocumentsPage)} />
         <Route path="/drafts" component={page(Drafts)} />
         <Route path="/connections" component={page(Connections)} />
+        <Route path="/lead-inbox" component={page(LeadInbox)} />
+        <Route path="/api-webhooks" component={page(ApiWebhooks)} />
         <Route path="/social" component={page(Social)} />
         <Route path="/settings" component={page(SettingsPage)} />
         <Route component={NotFound} />

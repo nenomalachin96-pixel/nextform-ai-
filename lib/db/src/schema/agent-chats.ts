@@ -24,6 +24,7 @@ export const agentChatMessages = pgTable("nextform_agent_chat_messages", {
   role: text("role").notNull(),
   content: text("content").notNull(),
   opportunityId: text("opportunity_id"),
+  clientId: text("client_id"),
   status: text("status").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [

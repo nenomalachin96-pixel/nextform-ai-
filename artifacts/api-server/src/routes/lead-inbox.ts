@@ -1,0 +1,357 @@
+import { randomUUID } from "node:crypto";
+import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { Router, type IRouter } from "express";
+import {
+  ConvertLeadInboxBody,
+  ConvertLeadInboxParams,
+  ConvertLeadInboxResponse,
+  CreateRecordBody,
+  ListLeadInboxMessagesParams,
+  ListLeadInboxMessagesResponse,
+  ListLeadInboxQueryParams,
+  ListLeadInboxResponse,
+  ReceiveLeadInboxBody,
+  ReceiveLeadInboxResponse,
+  UpdateLeadInboxBody,
+  UpdateLeadInboxParams,
+  UpdateLeadInboxResponse,
+} from "@workspace/api-zod";
+import {
+  db,
+  leadInbox,
+  leadInboxMessages,
+  type LeadInboxSource,
+  type LeadInboxStatus,
+} from "@workspace/db";
+import { privateAccess, userId } from "../middlewares/privateAccess";
+import { fail, records, saveRecord, userLock, type Store } from "../lib/workspace";
+import { publishDomainEvent } from "../lib/webhookDelivery";
+
+const router: IRouter = Router();
+router.use(privateAccess);
+
+const normalizeEmail = (value?: string | null) =>
+  value?.normalize("NFKC").trim().toLocaleLowerCase() || null;
+const normalizePhone = (value?: string | null) => {
+  if (!value) return null;
+  const trimmed = value.normalize("NFKC").trim();
+  const digits = trimmed.replace(/\D/g, "");
+  if (!digits) return null;
+  if (trimmed.startsWith("+")) return `+${digits}`;
+  if (digits.startsWith("00")) return `+${digits.slice(2)}`;
+  return digits;
+};
+const normalizeUsername = (value?: string | null) =>
+  value?.normalize("NFKC").trim().replace(/^@+/, "").toLocaleLowerCase() || null;
+
+async function itemResponse(row: typeof leadInbox.$inferSelect, store: Store = db) {
+  const [count] = await store.select({ value: sql<number>`count(*)::int` })
+    .from(leadInboxMessages).where(and(
+      eq(leadInboxMessages.userId, row.userId),
+      eq(leadInboxMessages.leadId, row.id),
+    ));
+  return {
+    id: row.id,
+    source: row.source,
+    receivedAt: row.receivedAt.toISOString(),
+    name: row.name,
+    companyName: row.companyName,
+    email: row.email,
+    phone: row.phone,
+    username: row.username,
+    originalMessage: row.originalMessage,
+    lastSource: row.lastSource,
+    lastMessage: row.lastMessage,
+    lastMessageAt: row.lastMessageAt.toISOString(),
+    status: row.status,
+    messageCount: Number(count?.value ?? 0),
+    assignedTo: row.assignedTo,
+    clientId: row.clientId,
+    opportunityId: row.opportunityId,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+async function findLead(uid: string, id: string, store: Store = db) {
+  const [lead] = await store.select().from(leadInbox).where(and(
+    eq(leadInbox.userId, uid),
+    eq(leadInbox.id, id),
+  ));
+  if (!lead) fail(404, "NOT_FOUND");
+  return lead;
+}
+
+router.get("/lead-inbox", async (req, res): Promise<void> => {
+  const uid = userId(req);
+  const query = ListLeadInboxQueryParams.parse(req.query);
+  const conditions = [eq(leadInbox.userId, uid)];
+  if (query.status) conditions.push(eq(leadInbox.status, query.status));
+  if (query.source) conditions.push(eq(leadInbox.source, query.source));
+  if (query.search?.trim()) {
+    const term = `%${query.search.trim()}%`;
+    conditions.push(or(
+      ilike(leadInbox.name, term),
+      ilike(leadInbox.companyName, term),
+      ilike(leadInbox.email, term),
+      ilike(leadInbox.phone, term),
+      ilike(leadInbox.username, term),
+      ilike(leadInbox.originalMessage, term),
+      ilike(leadInbox.lastMessage, term),
+    )!);
+  }
+  const rows = await db.select().from(leadInbox).where(and(...conditions))
+    .orderBy(desc(leadInbox.lastMessageAt)).limit(500);
+  const items = await Promise.all(rows.map((row) => itemResponse(row)));
+  res.json(ListLeadInboxResponse.parse(items));
+});
+
+router.post("/lead-inbox", async (req, res): Promise<void> => {
+  const uid = userId(req);
+  const input = ReceiveLeadInboxBody.parse(req.body);
+  if (!input.originalMessage.trim()) fail(400, "MESSAGE_REQUIRED");
+  const emailKey = normalizeEmail(input.email);
+  const phoneKey = normalizePhone(input.phone);
+  const usernameKey = normalizeUsername(input.username);
+  if (!emailKey && !phoneKey && !usernameKey) fail(400, "CONTACT_REQUIRED");
+
+  const receivedAt = input.receivedAt ? new Date(input.receivedAt) : new Date();
+  if (Number.isNaN(receivedAt.getTime()) || receivedAt.getTime() > Date.now() + 5 * 60_000) {
+    fail(400, "INVALID_RECEIVED_AT");
+  }
+  const now = new Date();
+  const result = await db.transaction(async (tx) => {
+    await userLock(tx, uid);
+    const identityChecks = [
+      emailKey ? eq(leadInbox.emailKey, emailKey) : undefined,
+      phoneKey ? eq(leadInbox.phoneKey, phoneKey) : undefined,
+      usernameKey ? eq(leadInbox.usernameKey, usernameKey) : undefined,
+    ].filter((condition): condition is NonNullable<typeof condition> => !!condition);
+    const matches = await tx.select().from(leadInbox).where(and(
+      eq(leadInbox.userId, uid),
+      or(...identityChecks)!,
+    ));
+    const matchingIds = [...new Set(matches.map((row) => row.id))];
+    if (matchingIds.length > 1) fail(409, "LEAD_IDENTITY_CONFLICT");
+
+    if (matchingIds.length === 1) {
+      const existing = matches.find((row) => row.id === matchingIds[0])!;
+      const latestIsNewer = receivedAt >= existing.lastMessageAt;
+      const [updated] = await tx.update(leadInbox).set({
+        name: existing.name || input.name.trim(),
+        companyName: existing.companyName || input.companyName?.trim() || null,
+        email: existing.email || input.email?.trim() || null,
+        emailKey: existing.emailKey || emailKey,
+        phone: existing.phone || input.phone?.trim() || null,
+        phoneKey: existing.phoneKey || phoneKey,
+        username: existing.username || input.username?.trim() || null,
+        usernameKey: existing.usernameKey || usernameKey,
+        ...(latestIsNewer ? {
+          lastSource: input.source,
+          lastMessage: input.originalMessage,
+          lastMessageAt: receivedAt,
+        } : {}),
+        updatedAt: now,
+      }).where(and(eq(leadInbox.userId, uid), eq(leadInbox.id, existing.id))).returning();
+      await tx.insert(leadInboxMessages).values({
+        userId: uid,
+        id: randomUUID(),
+        leadId: existing.id,
+        source: input.source,
+        receivedAt,
+        originalMessage: input.originalMessage,
+        createdAt: now,
+      });
+      return { lead: updated!, duplicate: true };
+    }
+
+    const id = randomUUID();
+    const [created] = await tx.insert(leadInbox).values({
+      userId: uid,
+      id,
+      source: input.source,
+      receivedAt,
+      name: input.name.trim(),
+      companyName: input.companyName?.trim() || null,
+      email: input.email?.trim() || null,
+      emailKey,
+      phone: input.phone?.trim() || null,
+      phoneKey,
+      username: input.username?.trim() || null,
+      usernameKey,
+      originalMessage: input.originalMessage,
+      lastSource: input.source,
+      lastMessage: input.originalMessage,
+      lastMessageAt: receivedAt,
+      status: "new",
+      createdAt: now,
+      updatedAt: now,
+    }).returning();
+    await tx.insert(leadInboxMessages).values({
+      userId: uid,
+      id: randomUUID(),
+      leadId: id,
+      source: input.source,
+      receivedAt,
+      originalMessage: input.originalMessage,
+      createdAt: now,
+    });
+    return { lead: created!, duplicate: false };
+  });
+
+  if (!result.duplicate) {
+    try {
+      await publishDomainEvent(uid, "lead.created", "lead", result.lead.id);
+    } catch {
+      req.log.warn({ code: "LEAD_EVENT_PUBLISH_FAILED" }, "Lead event could not be queued");
+    }
+  }
+  res.status(result.duplicate ? 200 : 201).json(ReceiveLeadInboxResponse.parse({
+    lead: await itemResponse(result.lead),
+    duplicate: result.duplicate,
+  }));
+});
+
+router.get("/lead-inbox/:leadId/messages", async (req, res): Promise<void> => {
+  const { leadId } = ListLeadInboxMessagesParams.parse(req.params);
+  const uid = userId(req);
+  await findLead(uid, leadId);
+  const messages = await db.select().from(leadInboxMessages).where(and(
+    eq(leadInboxMessages.userId, uid),
+    eq(leadInboxMessages.leadId, leadId),
+  )).orderBy(leadInboxMessages.receivedAt);
+  res.json(ListLeadInboxMessagesResponse.parse(messages.map((message) => ({
+    id: message.id,
+    leadId: message.leadId,
+    source: message.source,
+    receivedAt: message.receivedAt.toISOString(),
+    originalMessage: message.originalMessage,
+  }))));
+});
+
+router.patch("/lead-inbox/:leadId", async (req, res): Promise<void> => {
+  const { leadId } = UpdateLeadInboxParams.parse(req.params);
+  const input = UpdateLeadInboxBody.parse(req.body);
+  if (Object.keys(input).length === 0) fail(400, "EMPTY_UPDATE");
+  const uid = userId(req);
+  const updated = await db.transaction(async (tx) => {
+    await userLock(tx, uid);
+    const existing = await findLead(uid, leadId, tx);
+    const ownedRecords = await records(uid, tx);
+    const nextClientId = input.clientId === undefined ? existing.clientId : input.clientId;
+    const nextOpportunityId = input.opportunityId === undefined ? existing.opportunityId : input.opportunityId;
+    if (nextClientId && !ownedRecords.some((row) => row.id === nextClientId && row.kind === "client")) {
+      fail(400, "INVALID_CLIENT_REFERENCE");
+    }
+    const linkedOpportunity = nextOpportunityId
+      ? ownedRecords.find((row) => row.id === nextOpportunityId && row.kind === "opportunity")
+      : undefined;
+    if (nextOpportunityId && !linkedOpportunity) fail(400, "INVALID_OPPORTUNITY_REFERENCE");
+    if (linkedOpportunity?.clientId && nextClientId && linkedOpportunity.clientId !== nextClientId) {
+      fail(400, "LEAD_LINK_MISMATCH");
+    }
+
+    const changes: Partial<typeof leadInbox.$inferInsert> = { updatedAt: new Date() };
+    if (input.status !== undefined) changes.status = input.status as LeadInboxStatus;
+    if (input.assignedTo !== undefined) changes.assignedTo = input.assignedTo?.trim() || null;
+    if (input.clientId !== undefined) changes.clientId = input.clientId;
+    if (input.opportunityId !== undefined) changes.opportunityId = input.opportunityId;
+    const [row] = await tx.update(leadInbox).set(changes).where(and(
+      eq(leadInbox.userId, uid),
+      eq(leadInbox.id, leadId),
+    )).returning();
+    return row!;
+  });
+  res.json(UpdateLeadInboxResponse.parse(await itemResponse(updated)));
+});
+
+router.post("/lead-inbox/:leadId/convert", async (req, res): Promise<void> => {
+  const { leadId } = ConvertLeadInboxParams.parse(req.params);
+  const input = ConvertLeadInboxBody.parse(req.body);
+  const uid = userId(req);
+  const result = await db.transaction(async (tx) => {
+    await userLock(tx, uid);
+    const lead = await findLead(uid, leadId, tx);
+    const ownedRecords = await records(uid, tx);
+    if (lead.status === "discarded") fail(409, "LEAD_DISCARDED");
+
+    if (lead.opportunityId) {
+      const opportunity = ownedRecords.find((row) => row.id === lead.opportunityId && row.kind === "opportunity");
+      const clientId = lead.clientId ?? opportunity?.clientId;
+      const client = ownedRecords.find((row) => row.id === clientId && row.kind === "client");
+      if (!opportunity || !client) fail(409, "LEAD_CONVERSION_LINK_INVALID");
+      return {
+        lead: await itemResponse(lead, tx),
+        opportunity,
+        client,
+        clientCreated: false,
+        alreadyConverted: true,
+      };
+    }
+
+    let client = input.clientId
+      ? ownedRecords.find((row) => row.id === input.clientId && row.kind === "client")
+      : undefined;
+    if (input.clientId && !client) fail(400, "INVALID_CLIENT_REFERENCE");
+    const clientCreated = !client;
+    if (!client) {
+      const clientInput = CreateRecordBody.parse({
+        kind: "client",
+        title: input.companyName.trim(),
+        contact: input.contactName?.trim() || lead.name,
+        email: lead.email ?? undefined,
+        phone: lead.phone ?? undefined,
+        source: lead.source,
+        content: lead.originalMessage,
+      });
+      client = await saveRecord(uid, clientInput, undefined, tx);
+    }
+
+    const opportunityInput = CreateRecordBody.parse({
+      kind: "opportunity",
+      title: input.companyName.trim(),
+      contact: input.contactName?.trim() || lead.name,
+      email: lead.email ?? undefined,
+      phone: lead.phone ?? undefined,
+      source: lead.source,
+      status: "qualified",
+      need: input.need.trim(),
+      interestedService: input.interestedService?.trim() || undefined,
+      estimatedValue: input.estimatedValue ?? 0,
+      probability: input.probability ?? 25,
+      nextAction: input.nextAction.trim(),
+      nextActionDate: input.nextActionDate.toISOString().slice(0, 10),
+      notes: input.notes?.trim() || undefined,
+      content: lead.originalMessage,
+      clientId: client.id,
+    });
+    const opportunity = await saveRecord(uid, opportunityInput, undefined, tx);
+    const [linkedLead] = await tx.update(leadInbox).set({
+      status: "qualified",
+      clientId: client.id,
+      opportunityId: opportunity.id,
+      updatedAt: new Date(),
+    }).where(and(
+      eq(leadInbox.userId, uid),
+      eq(leadInbox.id, leadId),
+    )).returning();
+    return {
+      lead: await itemResponse(linkedLead!, tx),
+      opportunity,
+      client,
+      clientCreated,
+      alreadyConverted: false,
+    };
+  });
+
+  if (!result.alreadyConverted) {
+    try {
+      await publishDomainEvent(uid, "opportunity.created", "opportunity", result.opportunity.id);
+    } catch {
+      req.log.warn({ code: "LEAD_CONVERSION_EVENT_FAILED" }, "Lead conversion event could not be queued");
+    }
+  }
+  res.json(ConvertLeadInboxResponse.parse(result));
+});
+
+export default router;

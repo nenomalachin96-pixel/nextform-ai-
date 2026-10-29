@@ -15,6 +15,7 @@ export const workSettings = pgTable("nextform_settings", {
   language: text("language").notNull().default("it"),
   model: text("model").notNull().default("gpt-5-mini"),
   maxTokens: integer("max_tokens").notNull().default(1024),
+  maxMonthlyTokens: integer("max_monthly_tokens").notNull().default(250000),
   lastTest: text("last_test").notNull().default("never"),
   lastTestError: text("last_test_error"),
 });
@@ -25,6 +26,7 @@ export const workUsage = pgTable("nextform_usage", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   inputTokens: integer("input_tokens").notNull().default(0),
   outputTokens: integer("output_tokens").notNull().default(0),
+  reservedTokens: integer("reserved_tokens").notNull().default(0),
   status: text("status").notNull().default("pending"),
 });
 

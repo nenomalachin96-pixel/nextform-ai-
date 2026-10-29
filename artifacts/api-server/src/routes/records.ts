@@ -1,12 +1,13 @@
 import { Router, type IRouter } from "express";
-import { and, eq } from "drizzle-orm";
-import { agentChatMessages, agentChats, db, workRecords } from "@workspace/db";
+import { and, eq, or } from "drizzle-orm";
+import { agentChatMessages, agentChats, db, leadInbox, workRecords } from "@workspace/db";
 import {
   ListRecordsQueryParams, ListRecordsResponse, CreateRecordBody,
   UpdateRecordBody, UpdateRecordParams, DeleteRecordParams, GetSummaryResponse,
 } from "@workspace/api-zod";
 import { privateAccess, userId } from "../middlewares/privateAccess";
 import { records, saveRecord, userLock, fail } from "../lib/workspace";
+import { publishDomainEvent } from "../lib/webhookDelivery";
 
 const router: IRouter = Router();
 router.use(privateAccess);
@@ -16,13 +17,20 @@ router.get("/records", async (req, res) => {
   if (query.kind) data = data.filter(r => r.kind === query.kind);
   if (query.search) {
     const search = query.search.toLocaleLowerCase();
-    data = data.filter(r => [r.title, r.content, r.sector, r.area, r.website, r.source, r.nextStep,
+    data = data.filter(r => [r.title, r.content, r.sector, r.area, r.website, r.email, r.phone, r.source, r.nextStep,
       r.contact, r.notes, r.owner, r.nextAction].some(s => s?.toLocaleLowerCase().includes(search)));
   }
   res.json(ListRecordsResponse.parse(data));
 });
 router.post("/records", async (req, res) => {
-  res.status(201).json(await saveRecord(userId(req), CreateRecordBody.parse(req.body)));
+  const uid = userId(req);
+  const input = CreateRecordBody.parse(req.body);
+  const created = await saveRecord(uid, input);
+  if (created.kind === "opportunity") {
+    await publishDomainEvent(uid, "lead.created", "opportunity", created.id);
+    await publishDomainEvent(uid, "opportunity.created", "opportunity", created.id);
+  }
+  res.status(201).json(created);
 });
 router.put("/records/:id", async (req, res) => {
   const { id } = UpdateRecordParams.parse(req.params);
@@ -38,6 +46,11 @@ router.delete("/records/:id", async (req, res) => {
     if (all.some(r => r.clientId === id || r.projectId === id || r.convertedClientId === id || r.sourceOpportunityId === id)) {
       fail(409, "RECORD_IN_USE");
     }
+    const [linkedLead] = await tx.select({ id: leadInbox.id }).from(leadInbox).where(and(
+      eq(leadInbox.userId, uid),
+      or(eq(leadInbox.clientId, id), eq(leadInbox.opportunityId, id)),
+    )).limit(1);
+    if (linkedLead) fail(409, "RECORD_IN_USE");
     if (target.kind === "opportunity") {
       await tx.update(agentChats).set({ opportunityId: null }).where(and(
         eq(agentChats.userId, uid),

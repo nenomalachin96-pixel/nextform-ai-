@@ -1,0 +1,211 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { and, eq, inArray } from "drizzle-orm";
+import {
+  db,
+  domainEvents,
+  leadInbox,
+  leadInboxMessages,
+  opportunityStageHistory,
+  pool,
+  webhookDeliveries,
+  workRecords,
+  workSettings,
+} from "@workspace/db";
+import leadInboxRouter from "../src/routes/lead-inbox";
+import integrationHubRouter from "../src/routes/integration-hub";
+
+function response() {
+  const state: { status: number; body?: unknown } = { status: 200 };
+  const res = {
+    status(code: number) { state.status = code; return res; },
+    json(body: unknown) { state.body = body; return res; },
+    sendStatus(code: number) { state.status = code; return res; },
+  };
+  return { state, res };
+}
+
+async function invoke(
+  router: any,
+  path: string,
+  method: "get" | "post" | "patch",
+  uid: string,
+  body: Record<string, unknown> = {},
+  params: Record<string, string> = {},
+  query: Record<string, string> = {},
+) {
+  const layer = router.stack.find((entry: any) => entry.route?.path === path && entry.route?.methods[method]);
+  assert.ok(layer, `${method.toUpperCase()} ${path} handler exists`);
+  const { state, res } = response();
+  const req = {
+    authUserId: uid,
+    body,
+    params,
+    query,
+    method: method.toUpperCase(),
+    get: () => undefined,
+    log: { warn() {}, info() {}, error() {} },
+  };
+  await layer.route.stack[0].handle(req, res, () => {});
+  return state;
+}
+
+async function main() {
+  const uidA = `lead-inbox-test:${randomUUID()}`;
+  const uidB = `lead-inbox-test:${randomUUID()}`;
+  const previousNodeEnv = process.env.NODE_ENV;
+  const previousSessionSecret = process.env.SESSION_SECRET;
+  try {
+    const first = await invoke(leadInboxRouter, "/lead-inbox", "post", uidA, {
+      source: "email",
+      name: "Ada B2B",
+      companyName: "Northwind Example",
+      email: "ada.lead@example.invalid",
+      phone: "+34 600 000 001",
+      username: "@ada.northwind",
+      originalMessage: "Cerco aiuto per qualificare i contatti commerciali.",
+    });
+    assert.equal(first.status, 201);
+    const lead = (first.body as { lead: { id: string; messageCount: number; source: string } }).lead;
+    assert.equal(lead.source, "email");
+    assert.equal(lead.messageCount, 1);
+
+    const duplicateEmail = await invoke(leadInboxRouter, "/lead-inbox", "post", uidA, {
+      source: "instagram",
+      name: "Ada Northwind",
+      email: "ADA.LEAD@example.invalid",
+      originalMessage: "Ho visto i vostri servizi su Instagram.",
+    });
+    const duplicatePhone = await invoke(leadInboxRouter, "/lead-inbox", "post", uidA, {
+      source: "manual",
+      name: "Ada B2B",
+      phone: "0034 600-000-001",
+      originalMessage: "Confermo il numero di telefono.",
+    });
+    const duplicateUsername = await invoke(leadInboxRouter, "/lead-inbox", "post", uidA, {
+      source: "tiktok",
+      name: "Ada B2B",
+      username: "ADA.NORTHWIND",
+      originalMessage: "Vorrei una prima consulenza.",
+    });
+    for (const duplicate of [duplicateEmail, duplicatePhone, duplicateUsername]) {
+      assert.equal(duplicate.status, 200);
+      assert.equal((duplicate.body as { duplicate: boolean }).duplicate, true);
+      assert.equal((duplicate.body as { lead: { id: string } }).lead.id, lead.id);
+    }
+    const refreshed = (duplicateUsername.body as { lead: { messageCount: number; source: string; lastSource: string; originalMessage: string; lastMessage: string } }).lead;
+    assert.equal(refreshed.messageCount, 4);
+    assert.equal(refreshed.source, "email");
+    assert.equal(refreshed.lastSource, "tiktok");
+    assert.equal(refreshed.originalMessage, "Cerco aiuto per qualificare i contatti commerciali.");
+    assert.equal(refreshed.lastMessage, "Vorrei una prima consulenza.");
+
+    const messages = await invoke(leadInboxRouter, "/lead-inbox/:leadId/messages", "get", uidA, {}, { leadId: lead.id });
+    assert.equal((messages.body as Array<unknown>).length, 4);
+    await assert.rejects(
+      () => invoke(leadInboxRouter, "/lead-inbox/:leadId/messages", "get", uidB, {}, { leadId: lead.id }),
+      { code: "NOT_FOUND" },
+    );
+    const sameEmailOtherUser = await invoke(leadInboxRouter, "/lead-inbox", "post", uidB, {
+      source: "email",
+      name: "Other account",
+      email: "ada.lead@example.invalid",
+      originalMessage: "This belongs to another account.",
+    });
+    assert.equal(sameEmailOtherUser.status, 201, "Deduplication is scoped to the authenticated owner");
+
+    const statusUpdate = await invoke(leadInboxRouter, "/lead-inbox/:leadId", "patch", uidA, {
+      status: "in_review",
+      assignedTo: "Stefano",
+    }, { leadId: lead.id });
+    assert.equal((statusUpdate.body as { status: string }).status, "in_review");
+    assert.equal((statusUpdate.body as { assignedTo: string }).assignedTo, "Stefano");
+
+    const integrationHub = await invoke(integrationHubRouter, "/integration-hub", "get", uidA);
+    const providers = (integrationHub.body as { providers: Array<{ id: string; status: string; authMethod: string; lastSync: string | null; lastError: string | null }> }).providers;
+    for (const id of ["email", "instagram", "tiktok"]) {
+      const provider = providers.find((item) => item.id === id);
+      assert.ok(provider, `${id} provider is listed`);
+      assert.equal(provider.status, "not_connected");
+      assert.equal(provider.authMethod, "oauth");
+      assert.equal(provider.lastSync, null);
+      assert.equal(provider.lastError, null);
+    }
+
+    const converted = await invoke(leadInboxRouter, "/lead-inbox/:leadId/convert", "post", uidA, {
+      companyName: "Northwind Example",
+      contactName: "Ada B2B",
+      need: "Qualificare i contatti commerciali",
+      interestedService: "Consulenza IA",
+      estimatedValue: 2500,
+      probability: 25,
+      nextAction: "Preparare una proposta iniziale",
+      nextActionDate: "2026-10-30",
+      notes: "Valutare una demo.",
+    }, { leadId: lead.id });
+    assert.equal(converted.status, 200);
+    const conversion = converted.body as {
+      lead: { status: string; source: string; clientId: string; opportunityId: string };
+      client: { id: string; kind: string; source?: string; content?: string };
+      opportunity: { id: string; kind: string; status?: string; source?: string; content?: string; clientId?: string };
+      clientCreated: boolean;
+      alreadyConverted: boolean;
+    };
+    assert.equal(conversion.clientCreated, true);
+    assert.equal(conversion.alreadyConverted, false);
+    assert.equal(conversion.lead.status, "qualified");
+    assert.equal(conversion.lead.source, "email");
+    assert.equal(conversion.lead.clientId, conversion.client.id);
+    assert.equal(conversion.lead.opportunityId, conversion.opportunity.id);
+    assert.equal(conversion.client.kind, "client");
+    assert.equal(conversion.opportunity.kind, "opportunity");
+    assert.equal(conversion.opportunity.status, "qualified");
+    assert.equal(conversion.opportunity.source, "email");
+    assert.equal(conversion.opportunity.clientId, conversion.client.id);
+    assert.equal(conversion.client.content, "Cerco aiuto per qualificare i contatti commerciali.");
+    assert.equal(conversion.opportunity.content, "Cerco aiuto per qualificare i contatti commerciali.");
+
+    const repeatedConversion = await invoke(leadInboxRouter, "/lead-inbox/:leadId/convert", "post", uidA, {
+      companyName: "Ignored because already linked",
+      need: "Ignored",
+      nextAction: "Ignored",
+      nextActionDate: "2026-10-30",
+    }, { leadId: lead.id });
+    assert.equal((repeatedConversion.body as { alreadyConverted: boolean }).alreadyConverted, true);
+
+    process.env.NODE_ENV = "test";
+    process.env.SESSION_SECRET = "lead-inbox-auth-test-session-secret-32-bytes-minimum";
+    const { default: app } = await import("../src/app");
+    const server = app.listen(0, "127.0.0.1");
+    await new Promise<void>((resolve, reject) => {
+      server.once("listening", resolve);
+      server.once("error", reject);
+    });
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    try {
+      const unauthenticated = await fetch(`http://127.0.0.1:${address.port}/api/lead-inbox`);
+      assert.equal(unauthenticated.status, 401, "Lead inbox remains protected by the application session");
+    } finally {
+      await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    }
+  } finally {
+    process.env.NODE_ENV = previousNodeEnv;
+    if (previousSessionSecret === undefined) delete process.env.SESSION_SECRET;
+    else process.env.SESSION_SECRET = previousSessionSecret;
+    await db.delete(webhookDeliveries).where(inArray(webhookDeliveries.userId, [uidA, uidB]));
+    await db.delete(domainEvents).where(inArray(domainEvents.userId, [uidA, uidB]));
+    await db.delete(leadInboxMessages).where(inArray(leadInboxMessages.userId, [uidA, uidB]));
+    await db.delete(leadInbox).where(inArray(leadInbox.userId, [uidA, uidB]));
+    await db.delete(opportunityStageHistory).where(inArray(opportunityStageHistory.userId, [uidA, uidB]));
+    await db.delete(workRecords).where(inArray(workRecords.userId, [uidA, uidB]));
+    await db.delete(workSettings).where(inArray(workSettings.userId, [uidA, uidB]));
+    await pool.end();
+  }
+  console.log("Lead inbox deduplication, conversion, provider status, and account isolation passed.");
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

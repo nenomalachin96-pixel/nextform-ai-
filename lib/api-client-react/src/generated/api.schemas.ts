@@ -106,6 +106,13 @@ export const RecordInputDraftType = {
   offer: 'offer',
 } as const;
 
+export type RecordInputAiProvider = typeof RecordInputAiProvider[keyof typeof RecordInputAiProvider];
+
+
+export const RecordInputAiProvider = {
+  openai: 'openai',
+} as const;
+
 export interface RecordInput {
   kind: RecordKind;
   /**
@@ -149,6 +156,10 @@ export interface RecordInput {
   nextStep?: string;
   /** @maxLength 500 */
   contact?: string;
+  /** @maxLength 254 */
+  email?: string;
+  /** @maxLength 80 */
+  phone?: string;
   /**
      * @minimum 0
      * @maximum 1000000000
@@ -172,6 +183,23 @@ export interface RecordInput {
   convertedClientId?: string;
   sourceOpportunityId?: string;
   draftType?: RecordInputDraftType;
+  aiProvider?: RecordInputAiProvider;
+  /** @maxLength 100 */
+  aiModel?: string;
+  /** @maxLength 100 */
+  aiFallbackModel?: string;
+  /**
+     * @minimum 1024
+     * @maximum 4096
+     */
+  maxTokens?: number;
+  /** @maxLength 12000 */
+  outputSchema?: string;
+  /**
+     * @maxItems 30
+     * @items.maxLength 100
+     */
+  allowedActions?: string[];
 }
 
 export type OpportunityStage = typeof OpportunityStage[keyof typeof OpportunityStage];
@@ -462,6 +490,11 @@ export interface SettingsInput {
      * @maximum 4096
      */
   maxTokens: number;
+  /**
+     * @minimum 10000
+     * @maximum 5000000
+     */
+  maxMonthlyTokens?: number;
 }
 
 export type ConnectionStateProviderMode = typeof ConnectionStateProviderMode[keyof typeof ConnectionStateProviderMode];
@@ -479,10 +512,23 @@ export type ConnectionState = SettingsInput & ({
   requests: number;
   inputTokens: number;
   outputTokens: number;
+  usedTokens: number;
+  remainingTokens: number;
   lastTest: string;
   /** @nullable */
   lastTestError: string | null;
-});
+}) & Required<Pick<SettingsInput & ({
+  configured: boolean;
+  providerMode: ConnectionStateProviderMode;
+  requests: number;
+  inputTokens: number;
+  outputTokens: number;
+  usedTokens: number;
+  remainingTokens: number;
+  lastTest: string;
+  /** @nullable */
+  lastTestError: string | null;
+}), 'maxMonthlyTokens'>>;
 
 export type ConnectionTestResultStatus = typeof ConnectionTestResultStatus[keyof typeof ConnectionTestResultStatus];
 
@@ -550,6 +596,8 @@ export interface AgentChatMessageInput {
   content: string;
   /** @maxLength 200 */
   opportunityId?: string;
+  /** @maxLength 200 */
+  clientId?: string;
 }
 
 export interface AgentChatOpenInput {
@@ -594,6 +642,8 @@ export interface AgentChatMessage {
   createdAt: string;
   /** @nullable */
   opportunityId: string | null;
+  /** @nullable */
+  clientId: string | null;
 }
 
 export interface AgentChatThread {
@@ -764,8 +814,449 @@ export interface HealthStatus {
   status: string;
 }
 
+export type AiModelProvider = typeof AiModelProvider[keyof typeof AiModelProvider];
+
+
+export const AiModelProvider = {
+  openai: 'openai',
+} as const;
+
+export type AiModelTokenParameter = typeof AiModelTokenParameter[keyof typeof AiModelTokenParameter];
+
+
+export const AiModelTokenParameter = {
+  max_completion_tokens: 'max_completion_tokens',
+  max_tokens: 'max_tokens',
+} as const;
+
+export interface AiModel {
+  provider: AiModelProvider;
+  id: string;
+  label: string;
+  tokenParameter: AiModelTokenParameter;
+  maxOutputTokens: number;
+  supportsStructuredOutput: boolean;
+  recommended: boolean;
+}
+
+export interface AiModelCatalog {
+  keyConfigured: boolean;
+  models: AiModel[];
+}
+
+export type LeadInboxSource = typeof LeadInboxSource[keyof typeof LeadInboxSource];
+
+
+export const LeadInboxSource = {
+  email: 'email',
+  instagram: 'instagram',
+  tiktok: 'tiktok',
+  manual: 'manual',
+} as const;
+
+export type LeadInboxStatus = typeof LeadInboxStatus[keyof typeof LeadInboxStatus];
+
+
+export const LeadInboxStatus = {
+  new: 'new',
+  in_review: 'in_review',
+  qualified: 'qualified',
+  discarded: 'discarded',
+} as const;
+
+export interface LeadInboxItem {
+  id: string;
+  source: LeadInboxSource;
+  receivedAt: string;
+  name: string;
+  /** @nullable */
+  companyName?: string | null;
+  /** @nullable */
+  email?: string | null;
+  /** @nullable */
+  phone?: string | null;
+  /** @nullable */
+  username?: string | null;
+  originalMessage: string;
+  lastSource: LeadInboxSource;
+  lastMessage: string;
+  lastMessageAt: string;
+  status: LeadInboxStatus;
+  /** @minimum 1 */
+  messageCount: number;
+  /** @nullable */
+  assignedTo?: string | null;
+  /** @nullable */
+  clientId?: string | null;
+  /** @nullable */
+  opportunityId?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LeadInboxMessage {
+  id: string;
+  leadId: string;
+  source: LeadInboxSource;
+  receivedAt: string;
+  originalMessage: string;
+}
+
+export interface LeadInboxReceive {
+  source: LeadInboxSource;
+  receivedAt?: string;
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  name: string;
+  /** @maxLength 200 */
+  companyName?: string;
+  /** @maxLength 254 */
+  email?: string;
+  /** @maxLength 80 */
+  phone?: string;
+  /** @maxLength 200 */
+  username?: string;
+  /**
+     * @minLength 1
+     * @maxLength 12000
+     */
+  originalMessage: string;
+}
+
+export interface LeadInboxReceiveResult {
+  lead: LeadInboxItem;
+  duplicate: boolean;
+}
+
+export interface LeadInboxUpdate {
+  status?: LeadInboxStatus;
+  /**
+     * @maxLength 200
+     * @nullable
+     */
+  assignedTo?: string | null;
+  /** @nullable */
+  clientId?: string | null;
+  /** @nullable */
+  opportunityId?: string | null;
+}
+
+export interface LeadInboxConversionInput {
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  companyName: string;
+  /** @maxLength 500 */
+  contactName?: string;
+  /** @nullable */
+  clientId?: string | null;
+  /**
+     * @minLength 1
+     * @maxLength 10000
+     */
+  need: string;
+  /** @maxLength 3000 */
+  interestedService?: string;
+  /**
+     * @minimum 0
+     * @maximum 1000000000
+     */
+  estimatedValue?: number;
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  probability?: number;
+  /**
+     * @minLength 1
+     * @maxLength 2000
+     */
+  nextAction: string;
+  nextActionDate: string;
+  /** @maxLength 20000 */
+  notes?: string;
+}
+
+export interface LeadInboxConversionResult {
+  lead: LeadInboxItem;
+  client: WorkRecord;
+  opportunity: WorkRecord;
+  clientCreated: boolean;
+  alreadyConverted: boolean;
+}
+
+export type IntegrationProviderId = typeof IntegrationProviderId[keyof typeof IntegrationProviderId];
+
+
+export const IntegrationProviderId = {
+  openai: 'openai',
+  email: 'email',
+  outlook_calendar: 'outlook_calendar',
+  google_calendar: 'google_calendar',
+  whatsapp: 'whatsapp',
+  instagram: 'instagram',
+  tiktok: 'tiktok',
+  api_webhook: 'api_webhook',
+} as const;
+
+export type IntegrationProviderStatus = typeof IntegrationProviderStatus[keyof typeof IntegrationProviderStatus];
+
+
+export const IntegrationProviderStatus = {
+  connected: 'connected',
+  configured: 'configured',
+  not_connected: 'not_connected',
+  error: 'error',
+  available: 'available',
+} as const;
+
+export type IntegrationProviderAuthMethod = typeof IntegrationProviderAuthMethod[keyof typeof IntegrationProviderAuthMethod];
+
+
+export const IntegrationProviderAuthMethod = {
+  secret: 'secret',
+  oauth: 'oauth',
+  api_key: 'api_key',
+  local_api: 'local_api',
+  none: 'none',
+} as const;
+
+export interface IntegrationProvider {
+  id: IntegrationProviderId;
+  status: IntegrationProviderStatus;
+  authMethod: IntegrationProviderAuthMethod;
+  scopes: string[];
+  /** @nullable */
+  lastSync: string | null;
+  /** @nullable */
+  lastError: string | null;
+  revocable: boolean;
+}
+
+export interface IntegrationHub {
+  providers: IntegrationProvider[];
+}
+
+/**
+ * @nullable
+ */
+export type AgentInstructionVersionOutputSchema = { [key: string]: unknown } | null;
+
+export interface AgentInstructionVersion {
+  agentId: string;
+  version: number;
+  title: string;
+  instructions: string;
+  context: string;
+  constraints: string;
+  /** @nullable */
+  outputSchema: AgentInstructionVersionOutputSchema;
+  createdAt: string;
+}
+
+export type AgentActionCategory = typeof AgentActionCategory[keyof typeof AgentActionCategory];
+
+
+export const AgentActionCategory = {
+  crm: 'crm',
+  calendar: 'calendar',
+  email: 'email',
+  whatsapp: 'whatsapp',
+  documents: 'documents',
+} as const;
+
+export interface AgentAction {
+  id: string;
+  category: AgentActionCategory;
+  available: boolean;
+  requiresConfirmation: boolean;
+  permission: string;
+}
+
+export type ApiKeyScope = typeof ApiKeyScope[keyof typeof ApiKeyScope];
+
+
+export const ApiKeyScope = {
+  'events:read': 'events:read',
+  'leads:write': 'leads:write',
+} as const;
+
+export interface ApiKeyInput {
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  name: string;
+  /**
+     * @minItems 1
+     * @maxItems 2
+     */
+  scopes: ApiKeyScope[];
+}
+
+export interface ApiKey {
+  id: string;
+  name: string;
+  keyPrefix: string;
+  scopes: ApiKeyScope[];
+  createdAt: string;
+  /** @nullable */
+  lastUsedAt: string | null;
+  /** @nullable */
+  revokedAt: string | null;
+}
+
+export interface ApiKeyCreated {
+  key: ApiKey;
+  secret: string;
+}
+
+export type AiEventType = typeof AiEventType[keyof typeof AiEventType];
+
+
+export const AiEventType = {
+  leadcreated: 'lead.created',
+  opportunitycreated: 'opportunity.created',
+  activitycreated: 'activity.created',
+  documentuploaded: 'document.uploaded',
+  agentcompleted: 'agent.completed',
+} as const;
+
+export interface DeveloperWebhookInput {
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  name: string;
+  /** @maxLength 2000 */
+  targetUrl: string;
+  /**
+     * @minItems 1
+     * @maxItems 5
+     */
+  eventTypes: AiEventType[];
+}
+
+export interface DeveloperWebhookUpdate {
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  name?: string;
+  /** @maxLength 2000 */
+  targetUrl?: string;
+  /**
+     * @minItems 1
+     * @maxItems 5
+     */
+  eventTypes?: AiEventType[];
+  enabled?: boolean;
+}
+
+export interface DeveloperWebhook {
+  id: string;
+  name: string;
+  targetUrl: string;
+  eventTypes: AiEventType[];
+  enabled: boolean;
+  /** @nullable */
+  lastAttemptAt: string | null;
+  /** @nullable */
+  lastStatus: number | null;
+  /** @nullable */
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DeveloperWebhookCreated {
+  webhook: DeveloperWebhook;
+  signingSecret: string;
+}
+
+export interface ApiEvent {
+  id: string;
+  eventType: AiEventType;
+  entityType: string;
+  entityId: string;
+  createdAt: string;
+}
+
+export interface ApiEventPage {
+  items: ApiEvent[];
+  /** @nullable */
+  nextCursor: string | null;
+}
+
+export interface ApiLeadInput {
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  title: string;
+  /** @maxLength 500 */
+  contact?: string;
+  /** @maxLength 254 */
+  email?: string;
+  /** @maxLength 80 */
+  phone?: string;
+  /** @maxLength 2000 */
+  website?: string;
+  /** @maxLength 200 */
+  sector?: string;
+  /** @maxLength 200 */
+  area?: string;
+  /**
+     * @minLength 1
+     * @maxLength 2000
+     */
+  source: string;
+  /** @maxLength 10000 */
+  need?: string;
+  /**
+     * @minimum 0
+     * @maximum 1000000000
+     */
+  estimatedValue?: number;
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  probability?: number;
+  /**
+     * @minLength 1
+     * @maxLength 2000
+     */
+  nextAction: string;
+  /**
+     * @minLength 10
+     * @maxLength 10
+     */
+  nextActionDate: string;
+  /** @maxLength 20000 */
+  notes?: string;
+}
+
+export interface ApiLeadCreated {
+  id: string;
+  eventId: string;
+  createdAt: string;
+}
+
 export type ListRecordsParams = {
 kind?: RecordKind;
+search?: string;
+};
+
+export type ListLeadInboxParams = {
+status?: LeadInboxStatus;
+source?: LeadInboxSource;
+/**
+ * @maxLength 200
+ */
 search?: string;
 };
 
@@ -812,5 +1303,17 @@ export type CompleteInstagramOAuthParams = {
 code?: string;
 state?: string;
 error?: string;
+};
+
+export type ReadApiEventsParams = {
+/**
+ * @maxLength 200
+ */
+after?: string;
+/**
+ * @minimum 1
+ * @maximum 100
+ */
+limit?: number;
 };
 

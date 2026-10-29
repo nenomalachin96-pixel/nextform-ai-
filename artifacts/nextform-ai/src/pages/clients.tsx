@@ -2,15 +2,17 @@ import { RecordManager } from '@/components/record-manager';
 
 export default function Clients() {
   return (
-    <RecordManager kind="client" showDocuments testid="client" kicker={['Anagrafica', 'Registro']} heading={['Clienti', 'Clientes']}
+    <RecordManager kind="client" showDocuments clientWorkspace testid="client" kicker={['Anagrafica', 'Registro']} heading={['Clienti', 'Clientes']}
       desc={['Archivio manuale dei clienti dell\'agenzia. Nessun dato precaricato.', 'Archivo manual de clientes de la agencia. Sin datos precargados.']}
       newLabel={['Nuovo cliente', 'Nuevo cliente']} emptyTitle={['Nessun cliente registrato', 'Ningún cliente registrado']}
       emptyDesc={['Aggiungi il primo cliente per collegarlo a progetti, agenti e bozze.', 'Añade el primer cliente para vincularlo a proyectos, agentes y borradores.']}
-      meta={(r) => [r.contact, r.sector, r.website].filter(Boolean).join(' / ')}
+      meta={(r) => [r.contact, r.email, r.phone, r.sector, r.website].filter(Boolean).join(' / ')}
       fields={[
-        { key: 'title', label: ['Nome', 'Nombre'], required: true },
-        { key: 'contact', label: ['Contatto', 'Contacto'] },
-        { key: 'website', label: ['Sito web', 'Sitio web'] },
+        { key: 'title', label: ['Nome azienda', 'Nombre de empresa'], required: true },
+        { key: 'contact', label: ['Referente', 'Persona de contacto'] },
+        { key: 'email', label: ['Email', 'Correo electrónico'], type: 'email' },
+        { key: 'phone', label: ['Telefono', 'Teléfono'], type: 'tel' },
+        { key: 'website', label: ['Sito web', 'Sitio web'], type: 'url' },
         { key: 'sector', label: ['Settore', 'Sector'] },
         { key: 'area', label: ['Area', 'Zona'] },
         { key: 'content', label: ['Note', 'Notas'], type: 'textarea' },

@@ -14,7 +14,20 @@ export type ConnectionState = SettingsInput & ({
   requests: number;
   inputTokens: number;
   outputTokens: number;
+  usedTokens: number;
+  remainingTokens: number;
   lastTest: string;
   /** @nullable */
   lastTestError: string | null;
-});
+}) & Required<Pick<SettingsInput & ({
+  configured: boolean;
+  providerMode: ConnectionStateProviderMode;
+  requests: number;
+  inputTokens: number;
+  outputTokens: number;
+  usedTokens: number;
+  remainingTokens: number;
+  lastTest: string;
+  /** @nullable */
+  lastTestError: string | null;
+}), 'maxMonthlyTokens'>>;

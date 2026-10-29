@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { RecordInputAgentType } from './recordInputAgentType';
+import type { RecordInputAiProvider } from './recordInputAiProvider';
 import type { RecordInputDraftType } from './recordInputDraftType';
 import type { RecordKind } from './recordKind';
 
@@ -52,6 +53,10 @@ export interface RecordInput {
   nextStep?: string;
   /** @maxLength 500 */
   contact?: string;
+  /** @maxLength 254 */
+  email?: string;
+  /** @maxLength 80 */
+  phone?: string;
   /**
      * @minimum 0
      * @maximum 1000000000
@@ -75,4 +80,21 @@ export interface RecordInput {
   convertedClientId?: string;
   sourceOpportunityId?: string;
   draftType?: RecordInputDraftType;
+  aiProvider?: RecordInputAiProvider;
+  /** @maxLength 100 */
+  aiModel?: string;
+  /** @maxLength 100 */
+  aiFallbackModel?: string;
+  /**
+     * @minimum 1024
+     * @maximum 4096
+     */
+  maxTokens?: number;
+  /** @maxLength 12000 */
+  outputSchema?: string;
+  /**
+     * @maxItems 30
+     * @items.maxLength 100
+     */
+  allowedActions?: string[];
 }

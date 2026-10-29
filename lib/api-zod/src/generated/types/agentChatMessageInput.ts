@@ -14,4 +14,6 @@ export interface AgentChatMessageInput {
   content: string;
   /** @maxLength 200 */
   opportunityId?: string;
+  /** @maxLength 200 */
+  clientId?: string;
 }

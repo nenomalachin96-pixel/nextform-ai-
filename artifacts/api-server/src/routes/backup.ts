@@ -19,7 +19,10 @@ router.get("/backup", async (req, res) => {
   ]);
   res.json(ExportBackupResponse.parse({
     schemaVersion: 2, records: await records(uid),
-    settings: { language: prefs.language, model: prefs.model, maxTokens: prefs.maxTokens },
+    settings: {
+      language: prefs.language, model: prefs.model, maxTokens: prefs.maxTokens,
+      maxMonthlyTokens: prefs.maxMonthlyTokens,
+    },
     opportunityHistory: history.map(row => ({
       id: row.id, opportunityId: row.opportunityId, fromStage: row.fromStage,
       toStage: row.toStage, changedAt: row.changedAt.toISOString(),

@@ -22,7 +22,7 @@ export function useLanguageSwitch() {
         await qc.fetchQuery({ queryKey, queryFn: () => getSettings() });
       if (!current) throw new Error('Profile settings are unavailable');
       const saved = await mutateAsyncRef.current({
-        data: { language: l, model: current.model, maxTokens: current.maxTokens },
+        data: { language: l, model: current.model, maxTokens: current.maxTokens, maxMonthlyTokens: current.maxMonthlyTokens },
       });
       qc.setQueryData(queryKey, saved);
     }).catch(() => {

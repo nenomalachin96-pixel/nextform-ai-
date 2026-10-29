@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, CircleDashed, LoaderCircle, Plug, RefreshCw } from 'lucide-react';
 import {
-  getGetSettingsQueryKey, useGetOpenClawHealth, useGetSettings,
-  useTestConnection, useUpdateSettings,
+  getGetSettingsQueryKey, getGetIntegrationHubQueryKey, useGetIntegrationHub, useGetOpenClawHealth, useGetSettings,
+  revokeIntegration, useTestConnection, useUpdateSettings,
 } from '@workspace/api-client-react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ErrorBlock, Field, LoadingRows, PageHeader } from '@/components/kit';
@@ -33,10 +33,31 @@ function safeOpenAiTestErrorCode(error: unknown) {
 
 export default function Connections() {
   const { t, locale } = useI18n();
+  const providerName = (id: string) => ({
+    email: 'Email',
+    instagram: 'Instagram',
+    tiktok: 'TikTok',
+    outlook_calendar: 'Outlook Calendar',
+    google_calendar: 'Google Calendar',
+    whatsapp: 'WhatsApp',
+    api_webhook: 'API/Webhook',
+    openai: 'OpenAI',
+    openclaw: 'OpenClaw',
+  }[id] ?? id.replaceAll('_', ' '));
+  const isLeadProvider = (id: string) => ['email', 'instagram', 'tiktok'].includes(id);
   const signedIn = useSignedIn();
   const qc = useQueryClient();
+  const revokeInstagram = useMutation({
+    mutationFn: () => revokeIntegration('instagram'),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: getGetIntegrationHubQueryKey() });
+      toast({ title: t('Credenziale rimossa da NEXTFORM AI', 'Credencial eliminada de NEXTFORM AI'), description: t('Per revocare anche l’accesso Meta, fallo dalle impostazioni del provider.', 'Para revocar también el acceso de Meta, hazlo desde los ajustes del proveedor.') });
+    },
+    onError: () => toast({ title: t('Impossibile rimuovere il collegamento', 'No se pudo eliminar la conexión'), variant: 'destructive' }),
+  });
   const refresh = useInvalidateSettings();
   const q = useGetSettings({ query: { enabled: signedIn, queryKey: getGetSettingsQueryKey() } });
+  const hub = useGetIntegrationHub({ query: { enabled: signedIn, queryKey: getGetIntegrationHubQueryKey() } });
   const openClaw = useGetOpenClawHealth({
     query: { enabled: signedIn, refetchOnWindowFocus: false, staleTime: 30_000 },
   });
@@ -93,7 +114,7 @@ export default function Connections() {
     if (!Number.isInteger(n) || n < 128 || n > 4096) { setErr(t('maxTokens deve essere un intero tra 128 e 4096.', 'maxTokens debe ser un entero entre 128 y 4096.')); return; }
     if (!s) return;
     setErr('');
-    upd.mutate({ data: { language: s.language, model: model.trim(), maxTokens: n } }, {
+    upd.mutate({ data: { language: s.language, model: model.trim(), maxTokens: n, maxMonthlyTokens: s.maxMonthlyTokens } }, {
       onSuccess: (d) => { qc.setQueryData(getGetSettingsQueryKey(), d); toast({ title: t('Configurazione salvata', 'Configuración guardada') }); },
       onError: (e) => setErr(errMsg(e)),
     });
@@ -120,6 +141,54 @@ export default function Connections() {
   return (
     <div>
       <PageHeader kicker={t('Provider AI', 'Proveedor de IA')} title={t('Connessioni', 'Conexiones')} desc={t('Stato OpenAI, gateway OpenClaw e consumo OpenAI registrato dal server.', 'Estado de OpenAI, gateway OpenClaw y consumo de OpenAI registrado por el servidor.')} />
+      <section className="panel mb-5 p-5" data-testid="panel-integration-hub">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="kicker mb-1">{t('Visibilità e budget', 'Visibilidad y presupuesto')}</div>
+            <h2 className="text-lg font-semibold">{t('Integration Hub', 'Integration Hub')}</h2>
+            <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{t('Stato effettivo delle integrazioni restituito dal server. Gli scope non collegati sono permessi previsti, non autorizzazioni attive.', 'Estado real de las integraciones devuelto por el servidor. Los alcances no conectados son permisos previstos, no autorizaciones activas.')}</p>
+          </div>
+          {q.data && <div className="rounded-md border border-primary/25 bg-primary/5 px-3 py-2 text-right">
+            <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{t('Allowance mensile AI', 'Límite mensual de IA')}</div>
+            <div className="font-mono text-xl text-primary" data-testid="text-monthly-allowance">{Math.max(0, Number(q.data.maxMonthlyTokens) - Number(q.data.usedTokens)).toLocaleString(locale)}</div>
+            <div className="text-[11px] text-muted-foreground">{t('token residui disponibili', 'tokens restantes disponibles')}</div>
+            <div className="mt-1 font-mono text-[10px] text-muted-foreground">{Number(q.data.usedTokens).toLocaleString(locale)} / {Number(q.data.maxMonthlyTokens).toLocaleString(locale)} {t('usati / limite · nessun costo stimato', 'usados / límite · sin costes estimados')}</div>
+          </div>}
+        </div>
+        {hub.isLoading ? <div className="mt-4 space-y-2" aria-label={t('Caricamento integrazioni', 'Cargando integraciones')}><div className="h-10 animate-pulse rounded bg-muted/60" /><div className="h-10 animate-pulse rounded bg-muted/60" /></div>
+          : hub.isError ? <div className="mt-4 flex items-center justify-between gap-3 rounded-md border border-destructive/30 p-3 text-sm text-destructive" role="alert">
+            <span>{t('Integration Hub non disponibile.', 'Integration Hub no disponible.')}</span><Button size="sm" variant="outline" onClick={() => hub.refetch()}>{t('Riprova', 'Reintentar')}</Button>
+          </div>
+          : !hub.data?.providers.length ? <p className="mt-4 rounded-md border border-border p-4 text-sm text-muted-foreground">{t('Nessuna integrazione registrata.', 'No hay integraciones registradas.')}</p>
+            : <div className="mt-4 divide-y divide-border rounded-md border border-border">
+              {hub.data.providers.map((provider) => {
+                const statusLabel = provider.status === 'connected' ? t('Collegato', 'Conectado') : provider.status === 'configured' ? t('Configurato, non testato', 'Configurado, sin probar') : provider.status === 'error' ? t('Errore', 'Error') : provider.status === 'available' ? t('Disponibile', 'Disponible') : t('Non collegato', 'No conectado');
+                const active = provider.status === 'connected';
+                return <article key={provider.id} className="grid gap-2 p-3 sm:grid-cols-[minmax(120px,1fr)_auto] sm:items-start" data-testid={`integration-${provider.id}`}>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium">{providerName(provider.id)}</span>
+                      <span className={`rounded-sm border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider ${active ? 'border-primary/30 text-primary' : provider.status === 'error' ? 'border-destructive/30 text-destructive' : 'border-border text-muted-foreground'}`} data-testid={`status-integration-${provider.id}`}>{statusLabel}</span>
+                    </div>
+                    <div className="mt-1 text-xs text-muted-foreground">{t('Autenticazione', 'Autenticación')}: <span className="font-mono">{provider.authMethod === 'oauth' ? 'OAuth' : provider.authMethod}</span>{isLeadProvider(provider.id) && provider.status !== 'connected' && <> · {t('OAuth previsto', 'OAuth previsto')}</>}{provider.lastSync ? <> · {t('Ultimo sync provider', 'Última sincronización del proveedor')}: {new Date(provider.lastSync).toLocaleString(locale)}</> : isLeadProvider(provider.id) && <> · {t('Nessun sync registrato', 'Sin sincronización registrada')}</>}</div>
+                    {isLeadProvider(provider.id) && <div className="mt-1 text-xs text-muted-foreground">{t('Importazione automatica lead: non attiva', 'Importación automática de leads: inactiva')}</div>}
+                    {!!provider.scopes.length && <div className="mt-2 flex flex-wrap gap-1.5">{provider.scopes.map((scope) => <span key={scope} className="rounded border border-border bg-muted/30 px-2 py-1 font-mono text-[10px] text-muted-foreground">{scope}</span>)}</div>}
+                    {provider.lastError && <p className="mt-2 text-xs text-destructive" role="status">{provider.lastError}</p>}
+                  </div>
+                  {active && provider.revocable && provider.id === 'instagram' ?
+                    <div className="flex flex-col items-start gap-1 sm:items-end">
+                      <Button size="sm" variant="outline" disabled={revokeInstagram.isPending} onClick={() => {
+                        if (window.confirm(t('Rimuovere da NEXTFORM AI la credenziale Instagram? I dati e le metriche restano salvati. Per revocare anche l’accesso Meta, usa le impostazioni del provider.', '¿Eliminar de NEXTFORM AI la credencial de Instagram? Los datos y métricas se conservarán. Para revocar también el acceso de Meta, usa los ajustes del proveedor.'))) revokeInstagram.mutate();
+                      }}>
+                        {revokeInstagram.isPending ? t('Rimozione…', 'Eliminando…') : t('Rimuovi collegamento locale', 'Eliminar vínculo local')}
+                      </Button>
+                      <span className="text-[10px] text-muted-foreground">{t('Non revoca il token su Meta.', 'No revoca el token en Meta.')}</span>
+                    </div>
+                    : <span className="text-[11px] text-muted-foreground">{!active ? t('Nessun accesso attivo', 'Sin acceso activo') : ''}</span>}
+                </article>;
+              })}
+            </div>}
+      </section>
       {q.isLoading ? <LoadingRows /> : q.isError || !s ? <ErrorBlock onRetry={() => q.refetch()} message={errMsg(q.error)} /> : (
         <div className="grid gap-5 lg:grid-cols-2 rise">
           <section className="panel p-5">

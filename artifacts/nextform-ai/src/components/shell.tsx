@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
-import { Activity, Bot, FileText, Files, FlaskConical, FolderKanban, LayoutDashboard, LogOut, Plug, Settings, Share2, Target, Users } from 'lucide-react';
+import { Activity, Bot, FileText, Files, FlaskConical, FolderKanban, LayoutDashboard, LogOut, Plug, Settings, Share2, Target, Users, Code2, Inbox } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
 import { LangSwitch } from '@/components/lang-switch';
 import { Wordmark } from '@/components/wordmark';
@@ -16,6 +16,7 @@ export function Shell({ children }: { children: ReactNode }) {
     { href: '/prompts', icon: FlaskConical, label: t('Laboratorio prompt', 'Laboratorio de prompts'), id: 'prompts' },
     { href: '/agents', icon: Bot, label: t('Agenti', 'Agentes'), id: 'agents' },
     { href: '/opportunities', icon: Target, label: t('Opportunità', 'Oportunidades'), id: 'opportunities' },
+    { href: '/lead-inbox', icon: Inbox, label: t('Inbox contatti', 'Bandeja de contactos'), id: 'lead-inbox' },
     { href: '/activities', icon: Activity, label: t('Attività', 'Actividades'), id: 'activities' },
     { href: '/clients', icon: Users, label: t('Clienti', 'Clientes'), id: 'clients' },
     { href: '/projects', icon: FolderKanban, label: t('Progetti', 'Proyectos'), id: 'projects' },
@@ -23,6 +24,7 @@ export function Shell({ children }: { children: ReactNode }) {
     { href: '/drafts', icon: FileText, label: t('Bozze', 'Borradores'), id: 'drafts' },
     { href: '/social', icon: Share2, label: t('Social', 'Social'), id: 'social' },
     { href: '/connections', icon: Plug, label: t('Connessioni', 'Conexiones'), id: 'connections' },
+    { href: '/api-webhooks', icon: Code2, label: t('API e webhook', 'API y webhooks'), id: 'api-webhooks' },
     { href: '/settings', icon: Settings, label: t('Impostazioni', 'Ajustes'), id: 'settings' },
   ];
   const email = user?.email ?? '';

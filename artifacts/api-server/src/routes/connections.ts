@@ -1,10 +1,11 @@
 import { Router, type IRouter } from "express";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, gte, or, sql } from "drizzle-orm";
 import { db, workSettings, workUsage } from "@workspace/db";
 import { GetSettingsResponse, UpdateSettingsBody, RunAiBody, RunAiResponse, TestConnectionResponse } from "@workspace/api-zod";
 import { privateAccess, userId } from "../middlewares/privateAccess";
 import { settings, record, fail } from "../lib/workspace";
 import { openAIProvider, providerMode, runMetered } from "../lib/aiProvider";
+import { getAiModel } from "../lib/aiModels";
 
 const router: IRouter = Router();
 router.use(privateAccess);
@@ -15,11 +16,21 @@ async function connectionState(uid: string) {
     inputTokens: sql<number>`coalesce(sum(${workUsage.inputTokens}),0)::int`,
     outputTokens: sql<number>`coalesce(sum(${workUsage.outputTokens}),0)::int`,
   }).from(workUsage).where(and(eq(workUsage.userId, uid), eq(workUsage.status, "success")));
+  const [monthly] = await db.select({
+    usedTokens: sql<number>`coalesce(sum(${workUsage.inputTokens} + ${workUsage.outputTokens} + ${workUsage.reservedTokens}), 0)::int`,
+  }).from(workUsage).where(and(
+    eq(workUsage.userId, uid),
+    gte(workUsage.createdAt, new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)),
+    or(eq(workUsage.status, "success"), eq(workUsage.status, "pending")),
+  ));
+  const usedTokens = monthly?.usedTokens ?? 0;
   return GetSettingsResponse.parse({
     ...prefs,
     configured: openAIProvider.configured(),
     providerMode: providerMode(),
     ...usage,
+    usedTokens,
+    remainingTokens: Math.max(0, prefs.maxMonthlyTokens - usedTokens),
   });
 }
 router.get("/settings", async (req, res) => {
@@ -27,9 +38,12 @@ router.get("/settings", async (req, res) => {
 });
 router.put("/settings", async (req, res) => {
   const input = UpdateSettingsBody.parse(req.body), uid = userId(req);
-  if (!/^[a-zA-Z0-9._:-]+$/.test(input.model)) fail(400, "INVALID_MODEL");
-  await settings(uid);
-  await db.update(workSettings).set(input).where(eq(workSettings.userId, uid));
+  if (!/^[a-zA-Z0-9._:-]+$/.test(input.model) || !getAiModel(input.model)) fail(400, "INVALID_MODEL");
+  const current = await settings(uid);
+  await db.update(workSettings).set({
+    ...input,
+    maxMonthlyTokens: input.maxMonthlyTokens ?? current.maxMonthlyTokens,
+  }).where(eq(workSettings.userId, uid));
   res.json(await connectionState(uid));
 });
 router.post("/connection/test", async (req, res) => {
@@ -37,7 +51,13 @@ router.post("/connection/test", async (req, res) => {
   if (!openAIProvider.configured()) fail(503, "OPENAI_NOT_CONFIGURED");
   const config = await settings(uid);
   try {
-    await runMetered(uid, config.model, 128, [{ role: "user", content: "Reply OK." }]);
+    const model = getAiModel(config.model);
+    if (!model) fail(400, "OPENAI_MODEL_UNAVAILABLE");
+    await runMetered(uid, config.model, 128, [{ role: "user", content: "Reply OK." }], {
+      provider: "openai",
+      tokenParameter: model.tokenParameter,
+      timeoutMs: 15_000,
+    });
     const testedAt = new Date().toISOString();
     await db.update(workSettings)
       .set({ lastTest: `ok:${testedAt}`, lastTestError: null })

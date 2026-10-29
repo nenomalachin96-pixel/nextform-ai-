@@ -78,6 +78,99 @@ paths:
       operationId: deleteRecord
       responses:
         "204": { description: Deleted }
+  /lead-inbox:
+    get:
+      operationId: listLeadInbox
+      parameters:
+        - in: query
+          name: status
+          schema: { $ref: "#/components/schemas/LeadInboxStatus" }
+        - in: query
+          name: source
+          schema: { $ref: "#/components/schemas/LeadInboxSource" }
+        - in: query
+          name: search
+          schema: { type: string, maxLength: 200 }
+      responses:
+        "200":
+          description: Leads received into the authenticated user's inbox
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/LeadInboxItem" }
+    post:
+      operationId: receiveLeadInbox
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LeadInboxReceive" }
+      responses:
+        "201":
+          description: New lead received
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LeadInboxReceiveResult" }
+        "200":
+          description: Existing lead matched and its message was appended
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LeadInboxReceiveResult" }
+  /lead-inbox/{leadId}:
+    parameters:
+      - in: path
+        name: leadId
+        required: true
+        schema: { type: string }
+    patch:
+      operationId: updateLeadInbox
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LeadInboxUpdate" }
+      responses:
+        "200":
+          description: Updated lead inbox item
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LeadInboxItem" }
+  /lead-inbox/{leadId}/messages:
+    parameters:
+      - in: path
+        name: leadId
+        required: true
+        schema: { type: string }
+    get:
+      operationId: listLeadInboxMessages
+      responses:
+        "200":
+          description: Original and duplicate messages for this lead
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/LeadInboxMessage" }
+  /lead-inbox/{leadId}/convert:
+    parameters:
+      - in: path
+        name: leadId
+        required: true
+        schema: { type: string }
+    post:
+      operationId: convertLeadInbox
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LeadInboxConversionInput" }
+      responses:
+        "200":
+          description: Lead linked to a client and CRM opportunity
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LeadInboxConversionResult" }
   /opportunities/{opportunityId}/history:
     parameters:
       - in: path
@@ -565,7 +658,192 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ImportReport" }
+  /ai/models:
+    get:
+      operationId: listAiModels
+      responses:
+        "200":
+          description: Server-side provider and model registry
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AiModelCatalog" }
+  /integration-hub:
+    get:
+      operationId: getIntegrationHub
+      responses:
+        "200":
+          description: Real connection states and planned permissions
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntegrationHub" }
+  /integration-hub/{provider}/revoke:
+    post:
+      operationId: revokeIntegration
+      security: [{ SessionAuth: [] }]
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema: { type: string, enum: [instagram] }
+      responses:
+        "200":
+          description: Local credentials cleared; provider access must be revoked with the provider.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntegrationProvider" }
+  /agents/{agentId}/versions:
+    parameters:
+      - in: path
+        name: agentId
+        required: true
+        schema: { type: string }
+    get:
+      operationId: listAgentInstructionVersions
+      responses:
+        "200":
+          description: Version history for this user's agent
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AgentInstructionVersion" }
+  /agent-actions:
+    get:
+      operationId: listAgentActions
+      responses:
+        "200":
+          description: Available actions and confirmation requirements
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AgentAction" }
+  /developer/api-keys:
+    get:
+      operationId: listDeveloperApiKeys
+      responses:
+        "200":
+          description: User-owned API keys without secret material
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ApiKey" }
+    post:
+      operationId: createDeveloperApiKey
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ApiKeyInput" }
+      responses:
+        "201":
+          description: Key returned once; only its hash is stored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiKeyCreated" }
+  /developer/api-keys/{keyId}:
+    parameters:
+      - in: path
+        name: keyId
+        required: true
+        schema: { type: string }
+    delete:
+      operationId: revokeDeveloperApiKey
+      responses:
+        "200":
+          description: Key revoked
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiKey" }
+  /developer/webhooks:
+    get:
+      operationId: listDeveloperWebhooks
+      responses:
+        "200":
+          description: User-owned webhook subscriptions without secret material
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/DeveloperWebhook" }
+    post:
+      operationId: createDeveloperWebhook
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeveloperWebhookInput" }
+      responses:
+        "201":
+          description: Webhook signing secret returned once; delivery is paused by default
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeveloperWebhookCreated" }
+  /developer/webhooks/{webhookId}:
+    parameters:
+      - in: path
+        name: webhookId
+        required: true
+        schema: { type: string }
+    patch:
+      operationId: updateDeveloperWebhook
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeveloperWebhookUpdate" }
+      responses:
+        "200":
+          description: Updated webhook subscription
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeveloperWebhook" }
+    delete:
+      operationId: deleteDeveloperWebhook
+      responses:
+        "200":
+          description: Webhook disabled and signing secret deleted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeveloperWebhook" }
+  /v1/events:
+    get:
+      operationId: readApiEvents
+      security: [{ ApiBearerAuth: [] }]
+      parameters:
+        - in: query
+          name: after
+          schema: { type: string, maxLength: 200 }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200":
+          description: Minimal event feed, scoped to the API key owner
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiEventPage" }
+  /v1/leads:
+    post:
+      operationId: createApiLead
+      security: [{ ApiBearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ApiLeadInput" }
+      responses:
+        "201":
+          description: Lead created in the authenticated user's CRM
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiLeadCreated" }
 components:
+  securitySchemes:
+    ApiBearerAuth:
+      type: http
+      scheme: bearer
   schemas:
     DocumentCategory:
       type: string
@@ -635,6 +913,8 @@ components:
         interestedService: { type: string, maxLength: 3000 }
         nextStep: { type: string, maxLength: 2000 }
         contact: { type: string, maxLength: 500 }
+        email: { type: string, format: email, maxLength: 254 }
+        phone: { type: string, maxLength: 80 }
         estimatedValue: { type: number, minimum: 0, maximum: 1000000000 }
         probability: { type: integer, minimum: 0, maximum: 100 }
         notes: { type: string, maxLength: 20000 }
@@ -645,6 +925,15 @@ components:
         convertedClientId: { type: string }
         sourceOpportunityId: { type: string }
         draftType: { type: string, enum: [message, offer] }
+        aiProvider: { type: string, enum: [openai] }
+        aiModel: { type: string, maxLength: 100 }
+        aiFallbackModel: { type: string, maxLength: 100 }
+        maxTokens: { type: integer, minimum: 1024, maximum: 4096 }
+        outputSchema: { type: string, maxLength: 12000 }
+        allowedActions:
+          type: array
+          maxItems: 30
+          items: { type: string, maxLength: 100 }
     OpportunityStage:
       type: string
       enum: [new, qualified, contact_due, conversation, proposal_sent, negotiation, won, lost]
@@ -770,17 +1059,20 @@ components:
         language: { type: string, enum: [it, es] }
         model: { type: string, minLength: 1, maxLength: 100 }
         maxTokens: { type: integer, minimum: 128, maximum: 4096 }
+        maxMonthlyTokens: { type: integer, minimum: 10000, maximum: 5000000 }
     ConnectionState:
       allOf:
         - { $ref: "#/components/schemas/SettingsInput" }
         - type: object
-          required: [configured, providerMode, requests, inputTokens, outputTokens, lastTest, lastTestError]
+          required: [configured, providerMode, requests, inputTokens, outputTokens, maxMonthlyTokens, usedTokens, remainingTokens, lastTest, lastTestError]
           properties:
             configured: { type: boolean }
             providerMode: { type: string, enum: [openai, development_mock, unavailable] }
             requests: { type: integer }
             inputTokens: { type: integer }
             outputTokens: { type: integer }
+            usedTokens: { type: integer }
+            remainingTokens: { type: integer }
             lastTest: { type: string }
             lastTestError: { type: string, nullable: true }
     ConnectionTestResult:
@@ -826,6 +1118,7 @@ components:
       properties:
         content: { type: string, minLength: 1, maxLength: 12000 }
         opportunityId: { type: string, maxLength: 200 }
+        clientId: { type: string, maxLength: 200 }
     AgentChatOpenInput:
       type: object
       properties:
@@ -840,7 +1133,7 @@ components:
         provider: { $ref: "#/components/schemas/AgentChatProvider" }
     AgentChatMessage:
       type: object
-      required: [id, role, content, status, createdAt, opportunityId]
+      required: [id, role, content, status, createdAt, opportunityId, clientId]
       properties:
         id: { type: string }
         role: { type: string, enum: [user, assistant] }
@@ -848,6 +1141,7 @@ components:
         status: { type: string, enum: [complete, failed] }
         createdAt: { type: string, format: date-time }
         opportunityId: { type: string, nullable: true }
+        clientId: { type: string, nullable: true }
     AgentChatThread:
       type: object
       required: [agentId, agentTitle, provider, updatedAt, isProcessing, messages, opportunityId]
@@ -981,4 +1275,250 @@ components:
           type: string
       required:
         - status
+    AiModel:
+      type: object
+      required: [provider, id, label, tokenParameter, maxOutputTokens, supportsStructuredOutput, recommended]
+      properties:
+        provider: { type: string, enum: [openai] }
+        id: { type: string }
+        label: { type: string }
+        tokenParameter: { type: string, enum: [max_completion_tokens, max_tokens] }
+        maxOutputTokens: { type: integer }
+        supportsStructuredOutput: { type: boolean }
+        recommended: { type: boolean }
+    AiModelCatalog:
+      type: object
+      required: [keyConfigured, models]
+      properties:
+        keyConfigured: { type: boolean }
+        models: { type: array, items: { $ref: "#/components/schemas/AiModel" } }
+    LeadInboxSource:
+      type: string
+      enum: [email, instagram, tiktok, manual]
+    LeadInboxStatus:
+      type: string
+      enum: [new, in_review, qualified, discarded]
+    LeadInboxItem:
+      type: object
+      required: [id, source, receivedAt, name, originalMessage, lastSource, lastMessage, lastMessageAt, status, messageCount, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        source: { $ref: "#/components/schemas/LeadInboxSource" }
+        receivedAt: { type: string, format: date-time }
+        name: { type: string }
+        companyName: { type: ["string", "null"] }
+        email: { type: ["string", "null"] }
+        phone: { type: ["string", "null"] }
+        username: { type: ["string", "null"] }
+        originalMessage: { type: string }
+        lastSource: { $ref: "#/components/schemas/LeadInboxSource" }
+        lastMessage: { type: string }
+        lastMessageAt: { type: string, format: date-time }
+        status: { $ref: "#/components/schemas/LeadInboxStatus" }
+        messageCount: { type: integer, minimum: 1 }
+        assignedTo: { type: ["string", "null"] }
+        clientId: { type: ["string", "null"] }
+        opportunityId: { type: ["string", "null"] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    LeadInboxMessage:
+      type: object
+      required: [id, leadId, source, receivedAt, originalMessage]
+      properties:
+        id: { type: string }
+        leadId: { type: string }
+        source: { $ref: "#/components/schemas/LeadInboxSource" }
+        receivedAt: { type: string, format: date-time }
+        originalMessage: { type: string }
+    LeadInboxReceive:
+      type: object
+      required: [source, name, originalMessage]
+      properties:
+        source: { $ref: "#/components/schemas/LeadInboxSource" }
+        receivedAt: { type: string, format: date-time }
+        name: { type: string, minLength: 1, maxLength: 200 }
+        companyName: { type: string, maxLength: 200 }
+        email: { type: string, format: email, maxLength: 254 }
+        phone: { type: string, maxLength: 80 }
+        username: { type: string, maxLength: 200 }
+        originalMessage: { type: string, minLength: 1, maxLength: 12000 }
+    LeadInboxReceiveResult:
+      type: object
+      required: [lead, duplicate]
+      properties:
+        lead: { $ref: "#/components/schemas/LeadInboxItem" }
+        duplicate: { type: boolean }
+    LeadInboxUpdate:
+      type: object
+      properties:
+        status: { $ref: "#/components/schemas/LeadInboxStatus" }
+        assignedTo: { type: ["string", "null"], maxLength: 200 }
+        clientId: { type: ["string", "null"] }
+        opportunityId: { type: ["string", "null"] }
+    LeadInboxConversionInput:
+      type: object
+      required: [companyName, need, nextAction, nextActionDate]
+      properties:
+        companyName: { type: string, minLength: 1, maxLength: 200 }
+        contactName: { type: string, maxLength: 500 }
+        clientId: { type: ["string", "null"] }
+        need: { type: string, minLength: 1, maxLength: 10000 }
+        interestedService: { type: string, maxLength: 3000 }
+        estimatedValue: { type: number, minimum: 0, maximum: 1000000000 }
+        probability: { type: integer, minimum: 0, maximum: 100 }
+        nextAction: { type: string, minLength: 1, maxLength: 2000 }
+        nextActionDate: { type: string, format: date }
+        notes: { type: string, maxLength: 20000 }
+    LeadInboxConversionResult:
+      type: object
+      required: [lead, client, opportunity, clientCreated, alreadyConverted]
+      properties:
+        lead: { $ref: "#/components/schemas/LeadInboxItem" }
+        client: { $ref: "#/components/schemas/WorkRecord" }
+        opportunity: { $ref: "#/components/schemas/WorkRecord" }
+        clientCreated: { type: boolean }
+        alreadyConverted: { type: boolean }
+    IntegrationProviderId:
+      type: string
+      enum: [openai, email, outlook_calendar, google_calendar, whatsapp, instagram, tiktok, api_webhook]
+    IntegrationProvider:
+      type: object
+      required: [id, status, authMethod, scopes, lastSync, lastError, revocable]
+      properties:
+        id: { $ref: "#/components/schemas/IntegrationProviderId" }
+        status: { type: string, enum: [connected, configured, not_connected, error, available] }
+        authMethod: { type: string, enum: [secret, oauth, api_key, local_api, none] }
+        scopes: { type: array, items: { type: string } }
+        lastSync: { type: string, format: date-time, nullable: true }
+        lastError: { type: string, nullable: true }
+        revocable: { type: boolean }
+    IntegrationHub:
+      type: object
+      required: [providers]
+      properties:
+        providers: { type: array, items: { $ref: "#/components/schemas/IntegrationProvider" } }
+    AgentInstructionVersion:
+      type: object
+      required: [agentId, version, title, instructions, context, constraints, outputSchema, createdAt]
+      properties:
+        agentId: { type: string }
+        version: { type: integer }
+        title: { type: string }
+        instructions: { type: string }
+        context: { type: string }
+        constraints: { type: string }
+        outputSchema: { type: object, nullable: true, additionalProperties: true }
+        createdAt: { type: string, format: date-time }
+    AgentAction:
+      type: object
+      required: [id, category, available, requiresConfirmation, permission]
+      properties:
+        id: { type: string }
+        category: { type: string, enum: [crm, calendar, email, whatsapp, documents] }
+        available: { type: boolean }
+        requiresConfirmation: { type: boolean }
+        permission: { type: string }
+    ApiKeyScope:
+      type: string
+      enum: [events:read, leads:write]
+    ApiKeyInput:
+      type: object
+      required: [name, scopes]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        scopes: { type: array, minItems: 1, maxItems: 2, items: { $ref: "#/components/schemas/ApiKeyScope" } }
+    ApiKey:
+      type: object
+      required: [id, name, keyPrefix, scopes, createdAt, lastUsedAt, revokedAt]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        keyPrefix: { type: string }
+        scopes: { type: array, items: { $ref: "#/components/schemas/ApiKeyScope" } }
+        createdAt: { type: string, format: date-time }
+        lastUsedAt: { type: string, format: date-time, nullable: true }
+        revokedAt: { type: string, format: date-time, nullable: true }
+    ApiKeyCreated:
+      type: object
+      required: [key, secret]
+      properties:
+        key: { $ref: "#/components/schemas/ApiKey" }
+        secret: { type: string }
+    AiEventType:
+      type: string
+      enum: [lead.created, opportunity.created, activity.created, document.uploaded, agent.completed]
+    DeveloperWebhookInput:
+      type: object
+      required: [name, targetUrl, eventTypes]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        targetUrl: { type: string, format: uri, maxLength: 2000 }
+        eventTypes: { type: array, minItems: 1, maxItems: 5, items: { $ref: "#/components/schemas/AiEventType" } }
+    DeveloperWebhookUpdate:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        targetUrl: { type: string, format: uri, maxLength: 2000 }
+        eventTypes: { type: array, minItems: 1, maxItems: 5, items: { $ref: "#/components/schemas/AiEventType" } }
+        enabled: { type: boolean }
+    DeveloperWebhook:
+      type: object
+      required: [id, name, targetUrl, eventTypes, enabled, lastAttemptAt, lastStatus, lastError, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        targetUrl: { type: string }
+        eventTypes: { type: array, items: { $ref: "#/components/schemas/AiEventType" } }
+        enabled: { type: boolean }
+        lastAttemptAt: { type: string, format: date-time, nullable: true }
+        lastStatus: { type: integer, nullable: true }
+        lastError: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    DeveloperWebhookCreated:
+      type: object
+      required: [webhook, signingSecret]
+      properties:
+        webhook: { $ref: "#/components/schemas/DeveloperWebhook" }
+        signingSecret: { type: string }
+    ApiEvent:
+      type: object
+      required: [id, eventType, entityType, entityId, createdAt]
+      properties:
+        id: { type: string }
+        eventType: { $ref: "#/components/schemas/AiEventType" }
+        entityType: { type: string }
+        entityId: { type: string }
+        createdAt: { type: string, format: date-time }
+    ApiEventPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/ApiEvent" } }
+        nextCursor: { type: string, nullable: true }
+    ApiLeadInput:
+      type: object
+      required: [title, source, nextAction, nextActionDate]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        contact: { type: string, maxLength: 500 }
+        email: { type: string, format: email, maxLength: 254 }
+        phone: { type: string, maxLength: 80 }
+        website: { type: string, maxLength: 2000 }
+        sector: { type: string, maxLength: 200 }
+        area: { type: string, maxLength: 200 }
+        source: { type: string, minLength: 1, maxLength: 2000 }
+        need: { type: string, maxLength: 10000 }
+        estimatedValue: { type: number, minimum: 0, maximum: 1000000000 }
+        probability: { type: integer, minimum: 0, maximum: 100 }
+        nextAction: { type: string, minLength: 1, maxLength: 2000 }
+        nextActionDate: { type: string, minLength: 10, maxLength: 10 }
+        notes: { type: string, maxLength: 20000 }
+    ApiLeadCreated:
+      type: object
+      required: [id, eventId, createdAt]
+      properties:
+        id: { type: string }
+        eventId: { type: string }
+        createdAt: { type: string, format: date-time }
 

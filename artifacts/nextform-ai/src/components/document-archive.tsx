@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, Eye, FileText, Image as ImageIcon, Plus, Trash2, Upload } from 'lucide-react';
 import {
@@ -161,11 +161,19 @@ export function DocumentAttachments({
   entityId,
   mode = 'attachments',
   records,
+  searchTerm = '',
+  onCountChange,
+  requestUpload = false,
+  onRequestUploadHandled,
 }: {
   entityKind?: DocumentEntityKind;
   entityId?: string;
   mode?: 'attachments' | 'global';
   records?: DocumentRecordOptions;
+  searchTerm?: string;
+  onCountChange?: (count: number) => void;
+  requestUpload?: boolean;
+  onRequestUploadHandled?: () => void;
 }) {
   const { t } = useI18n();
   const signedIn = useSignedIn();
@@ -207,6 +215,21 @@ export function DocumentAttachments({
     setVerifying(false);
     setError('');
   };
+  const filteredDocuments = useMemo(() => {
+    const term = searchTerm.trim().toLocaleLowerCase();
+    return (query.data ?? []).filter((document) => !term ||
+      [document.fileName, document.category, document.description, document.entityTitle]
+        .some((value) => value?.toLocaleLowerCase().includes(term)));
+  }, [query.data, searchTerm]);
+  useEffect(() => {
+    if (!globalMode) onCountChange?.(query.data?.length ?? 0);
+  }, [globalMode, onCountChange, query.data]);
+  useEffect(() => {
+    if (!requestUpload || globalMode) return;
+    resetForm();
+    setOpen(true);
+    onRequestUploadHandled?.();
+  }, [requestUpload, globalMode, onRequestUploadHandled]);
 
   const finalize = async (id: string) => {
     setBusy(true);
@@ -312,8 +335,8 @@ export function DocumentAttachments({
             </Button>
           </div>
           {query.isLoading ? <LoadingRows n={2} /> : query.isError ? <ErrorBlock message={t('Impossibile caricare gli allegati.', 'No se pudieron cargar los archivos.')} onRetry={() => void query.refetch()} /> :
-            query.data?.length ? <div className="grid gap-3 sm:grid-cols-2">{query.data.map((item) => <DocumentCard key={item.id} document={item} onDeleted={() => void invalidate()} />)}</div> :
-              <p className="rounded-md border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">{t('Nessun allegato collegato.', 'No hay archivos vinculados.')}</p>}
+            filteredDocuments.length ? <div className="grid gap-3 sm:grid-cols-2">{filteredDocuments.map((item) => <DocumentCard key={item.id} document={item} onDeleted={() => void invalidate()} />)}</div> :
+              <p className="rounded-md border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">{searchTerm.trim() ? t('Nessun documento corrisponde alla ricerca.', 'Ningún documento coincide con la búsqueda.') : t('Nessun allegato collegato.', 'No hay archivos vinculados.')}</p>}
         </section>
       )}
 

@@ -41,7 +41,7 @@ const HEADER = 'title,source,website,sector,area,status,nextAction,nextActionDat
 
 type FormValues = Record<string, string>;
 const fresh = (): FormValues => ({
-  title: '', contact: '', estimatedValue: '', probability: '', source: '', notes: '',
+  title: '', contact: '', clientId: '', estimatedValue: '', probability: '', source: '', notes: '',
   need: '', interestedService: '',
   nextAction: '', nextActionDate: '', lastContactDate: '', owner: '', website: '', sector: '',
   area: '', status: 'new',
@@ -77,6 +77,7 @@ function toRecordInput(values: FormValues): RecordInput {
   return clean({
     kind: 'opportunity',
     title: values.title.trim(),
+    clientId: values.clientId || undefined,
     status: values.status as OpportunityStage,
     contact: values.contact,
     need: values.need,
@@ -152,8 +153,10 @@ export default function Opportunities() {
   const [, setLocation] = useLocation();
   const params = { kind: 'opportunity' as const };
   const agentParams = { kind: 'agent' as const };
+  const clientParams = { kind: 'client' as const };
   const list = useListRecords(params, { query: { enabled: signedIn, queryKey: getListRecordsQueryKey(params), refetchOnMount: 'always' } });
   const agentList = useListRecords(agentParams, { query: { enabled: signedIn, queryKey: getListRecordsQueryKey(agentParams) } });
+  const clientList = useListRecords(clientParams, { query: { enabled: signedIn, queryKey: getListRecordsQueryKey(clientParams) } });
   const create = useCreateRecord();
   const update = useUpdateRecord();
   const removeMutation = useDeleteRecord();
@@ -175,6 +178,8 @@ export default function Opportunities() {
   const [stageChangeTarget, setStageChangeTarget] = useState<{ record: WorkRecord; status: OpportunityStage } | null>(null);
   const [chatAgentId, setChatAgentId] = useState('');
   const [savingStageId, setSavingStageId] = useState('');
+  const requestedClientCreate = useRef<string | null>(null);
+  const requestedOpportunityOpen = useRef<string | null>(null);
   const history = useGetOpportunityHistory(historyTarget?.id ?? '', {
     query: { enabled: !!historyTarget && signedIn, queryKey: getGetOpportunityHistoryQueryKey(historyTarget?.id ?? '') },
   });
@@ -184,6 +189,36 @@ export default function Opportunities() {
   useEffect(() => {
     if (chatTarget && !chatAgentId && chatAgents.length) setChatAgentId(chatAgents[0].id);
   }, [chatTarget, chatAgentId, chatAgents]);
+  useEffect(() => {
+    const searchParams = new URLSearchParams(window.location.search);
+    const clientId = searchParams.get('clientId');
+    const createFromClient = searchParams.get('new') === '1' && !!clientId;
+    if (!createFromClient) {
+      requestedClientCreate.current = null;
+      return;
+    }
+    if (!signedIn || !clientList.data || requestedClientCreate.current === clientId) return;
+    const linkedClient = clientList.data.find((record) => record.kind === 'client' && record.id === clientId);
+    requestedClientCreate.current = clientId;
+    if (!linkedClient) {
+      toast({ variant: 'destructive', title: t('Cliente non disponibile', 'Cliente no disponible') });
+      setLocation('/opportunities');
+      return;
+    }
+    setForm({ ...fresh(), clientId: linkedClient.id, title: linkedClient.title, contact: linkedClient.contact ?? '' });
+    setFormError('');
+    setEditing('new');
+    setLocation('/opportunities');
+  }, [clientList.data, signedIn, setLocation, t]);
+  useEffect(() => {
+    const opportunityId = new URLSearchParams(window.location.search).get('open');
+    if (!opportunityId || !signedIn || !list.data || requestedOpportunityOpen.current === opportunityId) return;
+    const opportunity = list.data.find((record) => record.kind === 'opportunity' && record.id === opportunityId);
+    if (!opportunity) return;
+    requestedOpportunityOpen.current = opportunityId;
+    openForm(opportunity);
+    setLocation('/opportunities');
+  }, [list.data, signedIn, setLocation]);
   const filtered = useMemo(() => {
     const term = search.trim().toLocaleLowerCase();
     return records.filter((record) => {
@@ -441,6 +476,19 @@ export default function Opportunities() {
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('Azienda / titolo *', 'Empresa / título *')}><Input maxLength={200} value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} autoFocus /></Field>
           <Field label={t('Contatto', 'Contacto')}><Input value={form.contact} onChange={(event) => setForm({ ...form, contact: event.target.value })} /></Field>
+          <div className="sm:col-span-2">
+            <Field label={t('Cliente collegato', 'Cliente vinculado')}>
+              <Select value={form.clientId || 'none'} onValueChange={(clientId) => setForm({ ...form, clientId: clientId === 'none' ? '' : clientId })}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">{t('Nessun cliente', 'Sin cliente')}</SelectItem>
+                  {(clientList.data ?? []).filter((record) => record.kind === 'client').map((record) => (
+                    <SelectItem key={record.id} value={record.id}>{record.title}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          </div>
           <div className="sm:col-span-2"><Field label={t('Esigenza', 'Necesidad')}><Textarea maxLength={10000} rows={3} value={form.need} onChange={(event) => setForm({ ...form, need: event.target.value })} /></Field></div>
           <div className="sm:col-span-2"><Field label={t('Servizio interessato', 'Servicio de interés')}><Textarea maxLength={3000} rows={2} value={form.interestedService} onChange={(event) => setForm({ ...form, interestedService: event.target.value })} /></Field></div>
           <Field label={t('Fase', 'Fase')}><Select value={form.status} onValueChange={(status) => setForm({ ...form, status })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{stages.map((stage) => <SelectItem key={stage.value} value={stage.value}>{t(...stage.label)}</SelectItem>)}</SelectContent></Select></Field>

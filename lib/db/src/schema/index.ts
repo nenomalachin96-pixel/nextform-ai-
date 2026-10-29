@@ -24,3 +24,5 @@ export * from "./opportunity-activities";
 export * from "./social";
 export * from "./auth";
 export * from "./documents";
+export * from "./ai-platform";
+export * from "./lead-inbox";

@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, gte, sql } from "drizzle-orm";
+import { and, eq, gte, or, sql } from "drizzle-orm";
 import { db, workUsage } from "@workspace/db";
-import { fail, userLock } from "./workspace";
+import { fail, settings, userLock } from "./workspace";
 
 type Message = { role: "system" | "user" | "assistant"; content: string };
 export type CompletionOptions = {
   tokenParameter?: "max_completion_tokens" | "max_tokens";
+  timeoutMs?: number;
+  responseSchema?: Record<string, unknown>;
+  provider?: "openai";
 };
 export interface TextProvider {
   configured(): boolean;
@@ -125,8 +128,22 @@ export const openAIProvider: TextProvider = {
           Authorization: `Bearer ${key}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ model, [tokenParameter]: maxTokens, messages }),
-        signal: AbortSignal.timeout(60000),
+        body: JSON.stringify({
+          model,
+          [tokenParameter]: maxTokens,
+          messages,
+          ...(options.responseSchema ? {
+            response_format: {
+              type: "json_schema",
+              json_schema: {
+                name: "nextform_agent_output",
+                strict: true,
+                schema: options.responseSchema,
+              },
+            },
+          } : {}),
+        }),
+        signal: AbortSignal.timeout(Math.max(1000, Math.min(options.timeoutMs ?? 60000, 60000))),
       });
     } catch { fail(504, "AI_TIMEOUT"); }
     if (!response.ok) {
@@ -194,6 +211,14 @@ export function providerAvailable(): boolean {
   return providerMode() !== "unavailable";
 }
 
+export const textProviderRegistry: Record<"openai", TextProvider> = {
+  openai: openAIProvider,
+};
+
+export function getTextProvider(provider: "openai" = "openai") {
+  return textProviderRegistry[provider];
+}
+
 export async function runMetered(
   userId: string,
   model: string,
@@ -208,21 +233,43 @@ export async function runMetered(
     return developmentMockProvider.complete(model, maxTokens, messages);
   }
 
+  const provider = getTextProvider(options.provider ?? "openai");
+  const preferences = await settings(userId);
+  const reservedTokens = Math.ceil(messages.reduce((total, message) => total + message.content.length, 0) / 3) +
+    maxTokens;
   const id = randomUUID();
   await db.transaction(async tx => {
     await userLock(tx, userId);
-    const [row] = await tx.select({ count: sql<number>`count(*)::int` }).from(workUsage)
-      .where(and(eq(workUsage.userId, userId), gte(workUsage.createdAt, new Date(Date.now() - 60000))));
-    if ((row?.count ?? 0) >= 5) fail(429, "LOCAL_RATE_LIMIT");
-    await tx.insert(workUsage).values({ id, userId });
+    const [monthly] = await tx.select({
+      usedTokens: sql<number>`coalesce(sum(${workUsage.inputTokens} + ${workUsage.outputTokens} + ${workUsage.reservedTokens}), 0)::int`,
+    }).from(workUsage).where(and(
+      eq(workUsage.userId, userId),
+      gte(workUsage.createdAt, new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)),
+      or(eq(workUsage.status, "success"), eq(workUsage.status, "pending")),
+    ));
+    const [recent] = await tx.select({ count: sql<number>`count(*)::int` }).from(workUsage).where(and(
+      eq(workUsage.userId, userId),
+      gte(workUsage.createdAt, new Date(Date.now() - 60000)),
+      or(eq(workUsage.status, "success"), eq(workUsage.status, "pending")),
+    ));
+    if ((recent?.count ?? 0) >= 5) fail(429, "LOCAL_RATE_LIMIT");
+    if ((monthly?.usedTokens ?? 0) + reservedTokens > preferences.maxMonthlyTokens) {
+      fail(429, "AI_MONTHLY_TOKEN_LIMIT");
+    }
+    await tx.insert(workUsage).values({ id, userId, reservedTokens });
   });
   try {
-    const result = await openAIProvider.complete(model, maxTokens, messages, options);
-    await db.update(workUsage).set({ inputTokens: result.inputTokens, outputTokens: result.outputTokens, status: "success" })
+    const result = await provider.complete(model, maxTokens, messages, options);
+    await db.update(workUsage).set({
+      inputTokens: result.inputTokens,
+      outputTokens: result.outputTokens,
+      reservedTokens: 0,
+      status: "success",
+    })
       .where(and(eq(workUsage.id, id), eq(workUsage.userId, userId)));
     return result;
   } catch (err) {
-    await db.update(workUsage).set({ status: "error" })
+    await db.update(workUsage).set({ reservedTokens: 0, status: "error" })
       .where(and(eq(workUsage.id, id), eq(workUsage.userId, userId)));
     throw err;
   }

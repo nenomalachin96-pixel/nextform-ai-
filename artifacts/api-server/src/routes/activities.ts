@@ -16,6 +16,7 @@ import {
 import { db, opportunityActivities, opportunityStageHistory, workRecords } from "@workspace/db";
 import { privateAccess, userId } from "../middlewares/privateAccess";
 import { fail, isCalendarDate, normalizeOpportunityStage, record } from "../lib/workspace";
+import { publishDomainEvent } from "../lib/webhookDelivery";
 
 const router: IRouter = Router();
 router.use(privateAccess);
@@ -90,6 +91,7 @@ router.post("/opportunities/:opportunityId/activities", async (req, res): Promis
     updatedAt: now,
     completedAt: status === "completed" ? now : null,
   }).returning();
+  await publishDomainEvent(uid, "activity.created", "activity", row!.id);
   res.status(201).json(CreateOpportunityActivityResponse.parse(activityResponse(row!)));
 });
 
