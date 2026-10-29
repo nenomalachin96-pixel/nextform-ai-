@@ -11,7 +11,10 @@ export const opportunityStageHistory = pgTable("nextform_opportunity_stage_histo
   toStage: text("to_stage").notNull(),
   changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
-  primaryKey({ columns: [table.userId, table.id] }),
+  primaryKey({
+    columns: [table.id, table.userId],
+    name: "nextform_opportunity_stage_history_user_id_id_pk",
+  }),
   foreignKey({
     columns: [table.userId, table.opportunityId],
     foreignColumns: [workRecords.userId, workRecords.id],

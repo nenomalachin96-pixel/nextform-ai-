@@ -76,7 +76,7 @@ export const apiWebhooks = pgTable("nextform_api_webhooks", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
-  primaryKey({ columns: [t.userId, t.id] }),
+  primaryKey({ columns: [t.id, t.userId], name: "nextform_api_webhooks_user_id_id_pk" }),
   uniqueIndex("nextform_api_webhooks_id_idx").on(t.id),
   index("nextform_api_webhooks_user_idx").on(t.userId, t.createdAt),
 ]);
@@ -90,7 +90,7 @@ export const domainEvents = pgTable("nextform_domain_events", {
   payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
-  primaryKey({ columns: [t.userId, t.id] }),
+  primaryKey({ columns: [t.id, t.userId], name: "nextform_domain_events_user_id_id_pk" }),
   uniqueIndex("nextform_domain_events_id_idx").on(t.id),
   index("nextform_domain_events_user_created_idx").on(t.userId, t.createdAt),
   index("nextform_domain_events_user_type_idx").on(t.userId, t.eventType, t.createdAt),
@@ -112,13 +112,13 @@ export const webhookDeliveries = pgTable("nextform_webhook_deliveries", {
   uniqueIndex("nextform_webhook_delivery_event_idx").on(t.webhookId, t.eventId),
   index("nextform_webhook_delivery_queue_idx").on(t.status, t.nextAttemptAt),
   foreignKey({
-    columns: [t.userId, t.webhookId],
-    foreignColumns: [apiWebhooks.userId, apiWebhooks.id],
+    columns: [t.webhookId, t.userId],
+    foreignColumns: [apiWebhooks.id, apiWebhooks.userId],
     name: "nextform_webhook_deliveries_webhook_fk",
   }).onDelete("cascade"),
   foreignKey({
-    columns: [t.userId, t.eventId],
-    foreignColumns: [domainEvents.userId, domainEvents.id],
+    columns: [t.eventId, t.userId],
+    foreignColumns: [domainEvents.id, domainEvents.userId],
     name: "nextform_webhook_deliveries_event_fk",
   }).onDelete("cascade"),
 ]);

@@ -71,7 +71,7 @@ export const socialOAuthStates = pgTable("nextform_social_oauth_states", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 }, (t) => [
-  primaryKey({ columns: [t.userId, t.id] }),
+  primaryKey({ columns: [t.id, t.userId], name: "nextform_social_oauth_states_user_id_id_pk" }),
   uniqueIndex("nextform_social_oauth_state_hash_idx").on(t.stateHash),
   index("nextform_social_oauth_expiry_idx").on(t.expiresAt),
 ]);

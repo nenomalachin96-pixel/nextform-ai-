@@ -13,3 +13,9 @@ Schema sync failures may leave earlier additive DDL applied; a nonzero exit does
 **Why:** A development sync created the new inbox tables and indexes, then failed while attempting to drop a composite key still referenced by another table.
 
 **How to apply:** Check actual tables, indexes, and foreign keys after a failed sync. Do not use a force operation to bypass dependent-key errors.
+
+Drizzle schema push can compare composite primary-key columns in a different order than the current PostgreSQL catalog. If a referenced key's order changes, it may try to drop the parent key before its dependent foreign key and fail with a dependency error.
+
+**Why:** A clean database and the existing development database both reproduced a non-idempotent push until the schema used the same key ordering as introspection and the child foreign-key column pairs were reordered to preserve the same tenant-to-record mapping.
+
+**How to apply:** Reproduce the issue on an isolated database, align parent key ordering and child/reference tuples, remove only the dependent constraints during the one-time sync while writers are stopped, then run push twice and verify the mapping.
