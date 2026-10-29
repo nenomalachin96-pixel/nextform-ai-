@@ -11,6 +11,18 @@ export type OpenAIModel = {
 export const DEFAULT_AGENT_CHAT_MODEL = "gpt-4o-mini";
 export const DEFAULT_AGENT_CHAT_FALLBACK_MODEL = "gpt-4.1-mini";
 
+export type AgentProviderResolution = {
+  provider: string;
+  supported: boolean;
+  inherited: boolean;
+};
+
+export function resolveAgentProvider(configuredProvider?: string | null): AgentProviderResolution {
+  const provider = configuredProvider?.trim().toLowerCase();
+  if (!provider) return { provider: "openai", supported: true, inherited: true };
+  return { provider, supported: provider === "openai", inherited: false };
+}
+
 export const AI_MODELS: OpenAIModel[] = [
   {
     provider: "openai",

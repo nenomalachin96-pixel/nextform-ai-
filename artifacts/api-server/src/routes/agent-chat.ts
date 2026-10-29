@@ -26,6 +26,7 @@ import {
   DEFAULT_AGENT_CHAT_FALLBACK_MODEL,
   DEFAULT_AGENT_CHAT_MODEL,
   getAiModel,
+  resolveAgentProvider,
   resolveAgentChatModelCandidates,
 } from "../lib/aiModels";
 import { validateStructuredOutput, parseOutputSchema } from "../lib/structuredOutput";
@@ -260,7 +261,8 @@ async function completeAgentChat(
   relatedOpportunity?: RecordData,
   relatedClient?: RecordData,
 ): Promise<string> {
-  if (agent.aiProvider && agent.aiProvider !== "openai") fail(400, "AI_PROVIDER_UNSUPPORTED");
+  const provider = resolveAgentProvider(agent.aiProvider);
+  if (!provider.supported) fail(503, "AI_PROVIDER_UNAVAILABLE");
   const modelCandidates = resolveAgentChatModelCandidates(
     agent.aiModel ?? configuredModel,
     agent.aiFallbackModel,

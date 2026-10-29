@@ -179,7 +179,7 @@ export default function Connections() {
       AI_MONTHLY_TOKEN_LIMIT: ['È stato raggiunto il limite token configurato.', 'Se alcanzó el límite de tokens configurado.'],
       AI_TOOL_NOT_ENABLED: ['Attiva almeno un’azione CRM nell’agente. La simulazione non modifica dati.', 'Activa al menos una acción CRM en el agente. La simulación no modifica datos.'],
       AI_TOOL_SIMULATION_INVALID: ['Il provider non ha prodotto una proposta CRM di simulazione valida.', 'El proveedor no generó una propuesta de simulación CRM válida.'],
-      AI_PROVIDER_UNAVAILABLE: ['Il provider OpenAI non è disponibile per l’agente selezionato.', 'El proveedor OpenAI no está disponible para el agente seleccionado.'],
+      AI_PROVIDER_UNAVAILABLE: ['L’agente non ha un provider supportato. In Agenti seleziona OpenAI; il test usa la chiave server e non richiede una connessione separata.', 'El agente no tiene un proveedor compatible. En Agentes, selecciona OpenAI; la prueba usa la clave del servidor y no requiere una conexión independiente.'],
       OPENAI_PROVIDER_ERROR: ['OpenAI ha restituito un errore del provider. Riprova o verifica la connessione.', 'OpenAI devolvió un error del proveedor. Reintenta o comprueba la conexión.'],
       AGENT_ACTION_PERMISSION_INVALID: ['Le autorizzazioni CRM dell’agente non sono valide. Controllale nella sezione Agenti.', 'Los permisos CRM del agente no son válidos. Revísalos en la sección Agentes.'],
       AGENT_ACTION_UNAVAILABLE: ['Una delle azioni CRM configurate non è disponibile.', 'Una de las acciones CRM configuradas no está disponible.'],

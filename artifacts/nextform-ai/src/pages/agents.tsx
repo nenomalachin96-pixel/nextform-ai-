@@ -19,8 +19,8 @@ import { clean, errMsg } from '@/lib/records';
 import { useDebounced, useInvalidate, useSignedIn } from '@/lib/use-auth-query';
 import { toast } from '@/hooks/use-toast';
 
-type F = { title: string; content: string; context: string; constraints: string; clientId: string; agentType: string; aiModel: string; aiFallbackModel: string; maxTokens: string; outputSchema: string; allowedActions: string[] };
-const empty = (): F => ({ title: '', content: '', context: '', constraints: '', clientId: '', agentType: 'conversational', aiModel: '', aiFallbackModel: '', maxTokens: '2048', outputSchema: '', allowedActions: [] });
+type F = { title: string; content: string; context: string; constraints: string; clientId: string; agentType: string; aiProvider: string; aiModel: string; aiFallbackModel: string; maxTokens: string; outputSchema: string; allowedActions: string[] };
+const empty = (): F => ({ title: '', content: '', context: '', constraints: '', clientId: '', agentType: 'conversational', aiProvider: 'openai', aiModel: '', aiFallbackModel: '', maxTokens: '2048', outputSchema: '', allowedActions: [] });
 
 export default function Agents() {
   const { t } = useI18n();
@@ -55,11 +55,12 @@ export default function Agents() {
 
   const select = (r: WorkRecord) => {
     setCurrent(r); setErr('');
-    setF({ title: r.title, content: r.content ?? '', context: r.context ?? '', constraints: r.constraints ?? '', clientId: r.clientId ?? '', agentType: r.agentType ?? 'conversational', aiModel: r.aiModel ?? '', aiFallbackModel: r.aiFallbackModel ?? '', maxTokens: String(r.maxTokens ?? 2048), outputSchema: r.outputSchema ?? '', allowedActions: r.allowedActions ?? [] });
+    setF({ title: r.title, content: r.content ?? '', context: r.context ?? '', constraints: r.constraints ?? '', clientId: r.clientId ?? '', agentType: r.agentType ?? 'conversational', aiProvider: String(r.aiProvider ?? 'openai'), aiModel: r.aiModel ?? '', aiFallbackModel: r.aiFallbackModel ?? '', maxTokens: String(r.maxTokens ?? 2048), outputSchema: r.outputSchema ?? '', allowedActions: r.allowedActions ?? [] });
   };
   const fresh = () => { setCurrent(null); setF(empty()); setErr(''); };
   const save = () => {
     if (!f.title.trim()) { setErr(t('Il titolo è obbligatorio.', 'El título es obligatorio.')); return; }
+    if (f.aiProvider !== 'openai') { setErr(t('Provider non configurato. Seleziona OpenAI per usare il motore IA disponibile.', 'Proveedor no configurado. Selecciona OpenAI para usar el motor de IA disponible.')); return; }
     const maxTokens = Number(f.maxTokens);
     if (!Number.isInteger(maxTokens) || maxTokens < 1024 || maxTokens > 4096) { setErr(t('maxTokens deve essere un intero tra 1024 e 4096.', 'maxTokens debe ser un entero entre 1024 y 4096.')); return; }
     if (f.outputSchema.trim()) {
@@ -123,7 +124,15 @@ export default function Agents() {
             <div className="sm:col-span-2 border-t border-border pt-4">
               <div className="kicker mb-3">{t('Runtime AI', 'Runtime de IA')}</div>
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label={t('Provider', 'Proveedor')}><Input value="OpenAI" readOnly aria-readonly="true" data-testid="input-ai-provider" /><p className="mt-1 text-[11px] text-muted-foreground">{t('Provider disponibile nel catalogo attuale; nessuna richiesta viene inviata da questa pagina.', 'Proveedor disponible en el catálogo actual; esta página no envía solicitudes.')}</p></Field>
+                <Field label={t('Provider', 'Proveedor')}>
+                  <select value={f.aiProvider} onChange={(e) => set('aiProvider', e.target.value)} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" data-testid="select-ai-provider">
+                    {!f.aiProvider && <option value="">{t('Provider non configurato', 'Proveedor no configurado')}</option>}
+                    {f.aiProvider && f.aiProvider !== 'openai' && <option value={f.aiProvider}>{t('Provider corrente · non configurato', 'Proveedor actual · no configurado')}</option>}
+                    <option value="openai">OpenAI</option>
+                  </select>
+                  <p className="mt-1 text-[11px] text-muted-foreground">{t('La chiave OPENAI_API_KEY viene letta solo dal server; non serve una connessione separata.', 'La clave OPENAI_API_KEY se lee solo en el servidor; no hace falta una conexión independiente.')}</p>
+                  {f.aiProvider !== 'openai' && <p className="mt-1 text-xs text-destructive" role="alert">{t('Provider non configurato. Seleziona OpenAI e salva l’agente.', 'Proveedor no configurado. Selecciona OpenAI y guarda el agente.')}</p>}
+                </Field>
                 <Field label={t('Modello principale', 'Modelo principal')}>
                   <select value={f.aiModel} onChange={(e) => set('aiModel', e.target.value)} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" data-testid="select-ai-model">
                     <option value="">{t('Usa modello predefinito workspace', 'Usar el modelo predeterminado del espacio')}</option>

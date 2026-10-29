@@ -12,6 +12,7 @@ import {
   workUsage,
 } from "@workspace/db";
 import { saveRecord } from "../src/lib/workspace";
+import { resolveAgentProvider } from "../src/lib/aiModels";
 import { privateAccess } from "../src/middlewares/privateAccess";
 import aiDiagnosticsRouter from "../src/routes/ai-diagnostics";
 
@@ -61,6 +62,8 @@ async function invokeState(uid: string) {
 async function main() {
   const ownerA = `diagnostic-a-${randomUUID()}`;
   const ownerB = `diagnostic-b-${randomUUID()}`;
+  assert.deepEqual(resolveAgentProvider(undefined), { provider: "openai", supported: true, inherited: true });
+  assert.deepEqual(resolveAgentProvider("openclaw"), { provider: "openclaw", supported: false, inherited: false });
   const priorSecret = process.env.OPENAI_API_KEY;
   const priorSessionSecret = process.env.SESSION_SECRET;
   const originalFetch = globalThis.fetch;
@@ -93,6 +96,7 @@ async function main() {
       maxTokens: 2048,
       allowedActions: [],
     });
+    await db.insert(workSettings).values({ userId: ownerB, model: "gpt-4o-mini" }).onConflictDoNothing();
 
     const authLayer = (aiDiagnosticsRouter as any).stack.find((entry: any) => entry.handle === privateAccess);
     assert.ok(authLayer, "diagnostic routes install private session middleware");
@@ -170,6 +174,9 @@ async function main() {
     assert.equal(fallbackRun.body.model, "gpt-4.1-mini");
     assert.equal(fallbackRun.body.fallbackUsed, true);
 
+    await db.update(workRecords)
+      .set({ payload: sql`payload - 'aiProvider' - 'aiModel'` })
+      .where(and(eq(workRecords.userId, ownerB), eq(workRecords.id, agentB.id)));
     unavailableModels.add("gpt-4o-mini");
     unavailableModels.add("gpt-4.1-mini");
     const registryFallback = await invokeTest(ownerB, agentB.id, "text");

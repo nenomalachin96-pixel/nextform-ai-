@@ -15,7 +15,7 @@ import {
 import { privateAccess, userId } from "../middlewares/privateAccess";
 import { fail, record, settings } from "../lib/workspace";
 import { openAIProvider, runMetered } from "../lib/aiProvider";
-import { getAiModel, resolveAgentChatModelCandidates } from "../lib/aiModels";
+import { getAiModel, resolveAgentChatModelCandidates, resolveAgentProvider } from "../lib/aiModels";
 import { AGENT_ACTIONS, validateAllowedActions } from "../lib/agentActions";
 import { validateStructuredOutput } from "../lib/structuredOutput";
 
@@ -205,6 +205,7 @@ router.post("/ai/diagnostics/test", async (req, res) => {
     ));
   if ((recent?.count ?? 0) >= MAX_RUNS_PER_HOUR) fail(429, "AI_DIAGNOSTIC_RATE_LIMIT");
 
+  const provider = resolveAgentProvider(agent.aiProvider);
   const configured = openAIProvider.configured();
   const modelCandidates = resolveAgentChatModelCandidates(
     agent.aiModel || prefs.model,
@@ -219,8 +220,8 @@ router.post("/ai/diagnostics/test", async (req, res) => {
   let currentKeyStatus: AiDiagnosticKeyStatus = keyStatus(configured, prefs.lastTest, prefs.lastTestError);
 
   try {
+    if (!provider.supported) fail(503, "AI_PROVIDER_UNAVAILABLE");
     if (!configured) fail(503, "OPENAI_NOT_CONFIGURED");
-    if (agent.aiProvider !== "openai") fail(503, "AI_PROVIDER_UNAVAILABLE");
     if (modelCandidates.length === 0) fail(503, "AI_PROVIDER_UNAVAILABLE");
     const allowedActions = validateAllowedActions(agent.allowedActions ?? []);
     if (input.testType === "crm_tool_simulation" &&
@@ -279,7 +280,7 @@ router.post("/ai/diagnostics/test", async (req, res) => {
     agentId: agent.id,
     testType: input.testType,
     status,
-    provider: "openai",
+    provider: provider.provider,
     model: effectiveModel,
     latencyMs,
     inputTokens,
