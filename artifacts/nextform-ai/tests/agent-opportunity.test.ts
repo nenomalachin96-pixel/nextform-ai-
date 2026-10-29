@@ -11,6 +11,8 @@ assert.deepEqual(parseAgentOpportunityDraft(content), {
   contact: 'Ada Rossi',
   need: 'Qualificare lead',
   service: 'Agenti IA',
+  source: undefined,
+  status: undefined,
   estimatedValue: 12500,
   probability: 60,
   nextAction: 'Pianificare una call',
@@ -18,6 +20,23 @@ assert.deepEqual(parseAgentOpportunityDraft(content), {
 });
 assert.equal(visibleAgentMessage(content), 'Dai dati condivisi emerge un possibile progetto per Acme.');
 assert.equal(parseAgentOpportunityDraft('Risposta normale senza dati CRM.'), null);
+assert.deepEqual(parseAgentOpportunityDraft(
+  '<NEXTFORM_OPPORTUNITY_DRAFT>{"companyName":"Acme","contact":"Ada","need":"Automatizzare il supporto","service":"Agenti IA","source":"Referral","estimatedValue":14000,"status":"proposal_sent","probability":65,"nextAction":"Inviare proposta","nextActionDate":"2026-11-12"}</NEXTFORM_OPPORTUNITY_DRAFT>',
+), {
+  companyName: 'Acme',
+  contact: 'Ada',
+  need: 'Automatizzare il supporto',
+  service: 'Agenti IA',
+  source: 'Referral',
+  status: 'proposal_sent',
+  estimatedValue: 14000,
+  probability: 65,
+  nextAction: 'Inviare proposta',
+  nextActionDate: '2026-11-12',
+});
+assert.equal(parseAgentOpportunityDraft(
+  '<NEXTFORM_OPPORTUNITY_DRAFT>{"companyName":"Acme","source":"Referral","status":"invented_stage"}</NEXTFORM_OPPORTUNITY_DRAFT>',
+)?.status, undefined);
 assert.equal(parseAgentOpportunityDraft(
   '<NEXTFORM_OPPORTUNITY_DRAFT>{"companyName":"Acme","need":"Qualificare","probability":101,"estimatedValue":-1,"nextActionDate":"2026-02-30"}</NEXTFORM_OPPORTUNITY_DRAFT>',
 )?.probability, undefined);

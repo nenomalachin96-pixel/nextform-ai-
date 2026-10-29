@@ -20,9 +20,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { PageHeader, Field, EmptyBlock, ErrorBlock, LoadingRows, ConfirmDialog } from '@/components/kit';
 import { useI18n } from '@/lib/i18n';
 import { clean, errMsg, toInput } from '@/lib/records';
+import { DocumentAttachments } from '@/components/document-archive';
 import { useInvalidate, useSignedIn } from '@/lib/use-auth-query';
 import { toast } from '@/hooks/use-toast';
 import { OpportunityActivityTimeline } from '@/components/opportunity-activity-timeline';
+import { dateAfterLocalDays, getStageGuidance } from '@/lib/opportunity-automation';
 
 const stages: { value: OpportunityStage; label: [string, string]; tone: string }[] = [
   { value: 'new', label: ['Nuova', 'Nueva'], tone: 'stage-new' },
@@ -35,10 +37,6 @@ const stages: { value: OpportunityStage; label: [string, string]; tone: string }
   { value: 'lost', label: ['Persa', 'Perdida'], tone: 'stage-lost' },
 ];
 const ACTIVE = new Set<string>(stages.map((s) => s.value).filter((s) => s !== 'won' && s !== 'lost'));
-const STAGE_PROBABILITY: Record<OpportunityStage, number> = {
-  new: 10, qualified: 25, contact_due: 30, conversation: 50,
-  proposal_sent: 65, negotiation: 80, won: 100, lost: 0,
-};
 const HEADER = 'title,source,website,sector,area,status,nextAction,nextActionDate,contact,estimatedValue,probability,need,interestedService,notes,owner\n';
 
 type FormValues = Record<string, string>;
@@ -174,6 +172,7 @@ export default function Opportunities() {
   const [deleteTarget, setDeleteTarget] = useState<WorkRecord | null>(null);
   const [convertTarget, setConvertTarget] = useState<WorkRecord | null>(null);
   const [chatTarget, setChatTarget] = useState<WorkRecord | null>(null);
+  const [stageChangeTarget, setStageChangeTarget] = useState<{ record: WorkRecord; status: OpportunityStage } | null>(null);
   const [chatAgentId, setChatAgentId] = useState('');
   const [savingStageId, setSavingStageId] = useState('');
   const history = useGetOpportunityHistory(historyTarget?.id ?? '', {
@@ -236,23 +235,43 @@ export default function Opportunities() {
   };
   const changeStage = (record: WorkRecord, status: string) => {
     if (status === record.status) return;
-    const nextValues: FormValues = { ...fromRecord(record), status };
-    if (Number(nextValues['probability']) === STAGE_PROBABILITY[record.status as OpportunityStage]) {
-      nextValues['probability'] = String(STAGE_PROBABILITY[status as OpportunityStage]);
+    setStageChangeTarget({ record, status: status as OpportunityStage });
+  };
+  const persistStageChange = (applySuggestion: boolean) => {
+    if (!stageChangeTarget) return;
+    const { record, status } = stageChangeTarget;
+    const current = fromRecord(record);
+    const guidance = getStageGuidance(status);
+    const nextValues: FormValues = { ...current, status };
+    const data = {
+      ...toInput(record),
+      status,
+      ...(applySuggestion ? {
+        nextAction: t(...guidance.nextAction),
+        nextActionDate: dateAfterLocalDays(guidance.daysUntil),
+        probability: guidance.probability,
+      } : {}),
+    } as RecordInput;
+    if (applySuggestion) {
+      nextValues.nextAction = t(...guidance.nextAction);
+      nextValues.nextActionDate = dateAfterLocalDays(guidance.daysUntil);
+      nextValues.probability = String(guidance.probability);
     }
     const validation = validationMessage(nextValues);
     if (validation) {
+      setStageChangeTarget(null);
       openForm(record);
       setForm(nextValues);
       setFormError(validation);
       return;
     }
     setSavingStageId(record.id);
-    update.mutate({ id: record.id, data: { ...toInput(record), status } as RecordInput }, {
+    update.mutate({ id: record.id, data }, {
       onSuccess: () => {
         invalidate();
         queryClient.invalidateQueries({ queryKey: getGetOpportunityHistoryQueryKey(record.id) });
         queryClient.invalidateQueries({ queryKey: getGetOpportunityTimelineQueryKey(record.id) });
+        setStageChangeTarget(null);
         toast({ title: t('Fase aggiornata', 'Fase actualizada') });
       },
       onError: (error) => toast({ variant: 'destructive', title: t('Aggiornamento non riuscito', 'No se pudo actualizar'), description: errMsg(error) }),
@@ -424,11 +443,7 @@ export default function Opportunities() {
           <Field label={t('Contatto', 'Contacto')}><Input value={form.contact} onChange={(event) => setForm({ ...form, contact: event.target.value })} /></Field>
           <div className="sm:col-span-2"><Field label={t('Esigenza', 'Necesidad')}><Textarea maxLength={10000} rows={3} value={form.need} onChange={(event) => setForm({ ...form, need: event.target.value })} /></Field></div>
           <div className="sm:col-span-2"><Field label={t('Servizio interessato', 'Servicio de interés')}><Textarea maxLength={3000} rows={2} value={form.interestedService} onChange={(event) => setForm({ ...form, interestedService: event.target.value })} /></Field></div>
-          <Field label={t('Fase', 'Fase')}><Select value={form.status} onValueChange={(status) => setForm({
-            ...form, status,
-            probability: Number(form.probability) === STAGE_PROBABILITY[form.status as OpportunityStage]
-              ? String(STAGE_PROBABILITY[status as OpportunityStage]) : form.probability,
-          })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{stages.map((stage) => <SelectItem key={stage.value} value={stage.value}>{t(...stage.label)}</SelectItem>)}</SelectContent></Select></Field>
+          <Field label={t('Fase', 'Fase')}><Select value={form.status} onValueChange={(status) => setForm({ ...form, status })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{stages.map((stage) => <SelectItem key={stage.value} value={stage.value}>{t(...stage.label)}</SelectItem>)}</SelectContent></Select></Field>
           <Field label={t('Fonte *', 'Fuente *')}><Input value={form.source} onChange={(event) => setForm({ ...form, source: event.target.value })} /></Field>
           <Field label={t('Valore stimato (€)', 'Valor estimado (€)')}><Input type="number" min="0" max="1000000000" step="100" value={form.estimatedValue} onChange={(event) => setForm({ ...form, estimatedValue: event.target.value })} /></Field>
           <Field label={t('Probabilità (%)', 'Probabilidad (%)')}><Input type="number" min="0" max="100" step="1" value={form.probability} onChange={(event) => setForm({ ...form, probability: event.target.value })} /></Field>
@@ -441,6 +456,19 @@ export default function Opportunities() {
           <Field label={t('Area', 'Zona')}><Input value={form.area} onChange={(event) => setForm({ ...form, area: event.target.value })} /></Field>
           <div className="sm:col-span-2"><Field label={t('Note', 'Notas')}><Textarea rows={4} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} /></Field></div>
         </div>
+        {editing !== 'new' && editing && form.status !== editing.status && (() => {
+          const guidance = getStageGuidance(form.status as OpportunityStage);
+          return <section className="rounded-md border border-primary/30 bg-primary/5 p-3 text-sm" data-testid="opportunity-stage-suggestion">
+            <p className="font-medium">{t('Suggerimento per la fase selezionata', 'Sugerencia para la fase seleccionada')}</p>
+            <p className="mt-1 text-muted-foreground">{t(...guidance.nextAction)} · {t('probabilità suggerita', 'probabilidad sugerida')}: {guidance.probability}%</p>
+            <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => setForm({
+              ...form,
+              nextAction: t(...guidance.nextAction),
+              nextActionDate: dateAfterLocalDays(guidance.daysUntil),
+              probability: String(guidance.probability),
+            })} data-testid="button-apply-stage-suggestion">{t('Applica suggerimenti', 'Aplicar sugerencias')}</Button>
+          </section>;
+        })()}
         {formError && <p className="text-sm text-destructive" role="alert">{formError}</p>}
         {editing !== 'new' && editing && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
           <Button variant="ghost" size="sm" onClick={() => setHistoryTarget(editing)}><History className="mr-2 h-4 w-4" />{t('Visualizza cronologia fasi', 'Ver historial de fases')}</Button>
@@ -448,6 +476,7 @@ export default function Opportunities() {
           <Button variant="ghost" size="sm" className="text-destructive" onClick={() => setDeleteTarget(editing)}><Trash2 className="mr-2 h-4 w-4" />{t('Elimina', 'Eliminar')}</Button>
         </div>}
         {editing !== 'new' && editing && <OpportunityActivityTimeline opportunityId={editing.id} opportunityName={editing.title} />}
+        {editing !== 'new' && editing && <DocumentAttachments entityKind="opportunity" entityId={editing.id} />}
         <DialogFooter><Button variant="ghost" onClick={() => setEditing(null)}>{t('Annulla', 'Cancelar')}</Button><Button onClick={save} disabled={pending}>{pending ? t('Salvataggio…', 'Guardando…') : t('Salva opportunità', 'Guardar oportunidad')}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
@@ -462,6 +491,30 @@ export default function Opportunities() {
       </DialogContent>
     </Dialog>
 
+    <Dialog open={!!stageChangeTarget} onOpenChange={(open) => !open && setStageChangeTarget(null)}>
+      <DialogContent className="sm:max-w-lg" data-testid="dialog-stage-change">
+        <DialogHeader>
+          <DialogTitle>{t('Conferma il cambio di fase', 'Confirma el cambio de fase')}</DialogTitle>
+          <DialogDescription>
+            {stageChangeTarget && <>
+              {stageChangeTarget.record.title} · {labelFor(stageChangeTarget.status, t)}
+            </>}
+          </DialogDescription>
+        </DialogHeader>
+        {stageChangeTarget && (() => {
+          const guidance = getStageGuidance(stageChangeTarget.status);
+          return <div className="rounded-md border border-primary/30 bg-primary/5 p-3 text-sm">
+            <p className="font-medium">{t(...guidance.nextAction)}</p>
+            <p className="mt-1 text-muted-foreground">{t('Probabilità suggerita', 'Probabilidad sugerida')}: {guidance.probability}% · {t('entro', 'en')} {guidance.daysUntil} {t('giorni', 'días')}</p>
+          </div>;
+        })()}
+        <DialogFooter className="flex-wrap">
+          <Button variant="ghost" onClick={() => setStageChangeTarget(null)}>{t('Annulla', 'Cancelar')}</Button>
+          <Button variant="outline" onClick={() => persistStageChange(false)} disabled={!!savingStageId} data-testid="button-stage-only">{t('Solo fase', 'Solo fase')}</Button>
+          <Button onClick={() => persistStageChange(true)} disabled={!!savingStageId} data-testid="button-stage-apply-guidance">{t('Fase e suggerimenti', 'Fase y sugerencias')}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
     <ConfirmDialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}
       title={t('Eliminare questa opportunità?', '¿Eliminar esta oportunidad?')}
       desc={deleteTarget?.title ?? ''} confirmLabel={removeMutation.isPending ? t('Eliminazione…', 'Eliminando…') : t('Elimina', 'Eliminar')} onConfirm={deleteRecord} />

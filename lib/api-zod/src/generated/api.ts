@@ -857,6 +857,120 @@ export const UpdateActivityResponse = zod.object({
 })
 
 
+export const listDocumentsQuerySearchMax = 200;
+
+export const listDocumentsQueryClientIdMax = 200;
+
+export const listDocumentsQueryOpportunityIdMax = 200;
+
+export const listDocumentsQueryProjectIdMax = 200;
+
+
+
+export const ListDocumentsQueryParams = zod.object({
+  "search": zod.coerce.string().max(listDocumentsQuerySearchMax).optional(),
+  "category": zod.enum(['invoice', 'payment', 'contract', 'quote', 'client_document', 'image', 'other']).optional(),
+  "clientId": zod.coerce.string().max(listDocumentsQueryClientIdMax).optional(),
+  "opportunityId": zod.coerce.string().max(listDocumentsQueryOpportunityIdMax).optional(),
+  "projectId": zod.coerce.string().max(listDocumentsQueryProjectIdMax).optional()
+})
+
+export const listDocumentsResponseDocumentDateMin = 10;
+export const listDocumentsResponseDocumentDateMax = 10;
+
+
+
+export const ListDocumentsResponseItem = zod.object({
+  "id": zod.string(),
+  "fileName": zod.string(),
+  "entityKind": zod.enum(['client', 'opportunity', 'project']),
+  "entityId": zod.string(),
+  "entityTitle": zod.string(),
+  "category": zod.enum(['invoice', 'payment', 'contract', 'quote', 'client_document', 'image', 'other']),
+  "documentDate": zod.string().min(listDocumentsResponseDocumentDateMin).max(listDocumentsResponseDocumentDateMax),
+  "description": zod.string(),
+  "mimeType": zod.string(),
+  "fileSize": zod.number().int(),
+  "createdAt": zod.coerce.date()
+})
+export const ListDocumentsResponse = zod.array(ListDocumentsResponseItem)
+
+
+export const requestDocumentUploadBodyFileNameMax = 255;
+
+export const requestDocumentUploadBodyFileSizeMax = 20971520;
+
+export const requestDocumentUploadBodyEntityIdMax = 200;
+
+export const requestDocumentUploadBodyDocumentDateMin = 10;
+export const requestDocumentUploadBodyDocumentDateMax = 10;
+
+export const requestDocumentUploadBodyDescriptionMax = 2000;
+
+
+
+export const RequestDocumentUploadBody = zod.object({
+  "fileName": zod.string().min(1).max(requestDocumentUploadBodyFileNameMax),
+  "fileSize": zod.number().int().min(1).max(requestDocumentUploadBodyFileSizeMax),
+  "entityKind": zod.enum(['client', 'opportunity', 'project']),
+  "entityId": zod.string().min(1).max(requestDocumentUploadBodyEntityIdMax),
+  "category": zod.enum(['invoice', 'payment', 'contract', 'quote', 'client_document', 'image', 'other']),
+  "documentDate": zod.string().min(requestDocumentUploadBodyDocumentDateMin).max(requestDocumentUploadBodyDocumentDateMax),
+  "description": zod.string().max(requestDocumentUploadBodyDescriptionMax).optional()
+})
+
+export const RequestDocumentUploadResponse = zod.object({
+  "id": zod.string(),
+  "uploadUrl": zod.string().url(),
+  "contentType": zod.string()
+})
+
+
+export const DeleteDocumentParams = zod.object({
+  "documentId": zod.coerce.string()
+})
+
+export const DeleteDocumentResponse = zod.void()
+
+
+export const FinalizeDocumentUploadParams = zod.object({
+  "documentId": zod.coerce.string()
+})
+
+export const finalizeDocumentUploadResponseDocumentDateMin = 10;
+export const finalizeDocumentUploadResponseDocumentDateMax = 10;
+
+
+
+export const FinalizeDocumentUploadResponse = zod.object({
+  "id": zod.string(),
+  "fileName": zod.string(),
+  "entityKind": zod.enum(['client', 'opportunity', 'project']),
+  "entityId": zod.string(),
+  "entityTitle": zod.string(),
+  "category": zod.enum(['invoice', 'payment', 'contract', 'quote', 'client_document', 'image', 'other']),
+  "documentDate": zod.string().min(finalizeDocumentUploadResponseDocumentDateMin).max(finalizeDocumentUploadResponseDocumentDateMax),
+  "description": zod.string(),
+  "mimeType": zod.string(),
+  "fileSize": zod.number().int(),
+  "createdAt": zod.coerce.date()
+})
+
+
+export const PreviewDocumentParams = zod.object({
+  "documentId": zod.coerce.string()
+})
+
+export const PreviewDocumentResponse = zod.unknown()
+
+
+export const DownloadDocumentParams = zod.object({
+  "documentId": zod.coerce.string()
+})
+
+export const DownloadDocumentResponse = zod.unknown()
+
+
 export const getSummaryResponseRecentItemOneTitleMax = 200;
 
 export const getSummaryResponseRecentItemOneContentMax = 60000;

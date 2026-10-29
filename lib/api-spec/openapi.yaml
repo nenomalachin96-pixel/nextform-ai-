@@ -189,6 +189,98 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Activity" }
+  /documents:
+    get:
+      operationId: listDocuments
+      parameters:
+        - in: query
+          name: search
+          schema: { type: string, maxLength: 200 }
+        - in: query
+          name: category
+          schema: { $ref: "#/components/schemas/DocumentCategory" }
+        - in: query
+          name: clientId
+          schema: { type: string, maxLength: 200 }
+        - in: query
+          name: opportunityId
+          schema: { type: string, maxLength: 200 }
+        - in: query
+          name: projectId
+          schema: { type: string, maxLength: 200 }
+      responses:
+        "200":
+          description: Private documents owned by the authenticated user
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/DocumentItem" }
+    post:
+      operationId: requestDocumentUpload
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DocumentUploadInput" }
+      responses:
+        "201":
+          description: Short-lived private upload URL
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocumentUploadGrant" }
+  /documents/{documentId}:
+    parameters:
+      - in: path
+        name: documentId
+        required: true
+        schema: { type: string }
+    delete:
+      operationId: deleteDocument
+      responses:
+        "204": { description: Document and private object deleted }
+  /documents/{documentId}/finalize:
+    parameters:
+      - in: path
+        name: documentId
+        required: true
+        schema: { type: string }
+    post:
+      operationId: finalizeDocumentUpload
+      responses:
+        "200":
+          description: Validated private document
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocumentItem" }
+  /documents/{documentId}/file:
+    parameters:
+      - in: path
+        name: documentId
+        required: true
+        schema: { type: string }
+    get:
+      operationId: previewDocument
+      responses:
+        "200":
+          description: Authenticated private inline preview where supported
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+  /documents/{documentId}/download:
+    parameters:
+      - in: path
+        name: documentId
+        required: true
+        schema: { type: string }
+    get:
+      operationId: downloadDocument
+      responses:
+        "200":
+          description: Authenticated private file download
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
   /summary:
     get:
       operationId: getSummary
@@ -475,6 +567,45 @@ paths:
               schema: { $ref: "#/components/schemas/ImportReport" }
 components:
   schemas:
+    DocumentCategory:
+      type: string
+      enum: [invoice, payment, contract, quote, client_document, image, other]
+    DocumentEntityKind:
+      type: string
+      enum: [client, opportunity, project]
+    DocumentUploadInput:
+      type: object
+      required: [fileName, fileSize, entityKind, entityId, category, documentDate]
+      properties:
+        fileName: { type: string, minLength: 1, maxLength: 255 }
+        fileSize: { type: integer, minimum: 1, maximum: 20971520 }
+        entityKind: { $ref: "#/components/schemas/DocumentEntityKind" }
+        entityId: { type: string, minLength: 1, maxLength: 200 }
+        category: { $ref: "#/components/schemas/DocumentCategory" }
+        documentDate: { type: string, minLength: 10, maxLength: 10 }
+        description: { type: string, maxLength: 2000 }
+    DocumentUploadGrant:
+      type: object
+      required: [id, uploadUrl, contentType]
+      properties:
+        id: { type: string }
+        uploadUrl: { type: string, format: uri }
+        contentType: { type: string }
+    DocumentItem:
+      type: object
+      required: [id, fileName, entityKind, entityId, entityTitle, category, documentDate, description, mimeType, fileSize, createdAt]
+      properties:
+        id: { type: string }
+        fileName: { type: string }
+        entityKind: { $ref: "#/components/schemas/DocumentEntityKind" }
+        entityId: { type: string }
+        entityTitle: { type: string }
+        category: { $ref: "#/components/schemas/DocumentCategory" }
+        documentDate: { type: string, minLength: 10, maxLength: 10 }
+        description: { type: string }
+        mimeType: { type: string }
+        fileSize: { type: integer }
+        createdAt: { type: string, format: date-time }
     RecordKind:
       type: string
       enum: [prompt, agent, opportunity, client, project, draft]

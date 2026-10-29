@@ -58,7 +58,7 @@ export function normalizeInput(input: Input): Input {
   return {
     ...input,
     status,
-    probability: status === "won" ? 100 : status === "lost" ? 0 : input.probability ?? stageProbability[status],
+    probability: input.probability ?? (status === "won" ? 100 : status === "lost" ? 0 : stageProbability[status]),
     nextAction: input.nextAction?.trim() || input.nextStep?.trim() || undefined,
   };
 }
@@ -76,8 +76,9 @@ export function toRecord(row: typeof workRecords.$inferSelect): RecordData {
     nextAction: typeof row.payload.nextAction === "string" && row.payload.nextAction.trim()
       ? row.payload.nextAction
       : typeof row.payload.nextStep === "string" ? row.payload.nextStep : undefined,
-    probability: stage === "won" ? 100 : stage === "lost" ? 0
-      : typeof row.payload.probability === "number" ? row.payload.probability : stageProbability[stage!],
+    probability: typeof row.payload.probability === "number"
+      ? row.payload.probability
+      : stage === "won" ? 100 : stage === "lost" ? 0 : stageProbability[stage!],
   } : row.payload;
   return CreateRecordResponse.parse({
     ...payload, id: row.id, kind: row.kind,

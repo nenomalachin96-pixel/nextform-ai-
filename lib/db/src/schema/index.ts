@@ -23,3 +23,4 @@ export * from "./opportunity-stage-history";
 export * from "./opportunity-activities";
 export * from "./social";
 export * from "./auth";
+export * from "./documents";

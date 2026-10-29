@@ -109,7 +109,28 @@ export default function Activities() {
     {pickerOpen && <div className="fixed inset-0 z-[60] flex items-center justify-center bg-background/70 p-4" aria-label={t('Seleziona opportunità', 'Seleccionar oportunidad')} data-testid="activity-opportunity-picker">
       <div className="panel w-full max-w-sm space-y-4 p-5">
         <h2 className="font-semibold">{t('Collega a un’opportunità', 'Vincular a una oportunidad')}</h2>
-        <Select value={chosenOpportunity} onValueChange={setChosenOpportunity}><SelectTrigger data-testid="select-new-activity-opportunity"><SelectValue placeholder={t('Seleziona opportunità', 'Selecciona oportunidad')} /></SelectTrigger><SelectContent>{(opportunities.data ?? []).map((o) => <SelectItem key={o.id} value={o.id}>{o.title}</SelectItem>)}</SelectContent></Select>
+        {opportunities.data?.length ? (
+          <Select value={chosenOpportunity} onValueChange={setChosenOpportunity}>
+            <SelectTrigger data-testid="select-new-activity-opportunity" aria-label={t('Seleziona opportunità', 'Selecciona oportunidad')}>
+              <SelectValue placeholder={t('Seleziona opportunità', 'Selecciona oportunidad')} />
+            </SelectTrigger>
+            <SelectContent className="z-[80] max-h-[min(18rem,var(--radix-select-content-available-height))] border-slate-500 bg-[#142536] text-slate-50 shadow-xl">
+              {opportunities.data.map((o) => (
+                <SelectItem
+                  key={o.id}
+                  value={o.id}
+                  className="h-auto min-h-9 whitespace-normal break-words text-slate-50 focus:bg-cyan-300 focus:text-slate-950 data-[state=checked]:bg-cyan-300 data-[state=checked]:text-slate-950"
+                >
+                  {o.title}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : (
+          <p className="rounded-md border border-border bg-muted/60 px-3 py-2 text-sm text-foreground" role="status" data-testid="text-picker-no-opportunities">
+            {t('Non ci sono opportunità disponibili. Creane una nel CRM prima di aggiungere un’attività.', 'No hay oportunidades disponibles. Crea una en el CRM antes de añadir una actividad.')}
+          </p>
+        )}
         <div className="flex justify-end gap-2"><Button variant="ghost" onClick={() => setPickerOpen(false)} data-testid="button-cancel-opportunity-picker">{t('Annulla', 'Cancelar')}</Button><Button onClick={() => { setPickerOpen(false); setEditorOpen(true); }} disabled={!chosenOpportunity} data-testid="button-confirm-opportunity-picker">{t('Continua', 'Continuar')}</Button></div>
       </div>
     </div>}

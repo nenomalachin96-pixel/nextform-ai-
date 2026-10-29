@@ -170,7 +170,10 @@ async function main() {
     assert.equal(qualified.body.status, "qualified");
     const won = await invoke(recordsRouter, "/records/:id", "put", a,
       { ...opportunityInput, status: "won" }, { id: opportunityId });
-    assert.equal(won.body.probability, 100);
+    assert.equal(won.body.probability, 20, "A phase-only update keeps the explicitly stored probability");
+    const wonWithConfirmedProbability = await invoke(recordsRouter, "/records/:id", "put", a,
+      { ...opportunityInput, status: "won", probability: 100 }, { id: opportunityId });
+    assert.equal(wonWithConfirmedProbability.body.probability, 100, "An explicitly confirmed probability is preserved");
     const history = await invoke(opportunitiesRouter, "/opportunities/:opportunityId/history", "get", a, {}, { opportunityId });
     assert.deepEqual(history.body.map((entry: { fromStage: string | null; toStage: string }) => [entry.fromStage, entry.toStage]), [
       [null, "new"], ["new", "qualified"], ["qualified", "won"],

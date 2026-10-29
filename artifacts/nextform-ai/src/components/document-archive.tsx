@@ -1,0 +1,362 @@
+import { useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Download, Eye, FileText, Image as ImageIcon, Plus, Trash2, Upload } from 'lucide-react';
+import {
+  deleteDocument, finalizeDocumentUpload, listDocuments, requestDocumentUpload,
+  type DocumentCategory, type DocumentEntityKind, type DocumentItem, type ListDocumentsParams,
+  useListRecords,
+} from '@workspace/api-client-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { ConfirmDialog, EmptyBlock, ErrorBlock, Field, LoadingRows, PageHeader, Pick } from '@/components/kit';
+import { useI18n } from '@/lib/i18n';
+import { useDebounced, useSignedIn } from '@/lib/use-auth-query';
+
+const categories: { value: DocumentCategory; label: [string, string] }[] = [
+  { value: 'invoice', label: ['Fattura', 'Factura'] },
+  { value: 'payment', label: ['Pagamento', 'Pago'] },
+  { value: 'contract', label: ['Contratto', 'Contrato'] },
+  { value: 'quote', label: ['Preventivo', 'Presupuesto'] },
+  { value: 'client_document', label: ['Documento cliente', 'Documento del cliente'] },
+  { value: 'image', label: ['Immagine', 'Imagen'] },
+  { value: 'other', label: ['Altro', 'Otro'] },
+];
+
+const acceptedFiles = '.png,.jpg,.jpeg,.webp,.pdf,.docx,.xlsx,.csv';
+const maxBytes = 20 * 1024 * 1024;
+
+function apiCode(error: unknown): string {
+  if (error && typeof error === 'object') {
+    const candidate = error as { data?: { error?: unknown }; message?: unknown };
+    if (typeof candidate.data?.error === 'string') return candidate.data.error;
+    if (typeof candidate.message === 'string') return candidate.message;
+  }
+  return '';
+}
+
+function uploadError(error: unknown, t: (it: string, es: string) => string) {
+  const code = apiCode(error);
+  if (code.includes('FILE_TOO_LARGE')) return t('Il file supera il limite di 20 MB.', 'El archivo supera el límite de 20 MB.');
+  if (code.includes('UNSUPPORTED_FILE_TYPE') || code.includes('FILE_TYPE_MISMATCH')) return t('Il contenuto non corrisponde a un formato supportato.', 'El contenido no coincide con un formato compatible.');
+  if (code.includes('INVALID_DATE')) return t('Inserisci una data valida.', 'Introduce una fecha válida.');
+  if (code.includes('UPLOAD_SIZE_MISMATCH')) return t('La dimensione del file caricato non corrisponde.', 'El tamaño del archivo cargado no coincide.');
+  if (code.includes('DOCUMENT_STORAGE_UNAVAILABLE') || code.includes('OBJECT_STORAGE')) return t('Archivio file non disponibile. Riprova più tardi.', 'El archivo no está disponible. Inténtalo más tarde.');
+  return t('Operazione non riuscita. Controlla la connessione e riprova.', 'No se pudo completar. Comprueba la conexión e inténtalo de nuevo.');
+}
+
+function entityKindLabel(kind: DocumentEntityKind, t: (it: string, es: string) => string) {
+  if (kind === 'client') return t('Cliente', 'Cliente');
+  if (kind === 'opportunity') return t('Opportunità', 'Oportunidad');
+  return t('Progetto', 'Proyecto');
+}
+
+function categoryLabel(category: DocumentCategory, t: (it: string, es: string) => string) {
+  return t(...(categories.find((item) => item.value === category)?.label ?? ['Altro', 'Otro']));
+}
+
+function documentUrl(documentId: string, action: 'file' | 'download') {
+  return `/api/documents/${encodeURIComponent(documentId)}/${action}`;
+}
+
+function DocumentCard({ document, onDeleted }: { document: DocumentItem; onDeleted: () => void }) {
+  const { t, locale } = useI18n();
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [error, setError] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const canPreview = document.mimeType === 'application/pdf' || document.mimeType.startsWith('image/');
+  const isImage = document.mimeType.startsWith('image/');
+
+  const remove = async () => {
+    setDeleting(true);
+    setError('');
+    try {
+      await deleteDocument(document.id);
+      setDeleteOpen(false);
+      onDeleted();
+    } catch (e) {
+      setError(uploadError(e, t));
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <article className="panel min-w-0 overflow-hidden" data-testid={`document-${document.id}`}>
+      <div className="flex gap-3 p-3">
+        {isImage ? (
+          <button type="button" onClick={() => setPreviewOpen(true)} className="h-16 w-16 shrink-0 overflow-hidden rounded-md border border-border bg-muted" aria-label={t('Anteprima immagine', 'Vista previa de imagen')}>
+            <img src={documentUrl(document.id, 'file')} alt={document.fileName} className="h-full w-full object-cover" loading="lazy" />
+          </button>
+        ) : (
+          <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-primary">
+            {document.mimeType === 'application/pdf' ? <FileText className="h-6 w-6" /> : <ImageIcon className="h-6 w-6" />}
+          </div>
+        )}
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm font-semibold" title={document.fileName}>{document.fileName}</div>
+          <div className="mt-1 text-xs text-muted-foreground">
+            {categoryLabel(document.category, t)} · {new Date(`${document.documentDate}T00:00:00`).toLocaleDateString(locale)}
+          </div>
+          <div className="mt-1 truncate text-xs text-muted-foreground">
+            {entityKindLabel(document.entityKind, t)}: {document.entityTitle || t('Record non più disponibile', 'Registro no disponible')}
+          </div>
+          <div className="text-xs text-muted-foreground">{(document.fileSize / 1024 / 1024).toFixed(2)} MB</div>
+        </div>
+      </div>
+      {document.description && <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">{document.description}</p>}
+      <div className="flex items-center justify-end gap-1 border-t border-border px-2 py-1.5">
+        {canPreview && <Button type="button" size="icon" variant="ghost" onClick={() => setPreviewOpen(true)} aria-label={t('Anteprima', 'Vista previa')}><Eye className="h-4 w-4" /></Button>}
+        <a href={documentUrl(document.id, 'download')} download={document.fileName} className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground" aria-label={t('Scarica', 'Descargar')}>
+          <Download className="h-4 w-4" />
+        </a>
+        <Button type="button" size="icon" variant="ghost" onClick={() => setDeleteOpen(true)} aria-label={t('Elimina allegato', 'Eliminar archivo')}><Trash2 className="h-4 w-4" /></Button>
+      </div>
+      {error && <p className="px-3 pb-2 text-xs text-destructive" role="alert">{error}</p>}
+      <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
+        <DialogContent className="max-h-[92dvh] sm:max-w-4xl">
+          <DialogHeader><DialogTitle>{document.fileName}</DialogTitle><DialogDescription>{categoryLabel(document.category, t)}</DialogDescription></DialogHeader>
+          {isImage ? (
+            <div className="flex max-h-[70dvh] items-center justify-center overflow-auto rounded-md bg-black/20 p-2">
+              <img src={documentUrl(document.id, 'file')} alt={document.fileName} className="max-h-[68dvh] max-w-full object-contain" />
+            </div>
+          ) : (
+            <iframe title={document.fileName} src={documentUrl(document.id, 'file')} className="h-[70dvh] w-full rounded-md border border-border bg-background" />
+          )}
+        </DialogContent>
+      </Dialog>
+      <ConfirmDialog open={deleteOpen} onOpenChange={setDeleteOpen} onConfirm={() => void remove()}
+        title={t('Eliminare questo allegato?', '¿Eliminar este archivo?')} desc={document.fileName}
+        confirmLabel={deleting ? t('Eliminazione…', 'Eliminando…') : t('Elimina', 'Eliminar')} />
+    </article>
+  );
+}
+
+export function DocumentAttachments({ entityKind, entityId }: { entityKind: DocumentEntityKind; entityId: string }) {
+  const { t } = useI18n();
+  const signedIn = useSignedIn();
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+  const [category, setCategory] = useState<DocumentCategory>('other');
+  const [documentDate, setDocumentDate] = useState(new Date().toISOString().slice(0, 10));
+  const [description, setDescription] = useState('');
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [cancelConfirm, setCancelConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const params: ListDocumentsParams = entityKind === 'client'
+    ? { clientId: entityId }
+    : entityKind === 'opportunity' ? { opportunityId: entityId } : { projectId: entityId };
+  const query = useQuery({
+    queryKey: ['documents', 'entity', entityKind, entityId],
+    queryFn: () => listDocuments(params),
+    enabled: signedIn && !!entityId,
+  });
+
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ['documents'] });
+  const resetForm = () => {
+    setFile(null);
+    setCategory('other');
+    setDocumentDate(new Date().toISOString().slice(0, 10));
+    setDescription('');
+    setPendingId(null);
+    setError('');
+  };
+
+  const finalize = async (id: string) => {
+    setBusy(true);
+    setError('');
+    try {
+      await finalizeDocumentUpload(id);
+      setPendingId(null);
+      setOpen(false);
+      resetForm();
+      await invalidate();
+    } catch (e) {
+      const code = apiCode(e);
+      if (code.includes('FILE_TYPE_MISMATCH') || code.includes('UPLOAD_SIZE_MISMATCH') ||
+          code.includes('UPLOAD_NOT_FOUND') || code.includes('UPLOAD_NOT_AVAILABLE')) {
+        setPendingId(null);
+        setFile(null);
+      }
+      setError(uploadError(e, t));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const upload = async () => {
+    if (!file) {
+      setError(t('Seleziona un file da caricare.', 'Selecciona un archivo.'));
+      return;
+    }
+    if (file.size <= 0 || file.size > maxBytes) {
+      setError(t('Il file deve essere inferiore a 20 MB.', 'El archivo debe ser menor de 20 MB.'));
+      return;
+    }
+    setBusy(true);
+    setError('');
+    let id: string | null = null;
+    try {
+      const grant = await requestDocumentUpload({
+        fileName: file.name,
+        fileSize: file.size,
+        entityKind,
+        entityId,
+        category,
+        documentDate,
+        description: description.trim(),
+      });
+      id = grant.id;
+      const uploaded = await fetch(grant.uploadUrl, {
+        method: 'PUT',
+        headers: { 'Content-Type': grant.contentType },
+        body: file,
+      });
+      if (!uploaded.ok) throw new Error('SIGNED_UPLOAD_FAILED');
+      setPendingId(grant.id);
+      setBusy(false);
+      await finalize(grant.id);
+    } catch (e) {
+      if (id && !pendingId) {
+        await deleteDocument(id).catch(() => undefined);
+      }
+      setError(uploadError(e, t));
+      setBusy(false);
+    }
+  };
+
+  const cancelPending = async () => {
+    if (!pendingId) return;
+    setBusy(true);
+    try {
+      await deleteDocument(pendingId);
+      setPendingId(null);
+      setError('');
+      resetForm();
+    } catch (e) {
+      setError(uploadError(e, t));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="space-y-3 border-t border-border pt-4" data-testid={`attachments-${entityKind}-${entityId}`}>
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-semibold">{t('Documenti e allegati', 'Documentos y archivos')}</h3>
+          <p className="text-xs text-muted-foreground">{t('File privati, massimo 20 MB ciascuno.', 'Archivos privados, máximo 20 MB cada uno.')}</p>
+        </div>
+        <Button type="button" size="sm" variant="outline" onClick={() => { resetForm(); setOpen(true); }}>
+          <Plus className="mr-1.5 h-4 w-4" />{t('Allega', 'Adjuntar')}
+        </Button>
+      </div>
+      {query.isLoading ? <LoadingRows n={2} /> : query.isError ? <ErrorBlock message={t('Impossibile caricare gli allegati.', 'No se pudieron cargar los archivos.')} onRetry={() => void query.refetch()} /> :
+        query.data?.length ? <div className="grid gap-3 sm:grid-cols-2">{query.data.map((item) => <DocumentCard key={item.id} document={item} onDeleted={() => void invalidate()} />)}</div> :
+          <p className="rounded-md border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">{t('Nessun allegato collegato.', 'No hay archivos vinculados.')}</p>}
+
+      <Dialog open={open} onOpenChange={(value) => { if (!busy && (!pendingId || value)) setOpen(value); }}>
+        <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle>{t('Aggiungi un allegato', 'Añadir un archivo')}</DialogTitle>
+            <DialogDescription>{t('PNG, JPG, WEBP, PDF, DOCX, XLSX o CSV. Massimo 20 MB.', 'PNG, JPG, WEBP, PDF, DOCX, XLSX o CSV. Máximo 20 MB.')}</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <Field label={t('File', 'Archivo')}>
+              <Input type="file" accept={acceptedFiles} disabled={busy || !!pendingId} onChange={(event) => setFile(event.target.files?.[0] ?? null)} data-testid="input-document-file" />
+              {file && <p className="mt-1 text-xs text-muted-foreground">{file.name} · {(file.size / 1024 / 1024).toFixed(2)} MB</p>}
+            </Field>
+            <Field label={t('Categoria', 'Categoría')}>
+              <Pick value={category} onChange={(value) => setCategory(value as DocumentCategory)} disabled={busy || !!pendingId} options={categories.map((item) => ({ value: item.value, label: t(...item.label) }))} testid="select-document-category" />
+            </Field>
+            <Field label={t('Data del documento', 'Fecha del documento')}>
+              <Input type="date" value={documentDate} disabled={busy || !!pendingId} onChange={(event) => setDocumentDate(event.target.value)} data-testid="input-document-date" />
+            </Field>
+            <Field label={t('Descrizione opzionale', 'Descripción opcional')}>
+              <Textarea value={description} disabled={busy || !!pendingId} maxLength={2000} rows={3} onChange={(event) => setDescription(event.target.value)} data-testid="input-document-description" />
+            </Field>
+          </div>
+          {error && <p className="text-sm text-destructive" role="alert" data-testid="document-upload-error">{error}</p>}
+          {pendingId && <p className="text-xs text-muted-foreground">{t('File caricato. Completa la verifica prima di salvarlo.', 'Archivo cargado. Completa la verificación antes de guardarlo.')}</p>}
+          <DialogFooter className="flex-wrap">
+            {pendingId ? (
+              <>
+                <Button type="button" variant="ghost" disabled={busy} onClick={() => setCancelConfirm(true)}>{t('Elimina caricamento', 'Eliminar carga')}</Button>
+                <Button type="button" disabled={busy} onClick={() => void finalize(pendingId)}>{busy ? t('Verifica…', 'Verificando…') : t('Riprova verifica', 'Reintentar verificación')}</Button>
+              </>
+            ) : (
+              <>
+                <Button type="button" variant="ghost" disabled={busy} onClick={() => setOpen(false)}>{t('Annulla', 'Cancelar')}</Button>
+                <Button type="button" disabled={busy} onClick={() => void upload()}>{busy ? t('Caricamento…', 'Cargando…') : <><Upload className="mr-1.5 h-4 w-4" />{t('Carica allegato', 'Subir archivo')}</>}</Button>
+              </>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <ConfirmDialog open={cancelConfirm} onOpenChange={setCancelConfirm} onConfirm={() => void cancelPending()}
+        title={t('Eliminare il caricamento incompleto?', '¿Eliminar la carga incompleta?')}
+        desc={t('Il file caricato e la relativa scheda verranno rimossi.', 'Se eliminarán el archivo cargado y su ficha.')}
+        confirmLabel={busy ? t('Eliminazione…', 'Eliminando…') : t('Elimina', 'Eliminar')} />
+    </section>
+  );
+}
+
+export function DocumentsPage() {
+  const { t } = useI18n();
+  const signedIn = useSignedIn();
+  const queryClient = useQueryClient();
+  const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounced(search.trim());
+  const [category, setCategory] = useState('');
+  const [clientId, setClientId] = useState('');
+  const [opportunityId, setOpportunityId] = useState('');
+  const [projectId, setProjectId] = useState('');
+  const clients = useListRecords({ kind: 'client' }, { query: { enabled: signedIn } });
+  const opportunities = useListRecords({ kind: 'opportunity' }, { query: { enabled: signedIn } });
+  const projects = useListRecords({ kind: 'project' }, { query: { enabled: signedIn } });
+
+  const params = useMemo<ListDocumentsParams>(() => ({
+    ...(debouncedSearch ? { search: debouncedSearch } : {}),
+    ...(category ? { category: category as DocumentCategory } : {}),
+    ...(clientId ? { clientId } : {}),
+    ...(opportunityId ? { opportunityId } : {}),
+    ...(projectId ? { projectId } : {}),
+  }), [debouncedSearch, category, clientId, opportunityId, projectId]);
+  const query = useQuery({
+    queryKey: ['documents', 'all', params],
+    queryFn: () => listDocuments(params),
+    enabled: signedIn,
+  });
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ['documents'] });
+
+  return (
+    <div>
+      <PageHeader kicker={t('Archivio privato', 'Archivo privado')} title={t('Documenti', 'Documentos')}
+        desc={t('Fatture, pagamenti, contratti e file collegati a clienti, opportunità e progetti.', 'Facturas, pagos, contratos y archivos vinculados a clientes, oportunidades y proyectos.')} />
+      <div className="panel mb-5 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Field label={t('Cerca', 'Buscar')}>
+          <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t('Nome, descrizione o record', 'Nombre, descripción o registro')} data-testid="input-documents-search" />
+        </Field>
+        <Field label={t('Categoria', 'Categoría')}>
+          <Pick value={category} onChange={setCategory} allowNone={t('Tutte', 'Todas')} options={categories.map((item) => ({ value: item.value, label: t(...item.label) }))} testid="filter-document-category" />
+        </Field>
+        <Field label={t('Cliente', 'Cliente')}>
+          <Pick value={clientId} onChange={setClientId} allowNone={t('Tutti i clienti', 'Todos los clientes')} options={(clients.data ?? []).map((item) => ({ value: item.id, label: item.title }))} testid="filter-document-client" />
+        </Field>
+        <Field label={t('Opportunità', 'Oportunidad')}>
+          <Pick value={opportunityId} onChange={setOpportunityId} allowNone={t('Tutte le opportunità', 'Todas las oportunidades')} options={(opportunities.data ?? []).map((item) => ({ value: item.id, label: item.title }))} testid="filter-document-opportunity" />
+        </Field>
+        <Field label={t('Progetto', 'Proyecto')}>
+          <Pick value={projectId} onChange={setProjectId} allowNone={t('Tutti i progetti', 'Todos los proyectos')} options={(projects.data ?? []).map((item) => ({ value: item.id, label: item.title }))} testid="filter-document-project" />
+        </Field>
+      </div>
+      {query.isLoading ? <LoadingRows /> : query.isError ? <ErrorBlock message={t('Impossibile caricare i documenti.', 'No se pudieron cargar los documentos.')} onRetry={() => void query.refetch()} /> :
+        query.data?.length ? <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{query.data.map((item) => <DocumentCard key={item.id} document={item} onDeleted={() => void invalidate()} />)}</div> :
+          <EmptyBlock title={t('Nessun documento trovato', 'No se encontraron documentos')} desc={t('Carica un file dalla scheda di un cliente, un’opportunità o un progetto.', 'Sube un archivo desde la ficha de un cliente, una oportunidad o un proyecto.')} />}
+    </div>
+  );
+}

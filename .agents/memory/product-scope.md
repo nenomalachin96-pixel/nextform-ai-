@@ -6,6 +6,8 @@ NEXTFORM AI is Stefano's personal agency work software, not a public showcase. B
 
 The interface must support Italian and Spanish, persist each signed-in user's language preference, and default to Italian when no preference exists. Do not translate user-authored content, agent prompts, or AI-generated messages.
 
+Document files must remain private and isolated by account; never expose public file URLs.
+
 **Why:** The user explicitly set these scope, privacy, accuracy, budget and language rules.
 
-**How to apply:** Treat new features and copy as operational and verifiable, keep optional paid providers off until deliberately configured, preserve the Italian/Spanish UI boundary, and avoid publication suggestions for this product.
+**How to apply:** Treat new features and copy as operational and verifiable, keep optional paid providers off until deliberately configured, preserve the Italian/Spanish UI boundary, route private document access through authenticated ownership checks, and avoid publication suggestions for this product.

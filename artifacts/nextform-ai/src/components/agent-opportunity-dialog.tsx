@@ -1,22 +1,29 @@
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  getGetOpportunityTimelineQueryKey,
+  getListActivitiesQueryKey,
   getListRecordsQueryKey,
+  useCreateOpportunityActivity,
   useCreateRecord,
   useUpdateRecord,
+  type ActivityInput,
   type RecordInput,
   type WorkRecord,
 } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { Field } from '@/components/kit';
+import { ActivityEditor } from '@/components/activity-editor';
 import { useI18n } from '@/lib/i18n';
 import { clean, errMsg, toInput } from '@/lib/records';
 import { useInvalidate } from '@/lib/use-auth-query';
 import { toast } from '@/hooks/use-toast';
 import type { AgentOpportunityDraft } from '@/lib/agent-opportunity';
+import { dateAfterLocalDays, getStageGuidance, type OpportunityStage } from '@/lib/opportunity-automation';
 
 type FormValues = {
   title: string;
@@ -54,12 +61,12 @@ function initialValues(agentTitle: string, opportunity?: WorkRecord, draft?: Age
       : opportunity?.estimatedValue === undefined ? '' : String(opportunity.estimatedValue),
     probability: draft?.probability !== undefined
       ? String(draft.probability)
-      : opportunity?.probability === undefined ? '10' : String(opportunity.probability),
+      : opportunity?.probability === undefined ? '' : String(opportunity.probability),
     nextAction: draft?.nextAction || opportunity?.nextAction || '',
     nextActionDate: draft?.nextActionDate || dateText(opportunity?.nextActionDate),
-    source: opportunity?.source || `Chat agente · ${agentTitle}`,
+    source: draft?.source || opportunity?.source || `Chat agente · ${agentTitle}`,
     notes: opportunity?.notes || '',
-    status: opportunity?.status || 'new',
+    status: draft?.status || opportunity?.status || 'new',
   };
 }
 
@@ -69,8 +76,11 @@ export function AgentOpportunityDialog({ open, onOpenChange, agentTitle, opportu
   const invalidate = useInvalidate();
   const create = useCreateRecord();
   const update = useUpdateRecord();
+  const createActivity = useCreateOpportunityActivity();
   const [form, setForm] = useState<FormValues>(() => initialValues(agentTitle, opportunity, draft));
   const [formError, setFormError] = useState('');
+  const [followUp, setFollowUp] = useState<{ opportunityId: string; opportunityName: string; draft: ActivityInput } | null>(null);
+  const [followUpError, setFollowUpError] = useState('');
 
   useEffect(() => {
     if (!open) return;
@@ -125,11 +135,27 @@ export function AgentOpportunityDialog({ open, onOpenChange, agentTitle, opportu
       notes: form.notes.trim(),
       status: form.status,
     }) as RecordInput;
-    const onSuccess = () => {
+    const onSuccess = (saved?: WorkRecord) => {
       invalidate();
       queryClient.invalidateQueries({ queryKey: getListRecordsQueryKey({ kind: 'opportunity' }) });
       toast({ title: opportunity ? t('Opportunità aggiornata', 'Oportunidad actualizada') : t('Opportunità creata', 'Oportunidad creada') });
       onOpenChange(false);
+      if (!opportunity && saved?.id) {
+        const company = form.title.trim();
+        setFollowUp({
+          opportunityId: saved.id,
+          opportunityName: company,
+          draft: {
+            type: 'follow_up',
+            title: form.nextAction.trim() || t(`Follow-up: ${company}`, `Seguimiento: ${company}`),
+            description: t('Passo successivo suggerito per questa opportunità. Modifica i dettagli prima di salvarlo.', 'Siguiente paso sugerido para esta oportunidad. Modifica los detalles antes de guardarlo.'),
+            dueDate: form.nextActionDate || dateAfterLocalDays(3),
+            status: 'open',
+            priority: 'normal',
+          },
+        });
+        setFollowUpError('');
+      }
     };
     const onError = (error: unknown) => setFormError(errMsg(error));
     setFormError('');
@@ -141,6 +167,14 @@ export function AgentOpportunityDialog({ open, onOpenChange, agentTitle, opportu
   };
 
   const pending = create.isPending || update.isPending;
+  const activeStage = form.status as OpportunityStage;
+  const stageGuidance = getStageGuidance(activeStage);
+  const stageLabels: Record<OpportunityStage, [string, string]> = {
+    new: ['Nuova', 'Nueva'], qualified: ['Qualificata', 'Cualificada'],
+    contact_due: ['Contatto da fare', 'Contacto pendiente'], conversation: ['In dialogo', 'En diálogo'],
+    proposal_sent: ['Proposta inviata', 'Propuesta enviada'], negotiation: ['Negoziazione', 'Negociación'],
+    won: ['Vinta', 'Ganada'], lost: ['Persa', 'Perdida'],
+  };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
@@ -157,11 +191,33 @@ export function AgentOpportunityDialog({ open, onOpenChange, agentTitle, opportu
           <div className="sm:col-span-2"><Field label={t('Servizio interessato', 'Servicio de interés')}><Textarea maxLength={3000} rows={2} value={form.service} onChange={(event) => set('service', event.target.value)} /></Field></div>
           <Field label={t('Valore stimato (€)', 'Valor estimado (€)')}><Input type="number" min="0" max="1000000000" step="100" value={form.estimatedValue} onChange={(event) => set('estimatedValue', event.target.value)} /></Field>
           <Field label={t('Probabilità (%)', 'Probabilidad (%)')}><Input type="number" min="0" max="100" step="1" value={form.probability} onChange={(event) => set('probability', event.target.value)} /></Field>
+          <Field label={t('Fase', 'Fase')}>
+            <Select value={activeStage} onValueChange={(value) => set('status', value)}>
+              <SelectTrigger data-testid="select-agent-opportunity-stage"><SelectValue /></SelectTrigger>
+              <SelectContent>{Object.entries(stageLabels).map(([value, label]) => <SelectItem key={value} value={value}>{t(...label)}</SelectItem>)}</SelectContent>
+            </Select>
+          </Field>
           <Field label={t('Prossima azione *', 'Siguiente acción *')}><Input maxLength={2000} value={form.nextAction} onChange={(event) => set('nextAction', event.target.value)} /></Field>
           <Field label={t('Data prossima azione *', 'Fecha de siguiente acción *')}><Input type="date" value={form.nextActionDate} onChange={(event) => set('nextActionDate', event.target.value)} /></Field>
           <Field label={t('Fonte', 'Fuente')}><Input maxLength={2000} value={form.source} onChange={(event) => set('source', event.target.value)} /></Field>
           <div className="sm:col-span-2"><Field label={t('Note CRM', 'Notas CRM')}><Textarea maxLength={20000} rows={3} value={form.notes} onChange={(event) => set('notes', event.target.value)} /></Field></div>
         </div>
+        <section className="rounded-md border border-primary/30 bg-primary/5 p-3 text-sm" data-testid="agent-opportunity-stage-suggestion">
+          <p className="font-medium">{t('Suggerimento per la fase selezionata', 'Sugerencia para la fase seleccionada')}</p>
+          <p className="mt-1 text-muted-foreground">
+            {t(...stageGuidance.nextAction)} · {t('probabilità suggerita', 'probabilidad sugerida')}: {stageGuidance.probability}%
+          </p>
+          <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => {
+            setForm((current) => ({
+              ...current,
+              nextAction: t(...stageGuidance.nextAction),
+              nextActionDate: dateAfterLocalDays(stageGuidance.daysUntil),
+              probability: String(stageGuidance.probability),
+            }));
+          }} data-testid="button-apply-agent-stage-suggestion">
+            {t('Applica suggerimenti', 'Aplicar sugerencias')}
+          </Button>
+        </section>
         {formError && <p className="text-sm text-destructive" role="alert" data-testid="text-agent-opportunity-error">{formError}</p>}
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={pending}>{t('Annulla', 'Cancelar')}</Button>
@@ -170,6 +226,27 @@ export function AgentOpportunityDialog({ open, onOpenChange, agentTitle, opportu
           </Button>
         </DialogFooter>
       </DialogContent>
+      {followUp && (
+        <ActivityEditor
+          open={!!followUp}
+          onOpenChange={(isOpen) => { if (!isOpen) { setFollowUp(null); setFollowUpError(''); } }}
+          initialDraft={followUp.draft}
+          externalError={followUpError}
+          opportunityName={followUp.opportunityName}
+          pending={createActivity.isPending}
+          onSave={(values) => {
+            createActivity.mutate({ opportunityId: followUp.opportunityId, data: values as ActivityInput }, {
+              onSuccess: () => {
+                queryClient.invalidateQueries({ queryKey: getListActivitiesQueryKey() });
+                queryClient.invalidateQueries({ queryKey: getGetOpportunityTimelineQueryKey(followUp.opportunityId) });
+                setFollowUp(null);
+                toast({ title: t('Follow-up creato', 'Seguimiento creado') });
+              },
+              onError: (error) => setFollowUpError(errMsg(error)),
+            });
+          }}
+        />
+      )}
     </Dialog>
   );
 }

@@ -21,6 +21,7 @@ import Projects from '@/pages/projects';
 import Drafts from '@/pages/drafts';
 import Connections from '@/pages/connections';
 import Social from '@/pages/social';
+import { DocumentsPage } from '@/components/document-archive';
 import SettingsPage from '@/pages/settings';
 import { useI18n } from '@/lib/i18n';
 
@@ -66,6 +67,7 @@ function RoutedApp() {
         <Route path="/activities" component={page(Activities)} />
         <Route path="/clients" component={page(Clients)} />
         <Route path="/projects" component={page(Projects)} />
+        <Route path="/documents" component={page(DocumentsPage)} />
         <Route path="/drafts" component={page(Drafts)} />
         <Route path="/connections" component={page(Connections)} />
         <Route path="/social" component={page(Social)} />

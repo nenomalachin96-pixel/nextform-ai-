@@ -63,13 +63,13 @@ export function Field({ label, children, hint }: { label: string; children: Reac
   );
 }
 
-export function Pick({ value, onChange, options, placeholder, testid, allowNone }: {
+export function Pick({ value, onChange, options, placeholder, testid, allowNone, disabled }: {
   value: string; onChange: (v: string) => void; options: { value: string; label: string }[];
-  placeholder?: string; testid?: string; allowNone?: string;
+  placeholder?: string; testid?: string; allowNone?: string; disabled?: boolean;
 }) {
   return (
     <Select value={value || '__none'} onValueChange={(v) => onChange(v === '__none' ? '' : v)}>
-      <SelectTrigger data-testid={testid}><SelectValue placeholder={placeholder} /></SelectTrigger>
+      <SelectTrigger data-testid={testid} disabled={disabled}><SelectValue placeholder={placeholder} /></SelectTrigger>
       <SelectContent>
         {allowNone !== undefined && <SelectItem value="__none">{allowNone}</SelectItem>}
         {options.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}

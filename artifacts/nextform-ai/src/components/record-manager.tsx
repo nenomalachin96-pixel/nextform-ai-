@@ -14,6 +14,7 @@ import { useI18n } from '@/lib/i18n';
 import { clean, errMsg, toInput } from '@/lib/records';
 import { useDebounced, useInvalidate, useSignedIn } from '@/lib/use-auth-query';
 import { toast } from '@/hooks/use-toast';
+import { DocumentAttachments } from '@/components/document-archive';
 
 export type FieldDef = {
   key: keyof RecordInput; label: [string, string]; type?: 'text' | 'textarea' | 'date' | 'url';
@@ -23,7 +24,7 @@ export type FieldDef = {
 type Props = {
   kind: RecordKind; fields: FieldDef[]; kicker: [string, string]; heading: [string, string]; desc: [string, string];
   newLabel: [string, string]; emptyTitle: [string, string]; emptyDesc: [string, string];
-  withClient?: boolean; extraActions?: ReactNode; testid: string;
+  withClient?: boolean; showDocuments?: boolean; extraActions?: ReactNode; testid: string;
   meta?: (r: WorkRecord) => string;
 };
 
@@ -145,6 +146,9 @@ export function RecordManager(p: Props) {
               </div>
             )}
           </div>
+          {p.showDocuments && editing !== 'new' && editing && (p.kind === 'client' || p.kind === 'project') && (
+            <DocumentAttachments entityKind={p.kind} entityId={editing.id} />
+          )}
           {err && <p className="text-sm text-destructive" role="alert" data-testid="text-form-error">{err}</p>}
           <DialogFooter>
             <Button variant="ghost" onClick={() => setEditing(null)} data-testid="button-cancel">{t('Annulla', 'Cancelar')}</Button>

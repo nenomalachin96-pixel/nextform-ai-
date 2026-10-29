@@ -9,6 +9,7 @@ import backupRouter from "./backup";
 import agentChatRouter from "./agent-chat";
 import socialRouter from "./social";
 import openclawRouter from "./openclaw";
+import documentsRouter from "./documents";
 
 const router: IRouter = Router();
 
@@ -22,5 +23,6 @@ router.use(backupRouter);
 router.use(agentChatRouter);
 router.use(socialRouter);
 router.use(openclawRouter);
+router.use(documentsRouter);
 
 export default router;

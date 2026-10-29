@@ -32,10 +32,10 @@ const RETRY_USER_OMISSION_MARKER = "\n[Request excerpt omitted]\n";
 const DEFAULT_AGENT_CHAT_MODEL = "gpt-4o-mini";
 const FALLBACK_AGENT_CHAT_MODEL = "gpt-4.1-mini";
 const OPPORTUNITY_DRAFT_INSTRUCTION = [
-  "Commercial CRM handoff: qualify leads by asking for missing information; do not invent or infer company, contact, need, service, value, probability, next action, or date.",
+  "Commercial CRM handoff: qualify leads by asking for missing information; do not invent or infer company, contact, need, service, source, value, stage, probability, next action, or date.",
   "When the conversation contains enough concrete information to create or update a B2B opportunity, append one block after your normal reply using exactly this format:",
-  '<NEXTFORM_OPPORTUNITY_DRAFT>{"companyName":"...","contact":null,"need":"...","service":null,"estimatedValue":null,"probability":null,"nextAction":null,"nextActionDate":null}</NEXTFORM_OPPORTUNITY_DRAFT>',
-  "Use only facts stated by the user or present in the provided CRM opportunity. Keep null for unknown fields; estimatedValue must be a number in EUR, probability an integer from 0 to 100, and nextActionDate an explicit YYYY-MM-DD date. Emit no block when there is not enough real information to identify a company and a concrete need or a meaningful update.",
+  '<NEXTFORM_OPPORTUNITY_DRAFT>{"companyName":"...","contact":null,"need":"...","service":null,"source":null,"estimatedValue":null,"status":null,"probability":null,"nextAction":null,"nextActionDate":null}</NEXTFORM_OPPORTUNITY_DRAFT>',
+  "Use only facts stated by the user or present in the provided CRM opportunity. Keep null for unknown fields. status, when explicitly supported, must be one of: new, qualified, contact_due, conversation, proposal_sent, negotiation, won, lost. estimatedValue must be a number in EUR, probability an integer from 0 to 100, and nextActionDate an explicit YYYY-MM-DD date. Do not generate a next action as a fact; if none was stated, keep null so the user can review a separate suggestion. Emit no block when there is not enough real information to identify a company and a concrete need or a meaningful update.",
   "The block is application metadata, not part of the user-facing reply. Do not wrap it in Markdown or add other keys.",
 ].join("\n");
 const COMPATIBLE_AGENT_CHAT_MODELS = new Set([
@@ -173,7 +173,9 @@ function opportunityPromptContext(opportunity?: RecordData): string {
     `Contact: ${opportunity?.contact ?? ""}`,
     `Need: ${opportunity?.need ?? ""}`,
     `Interested service: ${opportunity?.interestedService ?? ""}`,
+    `Source: ${opportunity?.source ?? ""}`,
     `Estimated value EUR: ${opportunity?.estimatedValue ?? ""}`,
+    `Current stage: ${opportunity?.status ?? ""}`,
     `Probability percent: ${opportunity?.probability ?? ""}`,
     `Next action: ${opportunity?.nextAction ?? ""}`,
     `Next action date: ${opportunity?.nextActionDate ?? ""}`,

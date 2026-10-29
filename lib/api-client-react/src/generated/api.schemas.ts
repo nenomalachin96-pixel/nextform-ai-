@@ -5,6 +5,79 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+export type DocumentCategory = typeof DocumentCategory[keyof typeof DocumentCategory];
+
+
+export const DocumentCategory = {
+  invoice: 'invoice',
+  payment: 'payment',
+  contract: 'contract',
+  quote: 'quote',
+  client_document: 'client_document',
+  image: 'image',
+  other: 'other',
+} as const;
+
+export type DocumentEntityKind = typeof DocumentEntityKind[keyof typeof DocumentEntityKind];
+
+
+export const DocumentEntityKind = {
+  client: 'client',
+  opportunity: 'opportunity',
+  project: 'project',
+} as const;
+
+export interface DocumentUploadInput {
+  /**
+     * @minLength 1
+     * @maxLength 255
+     */
+  fileName: string;
+  /**
+     * @minimum 1
+     * @maximum 20971520
+     */
+  fileSize: number;
+  entityKind: DocumentEntityKind;
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  entityId: string;
+  category: DocumentCategory;
+  /**
+     * @minLength 10
+     * @maxLength 10
+     */
+  documentDate: string;
+  /** @maxLength 2000 */
+  description?: string;
+}
+
+export interface DocumentUploadGrant {
+  id: string;
+  uploadUrl: string;
+  contentType: string;
+}
+
+export interface DocumentItem {
+  id: string;
+  fileName: string;
+  entityKind: DocumentEntityKind;
+  entityId: string;
+  entityTitle: string;
+  category: DocumentCategory;
+  /**
+     * @minLength 10
+     * @maxLength 10
+     */
+  documentDate: string;
+  description: string;
+  mimeType: string;
+  fileSize: number;
+  createdAt: string;
+}
+
 export type RecordKind = typeof RecordKind[keyof typeof RecordKind];
 
 
@@ -713,6 +786,26 @@ dueTo?: string;
  * @maxLength 200
  */
 opportunityId?: string;
+};
+
+export type ListDocumentsParams = {
+/**
+ * @maxLength 200
+ */
+search?: string;
+category?: DocumentCategory;
+/**
+ * @maxLength 200
+ */
+clientId?: string;
+/**
+ * @maxLength 200
+ */
+opportunityId?: string;
+/**
+ * @maxLength 200
+ */
+projectId?: string;
 };
 
 export type CompleteInstagramOAuthParams = {

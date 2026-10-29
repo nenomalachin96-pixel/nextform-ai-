@@ -1,8 +1,12 @@
+import type { OpportunityStage } from './opportunity-automation';
+
 export type AgentOpportunityDraft = {
   companyName: string;
   contact?: string;
   need?: string;
   service?: string;
+  source?: string;
+  status?: OpportunityStage;
   estimatedValue?: number;
   probability?: number;
   nextAction?: string;
@@ -35,6 +39,13 @@ export function parseAgentOpportunityDraft(content: string): AgentOpportunityDra
     const data = raw as Record<string, unknown>;
     const companyName = optionalText(data.companyName, 200);
     if (!companyName) return null;
+    const validStages: OpportunityStage[] = [
+      'new', 'qualified', 'contact_due', 'conversation',
+      'proposal_sent', 'negotiation', 'won', 'lost',
+    ];
+    const status = typeof data.status === 'string' && validStages.includes(data.status as OpportunityStage)
+      ? data.status as OpportunityStage
+      : undefined;
 
     const estimatedValue = typeof data.estimatedValue === 'number' &&
       Number.isFinite(data.estimatedValue) && data.estimatedValue >= 0 && data.estimatedValue <= 1_000_000_000
@@ -49,13 +60,15 @@ export function parseAgentOpportunityDraft(content: string): AgentOpportunityDra
       contact: optionalText(data.contact, 500),
       need: optionalText(data.need, 10_000),
       service: optionalText(data.service, 3_000),
+      source: optionalText(data.source, 2_000),
+      status,
       estimatedValue,
       probability,
       nextAction: optionalText(data.nextAction, 2_000),
       nextActionDate: validCalendarDate(data.nextActionDate),
     };
     return draft.contact || draft.need || draft.service || estimatedValue !== undefined ||
-      probability !== undefined || draft.nextAction || draft.nextActionDate
+      draft.source || status || probability !== undefined || draft.nextAction || draft.nextActionDate
       ? draft
       : null;
   } catch {

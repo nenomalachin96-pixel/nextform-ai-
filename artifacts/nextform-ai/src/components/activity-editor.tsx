@@ -22,10 +22,12 @@ const schema = z.object({
 type Values = z.infer<typeof schema>;
 const blank = (): Values => ({ type: 'follow_up', title: '', description: '', dueDate: new Date().toISOString().slice(0, 10), status: 'open', priority: 'normal' });
 
-export function ActivityEditor({ open, onOpenChange, activity, onSave, pending, opportunityName }: {
+export function ActivityEditor({ open, onOpenChange, activity, initialDraft, externalError, onSave, pending, opportunityName }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   activity?: ActivityListItem | null;
+  initialDraft?: ActivityInput;
+  externalError?: string;
   onSave: (values: ActivityInput | ActivityUpdate) => void;
   pending: boolean;
   opportunityName?: string;
@@ -40,8 +42,8 @@ export function ActivityEditor({ open, onOpenChange, activity, onSave, pending, 
     form.reset(activity ? {
       type: activity.type, title: activity.title, description: activity.description ?? '',
       dueDate: activity.dueDate.slice(0, 10), status: activity.status, priority: activity.priority,
-    } : blank());
-  }, [open, activity, form.reset]);
+    } : { ...blank(), ...initialDraft });
+  }, [open, activity, initialDraft, form.reset]);
   const submit = form.handleSubmit((values) => onSave(values));
   const typeLabels: Record<Values['type'], string> = {
     call: t('Chiamata', 'Llamada'), email: 'Email', meeting: t('Riunione', 'Reunión'),
@@ -90,6 +92,7 @@ export function ActivityEditor({ open, onOpenChange, activity, onSave, pending, 
           </div>
           {form.formState.errors.title && <p className="text-sm text-destructive" role="alert" data-testid="text-activity-validation">{t('Inserisci un titolo valido.', 'Introduce un título válido.')}</p>}
           {form.formState.errors.dueDate && <p className="text-sm text-destructive" role="alert">{t('La data è obbligatoria.', 'La fecha es obligatoria.')}</p>}
+          {externalError && <p className="text-sm text-destructive" role="alert" data-testid="text-activity-save-error">{externalError}</p>}
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} data-testid="button-cancel-activity">{t('Annulla', 'Cancelar')}</Button>
             <Button type="submit" disabled={pending} data-testid="button-save-activity">{pending ? t('Salvataggio…', 'Guardando…') : t('Salva attività', 'Guardar actividad')}</Button>
