@@ -42,6 +42,7 @@ export type BusinessProviderErrorCode =
   | "OSM_LOCATION_NOT_FOUND"
   | "OSM_RATE_LIMIT"
   | "OSM_PROVIDER_UNAVAILABLE"
+  | "OSM_PROVIDER_TIMEOUT"
   | "OSM_RESPONSE_INVALID"
   | "OSM_RESPONSE_TOO_LARGE"
   | "OSM_AREA_TOO_LARGE"
@@ -57,6 +58,7 @@ export class BusinessProviderError extends Error {
 
 export interface BusinessSearchProvider {
   readonly id: "openstreetmap";
+  checkAvailability(input: Pick<BusinessSearchInput, "location" | "language" | "reserveProviderSlot">, signal: AbortSignal): Promise<void>;
   search(input: BusinessSearchInput, signal: AbortSignal): Promise<BusinessSearchResult>;
 }
 
@@ -144,8 +146,38 @@ const OSM_USER_AGENT = "NEXTFORM AI Business Search/1.0";
 const NOMINATIM_INTERVAL_MS = 1_100;
 const OVERPASS_INTERVAL_MS = 5_000;
 const MAX_PROVIDER_BODY_BYTES = 2_000_000;
+const PROVIDER_RETRY_DELAYS_MS = [250] as const;
 const queues = new Map<string, Promise<void>>();
 const lastRequestAt = new Map<string, number>();
+export type BusinessProviderAvailability = "unknown" | "available" | "unavailable";
+export type BusinessProviderHealth = {
+  availability: BusinessProviderAvailability;
+  checkedAt: string | null;
+  errorCode: BusinessProviderErrorCode | null;
+};
+let openStreetMapHealth: BusinessProviderHealth = {
+  availability: "unknown",
+  checkedAt: null,
+  errorCode: null,
+};
+
+export function getBusinessProviderHealth(): BusinessProviderHealth {
+  return { ...openStreetMapHealth };
+}
+
+function recordProviderHealth(availability: BusinessProviderAvailability, errorCode: BusinessProviderErrorCode | null = null) {
+  openStreetMapHealth = {
+    availability,
+    checkedAt: new Date().toISOString(),
+    errorCode,
+  };
+}
+
+export type BusinessProviderRuntime = {
+  fetcher?: typeof fetch;
+  timeoutMs?: { nominatim: number; overpass: number };
+  retryDelaysMs?: readonly number[];
+};
 
 async function wait(ms: number, signal: AbortSignal) {
   if (signal.aborted) throw new BusinessProviderError("OSM_SEARCH_STOPPED");
@@ -193,36 +225,77 @@ async function getJson<T>(
   intervalMs: number,
   signal: AbortSignal,
   requestInit: { method?: "GET" | "POST"; body?: string } = {},
+  runtime: BusinessProviderRuntime = {},
 ): Promise<T> {
-  return withProviderRateLimit(provider, intervalMs, signal, async () => {
+  const timeoutMs = runtime.timeoutMs?.[provider === "nominatim" ? "nominatim" : "overpass"] ??
+    (provider === "nominatim" ? 4_000 : 6_000);
+  const retryDelays = runtime.retryDelaysMs ?? PROVIDER_RETRY_DELAYS_MS;
+  const fetcher = runtime.fetcher ?? fetch;
+  let lastCode: BusinessProviderErrorCode = "OSM_PROVIDER_UNAVAILABLE";
+
+  for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+    if (signal.aborted) throw new BusinessProviderError("OSM_SEARCH_STOPPED");
+    let timeoutSignal: AbortSignal | undefined;
     let response: Response;
     try {
-      response = await fetch(url, {
-        method: requestInit.method ?? "GET",
-        signal: AbortSignal.any([signal, AbortSignal.timeout(18_000)]),
-        headers: {
-          "User-Agent": OSM_USER_AGENT,
-          Accept: "application/json",
-          ...(requestInit.body ? { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" } : {}),
-        },
-        ...(requestInit.body ? { body: requestInit.body } : {}),
+      response = await withProviderRateLimit(provider, intervalMs, signal, () => {
+        timeoutSignal = AbortSignal.timeout(timeoutMs);
+        return fetcher(url, {
+          method: requestInit.method ?? "GET",
+          signal: AbortSignal.any([signal, timeoutSignal]),
+          headers: {
+            "User-Agent": OSM_USER_AGENT,
+            Accept: "application/json",
+            ...(requestInit.body ? { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" } : {}),
+          },
+          ...(requestInit.body ? { body: requestInit.body } : {}),
+        });
       });
     } catch {
       if (signal.aborted) throw new BusinessProviderError("OSM_SEARCH_STOPPED");
+      lastCode = timeoutSignal?.aborted ? "OSM_PROVIDER_TIMEOUT" : "OSM_PROVIDER_UNAVAILABLE";
+      recordProviderHealth("unavailable", lastCode);
+      if (attempt < retryDelays.length) {
+        await wait(retryDelays[attempt]!, signal);
+        continue;
+      }
+      throw new BusinessProviderError(lastCode);
+    }
+
+    if (response.status === 429) {
+      recordProviderHealth("unavailable", "OSM_RATE_LIMIT");
+      throw new BusinessProviderError("OSM_RATE_LIMIT");
+    }
+    if (response.status >= 500 || response.status === 408) {
+      lastCode = "OSM_PROVIDER_UNAVAILABLE";
+      recordProviderHealth("unavailable", lastCode);
+      if (attempt < retryDelays.length) {
+        await wait(retryDelays[attempt]!, signal);
+        continue;
+      }
+      throw new BusinessProviderError(lastCode);
+    }
+    if (!response.ok) {
+      recordProviderHealth("unavailable", "OSM_PROVIDER_UNAVAILABLE");
       throw new BusinessProviderError("OSM_PROVIDER_UNAVAILABLE");
     }
-    if (response.status === 429) throw new BusinessProviderError("OSM_RATE_LIMIT");
-    if (!response.ok) throw new BusinessProviderError("OSM_PROVIDER_UNAVAILABLE");
+
     const body = await response.text();
     if (Buffer.byteLength(body, "utf8") > MAX_PROVIDER_BODY_BYTES) {
+      recordProviderHealth("unavailable", "OSM_RESPONSE_TOO_LARGE");
       throw new BusinessProviderError("OSM_RESPONSE_TOO_LARGE");
     }
     try {
-      return JSON.parse(body) as T;
+      const parsed = JSON.parse(body) as T;
+      recordProviderHealth("available");
+      return parsed;
     } catch {
+      recordProviderHealth("unavailable", "OSM_RESPONSE_INVALID");
       throw new BusinessProviderError("OSM_RESPONSE_INVALID");
     }
-  });
+  }
+  recordProviderHealth("unavailable", lastCode);
+  throw new BusinessProviderError(lastCode);
 }
 
 function precisionFor(result: GeocodeResult) {
@@ -318,11 +391,26 @@ export function parseOverpassBusinesses(
     .slice(0, maxResults);
 }
 
-const openStreetMapProvider: BusinessSearchProvider = {
-  id: "openstreetmap",
-  async search(input, signal) {
-    const category = mapBusinessCategory(input.sector, input.niche);
-    if (!category) throw new BusinessProviderError("OSM_UNSUPPORTED_CATEGORY");
+type ResolvedOsmLocation = {
+  latitude: number;
+  longitude: number;
+  precision: string;
+  resolvedLocation: string;
+};
+
+export function createOpenStreetMapProvider(runtime: BusinessProviderRuntime = {}): BusinessSearchProvider {
+  const geocodeCache = new Map<string, { result: ResolvedOsmLocation; expiresAt: number }>();
+  const cacheKey = (location: string, language: SearchLanguage) =>
+    `${language}:${location.normalize("NFKC").trim().toLocaleLowerCase()}`;
+
+  async function resolveLocation(
+    input: Pick<BusinessSearchInput, "location" | "language" | "reserveProviderSlot">,
+    signal: AbortSignal,
+    forceRefresh = false,
+  ): Promise<ResolvedOsmLocation> {
+    const key = cacheKey(input.location, input.language);
+    const cached = geocodeCache.get(key);
+    if (!forceRefresh && cached && cached.expiresAt > Date.now()) return cached.result;
     const geocodeUrl = new URL("https://nominatim.openstreetmap.org/search");
     geocodeUrl.searchParams.set("q", input.location.trim().slice(0, 120));
     geocodeUrl.searchParams.set("format", "jsonv2");
@@ -330,38 +418,59 @@ const openStreetMapProvider: BusinessSearchProvider = {
     geocodeUrl.searchParams.set("addressdetails", "1");
     geocodeUrl.searchParams.set("accept-language", input.language);
     await input.reserveProviderSlot?.("nominatim", signal);
-    const geocoded = await getJson<GeocodeResult[]>(geocodeUrl, "nominatim", NOMINATIM_INTERVAL_MS, signal);
+    const geocoded = await getJson<GeocodeResult[]>(geocodeUrl, "nominatim", NOMINATIM_INTERVAL_MS, signal, {}, runtime);
     const place = Array.isArray(geocoded) ? geocoded[0] : undefined;
     const latitude = Number(place?.lat);
     const longitude = Number(place?.lon);
     if (!place || !Number.isFinite(latitude) || !Number.isFinite(longitude)) {
       throw new BusinessProviderError("OSM_LOCATION_NOT_FOUND");
     }
-    const precision = precisionFor(place);
-    const resolvedLocation = cleanTag(place.display_name, 300) ?? input.location.trim();
-    const query = buildOverpassQuery({
+    const result = {
       latitude,
       longitude,
+      precision: precisionFor(place),
+      resolvedLocation: cleanTag(place.display_name, 300) ?? input.location.trim(),
+    };
+    geocodeCache.set(key, { result, expiresAt: Date.now() + 60_000 });
+    return result;
+  }
+
+  return {
+    id: "openstreetmap",
+    async checkAvailability(input, signal) {
+      await resolveLocation(input, signal, true);
+    },
+    async search(input, signal) {
+      const category = mapBusinessCategory(input.sector, input.niche);
+      if (!category) throw new BusinessProviderError("OSM_UNSUPPORTED_CATEGORY");
+      const place = await resolveLocation(input, signal);
+    const query = buildOverpassQuery({
+      latitude: place.latitude,
+      longitude: place.longitude,
       areaShape: input.areaShape,
       radiusMeters: input.radiusMeters,
       tags: category.tags,
-    });
-    const overpassUrl = new URL("https://overpass-api.de/api/interpreter");
-    await input.reserveProviderSlot?.("overpass", signal);
-    const overpass = await getJson<{ elements?: OverpassElement[] }>(
-      overpassUrl,
-      "overpass",
-      OVERPASS_INTERVAL_MS,
-      signal,
-      { method: "POST", body: new URLSearchParams({ data: query }).toString() },
-    );
-    if (!Array.isArray(overpass?.elements)) throw new BusinessProviderError("OSM_RESPONSE_INVALID");
-    const results = parseOverpassBusinesses(overpass.elements, resolvedLocation, precision, input.maxResults);
-    const capped = overpass.elements.length > results.length || results.length >= input.maxResults;
-    const coverageNote = capped ? "OSM_COVERAGE_CAPPED" : "OSM_COVERAGE_VARIABLE";
-    return { provider: "openstreetmap", resolvedLocation, locationPrecision: precision, coverageNote, results };
-  },
-};
+      });
+      const overpassUrl = new URL("https://overpass-api.de/api/interpreter");
+      await input.reserveProviderSlot?.("overpass", signal);
+      const overpass = await getJson<{ elements?: OverpassElement[] }>(
+        overpassUrl,
+        "overpass",
+        OVERPASS_INTERVAL_MS,
+        signal,
+        { method: "POST", body: new URLSearchParams({ data: query }).toString() },
+        runtime,
+      );
+      if (!Array.isArray(overpass?.elements)) throw new BusinessProviderError("OSM_RESPONSE_INVALID");
+      const results = parseOverpassBusinesses(overpass.elements, place.resolvedLocation, place.precision, input.maxResults);
+      const capped = overpass.elements.length > results.length || results.length >= input.maxResults;
+      const coverageNote = capped ? "OSM_COVERAGE_CAPPED" : "OSM_COVERAGE_VARIABLE";
+      return { provider: "openstreetmap", resolvedLocation: place.resolvedLocation, locationPrecision: place.precision, coverageNote, results };
+    },
+  };
+}
+
+const openStreetMapProvider = createOpenStreetMapProvider();
 
 export const businessSearchProviders: Record<string, BusinessSearchProvider | null> = {
   openstreetmap: openStreetMapProvider,

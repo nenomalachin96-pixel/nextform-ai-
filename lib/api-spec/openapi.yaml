@@ -1763,13 +1763,16 @@ components:
       enum: [openstreetmap, google_places]
     BusinessSearchProviderInfo:
       type: object
-      required: [id, status, authMethod, attribution, attributionUrl]
+      required: [id, status, authMethod, attribution, attributionUrl, availability, checkedAt, errorCode]
       properties:
         id: { $ref: "#/components/schemas/BusinessSearchProviderId" }
         status: { type: string, enum: [available, not_connected] }
         authMethod: { type: string, enum: [public_api, api_key] }
         attribution: { type: string, maxLength: 120 }
         attributionUrl: { type: string, format: uri }
+        availability: { type: string, enum: [unknown, available, unavailable] }
+        checkedAt: { type: string, format: date-time, nullable: true }
+        errorCode: { type: string, nullable: true, pattern: "^[A-Z0-9_]{2,80}$" }
     BusinessSearchCategory:
       type: object
       required: [id, it, es]
