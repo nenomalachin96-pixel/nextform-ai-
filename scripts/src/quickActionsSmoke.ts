@@ -511,17 +511,21 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
     await italianSave;
     assert.equal(await page.getByTestId("global-quick-action-lead").getAttribute("aria-label"), "Nuovo lead");
 
-    mark("Business Scraper bilingual and URL-only UI");
+    mark("Business Scraper bilingual OSM and authorized-URL UI");
     await page.goto(`${webOrigin}/business-scraper`);
     await visible(page.getByRole("heading", { name: "Business scraper" }));
-    await visible(page.getByText("Solo URL HTTPS espliciti inseriti da te.", { exact: false }));
+    await visible(page.getByRole("button", { name: "OpenStreetMap" }));
+    await visible(page.getByText("Ricerca avviata solo su tua richiesta.", { exact: false }));
+    await visible(page.getByText("© OpenStreetMap contributors · ODbL"));
     const spanishScraperSave = page.waitForResponse((response) =>
       new URL(response.url()).pathname === "/api/settings"
       && response.request().method() === "PUT"
       && response.ok(), { timeout: 15_000 });
     await page.locator("aside").getByTestId("button-lang-es").click();
     await spanishScraperSave;
-    await visible(page.getByText("Solo URL HTTPS explícitas que tú introduces.", { exact: false }));
+    await visible(page.getByText("Búsqueda iniciada solo a petición tuya.", { exact: false }));
+    await visible(page.getByText("Atribución obligatoria:", { exact: false }));
+    await page.getByRole("button", { name: "URL autorizadas" }).click();
     await visible(page.getByText("Sitios autorizados", { exact: false }));
     const italianScraperSave = page.waitForResponse((response) =>
       new URL(response.url()).pathname === "/api/settings"
@@ -529,6 +533,7 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
       && response.ok(), { timeout: 15_000 });
     await page.locator("aside").getByTestId("button-lang-it").click();
     await italianScraperSave;
+    await page.getByRole("button", { name: "URL autorizzati" }).click();
     const businessForm = page.getByLabel("URL dei siti autorizzati");
     await page.getByLabel("Settore").fill("consulenza");
     await page.getByLabel("Nicchia").fill("studi");
@@ -543,6 +548,12 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
     }));
     assert.ok(scraperMobileWidth.body <= scraperMobileWidth.viewport, "Business Scraper fits a mobile viewport");
     await page.setViewportSize({ width: 1440, height: 720 });
+    mark("Integration Hub public and unconfigured search providers");
+    await page.goto(`${webOrigin}/connections`);
+    await visible(page.getByTestId("integration-openstreetmap"));
+    await visible(page.getByTestId("integration-google_places"));
+    assert.match(await page.getByTestId("status-integration-openstreetmap").innerText(), /Disponibile/);
+    assert.match(await page.getByTestId("status-integration-google_places").innerText(), /Non collegato/);
 
     mark("desktop sidebar navigation");
     const desktopNavigation = page.locator("aside nav").first();
@@ -722,6 +733,11 @@ async function main() {
       "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/business-scraper.test.ts",
     ], testEnv);
     console.log("PASS: isolated Business Scraper URL safety, robots, extraction, quota, import deduplication, audit, authentication, and user isolation.");
+    phase = "Business Scraper public provider adapter fixtures";
+    runCommand("Business Scraper OSM provider fixtures", "pnpm", [
+      "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/business-search-providers.test.ts",
+    ], testEnv);
+    console.log("PASS: OpenStreetMap provider fixture parsing, query bounds, User-Agent, public-field normalization, deduplication, rate-limit handling, and manual stop.");
 
     const webOrigin = `http://localhost:${webPort}`;
     if (!liveOpenAiOnly) {
@@ -768,7 +784,7 @@ async function main() {
       console.log("PASS: authenticated document upload through temporary local storage");
       console.log("PASS: authenticated agent chat CRM previews, retry/duplicate handling, and Italian/Spanish UI (test fixtures; no model call)");
       console.log("PASS: acquisition strategy draft recovery, bilingual UI, no-key AI failure, sourced estimates, prompt/project linking, manual opportunity confirmation, and mobile layout");
-      console.log("PASS: Business Scraper URL-only form validation, Italian/Spanish switch, and mobile layout; no external site was scanned.");
+      console.log("PASS: Business Scraper OSM controls, attribution, authorized URL validation, Italian/Spanish switch, and mobile layout; no external search was triggered.");
     }
 
     if (process.env.NEXTFORM_OPENAI_LIVE_TEST !== "1") {

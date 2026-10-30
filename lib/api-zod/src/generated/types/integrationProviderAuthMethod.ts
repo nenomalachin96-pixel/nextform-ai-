@@ -15,4 +15,5 @@ export const IntegrationProviderAuthMethod = {
   api_key: 'api_key',
   local_api: 'local_api',
   none: 'none',
+  public_api: 'public_api',
 } as const;

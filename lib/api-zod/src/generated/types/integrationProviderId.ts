@@ -18,4 +18,6 @@ export const IntegrationProviderId = {
   instagram: 'instagram',
   tiktok: 'tiktok',
   api_webhook: 'api_webhook',
+  openstreetmap: 'openstreetmap',
+  google_places: 'google_places',
 } as const;

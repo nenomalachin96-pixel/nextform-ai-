@@ -17,5 +17,11 @@ export interface BusinessScraperQuota {
      * @maximum 10
      */
   maxUrlsPerScan: number;
+  /**
+     * @minimum 1
+     * @maximum 30
+     */
+  maxOsmResults: number;
   aiAvailable: boolean;
+  osmAvailable: boolean;
 }

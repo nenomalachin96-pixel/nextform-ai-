@@ -119,6 +119,25 @@ async function main() {
     }), "domain deduplication is stable across URL paths and name variations");
 
     assert.equal((await request("/business-scraper/quota")).status, 401, "scraper API remains authenticated");
+    assert.equal((await request("/business-scraper/providers")).status, 401, "provider registry remains authenticated");
+    const providerRegistryResponse = await request("/business-scraper/providers", ownerCookie);
+    assert.equal(providerRegistryResponse.status, 200);
+    const providerRegistry = await providerRegistryResponse.json() as {
+      providers: Array<{ id: string; status: string }>;
+      categories: Array<{ it: string; es: string }>;
+    };
+    assert.equal(providerRegistry.providers.find((provider) => provider.id === "openstreetmap")?.status, "available");
+    assert.equal(providerRegistry.providers.find((provider) => provider.id === "google_places")?.status, "not_connected");
+    assert.ok(providerRegistry.categories.some((category) => category.it && category.es), "search categories have Italian and Spanish labels");
+
+    const unsupportedOsmCategory = await request("/business-scraper/scans", ownerCookie, "POST", {
+      provider: "openstreetmap", sector: "misc", niche: "unknown category",
+      location: "Madrid", areaShape: "radius", radiusMeters: 500, maxResults: 2,
+      language: "it", termsConfirmed: true,
+    });
+    assert.equal(unsupportedOsmCategory.status, 400, "unsupported OSM category is rejected before any public request");
+    assert.equal((await unsupportedOsmCategory.json() as { error: string }).error, "OSM_UNSUPPORTED_CATEGORY");
+
     const invalidUrl = await request("/business-scraper/scans", ownerCookie, "POST", {
       sector: "consulenza", niche: "studi", location: "Madrid",
       urls: ["http://example.test"], termsConfirmed: true,
@@ -243,7 +262,7 @@ async function main() {
     const auditRows = await db.select().from(businessScraperAudit).where(eq(businessScraperAudit.userId, ownerId));
     assert.ok(auditRows.some((row) => row.action === "lead_imported"));
     assert.ok(auditRows.some((row) => row.action === "lead_import_duplicate"));
-    console.info("PASS: authorized URL validation, SSRF/robots rules, extraction, scoring, deduplication, quota, import confirmation path, audit, authentication, and user isolation.");
+    console.info("PASS: authorized URL and OSM validation, provider registry, SSRF/robots rules, extraction, scoring, deduplication, quota, import confirmation path, audit, authentication, and user isolation.");
   } finally {
     server?.closeAllConnections();
     if (server) await new Promise<void>((resolve) => server!.close(() => resolve()));

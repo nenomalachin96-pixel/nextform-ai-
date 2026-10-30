@@ -1722,6 +1722,8 @@ export const getBusinessScraperQuotaResponseRemainingMin = 0;
 
 export const getBusinessScraperQuotaResponseMaxUrlsPerScanMax = 10;
 
+export const getBusinessScraperQuotaResponseMaxOsmResultsMax = 30;
+
 
 
 export const GetBusinessScraperQuotaResponse = zod.object({
@@ -1729,7 +1731,44 @@ export const GetBusinessScraperQuotaResponse = zod.object({
   "remaining": zod.number().int().min(getBusinessScraperQuotaResponseRemainingMin),
   "resetAt": zod.coerce.date(),
   "maxUrlsPerScan": zod.number().int().min(1).max(getBusinessScraperQuotaResponseMaxUrlsPerScanMax),
-  "aiAvailable": zod.boolean()
+  "maxOsmResults": zod.number().int().min(1).max(getBusinessScraperQuotaResponseMaxOsmResultsMax),
+  "aiAvailable": zod.boolean(),
+  "osmAvailable": zod.boolean()
+})
+
+
+export const getBusinessScraperProvidersResponseProvidersItemAttributionMax = 120;
+
+export const getBusinessScraperProvidersResponseCategoriesItemIdMax = 50;
+
+export const getBusinessScraperProvidersResponseCategoriesItemItMax = 100;
+
+export const getBusinessScraperProvidersResponseCategoriesItemEsMax = 100;
+
+export const getBusinessScraperProvidersResponseCategoriesMax = 30;
+
+export const getBusinessScraperProvidersResponseMaxRadiusMetersMin = 250;
+export const getBusinessScraperProvidersResponseMaxRadiusMetersMax = 5000;
+
+export const getBusinessScraperProvidersResponseMaxResultsMax = 30;
+
+
+
+export const GetBusinessScraperProvidersResponse = zod.object({
+  "providers": zod.array(zod.object({
+  "id": zod.enum(['openstreetmap', 'google_places']),
+  "status": zod.enum(['available', 'not_connected']),
+  "authMethod": zod.enum(['public_api', 'api_key']),
+  "attribution": zod.string().max(getBusinessScraperProvidersResponseProvidersItemAttributionMax),
+  "attributionUrl": zod.string().url()
+})),
+  "categories": zod.array(zod.object({
+  "id": zod.string().max(getBusinessScraperProvidersResponseCategoriesItemIdMax),
+  "it": zod.string().max(getBusinessScraperProvidersResponseCategoriesItemItMax),
+  "es": zod.string().max(getBusinessScraperProvidersResponseCategoriesItemEsMax)
+})).max(getBusinessScraperProvidersResponseCategoriesMax),
+  "maxRadiusMeters": zod.number().int().min(getBusinessScraperProvidersResponseMaxRadiusMetersMin).max(getBusinessScraperProvidersResponseMaxRadiusMetersMax),
+  "maxResults": zod.number().int().min(1).max(getBusinessScraperProvidersResponseMaxResultsMax)
 })
 
 
@@ -1754,16 +1793,28 @@ export const listBusinessScraperScansResponseItemsItemNicheMax = 120;
 
 export const listBusinessScraperScansResponseItemsItemLocationMax = 120;
 
-export const listBusinessScraperScansResponseItemsItemTargetCountMax = 10;
+export const listBusinessScraperScansResponseItemsItemRadiusMetersMin = 250;
+export const listBusinessScraperScansResponseItemsItemRadiusMetersMax = 5000;
+
+export const listBusinessScraperScansResponseItemsItemMaxResultsMax = 30;
+
+export const listBusinessScraperScansResponseItemsItemResolvedLocationMax = 300;
+
+export const listBusinessScraperScansResponseItemsItemLocationPrecisionMax = 80;
+
+export const listBusinessScraperScansResponseItemsItemCoverageNoteMax = 500;
+
+export const listBusinessScraperScansResponseItemsItemTargetCountMin = 0;
+export const listBusinessScraperScansResponseItemsItemTargetCountMax = 30;
 
 export const listBusinessScraperScansResponseItemsItemCompletedCountMin = 0;
-export const listBusinessScraperScansResponseItemsItemCompletedCountMax = 10;
+export const listBusinessScraperScansResponseItemsItemCompletedCountMax = 30;
 
 export const listBusinessScraperScansResponseItemsItemFailedCountMin = 0;
-export const listBusinessScraperScansResponseItemsItemFailedCountMax = 10;
+export const listBusinessScraperScansResponseItemsItemFailedCountMax = 30;
 
 export const listBusinessScraperScansResponseItemsItemCandidateCountMin = 0;
-export const listBusinessScraperScansResponseItemsItemCandidateCountMax = 10;
+export const listBusinessScraperScansResponseItemsItemCandidateCountMax = 30;
 
 
 export const listBusinessScraperScansResponsePageSizeMax = 50;
@@ -1778,8 +1829,17 @@ export const ListBusinessScraperScansResponse = zod.object({
   "sector": zod.string().max(listBusinessScraperScansResponseItemsItemSectorMax),
   "niche": zod.string().max(listBusinessScraperScansResponseItemsItemNicheMax),
   "location": zod.string().max(listBusinessScraperScansResponseItemsItemLocationMax),
+  "provider": zod.enum(['authorized_urls', 'openstreetmap']),
+  "areaShape": zod.union([zod.enum(['radius', 'square']),zod.null()]),
+  "radiusMeters": zod.number().int().min(listBusinessScraperScansResponseItemsItemRadiusMetersMin).max(listBusinessScraperScansResponseItemsItemRadiusMetersMax).nullable(),
+  "maxResults": zod.number().int().min(1).max(listBusinessScraperScansResponseItemsItemMaxResultsMax),
+  "language": zod.enum(['it', 'es']).optional(),
+  "resolvedLocation": zod.string().max(listBusinessScraperScansResponseItemsItemResolvedLocationMax).nullable(),
+  "locationPrecision": zod.string().max(listBusinessScraperScansResponseItemsItemLocationPrecisionMax).nullable(),
+  "coverageNote": zod.string().max(listBusinessScraperScansResponseItemsItemCoverageNoteMax).nullable(),
+  "cacheHit": zod.boolean(),
   "status": zod.enum(['queued', 'running', 'completed', 'partial', 'failed', 'stopping', 'stopped', 'interrupted']),
-  "targetCount": zod.number().int().min(1).max(listBusinessScraperScansResponseItemsItemTargetCountMax),
+  "targetCount": zod.number().int().min(listBusinessScraperScansResponseItemsItemTargetCountMin).max(listBusinessScraperScansResponseItemsItemTargetCountMax),
   "completedCount": zod.number().int().min(listBusinessScraperScansResponseItemsItemCompletedCountMin).max(listBusinessScraperScansResponseItemsItemCompletedCountMax),
   "failedCount": zod.number().int().min(listBusinessScraperScansResponseItemsItemFailedCountMin).max(listBusinessScraperScansResponseItemsItemFailedCountMax),
   "candidateCount": zod.number().int().min(listBusinessScraperScansResponseItemsItemCandidateCountMin).max(listBusinessScraperScansResponseItemsItemCandidateCountMax),
@@ -1793,11 +1853,21 @@ export const ListBusinessScraperScansResponse = zod.object({
 })
 
 
+export const createBusinessScraperScanBodyProviderDefault = `authorized_urls`;
+export const createBusinessScraperScanBodyLanguageDefault = `it`;
 export const createBusinessScraperScanBodySectorMax = 120;
 
 export const createBusinessScraperScanBodyNicheMax = 120;
 
 export const createBusinessScraperScanBodyLocationMax = 120;
+
+export const createBusinessScraperScanBodyAreaShapeDefault = `radius`;
+export const createBusinessScraperScanBodyRadiusMetersDefault = 1000;
+export const createBusinessScraperScanBodyRadiusMetersMin = 250;
+export const createBusinessScraperScanBodyRadiusMetersMax = 5000;
+
+export const createBusinessScraperScanBodyMaxResultsDefault = 10;
+export const createBusinessScraperScanBodyMaxResultsMax = 30;
 
 export const createBusinessScraperScanBodyUrlsItemMax = 2048;
 
@@ -1806,10 +1876,15 @@ export const createBusinessScraperScanBodyUrlsMax = 10;
 
 
 export const CreateBusinessScraperScanBody = zod.object({
+  "provider": zod.enum(['authorized_urls', 'openstreetmap']).default(createBusinessScraperScanBodyProviderDefault),
+  "language": zod.enum(['it', 'es']).default(createBusinessScraperScanBodyLanguageDefault),
   "sector": zod.string().min(1).max(createBusinessScraperScanBodySectorMax),
   "niche": zod.string().min(1).max(createBusinessScraperScanBodyNicheMax),
   "location": zod.string().min(1).max(createBusinessScraperScanBodyLocationMax),
-  "urls": zod.array(zod.string().url().max(createBusinessScraperScanBodyUrlsItemMax)).min(1).max(createBusinessScraperScanBodyUrlsMax),
+  "areaShape": zod.enum(['radius', 'square']).default(createBusinessScraperScanBodyAreaShapeDefault),
+  "radiusMeters": zod.number().int().min(createBusinessScraperScanBodyRadiusMetersMin).max(createBusinessScraperScanBodyRadiusMetersMax).default(createBusinessScraperScanBodyRadiusMetersDefault),
+  "maxResults": zod.number().int().min(1).max(createBusinessScraperScanBodyMaxResultsMax).default(createBusinessScraperScanBodyMaxResultsDefault),
+  "urls": zod.array(zod.string().url().max(createBusinessScraperScanBodyUrlsItemMax)).min(1).max(createBusinessScraperScanBodyUrlsMax).optional(),
   "termsConfirmed": zod.literal(true)
 })
 
@@ -1819,16 +1894,28 @@ export const createBusinessScraperScanResponseNicheMax = 120;
 
 export const createBusinessScraperScanResponseLocationMax = 120;
 
-export const createBusinessScraperScanResponseTargetCountMax = 10;
+export const createBusinessScraperScanResponseRadiusMetersMin = 250;
+export const createBusinessScraperScanResponseRadiusMetersMax = 5000;
+
+export const createBusinessScraperScanResponseMaxResultsMax = 30;
+
+export const createBusinessScraperScanResponseResolvedLocationMax = 300;
+
+export const createBusinessScraperScanResponseLocationPrecisionMax = 80;
+
+export const createBusinessScraperScanResponseCoverageNoteMax = 500;
+
+export const createBusinessScraperScanResponseTargetCountMin = 0;
+export const createBusinessScraperScanResponseTargetCountMax = 30;
 
 export const createBusinessScraperScanResponseCompletedCountMin = 0;
-export const createBusinessScraperScanResponseCompletedCountMax = 10;
+export const createBusinessScraperScanResponseCompletedCountMax = 30;
 
 export const createBusinessScraperScanResponseFailedCountMin = 0;
-export const createBusinessScraperScanResponseFailedCountMax = 10;
+export const createBusinessScraperScanResponseFailedCountMax = 30;
 
 export const createBusinessScraperScanResponseCandidateCountMin = 0;
-export const createBusinessScraperScanResponseCandidateCountMax = 10;
+export const createBusinessScraperScanResponseCandidateCountMax = 30;
 
 
 
@@ -1837,8 +1924,17 @@ export const CreateBusinessScraperScanResponse = zod.object({
   "sector": zod.string().max(createBusinessScraperScanResponseSectorMax),
   "niche": zod.string().max(createBusinessScraperScanResponseNicheMax),
   "location": zod.string().max(createBusinessScraperScanResponseLocationMax),
+  "provider": zod.enum(['authorized_urls', 'openstreetmap']),
+  "areaShape": zod.union([zod.enum(['radius', 'square']),zod.null()]),
+  "radiusMeters": zod.number().int().min(createBusinessScraperScanResponseRadiusMetersMin).max(createBusinessScraperScanResponseRadiusMetersMax).nullable(),
+  "maxResults": zod.number().int().min(1).max(createBusinessScraperScanResponseMaxResultsMax),
+  "language": zod.enum(['it', 'es']).optional(),
+  "resolvedLocation": zod.string().max(createBusinessScraperScanResponseResolvedLocationMax).nullable(),
+  "locationPrecision": zod.string().max(createBusinessScraperScanResponseLocationPrecisionMax).nullable(),
+  "coverageNote": zod.string().max(createBusinessScraperScanResponseCoverageNoteMax).nullable(),
+  "cacheHit": zod.boolean(),
   "status": zod.enum(['queued', 'running', 'completed', 'partial', 'failed', 'stopping', 'stopped', 'interrupted']),
-  "targetCount": zod.number().int().min(1).max(createBusinessScraperScanResponseTargetCountMax),
+  "targetCount": zod.number().int().min(createBusinessScraperScanResponseTargetCountMin).max(createBusinessScraperScanResponseTargetCountMax),
   "completedCount": zod.number().int().min(createBusinessScraperScanResponseCompletedCountMin).max(createBusinessScraperScanResponseCompletedCountMax),
   "failedCount": zod.number().int().min(createBusinessScraperScanResponseFailedCountMin).max(createBusinessScraperScanResponseFailedCountMax),
   "candidateCount": zod.number().int().min(createBusinessScraperScanResponseCandidateCountMin).max(createBusinessScraperScanResponseCandidateCountMax),
@@ -1862,16 +1958,38 @@ export const getBusinessScraperScanResponseScanNicheMax = 120;
 
 export const getBusinessScraperScanResponseScanLocationMax = 120;
 
-export const getBusinessScraperScanResponseScanTargetCountMax = 10;
+export const getBusinessScraperScanResponseScanRadiusMetersMin = 250;
+export const getBusinessScraperScanResponseScanRadiusMetersMax = 5000;
+
+export const getBusinessScraperScanResponseScanMaxResultsMax = 30;
+
+export const getBusinessScraperScanResponseScanResolvedLocationMax = 300;
+
+export const getBusinessScraperScanResponseScanLocationPrecisionMax = 80;
+
+export const getBusinessScraperScanResponseScanCoverageNoteMax = 500;
+
+export const getBusinessScraperScanResponseScanTargetCountMin = 0;
+export const getBusinessScraperScanResponseScanTargetCountMax = 30;
 
 export const getBusinessScraperScanResponseScanCompletedCountMin = 0;
-export const getBusinessScraperScanResponseScanCompletedCountMax = 10;
+export const getBusinessScraperScanResponseScanCompletedCountMax = 30;
 
 export const getBusinessScraperScanResponseScanFailedCountMin = 0;
-export const getBusinessScraperScanResponseScanFailedCountMax = 10;
+export const getBusinessScraperScanResponseScanFailedCountMax = 30;
 
 export const getBusinessScraperScanResponseScanCandidateCountMin = 0;
-export const getBusinessScraperScanResponseScanCandidateCountMax = 10;
+export const getBusinessScraperScanResponseScanCandidateCountMax = 30;
+
+export const getBusinessScraperScanResponseTargetsItemExternalIdMax = 100;
+
+export const getBusinessScraperScanResponseTargetsItemLatitudeMin = -90;
+export const getBusinessScraperScanResponseTargetsItemLatitudeMax = 90;
+
+export const getBusinessScraperScanResponseTargetsItemLongitudeMin = -180;
+export const getBusinessScraperScanResponseTargetsItemLongitudeMax = 180;
+
+export const getBusinessScraperScanResponseTargetsItemLocationPrecisionMax = 80;
 
 export const getBusinessScraperScanResponseTargetsItemAttemptsMin = 0;
 export const getBusinessScraperScanResponseTargetsItemAttemptsMax = 2;
@@ -1881,6 +1999,16 @@ export const getBusinessScraperScanResponseCandidatesItemBusinessNameMax = 200;
 export const getBusinessScraperScanResponseCandidatesItemCategoryMax = 200;
 
 export const getBusinessScraperScanResponseCandidatesItemLocationMax = 200;
+
+export const getBusinessScraperScanResponseCandidatesItemExternalIdMax = 100;
+
+export const getBusinessScraperScanResponseCandidatesItemLatitudeMin = -90;
+export const getBusinessScraperScanResponseCandidatesItemLatitudeMax = 90;
+
+export const getBusinessScraperScanResponseCandidatesItemLongitudeMin = -180;
+export const getBusinessScraperScanResponseCandidatesItemLongitudeMax = 180;
+
+export const getBusinessScraperScanResponseCandidatesItemLocationPrecisionMax = 80;
 
 export const getBusinessScraperScanResponseCandidatesItemPhoneMax = 80;
 
@@ -1925,8 +2053,17 @@ export const GetBusinessScraperScanResponse = zod.object({
   "sector": zod.string().max(getBusinessScraperScanResponseScanSectorMax),
   "niche": zod.string().max(getBusinessScraperScanResponseScanNicheMax),
   "location": zod.string().max(getBusinessScraperScanResponseScanLocationMax),
+  "provider": zod.enum(['authorized_urls', 'openstreetmap']),
+  "areaShape": zod.union([zod.enum(['radius', 'square']),zod.null()]),
+  "radiusMeters": zod.number().int().min(getBusinessScraperScanResponseScanRadiusMetersMin).max(getBusinessScraperScanResponseScanRadiusMetersMax).nullable(),
+  "maxResults": zod.number().int().min(1).max(getBusinessScraperScanResponseScanMaxResultsMax),
+  "language": zod.enum(['it', 'es']).optional(),
+  "resolvedLocation": zod.string().max(getBusinessScraperScanResponseScanResolvedLocationMax).nullable(),
+  "locationPrecision": zod.string().max(getBusinessScraperScanResponseScanLocationPrecisionMax).nullable(),
+  "coverageNote": zod.string().max(getBusinessScraperScanResponseScanCoverageNoteMax).nullable(),
+  "cacheHit": zod.boolean(),
   "status": zod.enum(['queued', 'running', 'completed', 'partial', 'failed', 'stopping', 'stopped', 'interrupted']),
-  "targetCount": zod.number().int().min(1).max(getBusinessScraperScanResponseScanTargetCountMax),
+  "targetCount": zod.number().int().min(getBusinessScraperScanResponseScanTargetCountMin).max(getBusinessScraperScanResponseScanTargetCountMax),
   "completedCount": zod.number().int().min(getBusinessScraperScanResponseScanCompletedCountMin).max(getBusinessScraperScanResponseScanCompletedCountMax),
   "failedCount": zod.number().int().min(getBusinessScraperScanResponseScanFailedCountMin).max(getBusinessScraperScanResponseScanFailedCountMax),
   "candidateCount": zod.number().int().min(getBusinessScraperScanResponseScanCandidateCountMin).max(getBusinessScraperScanResponseScanCandidateCountMax),
@@ -1936,7 +2073,12 @@ export const GetBusinessScraperScanResponse = zod.object({
 }),
   "targets": zod.array(zod.object({
   "id": zod.string(),
-  "sourceUrl": zod.string().url(),
+  "sourceUrl": zod.string().url().nullable(),
+  "sourceProvider": zod.enum(['authorized_url', 'openstreetmap']),
+  "externalId": zod.string().max(getBusinessScraperScanResponseTargetsItemExternalIdMax).nullable(),
+  "latitude": zod.number().min(getBusinessScraperScanResponseTargetsItemLatitudeMin).max(getBusinessScraperScanResponseTargetsItemLatitudeMax).nullable(),
+  "longitude": zod.number().min(getBusinessScraperScanResponseTargetsItemLongitudeMin).max(getBusinessScraperScanResponseTargetsItemLongitudeMax).nullable(),
+  "locationPrecision": zod.string().max(getBusinessScraperScanResponseTargetsItemLocationPrecisionMax).nullable(),
   "status": zod.enum(['queued', 'running', 'completed', 'failed', 'stopped', 'interrupted']),
   "attempts": zod.number().int().min(getBusinessScraperScanResponseTargetsItemAttemptsMin).max(getBusinessScraperScanResponseTargetsItemAttemptsMax),
   "errorCode": zod.string().nullable(),
@@ -1950,6 +2092,11 @@ export const GetBusinessScraperScanResponse = zod.object({
   "category": zod.string().max(getBusinessScraperScanResponseCandidatesItemCategoryMax).nullable(),
   "location": zod.string().max(getBusinessScraperScanResponseCandidatesItemLocationMax).nullable(),
   "sourceUrl": zod.string().url(),
+  "sourceProvider": zod.enum(['authorized_url', 'openstreetmap']),
+  "externalId": zod.string().max(getBusinessScraperScanResponseCandidatesItemExternalIdMax).nullable(),
+  "latitude": zod.number().min(getBusinessScraperScanResponseCandidatesItemLatitudeMin).max(getBusinessScraperScanResponseCandidatesItemLatitudeMax).nullable(),
+  "longitude": zod.number().min(getBusinessScraperScanResponseCandidatesItemLongitudeMin).max(getBusinessScraperScanResponseCandidatesItemLongitudeMax).nullable(),
+  "locationPrecision": zod.string().max(getBusinessScraperScanResponseCandidatesItemLocationPrecisionMax).nullable(),
   "website": zod.string().url().nullable(),
   "phone": zod.string().max(getBusinessScraperScanResponseCandidatesItemPhoneMax).nullable(),
   "email": zod.string().max(getBusinessScraperScanResponseCandidatesItemEmailMax).nullable(),
@@ -1999,16 +2146,28 @@ export const stopBusinessScraperScanResponseNicheMax = 120;
 
 export const stopBusinessScraperScanResponseLocationMax = 120;
 
-export const stopBusinessScraperScanResponseTargetCountMax = 10;
+export const stopBusinessScraperScanResponseRadiusMetersMin = 250;
+export const stopBusinessScraperScanResponseRadiusMetersMax = 5000;
+
+export const stopBusinessScraperScanResponseMaxResultsMax = 30;
+
+export const stopBusinessScraperScanResponseResolvedLocationMax = 300;
+
+export const stopBusinessScraperScanResponseLocationPrecisionMax = 80;
+
+export const stopBusinessScraperScanResponseCoverageNoteMax = 500;
+
+export const stopBusinessScraperScanResponseTargetCountMin = 0;
+export const stopBusinessScraperScanResponseTargetCountMax = 30;
 
 export const stopBusinessScraperScanResponseCompletedCountMin = 0;
-export const stopBusinessScraperScanResponseCompletedCountMax = 10;
+export const stopBusinessScraperScanResponseCompletedCountMax = 30;
 
 export const stopBusinessScraperScanResponseFailedCountMin = 0;
-export const stopBusinessScraperScanResponseFailedCountMax = 10;
+export const stopBusinessScraperScanResponseFailedCountMax = 30;
 
 export const stopBusinessScraperScanResponseCandidateCountMin = 0;
-export const stopBusinessScraperScanResponseCandidateCountMax = 10;
+export const stopBusinessScraperScanResponseCandidateCountMax = 30;
 
 
 
@@ -2017,8 +2176,17 @@ export const StopBusinessScraperScanResponse = zod.object({
   "sector": zod.string().max(stopBusinessScraperScanResponseSectorMax),
   "niche": zod.string().max(stopBusinessScraperScanResponseNicheMax),
   "location": zod.string().max(stopBusinessScraperScanResponseLocationMax),
+  "provider": zod.enum(['authorized_urls', 'openstreetmap']),
+  "areaShape": zod.union([zod.enum(['radius', 'square']),zod.null()]),
+  "radiusMeters": zod.number().int().min(stopBusinessScraperScanResponseRadiusMetersMin).max(stopBusinessScraperScanResponseRadiusMetersMax).nullable(),
+  "maxResults": zod.number().int().min(1).max(stopBusinessScraperScanResponseMaxResultsMax),
+  "language": zod.enum(['it', 'es']).optional(),
+  "resolvedLocation": zod.string().max(stopBusinessScraperScanResponseResolvedLocationMax).nullable(),
+  "locationPrecision": zod.string().max(stopBusinessScraperScanResponseLocationPrecisionMax).nullable(),
+  "coverageNote": zod.string().max(stopBusinessScraperScanResponseCoverageNoteMax).nullable(),
+  "cacheHit": zod.boolean(),
   "status": zod.enum(['queued', 'running', 'completed', 'partial', 'failed', 'stopping', 'stopped', 'interrupted']),
-  "targetCount": zod.number().int().min(1).max(stopBusinessScraperScanResponseTargetCountMax),
+  "targetCount": zod.number().int().min(stopBusinessScraperScanResponseTargetCountMin).max(stopBusinessScraperScanResponseTargetCountMax),
   "completedCount": zod.number().int().min(stopBusinessScraperScanResponseCompletedCountMin).max(stopBusinessScraperScanResponseCompletedCountMax),
   "failedCount": zod.number().int().min(stopBusinessScraperScanResponseFailedCountMin).max(stopBusinessScraperScanResponseFailedCountMax),
   "candidateCount": zod.number().int().min(stopBusinessScraperScanResponseCandidateCountMin).max(stopBusinessScraperScanResponseCandidateCountMax),
@@ -2042,16 +2210,28 @@ export const retryBusinessScraperScanResponseNicheMax = 120;
 
 export const retryBusinessScraperScanResponseLocationMax = 120;
 
-export const retryBusinessScraperScanResponseTargetCountMax = 10;
+export const retryBusinessScraperScanResponseRadiusMetersMin = 250;
+export const retryBusinessScraperScanResponseRadiusMetersMax = 5000;
+
+export const retryBusinessScraperScanResponseMaxResultsMax = 30;
+
+export const retryBusinessScraperScanResponseResolvedLocationMax = 300;
+
+export const retryBusinessScraperScanResponseLocationPrecisionMax = 80;
+
+export const retryBusinessScraperScanResponseCoverageNoteMax = 500;
+
+export const retryBusinessScraperScanResponseTargetCountMin = 0;
+export const retryBusinessScraperScanResponseTargetCountMax = 30;
 
 export const retryBusinessScraperScanResponseCompletedCountMin = 0;
-export const retryBusinessScraperScanResponseCompletedCountMax = 10;
+export const retryBusinessScraperScanResponseCompletedCountMax = 30;
 
 export const retryBusinessScraperScanResponseFailedCountMin = 0;
-export const retryBusinessScraperScanResponseFailedCountMax = 10;
+export const retryBusinessScraperScanResponseFailedCountMax = 30;
 
 export const retryBusinessScraperScanResponseCandidateCountMin = 0;
-export const retryBusinessScraperScanResponseCandidateCountMax = 10;
+export const retryBusinessScraperScanResponseCandidateCountMax = 30;
 
 
 
@@ -2060,8 +2240,17 @@ export const RetryBusinessScraperScanResponse = zod.object({
   "sector": zod.string().max(retryBusinessScraperScanResponseSectorMax),
   "niche": zod.string().max(retryBusinessScraperScanResponseNicheMax),
   "location": zod.string().max(retryBusinessScraperScanResponseLocationMax),
+  "provider": zod.enum(['authorized_urls', 'openstreetmap']),
+  "areaShape": zod.union([zod.enum(['radius', 'square']),zod.null()]),
+  "radiusMeters": zod.number().int().min(retryBusinessScraperScanResponseRadiusMetersMin).max(retryBusinessScraperScanResponseRadiusMetersMax).nullable(),
+  "maxResults": zod.number().int().min(1).max(retryBusinessScraperScanResponseMaxResultsMax),
+  "language": zod.enum(['it', 'es']).optional(),
+  "resolvedLocation": zod.string().max(retryBusinessScraperScanResponseResolvedLocationMax).nullable(),
+  "locationPrecision": zod.string().max(retryBusinessScraperScanResponseLocationPrecisionMax).nullable(),
+  "coverageNote": zod.string().max(retryBusinessScraperScanResponseCoverageNoteMax).nullable(),
+  "cacheHit": zod.boolean(),
   "status": zod.enum(['queued', 'running', 'completed', 'partial', 'failed', 'stopping', 'stopped', 'interrupted']),
-  "targetCount": zod.number().int().min(1).max(retryBusinessScraperScanResponseTargetCountMax),
+  "targetCount": zod.number().int().min(retryBusinessScraperScanResponseTargetCountMin).max(retryBusinessScraperScanResponseTargetCountMax),
   "completedCount": zod.number().int().min(retryBusinessScraperScanResponseCompletedCountMin).max(retryBusinessScraperScanResponseCompletedCountMax),
   "failedCount": zod.number().int().min(retryBusinessScraperScanResponseFailedCountMin).max(retryBusinessScraperScanResponseFailedCountMax),
   "candidateCount": zod.number().int().min(retryBusinessScraperScanResponseCandidateCountMin).max(retryBusinessScraperScanResponseCandidateCountMax),
@@ -2088,6 +2277,16 @@ export const analyzeBusinessScraperCandidateResponseBusinessNameMax = 200;
 export const analyzeBusinessScraperCandidateResponseCategoryMax = 200;
 
 export const analyzeBusinessScraperCandidateResponseLocationMax = 200;
+
+export const analyzeBusinessScraperCandidateResponseExternalIdMax = 100;
+
+export const analyzeBusinessScraperCandidateResponseLatitudeMin = -90;
+export const analyzeBusinessScraperCandidateResponseLatitudeMax = 90;
+
+export const analyzeBusinessScraperCandidateResponseLongitudeMin = -180;
+export const analyzeBusinessScraperCandidateResponseLongitudeMax = 180;
+
+export const analyzeBusinessScraperCandidateResponseLocationPrecisionMax = 80;
 
 export const analyzeBusinessScraperCandidateResponsePhoneMax = 80;
 
@@ -2132,6 +2331,11 @@ export const AnalyzeBusinessScraperCandidateResponse = zod.object({
   "category": zod.string().max(analyzeBusinessScraperCandidateResponseCategoryMax).nullable(),
   "location": zod.string().max(analyzeBusinessScraperCandidateResponseLocationMax).nullable(),
   "sourceUrl": zod.string().url(),
+  "sourceProvider": zod.enum(['authorized_url', 'openstreetmap']),
+  "externalId": zod.string().max(analyzeBusinessScraperCandidateResponseExternalIdMax).nullable(),
+  "latitude": zod.number().min(analyzeBusinessScraperCandidateResponseLatitudeMin).max(analyzeBusinessScraperCandidateResponseLatitudeMax).nullable(),
+  "longitude": zod.number().min(analyzeBusinessScraperCandidateResponseLongitudeMin).max(analyzeBusinessScraperCandidateResponseLongitudeMax).nullable(),
+  "locationPrecision": zod.string().max(analyzeBusinessScraperCandidateResponseLocationPrecisionMax).nullable(),
   "website": zod.string().url().nullable(),
   "phone": zod.string().max(analyzeBusinessScraperCandidateResponsePhoneMax).nullable(),
   "email": zod.string().max(analyzeBusinessScraperCandidateResponseEmailMax).nullable(),
@@ -4317,9 +4521,9 @@ export const ListAiModelsResponse = zod.object({
 
 export const GetIntegrationHubResponse = zod.object({
   "providers": zod.array(zod.object({
-  "id": zod.enum(['openai', 'email', 'outlook_calendar', 'google_calendar', 'whatsapp', 'instagram', 'tiktok', 'api_webhook']),
+  "id": zod.enum(['openai', 'email', 'outlook_calendar', 'google_calendar', 'whatsapp', 'instagram', 'tiktok', 'api_webhook', 'openstreetmap', 'google_places']),
   "status": zod.enum(['connected', 'configured', 'not_connected', 'error', 'available']),
-  "authMethod": zod.enum(['secret', 'oauth', 'api_key', 'local_api', 'none']),
+  "authMethod": zod.enum(['secret', 'oauth', 'api_key', 'local_api', 'none', 'public_api']),
   "scopes": zod.array(zod.string()),
   "lastSync": zod.coerce.date().nullable(),
   "lastError": zod.string().nullable(),
@@ -4333,9 +4537,9 @@ export const RevokeIntegrationParams = zod.object({
 })
 
 export const RevokeIntegrationResponse = zod.object({
-  "id": zod.enum(['openai', 'email', 'outlook_calendar', 'google_calendar', 'whatsapp', 'instagram', 'tiktok', 'api_webhook']),
+  "id": zod.enum(['openai', 'email', 'outlook_calendar', 'google_calendar', 'whatsapp', 'instagram', 'tiktok', 'api_webhook', 'openstreetmap', 'google_places']),
   "status": zod.enum(['connected', 'configured', 'not_connected', 'error', 'available']),
-  "authMethod": zod.enum(['secret', 'oauth', 'api_key', 'local_api', 'none']),
+  "authMethod": zod.enum(['secret', 'oauth', 'api_key', 'local_api', 'none', 'public_api']),
   "scopes": zod.array(zod.string()),
   "lastSync": zod.coerce.date().nullable(),
   "lastError": zod.string().nullable(),

@@ -8,6 +8,7 @@
 import type { BusinessCandidateAnalysis } from './businessCandidateAnalysis';
 import type { BusinessCandidateSiteSignals } from './businessCandidateSiteSignals';
 import type { BusinessScraperCandidateStatus } from './businessScraperCandidateStatus';
+import type { BusinessSourceProvider } from './businessSourceProvider';
 
 export interface BusinessScraperCandidate {
   id: string;
@@ -26,6 +27,29 @@ export interface BusinessScraperCandidate {
      */
   location: string | null;
   sourceUrl: string;
+  sourceProvider: BusinessSourceProvider;
+  /**
+     * @maxLength 100
+     * @nullable
+     */
+  externalId: string | null;
+  /**
+     * @minimum -90
+     * @maximum 90
+     * @nullable
+     */
+  latitude: number | null;
+  /**
+     * @minimum -180
+     * @maximum 180
+     * @nullable
+     */
+  longitude: number | null;
+  /**
+     * @maxLength 80
+     * @nullable
+     */
+  locationPrecision: string | null;
   /** @nullable */
   website: string | null;
   /**

@@ -1,0 +1,381 @@
+export type SearchLanguage = "it" | "es";
+export type SearchAreaShape = "radius" | "square";
+
+export type BusinessSearchInput = {
+  sector: string;
+  niche: string;
+  location: string;
+  areaShape: SearchAreaShape;
+  radiusMeters: number;
+  maxResults: number;
+  language: SearchLanguage;
+  reserveProviderSlot?: (provider: "nominatim" | "overpass", signal: AbortSignal) => Promise<void>;
+};
+
+export type DiscoveredBusiness = {
+  businessName: string;
+  category: string;
+  location: string;
+  sourceProvider: "openstreetmap";
+  externalId: string;
+  sourceUrl: string;
+  latitude: number;
+  longitude: number;
+  locationPrecision: string;
+  website: string | null;
+  phone: string | null;
+  email: string | null;
+  leadScore: number;
+  scoreReasons: string[];
+};
+
+export type BusinessSearchResult = {
+  provider: "openstreetmap";
+  resolvedLocation: string;
+  locationPrecision: string;
+  coverageNote: string;
+  results: DiscoveredBusiness[];
+};
+
+export type BusinessProviderErrorCode =
+  | "OSM_UNSUPPORTED_CATEGORY"
+  | "OSM_LOCATION_NOT_FOUND"
+  | "OSM_RATE_LIMIT"
+  | "OSM_PROVIDER_UNAVAILABLE"
+  | "OSM_RESPONSE_INVALID"
+  | "OSM_RESPONSE_TOO_LARGE"
+  | "OSM_AREA_TOO_LARGE"
+  | "OSM_SEARCH_STOPPED"
+  | "OSM_PROVIDER_NOT_CONFIGURED";
+
+export class BusinessProviderError extends Error {
+  constructor(readonly code: BusinessProviderErrorCode) {
+    super(code);
+    this.name = "BusinessProviderError";
+  }
+}
+
+export interface BusinessSearchProvider {
+  readonly id: "openstreetmap";
+  search(input: BusinessSearchInput, signal: AbortSignal): Promise<BusinessSearchResult>;
+}
+
+type TagFilter = { key: string; value: string };
+type CategoryMapping = { id: string; labels: { it: string; es: string }; aliases: string[]; tags: TagFilter[] };
+
+const categories: CategoryMapping[] = [
+  { id: "restaurant", labels: { it: "Ristoranti", es: "Restaurantes" }, aliases: ["ristorante", "ristoranti", "restaurante", "restaurantes", "restaurant", "restaurants"], tags: [{ key: "amenity", value: "restaurant" }] },
+  { id: "cafe", labels: { it: "Caffè e bar", es: "Cafeterías y bares" }, aliases: ["caffe", "caffè", "bar", "cafe", "café", "cafeteria", "cafetería", "cafeterias", "cafeterías"], tags: [{ key: "amenity", value: "cafe" }, { key: "amenity", value: "bar" }] },
+  { id: "hotel", labels: { it: "Hotel", es: "Hoteles" }, aliases: ["hotel", "hotels", "hoteles", "albergo", "alberghi"], tags: [{ key: "tourism", value: "hotel" }] },
+  { id: "dentist", labels: { it: "Studi dentistici", es: "Clínicas dentales" }, aliases: ["dentista", "dentisti", "dental", "dentist", "dentists", "clinica dental", "clínica dental"], tags: [{ key: "amenity", value: "dentist" }, { key: "healthcare", value: "dentist" }] },
+  { id: "lawyer", labels: { it: "Studi legali", es: "Despachos de abogados" }, aliases: ["avvocato", "avvocati", "studio legale", "abogado", "abogados", "lawyer", "lawyers"], tags: [{ key: "office", value: "lawyer" }] },
+  { id: "accountant", labels: { it: "Studi contabili", es: "Asesorías contables" }, aliases: ["commercialista", "commercialisti", "contabile", "asesoria", "asesoría", "contabilidad", "accountant", "accountants"], tags: [{ key: "office", value: "accountant" }] },
+  { id: "marketing", labels: { it: "Agenzie marketing", es: "Agencias de marketing" }, aliases: ["marketing", "agenzia marketing", "agenzie marketing", "agencia marketing", "agencias de marketing", "advertising agency", "agenzia pubblicitaria"], tags: [{ key: "office", value: "advertising_agency" }] },
+  { id: "beauty", labels: { it: "Centri estetici e parrucchieri", es: "Centros de belleza y peluquerías" }, aliases: ["estetica", "estetista", "centro estetico", "belleza", "centro de belleza", "peluqueria", "peluquería", "parrucchiere", "beauty", "hairdresser"], tags: [{ key: "shop", value: "beauty" }, { key: "shop", value: "hairdresser" }] },
+  { id: "fitness", labels: { it: "Palestre", es: "Gimnasios" }, aliases: ["palestra", "palestre", "gimnasio", "gimnasios", "fitness", "gym", "gyms"], tags: [{ key: "leisure", value: "fitness_centre" }] },
+  { id: "clinic", labels: { it: "Cliniche", es: "Clínicas" }, aliases: ["clinica", "cliniche", "clínica", "clínicas", "clinic", "clinics"], tags: [{ key: "amenity", value: "clinic" }, { key: "healthcare", value: "clinic" }] },
+  { id: "real_estate", labels: { it: "Agenzie immobiliari", es: "Agencias inmobiliarias" }, aliases: ["immobiliare", "agenzia immobiliare", "agenzie immobiliari", "inmobiliaria", "inmobiliarias", "real estate", "estate agent"], tags: [{ key: "office", value: "estate_agent" }] },
+  { id: "supermarket", labels: { it: "Supermercati", es: "Supermercados" }, aliases: ["supermercato", "supermercati", "supermercado", "supermercados", "supermarket", "supermarkets"], tags: [{ key: "shop", value: "supermarket" }] },
+  { id: "coworking", labels: { it: "Spazi coworking", es: "Espacios de coworking" }, aliases: ["coworking", "coworking space", "spazio coworking", "espacio coworking"], tags: [{ key: "office", value: "coworking" }] },
+];
+
+function fold(value: string) {
+  return value.normalize("NFKD").replace(/\p{Diacritic}/gu, "").trim().toLocaleLowerCase();
+}
+
+export function mapBusinessCategory(sector: string, niche: string) {
+  const normalizedNiche = fold(niche);
+  const search = [normalizedNiche, normalizedNiche.replace(/[_-]+/g, " "), fold(sector)].filter(Boolean);
+  return categories.find((category) =>
+    search.some((value) => category.id === value ||
+      category.aliases.some((alias) => value === fold(alias) || value.includes(fold(alias))))
+  ) ?? null;
+}
+
+export function availableOsmCategories() {
+  return categories.map(({ id, labels }) => ({ id, ...labels }));
+}
+
+export function buildOverpassQuery(input: {
+  latitude: number;
+  longitude: number;
+  areaShape: SearchAreaShape;
+  radiusMeters: number;
+  tags: TagFilter[];
+}) {
+  const { latitude, longitude, areaShape, radiusMeters, tags } = input;
+  const selectors = tags.map(({ key, value }) => {
+    const safeKey = key.replace(/[^a-z0-9:_-]/gi, "");
+    const safeValue = value.replace(/[^a-z0-9:_-]/gi, "");
+    const area = areaShape === "radius"
+      ? `(around:${radiusMeters},${latitude.toFixed(5)},${longitude.toFixed(5)})`
+      : (() => {
+        const latDelta = radiusMeters / 2 / 111_320;
+        const lonDelta = radiusMeters / 2 / (111_320 * Math.max(0.1, Math.cos(latitude * Math.PI / 180)));
+        const south = (latitude - latDelta).toFixed(5);
+        const west = (longitude - lonDelta).toFixed(5);
+        const north = (latitude + latDelta).toFixed(5);
+        const east = (longitude + lonDelta).toFixed(5);
+        return `(${south},${west},${north},${east})`;
+      })();
+    return `nwr["${safeKey}"="${safeValue}"]${area};`;
+  });
+  return `[out:json][timeout:15][maxsize:2097152];(${selectors.join("")});out center tags;`;
+}
+
+type GeocodeResult = {
+  lat: string;
+  lon: string;
+  display_name: string;
+  type?: string;
+  class?: string;
+  addresstype?: string;
+};
+type OverpassElement = {
+  type: string;
+  id: number;
+  lat?: number;
+  lon?: number;
+  center?: { lat: number; lon: number };
+  tags?: Record<string, string>;
+};
+
+const OSM_USER_AGENT = "NEXTFORM AI Business Search/1.0";
+const NOMINATIM_INTERVAL_MS = 1_100;
+const OVERPASS_INTERVAL_MS = 5_000;
+const MAX_PROVIDER_BODY_BYTES = 2_000_000;
+const queues = new Map<string, Promise<void>>();
+const lastRequestAt = new Map<string, number>();
+
+async function wait(ms: number, signal: AbortSignal) {
+  if (signal.aborted) throw new BusinessProviderError("OSM_SEARCH_STOPPED");
+  if (ms <= 0) return;
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(done, ms);
+    const abort = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", abort);
+      reject(new BusinessProviderError("OSM_SEARCH_STOPPED"));
+    };
+    function done() {
+      signal.removeEventListener("abort", abort);
+      resolve();
+    }
+    signal.addEventListener("abort", abort, { once: true });
+  });
+}
+
+async function withProviderRateLimit<T>(
+  provider: string,
+  intervalMs: number,
+  signal: AbortSignal,
+  request: () => Promise<T>,
+): Promise<T> {
+  const previous = queues.get(provider) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => { release = resolve; });
+  queues.set(provider, previous.then(() => current));
+  await previous;
+  try {
+    const elapsed = Date.now() - (lastRequestAt.get(provider) ?? 0);
+    await wait(Math.max(0, intervalMs - elapsed), signal);
+    if (signal.aborted) throw new BusinessProviderError("OSM_SEARCH_STOPPED");
+    lastRequestAt.set(provider, Date.now());
+    return await request();
+  } finally {
+    release();
+  }
+}
+
+async function getJson<T>(
+  url: URL,
+  provider: string,
+  intervalMs: number,
+  signal: AbortSignal,
+  requestInit: { method?: "GET" | "POST"; body?: string } = {},
+): Promise<T> {
+  return withProviderRateLimit(provider, intervalMs, signal, async () => {
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: requestInit.method ?? "GET",
+        signal: AbortSignal.any([signal, AbortSignal.timeout(18_000)]),
+        headers: {
+          "User-Agent": OSM_USER_AGENT,
+          Accept: "application/json",
+          ...(requestInit.body ? { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" } : {}),
+        },
+        ...(requestInit.body ? { body: requestInit.body } : {}),
+      });
+    } catch {
+      if (signal.aborted) throw new BusinessProviderError("OSM_SEARCH_STOPPED");
+      throw new BusinessProviderError("OSM_PROVIDER_UNAVAILABLE");
+    }
+    if (response.status === 429) throw new BusinessProviderError("OSM_RATE_LIMIT");
+    if (!response.ok) throw new BusinessProviderError("OSM_PROVIDER_UNAVAILABLE");
+    const body = await response.text();
+    if (Buffer.byteLength(body, "utf8") > MAX_PROVIDER_BODY_BYTES) {
+      throw new BusinessProviderError("OSM_RESPONSE_TOO_LARGE");
+    }
+    try {
+      return JSON.parse(body) as T;
+    } catch {
+      throw new BusinessProviderError("OSM_RESPONSE_INVALID");
+    }
+  });
+}
+
+function precisionFor(result: GeocodeResult) {
+  const type = (result.addresstype ?? result.type ?? "").toLowerCase();
+  if (/suburb|neighbourhood|quarter|district/.test(type)) return "neighbourhood";
+  if (/city|town|municipality/.test(type)) return "city";
+  if (/village|hamlet|locality/.test(type)) return "locality";
+  if (/postcode/.test(type)) return "postcode";
+  return "approximate";
+}
+
+function cleanTag(value: string | undefined, max = 200) {
+  if (!value) return null;
+  const clean = value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+  return clean ? clean.slice(0, max) : null;
+}
+
+function safePublicUrl(value: string | undefined) {
+  if (!value) return null;
+  const raw = value.trim();
+  try {
+    const url = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+    if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) return null;
+    url.hash = "";
+    return url.href.slice(0, 2048);
+  } catch {
+    return null;
+  }
+}
+
+function safeEmail(value: string | undefined) {
+  const email = cleanTag(value, 254)?.replace(/^mailto:/i, "").toLowerCase();
+  return email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null;
+}
+
+function scoreBusiness(tags: Record<string, string>) {
+  const reasons = ["osm_category"];
+  let score = 25;
+  if (tags.website || tags["contact:website"]) { score += 25; reasons.push("public_website"); }
+  if (tags.phone || tags["contact:phone"]) { score += 15; reasons.push("public_phone"); }
+  if (tags.email || tags["contact:email"]) { score += 15; reasons.push("public_email"); }
+  if (tags["addr:city"] || tags["addr:suburb"] || tags["addr:street"]) { score += 10; reasons.push("address_data"); }
+  if (tags.opening_hours) { score += 5; reasons.push("opening_hours"); }
+  return { leadScore: Math.min(100, score), scoreReasons: reasons };
+}
+
+function toBusinessResult(element: OverpassElement, resolvedLocation: string, precision: string): DiscoveredBusiness | null {
+  const tags = element.tags ?? {};
+  const businessName = cleanTag(tags.name ?? tags["name:it"] ?? tags["name:es"], 200);
+  const coordinates = element.center ?? (typeof element.lat === "number" && typeof element.lon === "number"
+    ? { lat: element.lat, lon: element.lon } : null);
+  if (!["node", "way", "relation"].includes(element.type) ||
+      !Number.isSafeInteger(element.id) || element.id <= 0 ||
+      !businessName || !coordinates || !Number.isFinite(coordinates.lat) || !Number.isFinite(coordinates.lon)) return null;
+  const location = cleanTag(
+    tags["addr:city"] ?? tags["addr:town"] ?? tags["addr:village"] ?? tags["addr:suburb"] ?? resolvedLocation,
+    200,
+  ) ?? resolvedLocation;
+  const website = safePublicUrl(tags["contact:website"] ?? tags.website ?? tags.url);
+  const score = scoreBusiness(tags);
+  const externalId = `${element.type}/${element.id}`;
+  return {
+    businessName,
+    category: cleanTag(tags.amenity ?? tags.shop ?? tags.office ?? tags.tourism ?? tags.healthcare ?? tags.leisure, 120) ?? "business",
+    location,
+    sourceProvider: "openstreetmap",
+    externalId,
+    sourceUrl: `https://www.openstreetmap.org/${element.type}/${element.id}`,
+    latitude: coordinates.lat,
+    longitude: coordinates.lon,
+    locationPrecision: precision,
+    website,
+    phone: cleanTag(tags["contact:phone"] ?? tags.phone, 80),
+    email: safeEmail(tags["contact:email"] ?? tags.email ?? tags["contact:mail"]),
+    ...score,
+  };
+}
+
+export function parseOverpassBusinesses(
+  elements: OverpassElement[],
+  resolvedLocation: string,
+  precision: string,
+  maxResults: number,
+) {
+  const seen = new Set<string>();
+  return elements
+    .map((element) => toBusinessResult(element, resolvedLocation, precision))
+    .filter((entry): entry is DiscoveredBusiness => {
+      if (!entry || seen.has(entry.externalId)) return false;
+      seen.add(entry.externalId);
+      return true;
+    })
+    .slice(0, maxResults);
+}
+
+const openStreetMapProvider: BusinessSearchProvider = {
+  id: "openstreetmap",
+  async search(input, signal) {
+    const category = mapBusinessCategory(input.sector, input.niche);
+    if (!category) throw new BusinessProviderError("OSM_UNSUPPORTED_CATEGORY");
+    const geocodeUrl = new URL("https://nominatim.openstreetmap.org/search");
+    geocodeUrl.searchParams.set("q", input.location.trim().slice(0, 120));
+    geocodeUrl.searchParams.set("format", "jsonv2");
+    geocodeUrl.searchParams.set("limit", "1");
+    geocodeUrl.searchParams.set("addressdetails", "1");
+    geocodeUrl.searchParams.set("accept-language", input.language);
+    await input.reserveProviderSlot?.("nominatim", signal);
+    const geocoded = await getJson<GeocodeResult[]>(geocodeUrl, "nominatim", NOMINATIM_INTERVAL_MS, signal);
+    const place = Array.isArray(geocoded) ? geocoded[0] : undefined;
+    const latitude = Number(place?.lat);
+    const longitude = Number(place?.lon);
+    if (!place || !Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+      throw new BusinessProviderError("OSM_LOCATION_NOT_FOUND");
+    }
+    const precision = precisionFor(place);
+    const resolvedLocation = cleanTag(place.display_name, 300) ?? input.location.trim();
+    const query = buildOverpassQuery({
+      latitude,
+      longitude,
+      areaShape: input.areaShape,
+      radiusMeters: input.radiusMeters,
+      tags: category.tags,
+    });
+    const overpassUrl = new URL("https://overpass-api.de/api/interpreter");
+    await input.reserveProviderSlot?.("overpass", signal);
+    const overpass = await getJson<{ elements?: OverpassElement[] }>(
+      overpassUrl,
+      "overpass",
+      OVERPASS_INTERVAL_MS,
+      signal,
+      { method: "POST", body: new URLSearchParams({ data: query }).toString() },
+    );
+    if (!Array.isArray(overpass?.elements)) throw new BusinessProviderError("OSM_RESPONSE_INVALID");
+    const results = parseOverpassBusinesses(overpass.elements, resolvedLocation, precision, input.maxResults);
+    const capped = overpass.elements.length > results.length || results.length >= input.maxResults;
+    const coverageNote = capped ? "OSM_COVERAGE_CAPPED" : "OSM_COVERAGE_VARIABLE";
+    return { provider: "openstreetmap", resolvedLocation, locationPrecision: precision, coverageNote, results };
+  },
+};
+
+export const businessSearchProviders: Record<string, BusinessSearchProvider | null> = {
+  openstreetmap: openStreetMapProvider,
+  google_places: null,
+};
+
+export function getBusinessSearchProvider(id: string) {
+  return businessSearchProviders[id] ?? null;
+}
+
+export const BUSINESS_SEARCH_PROVIDER_POLICY = {
+  attribution: "© OpenStreetMap contributors",
+  licenseUrl: "https://www.openstreetmap.org/copyright",
+  maxRadiusMeters: 5_000,
+  maxResults: 30,
+  cacheTtlMs: 24 * 60 * 60 * 1000,
+};

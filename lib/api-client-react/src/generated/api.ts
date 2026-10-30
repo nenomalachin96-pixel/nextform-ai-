@@ -60,6 +60,7 @@ import type {
   BusinessLeadImportResult,
   BusinessScanInput,
   BusinessScraperCandidate,
+  BusinessScraperProviders,
   BusinessScraperQuota,
   BusinessScraperScanDetail,
   BusinessScraperScanPage,
@@ -1178,6 +1179,101 @@ export function useGetBusinessScraperQuota<TData = Awaited<ReturnType<typeof get
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetBusinessScraperQuotaQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetBusinessScraperProvidersUrl = () => {
+
+
+
+
+  return `/api/business-scraper/providers`
+}
+
+export const getBusinessScraperProviders = async ( options?: Parameters<typeof customFetch>[1]): Promise<BusinessScraperProviders> => {
+
+  return customFetch<BusinessScraperProviders>(getGetBusinessScraperProvidersUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetBusinessScraperProvidersQueryKey = () => {
+    return [
+    `/api/business-scraper/providers`
+    ] as const;
+    }
+
+
+export const getGetBusinessScraperProvidersQueryOptions = <TData = Awaited<ReturnType<typeof getBusinessScraperProviders>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBusinessScraperProviders>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetBusinessScraperProvidersQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getBusinessScraperProviders>>> = ({ signal }) => getBusinessScraperProviders({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getBusinessScraperProviders>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetBusinessScraperProvidersQueryResult = NonNullable<Awaited<ReturnType<typeof getBusinessScraperProviders>>>
+export type GetBusinessScraperProvidersQueryError = ErrorType<unknown>
+
+
+export function useGetBusinessScraperProviders<TData = Awaited<ReturnType<typeof getBusinessScraperProviders>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBusinessScraperProviders>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBusinessScraperProviders>>,
+          TError,
+          Awaited<ReturnType<typeof getBusinessScraperProviders>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetBusinessScraperProviders<TData = Awaited<ReturnType<typeof getBusinessScraperProviders>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBusinessScraperProviders>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBusinessScraperProviders>>,
+          TError,
+          Awaited<ReturnType<typeof getBusinessScraperProviders>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetBusinessScraperProviders<TData = Awaited<ReturnType<typeof getBusinessScraperProviders>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBusinessScraperProviders>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useGetBusinessScraperProviders<TData = Awaited<ReturnType<typeof getBusinessScraperProviders>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBusinessScraperProviders>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetBusinessScraperProvidersQueryOptions(options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

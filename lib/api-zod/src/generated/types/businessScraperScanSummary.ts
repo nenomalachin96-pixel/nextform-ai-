@@ -5,7 +5,10 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { BusinessScanProvider } from './businessScanProvider';
 import type { BusinessScraperScanStatus } from './businessScraperScanStatus';
+import type { BusinessSearchAreaShape } from './businessSearchAreaShape';
+import type { BusinessSearchLanguage } from './businessSearchLanguage';
 
 export interface BusinessScraperScanSummary {
   id: string;
@@ -15,25 +18,55 @@ export interface BusinessScraperScanSummary {
   niche: string;
   /** @maxLength 120 */
   location: string;
-  status: BusinessScraperScanStatus;
+  provider: BusinessScanProvider;
+  areaShape: BusinessSearchAreaShape | null;
+  /**
+     * @minimum 250
+     * @maximum 5000
+     * @nullable
+     */
+  radiusMeters: number | null;
   /**
      * @minimum 1
-     * @maximum 10
+     * @maximum 30
+     */
+  maxResults: number;
+  language?: BusinessSearchLanguage;
+  /**
+     * @maxLength 300
+     * @nullable
+     */
+  resolvedLocation: string | null;
+  /**
+     * @maxLength 80
+     * @nullable
+     */
+  locationPrecision: string | null;
+  /**
+     * @maxLength 500
+     * @nullable
+     */
+  coverageNote: string | null;
+  cacheHit: boolean;
+  status: BusinessScraperScanStatus;
+  /**
+     * @minimum 0
+     * @maximum 30
      */
   targetCount: number;
   /**
      * @minimum 0
-     * @maximum 10
+     * @maximum 30
      */
   completedCount: number;
   /**
      * @minimum 0
-     * @maximum 10
+     * @maximum 30
      */
   failedCount: number;
   /**
      * @minimum 0
-     * @maximum 10
+     * @maximum 30
      */
   candidateCount: number;
   /** @nullable */

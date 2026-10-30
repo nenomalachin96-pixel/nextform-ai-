@@ -62,7 +62,24 @@ export default function Connections() {
     api_webhook: 'API/Webhook',
     openai: 'OpenAI',
     openclaw: 'OpenClaw',
+    openstreetmap: 'OpenStreetMap',
+    google_places: 'Google Places',
   }[id] ?? id.replaceAll('_', ' '));
+  const authMethodName = (method: string) => method === 'oauth' ? 'OAuth'
+    : method === 'public_api' ? t('API pubblica, senza chiave', 'API pública, sin clave')
+      : method === 'api_key' ? t('Chiave API', 'Clave API')
+        : method;
+  const integrationDetail = (providerId: string, detail: string) => {
+    if (providerId === 'openstreetmap') {
+      if (detail === 'Nominatim geocoding') return t('Geocodifica Nominatim', 'Geocodificación Nominatim');
+      if (detail === 'Overpass public business data') return t('Dati pubblici Overpass', 'Datos públicos de Overpass');
+      if (detail === 'ODbL attribution required') return t('Attribuzione ODbL richiesta', 'Atribución ODbL obligatoria');
+    }
+    if (providerId === 'google_places') {
+      return t('Chiave Google Places non configurata: non vengono eseguite chiamate.', 'Clave de Google Places no configurada: no se realizan llamadas.');
+    }
+    return detail;
+  };
   const isLeadProvider = (id: string) => ['email', 'instagram', 'tiktok'].includes(id);
   const signedIn = useSignedIn();
   const qc = useQueryClient();
@@ -295,9 +312,11 @@ export default function Connections() {
                       <span className="font-medium">{providerName(provider.id)}</span>
                       <span className={`rounded-sm border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider ${active ? 'border-primary/30 text-primary' : provider.status === 'error' ? 'border-destructive/30 text-destructive' : 'border-border text-muted-foreground'}`} data-testid={`status-integration-${provider.id}`}>{statusLabel}</span>
                     </div>
-                    <div className="mt-1 text-xs text-muted-foreground">{t('Autenticazione', 'Autenticación')}: <span className="font-mono">{provider.authMethod === 'oauth' ? 'OAuth' : provider.authMethod}</span>{isLeadProvider(provider.id) && provider.status !== 'connected' && <> · {t('OAuth previsto', 'OAuth previsto')}</>}{provider.lastSync ? <> · {t('Ultimo sync provider', 'Última sincronización del proveedor')}: {new Date(provider.lastSync).toLocaleString(locale)}</> : isLeadProvider(provider.id) && <> · {t('Nessun sync registrato', 'Sin sincronización registrada')}</>}</div>
+                    <div className="mt-1 text-xs text-muted-foreground">{t('Autenticazione', 'Autenticación')}: <span className="font-mono">{authMethodName(provider.authMethod)}</span>{isLeadProvider(provider.id) && provider.status !== 'connected' && <> · {t('OAuth previsto', 'OAuth previsto')}</>}{provider.lastSync ? <> · {t('Ultimo sync provider', 'Última sincronización del proveedor')}: {new Date(provider.lastSync).toLocaleString(locale)}</> : isLeadProvider(provider.id) && <> · {t('Nessun sync registrato', 'Sin sincronización registrada')}</>}</div>
                     {isLeadProvider(provider.id) && <div className="mt-1 text-xs text-muted-foreground">{t('Importazione automatica lead: non attiva', 'Importación automática de leads: inactiva')}</div>}
-                    {!!provider.scopes.length && <details className="mt-2"><summary className="cursor-pointer text-[10px] text-muted-foreground">{t('Dettagli accesso', 'Detalles de acceso')}</summary><div className="mt-2 flex flex-wrap gap-1.5">{provider.scopes.map((scope) => <span key={scope} className="rounded border border-border bg-muted/30 px-2 py-1 font-mono text-[10px] text-muted-foreground">{scope}</span>)}</div></details>}
+                    {provider.id === 'openstreetmap' && <p className="mt-1 text-xs text-muted-foreground">{t('Ricerca pubblica avviata manualmente; copertura variabile, nessun account o chiave.', 'Búsqueda pública iniciada manualmente; cobertura variable, sin cuenta ni clave.')}</p>}
+                    {provider.id === 'google_places' && <p className="mt-1 text-xs text-muted-foreground">{t('Predisposto per il futuro; provider non collegato e nessuna chiamata eseguita.', 'Preparado para el futuro; proveedor sin conectar y sin llamadas realizadas.')}</p>}
+                    {!!provider.scopes.length && <details className="mt-2"><summary className="cursor-pointer text-[10px] text-muted-foreground">{t('Dettagli accesso', 'Detalles de acceso')}</summary><div className="mt-2 flex flex-wrap gap-1.5">{provider.scopes.map((scope) => <span key={scope} className="rounded border border-border bg-muted/30 px-2 py-1 text-[10px] text-muted-foreground">{integrationDetail(provider.id, scope)}</span>)}</div></details>}
                     {provider.lastError && <p className="mt-2 text-xs text-destructive" role="status">{provider.lastError}</p>}
                   </div>
                   {active && provider.revocable && provider.id === 'instagram' ?

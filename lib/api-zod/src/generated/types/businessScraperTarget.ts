@@ -6,10 +6,35 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { BusinessScraperTargetStatus } from './businessScraperTargetStatus';
+import type { BusinessSourceProvider } from './businessSourceProvider';
 
 export interface BusinessScraperTarget {
   id: string;
-  sourceUrl: string;
+  /** @nullable */
+  sourceUrl: string | null;
+  sourceProvider: BusinessSourceProvider;
+  /**
+     * @maxLength 100
+     * @nullable
+     */
+  externalId: string | null;
+  /**
+     * @minimum -90
+     * @maximum 90
+     * @nullable
+     */
+  latitude: number | null;
+  /**
+     * @minimum -180
+     * @maximum 180
+     * @nullable
+     */
+  longitude: number | null;
+  /**
+     * @maxLength 80
+     * @nullable
+     */
+  locationPrecision: string | null;
   status: BusinessScraperTargetStatus;
   /**
      * @minimum 0

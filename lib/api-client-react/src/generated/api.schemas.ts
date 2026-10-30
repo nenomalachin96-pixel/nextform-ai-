@@ -1256,6 +1256,96 @@ export const BusinessScraperCandidateStatus = {
   dismissed: 'dismissed',
 } as const;
 
+export type BusinessScanProvider = typeof BusinessScanProvider[keyof typeof BusinessScanProvider];
+
+
+export const BusinessScanProvider = {
+  authorized_urls: 'authorized_urls',
+  openstreetmap: 'openstreetmap',
+} as const;
+
+export type BusinessSearchAreaShape = typeof BusinessSearchAreaShape[keyof typeof BusinessSearchAreaShape];
+
+
+export const BusinessSearchAreaShape = {
+  radius: 'radius',
+  square: 'square',
+} as const;
+
+export type BusinessSourceProvider = typeof BusinessSourceProvider[keyof typeof BusinessSourceProvider];
+
+
+export const BusinessSourceProvider = {
+  authorized_url: 'authorized_url',
+  openstreetmap: 'openstreetmap',
+} as const;
+
+export type BusinessSearchLanguage = typeof BusinessSearchLanguage[keyof typeof BusinessSearchLanguage];
+
+
+export const BusinessSearchLanguage = {
+  it: 'it',
+  es: 'es',
+} as const;
+
+export type BusinessSearchProviderId = typeof BusinessSearchProviderId[keyof typeof BusinessSearchProviderId];
+
+
+export const BusinessSearchProviderId = {
+  openstreetmap: 'openstreetmap',
+  google_places: 'google_places',
+} as const;
+
+export type BusinessSearchProviderInfoStatus = typeof BusinessSearchProviderInfoStatus[keyof typeof BusinessSearchProviderInfoStatus];
+
+
+export const BusinessSearchProviderInfoStatus = {
+  available: 'available',
+  not_connected: 'not_connected',
+} as const;
+
+export type BusinessSearchProviderInfoAuthMethod = typeof BusinessSearchProviderInfoAuthMethod[keyof typeof BusinessSearchProviderInfoAuthMethod];
+
+
+export const BusinessSearchProviderInfoAuthMethod = {
+  public_api: 'public_api',
+  api_key: 'api_key',
+} as const;
+
+export interface BusinessSearchProviderInfo {
+  id: BusinessSearchProviderId;
+  status: BusinessSearchProviderInfoStatus;
+  authMethod: BusinessSearchProviderInfoAuthMethod;
+  /** @maxLength 120 */
+  attribution: string;
+  attributionUrl: string;
+}
+
+export interface BusinessSearchCategory {
+  /** @maxLength 50 */
+  id: string;
+  /** @maxLength 100 */
+  it: string;
+  /** @maxLength 100 */
+  es: string;
+}
+
+export interface BusinessScraperProviders {
+  providers: BusinessSearchProviderInfo[];
+  /** @maxItems 30 */
+  categories: BusinessSearchCategory[];
+  /**
+     * @minimum 250
+     * @maximum 5000
+     */
+  maxRadiusMeters: number;
+  /**
+     * @minimum 1
+     * @maximum 30
+     */
+  maxResults: number;
+}
+
 export type BusinessCandidateAnalysisConfidence = typeof BusinessCandidateAnalysisConfidence[keyof typeof BusinessCandidateAnalysisConfidence];
 
 
@@ -1305,7 +1395,31 @@ export interface BusinessCandidateSiteSignals {
 
 export interface BusinessScraperTarget {
   id: string;
-  sourceUrl: string;
+  /** @nullable */
+  sourceUrl: string | null;
+  sourceProvider: BusinessSourceProvider;
+  /**
+     * @maxLength 100
+     * @nullable
+     */
+  externalId: string | null;
+  /**
+     * @minimum -90
+     * @maximum 90
+     * @nullable
+     */
+  latitude: number | null;
+  /**
+     * @minimum -180
+     * @maximum 180
+     * @nullable
+     */
+  longitude: number | null;
+  /**
+     * @maxLength 80
+     * @nullable
+     */
+  locationPrecision: string | null;
   status: BusinessScraperTargetStatus;
   /**
      * @minimum 0
@@ -1335,6 +1449,29 @@ export interface BusinessScraperCandidate {
      */
   location: string | null;
   sourceUrl: string;
+  sourceProvider: BusinessSourceProvider;
+  /**
+     * @maxLength 100
+     * @nullable
+     */
+  externalId: string | null;
+  /**
+     * @minimum -90
+     * @maximum 90
+     * @nullable
+     */
+  latitude: number | null;
+  /**
+     * @minimum -180
+     * @maximum 180
+     * @nullable
+     */
+  longitude: number | null;
+  /**
+     * @maxLength 80
+     * @nullable
+     */
+  locationPrecision: string | null;
   /** @nullable */
   website: string | null;
   /**
@@ -1385,25 +1522,55 @@ export interface BusinessScraperScanSummary {
   niche: string;
   /** @maxLength 120 */
   location: string;
-  status: BusinessScraperScanStatus;
+  provider: BusinessScanProvider;
+  areaShape: BusinessSearchAreaShape | null;
+  /**
+     * @minimum 250
+     * @maximum 5000
+     * @nullable
+     */
+  radiusMeters: number | null;
   /**
      * @minimum 1
-     * @maximum 10
+     * @maximum 30
+     */
+  maxResults: number;
+  language?: BusinessSearchLanguage;
+  /**
+     * @maxLength 300
+     * @nullable
+     */
+  resolvedLocation: string | null;
+  /**
+     * @maxLength 80
+     * @nullable
+     */
+  locationPrecision: string | null;
+  /**
+     * @maxLength 500
+     * @nullable
+     */
+  coverageNote: string | null;
+  cacheHit: boolean;
+  status: BusinessScraperScanStatus;
+  /**
+     * @minimum 0
+     * @maximum 30
      */
   targetCount: number;
   /**
      * @minimum 0
-     * @maximum 10
+     * @maximum 30
      */
   completedCount: number;
   /**
      * @minimum 0
-     * @maximum 10
+     * @maximum 30
      */
   failedCount: number;
   /**
      * @minimum 0
-     * @maximum 10
+     * @maximum 30
      */
   candidateCount: number;
   /** @nullable */
@@ -1453,10 +1620,18 @@ export interface BusinessScraperQuota {
      * @maximum 10
      */
   maxUrlsPerScan: number;
+  /**
+     * @minimum 1
+     * @maximum 30
+     */
+  maxOsmResults: number;
   aiAvailable: boolean;
+  osmAvailable: boolean;
 }
 
 export interface BusinessScanInput {
+  provider?: BusinessScanProvider;
+  language?: BusinessSearchLanguage;
   /**
      * @minLength 1
      * @maxLength 120
@@ -1472,12 +1647,23 @@ export interface BusinessScanInput {
      * @maxLength 120
      */
   location: string;
+  areaShape?: BusinessSearchAreaShape;
+  /**
+     * @minimum 250
+     * @maximum 5000
+     */
+  radiusMeters?: number;
+  /**
+     * @minimum 1
+     * @maximum 30
+     */
+  maxResults?: number;
   /**
      * @minItems 1
      * @maxItems 10
      * @items.maxLength 2048
      */
-  urls: string[];
+  urls?: string[];
   termsConfirmed: true;
 }
 
@@ -1711,6 +1897,8 @@ export const IntegrationProviderId = {
   instagram: 'instagram',
   tiktok: 'tiktok',
   api_webhook: 'api_webhook',
+  openstreetmap: 'openstreetmap',
+  google_places: 'google_places',
 } as const;
 
 export type IntegrationProviderStatus = typeof IntegrationProviderStatus[keyof typeof IntegrationProviderStatus];
@@ -1733,6 +1921,7 @@ export const IntegrationProviderAuthMethod = {
   api_key: 'api_key',
   local_api: 'local_api',
   none: 'none',
+  public_api: 'public_api',
 } as const;
 
 export interface IntegrationProvider {

@@ -176,6 +176,15 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/BusinessScraperQuota" }
+  /business-scraper/providers:
+    get:
+      operationId: getBusinessScraperProviders
+      responses:
+        "200":
+          description: Available public and future provider adapters
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BusinessScraperProviders" }
   /business-scraper/scans:
     get:
       operationId: listBusinessScraperScans
@@ -1737,6 +1746,45 @@ components:
     BusinessScraperCandidateStatus:
       type: string
       enum: [review, imported, dismissed]
+    BusinessScanProvider:
+      type: string
+      enum: [authorized_urls, openstreetmap]
+    BusinessSearchAreaShape:
+      type: string
+      enum: [radius, square]
+    BusinessSourceProvider:
+      type: string
+      enum: [authorized_url, openstreetmap]
+    BusinessSearchLanguage:
+      type: string
+      enum: [it, es]
+    BusinessSearchProviderId:
+      type: string
+      enum: [openstreetmap, google_places]
+    BusinessSearchProviderInfo:
+      type: object
+      required: [id, status, authMethod, attribution, attributionUrl]
+      properties:
+        id: { $ref: "#/components/schemas/BusinessSearchProviderId" }
+        status: { type: string, enum: [available, not_connected] }
+        authMethod: { type: string, enum: [public_api, api_key] }
+        attribution: { type: string, maxLength: 120 }
+        attributionUrl: { type: string, format: uri }
+    BusinessSearchCategory:
+      type: object
+      required: [id, it, es]
+      properties:
+        id: { type: string, maxLength: 50 }
+        it: { type: string, maxLength: 100 }
+        es: { type: string, maxLength: 100 }
+    BusinessScraperProviders:
+      type: object
+      required: [providers, categories, maxRadiusMeters, maxResults]
+      properties:
+        providers: { type: array, items: { $ref: "#/components/schemas/BusinessSearchProviderInfo" } }
+        categories: { type: array, maxItems: 30, items: { $ref: "#/components/schemas/BusinessSearchCategory" } }
+        maxRadiusMeters: { type: integer, minimum: 250, maximum: 5000 }
+        maxResults: { type: integer, minimum: 1, maximum: 30 }
     BusinessCandidateAnalysis:
       type: object
       required: [observations, opportunities, confidence, caveat]
@@ -1758,17 +1806,22 @@ components:
         https: { type: boolean }
     BusinessScraperTarget:
       type: object
-      required: [id, sourceUrl, status, attempts, errorCode, candidateId]
+      required: [id, sourceUrl, sourceProvider, externalId, latitude, longitude, locationPrecision, status, attempts, errorCode, candidateId]
       properties:
         id: { type: string }
-        sourceUrl: { type: string, format: uri }
+        sourceUrl: { type: ["string", "null"], format: uri }
+        sourceProvider: { $ref: "#/components/schemas/BusinessSourceProvider" }
+        externalId: { type: ["string", "null"], maxLength: 100 }
+        latitude: { type: ["number", "null"], minimum: -90, maximum: 90 }
+        longitude: { type: ["number", "null"], minimum: -180, maximum: 180 }
+        locationPrecision: { type: ["string", "null"], maxLength: 80 }
         status: { $ref: "#/components/schemas/BusinessScraperTargetStatus" }
         attempts: { type: integer, minimum: 0, maximum: 2 }
         errorCode: { type: ["string", "null"] }
         candidateId: { type: ["string", "null"] }
     BusinessScraperCandidate:
       type: object
-      required: [id, scanId, targetId, businessName, category, location, sourceUrl, website, phone, email, socialUrls, siteSignals, rating, reviewCount, leadScore, scoreReasons, analysis, status, importedLeadId, collectedAt]
+      required: [id, scanId, targetId, businessName, category, location, sourceUrl, sourceProvider, externalId, latitude, longitude, locationPrecision, website, phone, email, socialUrls, siteSignals, rating, reviewCount, leadScore, scoreReasons, analysis, status, importedLeadId, collectedAt]
       properties:
         id: { type: string }
         scanId: { type: string }
@@ -1777,6 +1830,11 @@ components:
         category: { type: ["string", "null"], maxLength: 200 }
         location: { type: ["string", "null"], maxLength: 200 }
         sourceUrl: { type: string, format: uri }
+        sourceProvider: { $ref: "#/components/schemas/BusinessSourceProvider" }
+        externalId: { type: ["string", "null"], maxLength: 100 }
+        latitude: { type: ["number", "null"], minimum: -90, maximum: 90 }
+        longitude: { type: ["number", "null"], minimum: -180, maximum: 180 }
+        locationPrecision: { type: ["string", "null"], maxLength: 80 }
         website: { type: ["string", "null"], format: uri }
         phone: { type: ["string", "null"], maxLength: 80 }
         email: { type: ["string", "null"], maxLength: 254 }
@@ -1795,17 +1853,26 @@ components:
         collectedAt: { type: string, format: date-time }
     BusinessScraperScanSummary:
       type: object
-      required: [id, sector, niche, location, status, targetCount, completedCount, failedCount, candidateCount, startedAt, completedAt, createdAt]
+      required: [id, sector, niche, location, provider, areaShape, radiusMeters, maxResults, resolvedLocation, locationPrecision, coverageNote, cacheHit, status, targetCount, completedCount, failedCount, candidateCount, startedAt, completedAt, createdAt]
       properties:
         id: { type: string }
         sector: { type: string, maxLength: 120 }
         niche: { type: string, maxLength: 120 }
         location: { type: string, maxLength: 120 }
+        provider: { $ref: "#/components/schemas/BusinessScanProvider" }
+        areaShape: { anyOf: [{ $ref: "#/components/schemas/BusinessSearchAreaShape" }, { type: "null" }] }
+        radiusMeters: { type: ["integer", "null"], minimum: 250, maximum: 5000 }
+        maxResults: { type: integer, minimum: 1, maximum: 30 }
+        language: { $ref: "#/components/schemas/BusinessSearchLanguage" }
+        resolvedLocation: { type: ["string", "null"], maxLength: 300 }
+        locationPrecision: { type: ["string", "null"], maxLength: 80 }
+        coverageNote: { type: ["string", "null"], maxLength: 500 }
+        cacheHit: { type: boolean }
         status: { $ref: "#/components/schemas/BusinessScraperScanStatus" }
-        targetCount: { type: integer, minimum: 1, maximum: 10 }
-        completedCount: { type: integer, minimum: 0, maximum: 10 }
-        failedCount: { type: integer, minimum: 0, maximum: 10 }
-        candidateCount: { type: integer, minimum: 0, maximum: 10 }
+        targetCount: { type: integer, minimum: 0, maximum: 30 }
+        completedCount: { type: integer, minimum: 0, maximum: 30 }
+        failedCount: { type: integer, minimum: 0, maximum: 30 }
+        candidateCount: { type: integer, minimum: 0, maximum: 30 }
         startedAt: { type: ["string", "null"], format: date-time }
         completedAt: { type: ["string", "null"], format: date-time }
         createdAt: { type: string, format: date-time }
@@ -1836,20 +1903,27 @@ components:
         total: { type: integer, minimum: 0 }
     BusinessScraperQuota:
       type: object
-      required: [limit, remaining, resetAt, maxUrlsPerScan, aiAvailable]
+      required: [limit, remaining, resetAt, maxUrlsPerScan, maxOsmResults, aiAvailable, osmAvailable]
       properties:
         limit: { type: integer, minimum: 1 }
         remaining: { type: integer, minimum: 0 }
         resetAt: { type: string, format: date-time }
         maxUrlsPerScan: { type: integer, minimum: 1, maximum: 10 }
+        maxOsmResults: { type: integer, minimum: 1, maximum: 30 }
         aiAvailable: { type: boolean }
+        osmAvailable: { type: boolean }
     BusinessScanInput:
       type: object
-      required: [sector, niche, location, urls, termsConfirmed]
+      required: [sector, niche, location, termsConfirmed]
       properties:
+        provider: { $ref: "#/components/schemas/BusinessScanProvider", default: authorized_urls }
+        language: { $ref: "#/components/schemas/BusinessSearchLanguage", default: it }
         sector: { type: string, minLength: 1, maxLength: 120 }
         niche: { type: string, minLength: 1, maxLength: 120 }
         location: { type: string, minLength: 1, maxLength: 120 }
+        areaShape: { $ref: "#/components/schemas/BusinessSearchAreaShape", default: radius }
+        radiusMeters: { type: integer, minimum: 250, maximum: 5000, default: 1000 }
+        maxResults: { type: integer, minimum: 1, maximum: 30, default: 10 }
         urls:
           type: array
           minItems: 1
@@ -1974,14 +2048,14 @@ components:
         alreadyConverted: { type: boolean }
     IntegrationProviderId:
       type: string
-      enum: [openai, email, outlook_calendar, google_calendar, whatsapp, instagram, tiktok, api_webhook]
+      enum: [openai, email, outlook_calendar, google_calendar, whatsapp, instagram, tiktok, api_webhook, openstreetmap, google_places]
     IntegrationProvider:
       type: object
       required: [id, status, authMethod, scopes, lastSync, lastError, revocable]
       properties:
         id: { $ref: "#/components/schemas/IntegrationProviderId" }
         status: { type: string, enum: [connected, configured, not_connected, error, available] }
-        authMethod: { type: string, enum: [secret, oauth, api_key, local_api, none] }
+        authMethod: { type: string, enum: [secret, oauth, api_key, local_api, none, public_api] }
         scopes: { type: array, items: { type: string } }
         lastSync: { type: string, format: date-time, nullable: true }
         lastError: { type: string, nullable: true }

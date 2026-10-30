@@ -5,8 +5,13 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { BusinessScanProvider } from './businessScanProvider';
+import type { BusinessSearchAreaShape } from './businessSearchAreaShape';
+import type { BusinessSearchLanguage } from './businessSearchLanguage';
 
 export interface BusinessScanInput {
+  provider?: BusinessScanProvider;
+  language?: BusinessSearchLanguage;
   /**
      * @minLength 1
      * @maxLength 120
@@ -22,11 +27,22 @@ export interface BusinessScanInput {
      * @maxLength 120
      */
   location: string;
+  areaShape?: BusinessSearchAreaShape;
+  /**
+     * @minimum 250
+     * @maximum 5000
+     */
+  radiusMeters?: number;
+  /**
+     * @minimum 1
+     * @maximum 30
+     */
+  maxResults?: number;
   /**
      * @minItems 1
      * @maxItems 10
      * @items.maxLength 2048
      */
-  urls: string[];
+  urls?: string[];
   termsConfirmed: true;
 }

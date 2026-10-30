@@ -1,4 +1,5 @@
 import { createInsertSchema } from "drizzle-zod";
+import { sql } from "drizzle-orm";
 import {
   foreignKey,
   index,
@@ -6,13 +7,18 @@ import {
   jsonb,
   pgTable,
   primaryKey,
+  real,
   text,
   timestamp,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 export type BusinessScanStatus = "queued" | "running" | "completed" | "partial" | "failed" | "stopping" | "stopped" | "interrupted";
 export type BusinessScanTargetStatus = "queued" | "running" | "completed" | "failed" | "stopped" | "interrupted";
 export type BusinessCandidateStatus = "review" | "imported" | "dismissed";
+export type BusinessScanProvider = "authorized_urls" | "openstreetmap";
+export type BusinessSearchAreaShape = "radius" | "square";
+export type BusinessSourceProvider = "authorized_url" | "openstreetmap";
 
 export type BusinessCandidateAnalysis = {
   observations: string[];
@@ -36,6 +42,15 @@ export const businessScraperScans = pgTable("nextform_business_scraper_scans", {
   sector: text("sector").notNull(),
   niche: text("niche").notNull(),
   location: text("location").notNull(),
+  provider: text("provider").$type<BusinessScanProvider>().notNull().default("authorized_urls"),
+  areaShape: text("area_shape").$type<BusinessSearchAreaShape>(),
+  radiusMeters: integer("radius_meters"),
+  maxResults: integer("max_results").notNull().default(10),
+  language: text("language").$type<"it" | "es">().notNull().default("it"),
+  resolvedLocation: text("resolved_location"),
+  locationPrecision: text("location_precision"),
+  coverageNote: text("coverage_note"),
+  cacheHit: integer("cache_hit").notNull().default(0),
   status: text("status").$type<BusinessScanStatus>().notNull().default("queued"),
   targetCount: integer("target_count").notNull(),
   startedAt: timestamp("started_at", { withTimezone: true }),
@@ -51,7 +66,12 @@ export const businessScraperTargets = pgTable("nextform_business_scraper_targets
   userId: text("user_id").notNull(),
   id: text("id").notNull(),
   scanId: text("scan_id").notNull(),
-  sourceUrl: text("source_url").notNull(),
+  sourceUrl: text("source_url"),
+  sourceProvider: text("source_provider").$type<BusinessSourceProvider>().notNull().default("authorized_url"),
+  externalId: text("external_id"),
+  latitude: real("latitude"),
+  longitude: real("longitude"),
+  locationPrecision: text("location_precision"),
   status: text("status").$type<BusinessScanTargetStatus>().notNull().default("queued"),
   attempts: integer("attempts").notNull().default(0),
   errorCode: text("error_code"),
@@ -77,6 +97,11 @@ export const businessScraperCandidates = pgTable("nextform_business_scraper_cand
   category: text("category"),
   location: text("location"),
   sourceUrl: text("source_url").notNull(),
+  sourceProvider: text("source_provider").$type<BusinessSourceProvider>().notNull().default("authorized_url"),
+  externalId: text("external_id"),
+  latitude: real("latitude"),
+  longitude: real("longitude"),
+  locationPrecision: text("location_precision"),
   website: text("website"),
   phone: text("phone"),
   email: text("email"),
@@ -104,6 +129,9 @@ export const businessScraperCandidates = pgTable("nextform_business_scraper_cand
     name: "nextform_business_candidates_target_owner_fk",
   }).onDelete("cascade"),
   index("nextform_business_candidates_scan_created_idx").on(table.userId, table.scanId, table.createdAt),
+  uniqueIndex("nextform_business_candidates_external_unique")
+    .on(table.userId, table.sourceProvider, table.externalId)
+    .where(sql`${table.externalId} IS NOT NULL`),
 ]);
 
 export const businessScraperAudit = pgTable("nextform_business_scraper_audit", {
@@ -118,6 +146,22 @@ export const businessScraperAudit = pgTable("nextform_business_scraper_audit", {
   primaryKey({ columns: [table.userId, table.id] }),
   index("nextform_business_audit_user_created_idx").on(table.userId, table.createdAt),
 ]);
+
+export const businessScraperProviderCache = pgTable("nextform_business_scraper_provider_cache", {
+  cacheKey: text("cache_key").primaryKey(),
+  provider: text("provider").notNull(),
+  payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("nextform_business_provider_cache_expiry_idx").on(table.expiresAt),
+]);
+
+export const businessScraperProviderLimits = pgTable("nextform_business_scraper_provider_limits", {
+  provider: text("provider").primaryKey(),
+  nextAllowedAt: timestamp("next_allowed_at", { withTimezone: true }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 export const insertBusinessScraperScanSchema = createInsertSchema(businessScraperScans);
 export type InsertBusinessScraperScan = typeof businessScraperScans.$inferInsert;
