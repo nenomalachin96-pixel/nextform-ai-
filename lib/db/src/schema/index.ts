@@ -27,3 +27,4 @@ export * from "./documents";
 export * from "./ai-platform";
 export * from "./lead-inbox";
 export * from "./acquisition-strategies";
+export * from "./business-scraper";

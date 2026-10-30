@@ -13,7 +13,7 @@ import { useSignedIn } from '@/lib/use-auth-query';
 import { localDateText } from '@/lib/opportunity-automation';
 import { openQuickAction } from '@/components/quick-action-center';
 import { Button } from '@/components/ui/button';
-import { Activity, BriefcaseBusiness, Check, FileUp, UserPlus, ArrowRight, Wand2, Compass } from 'lucide-react';
+import { Activity, BriefcaseBusiness, Check, FileUp, UserPlus, ArrowRight, Wand2, Compass, Radar } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
 
 function money(value: number, locale: string) {
@@ -51,7 +51,7 @@ export default function Dashboard() {
   const urgentOpportunities = opportunityRows.filter((record) =>
     !record.nextAction?.trim() || !record.nextActionDate || record.nextActionDate.slice(0, 10) <= today,
   );
-  const newLeads = (inbox.data ?? []).filter((lead) => lead.status === 'new');
+  const newLeads = (inbox.data ?? []).filter((lead) => lead.status === 'new' || lead.status === 'to_verify');
   const completeActivity = (item: ActivityListItem) => updateActivity.mutate({
     activityId: item.id,
     data: { type: item.type, title: item.title, description: item.description, dueDate: item.dueDate.slice(0, 10), status: 'completed', priority: item.priority },
@@ -109,6 +109,10 @@ export default function Dashboard() {
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md border border-primary/25 bg-primary/10 text-primary"><Compass className="h-5 w-5" /></span>
         <span className="min-w-0 flex-1"><span className="block text-sm font-semibold">{t('Strategia di acquisizione', 'Estrategia de adquisición')}</span><span className="mt-1 block text-xs text-muted-foreground">{t('Confronta nicchie, definisci offerte e salva un piano verificabile.', 'Compara nichos, define ofertas y guarda un plan verificable.')}</span></span><ArrowRight className="h-4 w-4 text-primary" />
       </Link>
+      <Link href="/business-scraper" className="panel mb-5 flex items-center gap-4 border-border p-4 transition-colors hover:border-primary/50" data-testid="dashboard-business-scraper">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md border border-primary/25 bg-primary/10 text-primary"><Radar className="h-5 w-5" /></span>
+        <span className="min-w-0 flex-1"><span className="block text-sm font-semibold">{t('Business Scraper', 'Business Scraper')}</span><span className="mt-1 block text-xs text-muted-foreground">{t('Esamina siti aziendali autorizzati e prepara lead da verificare.', 'Analiza sitios empresariales autorizados y prepara leads para verificar.')}</span></span><ArrowRight className="h-4 w-4 text-primary" />
+      </Link>
       {q.isError && <ErrorBlock onRetry={() => q.refetch()} message={errMsg(q.error)} />}
       <>
           <section className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4" data-testid="dashboard-essential-kpis">
@@ -144,7 +148,7 @@ export default function Dashboard() {
               {inbox.isError ? <ErrorBlock message={t('Impossibile caricare i contatti.', 'No se pudieron cargar los contactos.')} onRetry={() => inbox.refetch()} /> :
                 inbox.isLoading ? <LoadingRows n={2} /> : !newLeads.length ? <EmptyBlock title={t('Inbox in ordine', 'Bandeja al día')} /> :
                   <ul className="panel divide-y divide-border overflow-hidden" data-testid="dashboard-new-leads">{newLeads.slice(0, 5).map((lead) => <li key={lead.id} className="flex items-center gap-2 px-3 py-2">
-                    <Link href={`/lead-inbox?open=${encodeURIComponent(lead.id)}`} className="min-w-0 flex-1 rounded px-1 py-1 transition-colors hover:bg-accent/40"><p className="truncate text-sm font-medium">{lead.name}</p><p className="mt-1 truncate text-xs text-muted-foreground">{lead.companyName || lead.email || lead.source}</p><p className="mt-1 line-clamp-1 text-xs text-muted-foreground">{lead.lastMessage}</p></Link>
+                    <Link href={`/lead-inbox?open=${encodeURIComponent(lead.id)}`} className="min-w-0 flex-1 rounded px-1 py-1 transition-colors hover:bg-accent/40"><p className="truncate text-sm font-medium">{lead.name}</p><p className="mt-1 truncate text-xs text-muted-foreground">{lead.companyName || lead.email || lead.source}{lead.status === 'to_verify' ? ` · ${t('Da verificare', 'Por verificar')}` : ''}</p><p className="mt-1 line-clamp-1 text-xs text-muted-foreground">{lead.lastMessage}</p></Link>
                     <Button size="sm" variant="outline" onClick={() => openQuickAction('opportunity', { lead })} data-testid={`dashboard-convert-lead-${lead.id}`}>{t('Crea opportunità', 'Crear oportunidad')}</Button>
                   </li>)}</ul>}
             </section>

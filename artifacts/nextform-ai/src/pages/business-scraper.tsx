@@ -1,0 +1,556 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Link, useLocation } from 'wouter';
+import {
+  ArrowDownToLine, ArrowUpRight, Check, ChevronLeft, ChevronRight, CircleAlert,
+  ExternalLink, LoaderCircle, RotateCw, Search, ShieldCheck, SquareArrowOutUpRight, StopCircle,
+  WandSparkles,
+} from 'lucide-react';
+import {
+  getGetBusinessScraperQuotaQueryKey, getGetBusinessScraperScanQueryKey,
+  getListBusinessScraperScansQueryKey, getListLeadInboxQueryKey, useAnalyzeBusinessScraperCandidate,
+  useCreateBusinessScraperScan, useGetBusinessScraperQuota, useGetBusinessScraperScan,
+  useImportBusinessScraperCandidate, useListBusinessScraperScans, useRetryBusinessScraperScan,
+  useStopBusinessScraperScan, type BusinessScraperCandidate, type BusinessScraperScanSummary,
+} from '@workspace/api-client-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { EmptyBlock, ErrorBlock, Field, LoadingRows, PageHeader } from '@/components/kit';
+import { useI18n } from '@/lib/i18n';
+import { useSignedIn } from '@/lib/use-auth-query';
+import { toast } from '@/hooks/use-toast';
+
+const PAGE_SIZE = 8;
+
+type ImportDraft = {
+  name: string;
+  companyName: string;
+  email: string;
+  phone: string;
+  location: string;
+  sector: string;
+  notes: string;
+};
+
+const emptyDraft: ImportDraft = {
+  name: '', companyName: '', email: '', phone: '', location: '', sector: '', notes: '',
+};
+
+function csvCell(value: unknown) {
+  let text = value == null ? '' : String(value);
+  if (/^[\s]*[=+\-@]/.test(text)) text = `'${text}`;
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
+function apiErrorCode(error: unknown): string | null {
+  if (!error || typeof error !== 'object') return null;
+  const value = error as Record<string, unknown>;
+  const data = value.data && typeof value.data === 'object' ? value.data as Record<string, unknown> : {};
+  const response = value.response && typeof value.response === 'object' ? value.response as Record<string, unknown> : {};
+  const responseData = response.data && typeof response.data === 'object' ? response.data as Record<string, unknown> : {};
+  const candidates = [value.code, value.error, data.error, responseData.error];
+  const code = candidates.find((candidate) => typeof candidate === 'string' && /^[A-Z0-9_]{2,80}$/.test(candidate));
+  return typeof code === 'string' ? code : null;
+}
+
+export default function BusinessScraper() {
+  const { t, locale } = useI18n();
+  const signedIn = useSignedIn();
+  const qc = useQueryClient();
+  const [, setPath] = useLocation();
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  const [selectedScanId, setSelectedScanId] = useState('');
+  const [selectedCandidateId, setSelectedCandidateId] = useState('');
+  const [sector, setSector] = useState('');
+  const [niche, setNiche] = useState('');
+  const [location, setLocation] = useState('');
+  const [urlsText, setUrlsText] = useState('');
+  const [termsConfirmed, setTermsConfirmed] = useState(false);
+  const [draft, setDraft] = useState<ImportDraft>(emptyDraft);
+  const [importConfirmed, setImportConfirmed] = useState(false);
+  const params = useMemo(() => ({
+    page, pageSize: PAGE_SIZE, ...(search.trim() ? { search: search.trim() } : {}),
+  }), [page, search]);
+
+  const quota = useGetBusinessScraperQuota({
+    query: { enabled: signedIn, queryKey: getGetBusinessScraperQuotaQueryKey() },
+  });
+  const scans = useListBusinessScraperScans(params, {
+    query: { enabled: signedIn, queryKey: getListBusinessScraperScansQueryKey(params) },
+  });
+  const detail = useGetBusinessScraperScan(selectedScanId, {
+    query: {
+      enabled: signedIn && !!selectedScanId,
+      queryKey: getGetBusinessScraperScanQueryKey(selectedScanId),
+      refetchInterval: (query) => {
+        const status = query.state.data?.scan.status;
+        return status === 'queued' || status === 'running' || status === 'stopping' ? 2500 : false;
+      },
+    },
+  });
+  const createScan = useCreateBusinessScraperScan();
+  const stopScan = useStopBusinessScraperScan();
+  const retryScan = useRetryBusinessScraperScan();
+  const analyze = useAnalyzeBusinessScraperCandidate();
+  const importCandidate = useImportBusinessScraperCandidate();
+
+  const activeScan = detail.data?.scan;
+  const candidates = detail.data?.candidates ?? [];
+  const selectedCandidate = candidates.find((candidate) => candidate.id === selectedCandidateId) ?? null;
+  const urls = useMemo(() => urlsText.split(/\r?\n/).map((url) => url.trim()).filter(Boolean), [urlsText]);
+  const parsedUrls = useMemo(() => {
+    try {
+      return urls.map((url) => {
+        const parsed = new URL(url);
+        return parsed.protocol === 'https:' && !!parsed.hostname && !parsed.username && !parsed.password;
+      });
+    } catch {
+      return urls.map(() => false);
+    }
+  }, [urls]);
+  const validUrls = urls.length > 0 && urls.length <= (quota.data?.maxUrlsPerScan ?? 10)
+    && parsedUrls.length === urls.length && parsedUrls.every(Boolean)
+    && new Set(urls.map((url) => url.toLowerCase())).size === urls.length;
+  const operationError = (error: unknown) => {
+    const code = apiErrorCode(error);
+    const messages: Record<string, [string, string]> = {
+      BUSINESS_SCRAPER_RATE_LIMIT: ['Hai raggiunto il limite orario di ricerche.', 'Has alcanzado el límite horario de búsquedas.'],
+      BUSINESS_SCRAPER_SCAN_ACTIVE: ['Attendi la fine della ricerca in corso.', 'Espera a que termine la búsqueda en curso.'],
+      BUSINESS_SCRAPER_URL_LIMIT: ['La ricerca supera il numero massimo di siti.', 'La búsqueda supera el número máximo de sitios.'],
+      BUSINESS_SCRAPER_DUPLICATE_URL: ['Rimuovi gli URL duplicati.', 'Elimina las URL duplicadas.'],
+      BUSINESS_SCRAPER_DUPLICATE_CONFLICT: ['Esistono più contatti corrispondenti. Verifica l’Inbox prima di importare.', 'Hay varios contactos coincidentes. Revisa la bandeja antes de importar.'],
+      BUSINESS_SCRAPER_ANALYSIS_ACTIVE: ['È già in corso un’analisi per questo sito.', 'Ya hay un análisis en curso para este sitio.'],
+      BUSINESS_SCRAPER_RETRY_LIMIT: ['Questo sito ha già raggiunto il numero massimo di tentativi.', 'Este sitio ya alcanzó el máximo de intentos.'],
+      BUSINESS_SCRAPER_NO_FAILED_TARGETS: ['Non ci sono siti da riprovare.', 'No hay sitios que reintentar.'],
+      INVALID_URL: ['Controlla l’indirizzo HTTPS inserito.', 'Revisa la dirección HTTPS introducida.'],
+      URL_NOT_ALLOWED: ['Questo sito non è consentito. Usa un URL HTTPS aziendale pubblico autorizzato.', 'Este sitio no está permitido. Usa una URL HTTPS pública y autorizada de una empresa.'],
+      OPENAI_NOT_CONFIGURED: ['OpenAI non è configurato. L’analisi non è stata eseguita.', 'OpenAI no está configurado. No se realizó el análisis.'],
+      OPENAI_CREDENTIALS: ['OpenAI ha rifiutato la credenziale configurata.', 'OpenAI rechazó la credencial configurada.'],
+      OPENAI_QUOTA_INSUFFICIENT: ['La quota OpenAI non è disponibile.', 'La cuota de OpenAI no está disponible.'],
+      OPENAI_RATE_LIMIT: ['OpenAI ha raggiunto un limite temporaneo. Riprova più tardi.', 'OpenAI alcanzó un límite temporal. Inténtalo más tarde.'],
+      OPENAI_MODEL_UNAVAILABLE: ['Il modello OpenAI configurato non è disponibile.', 'El modelo de OpenAI configurado no está disponible.'],
+      AI_TIMEOUT: ['L’analisi ha superato il tempo consentito.', 'El análisis superó el tiempo permitido.'],
+      AI_PROVIDER_UNAVAILABLE: ['Il provider IA non è disponibile.', 'El proveedor de IA no está disponible.'],
+      LOCAL_RATE_LIMIT: ['Hai raggiunto il limite temporaneo di richieste. Riprova più tardi.', 'Has alcanzado el límite temporal de solicitudes. Inténtalo más tarde.'],
+      AI_MONTHLY_TOKEN_LIMIT: ['È stato raggiunto il limite mensile di utilizzo IA.', 'Se alcanzó el límite mensual de uso de IA.'],
+      OPENAI_PROVIDER_ERROR: ['OpenAI non ha completato la richiesta.', 'OpenAI no pudo completar la solicitud.'],
+      AI_OUTPUT_INVALID_JSON: ['L’analisi non ha prodotto un risultato leggibile.', 'El análisis no produjo un resultado legible.'],
+      AI_OUTPUT_LANGUAGE_INVALID: ['L’analisi non è nella lingua selezionata.', 'El análisis no está en el idioma seleccionado.'],
+    };
+    return code && messages[code]
+      ? t(messages[code]![0], messages[code]![1])
+      : t('Operazione non riuscita. Riprova.', 'No se pudo completar. Inténtalo de nuevo.');
+  };
+  const scoreReason = (reason: string) => {
+    const labels: Record<string, [string, string]> = {
+      public_site: ['Sito pubblico disponibile', 'Sitio web público disponible'],
+      meta_description: ['Descrizione del sito presente', 'Descripción del sitio disponible'],
+      page_heading: ['Titolo principale presente', 'Título principal disponible'],
+      contact_path: ['Percorso di contatto visibile', 'Ruta de contacto visible'],
+      public_email: ['Email pubblica disponibile', 'Correo público disponible'],
+      public_phone: ['Telefono pubblico disponibile', 'Teléfono público disponible'],
+      social_links: ['Profili social pubblici collegati', 'Perfiles sociales públicos enlazados'],
+      rating_data: ['Valutazione pubblica disponibile', 'Valoración pública disponible'],
+    };
+    return labels[reason] ? t(labels[reason]![0], labels[reason]![1]) : t('Segnale pubblico verificabile', 'Señal pública verificable');
+  };
+  const targetError = (code: string | null) => {
+    if (!code) return '';
+    const labels: Record<string, [string, string]> = {
+      ROBOTS_UNAVAILABLE: ['regole del sito non verificabili', 'no se pudieron verificar las reglas del sitio'],
+      ROBOTS_DISALLOWED: ['accesso non consentito dalle regole del sito', 'acceso no permitido por las reglas del sitio'],
+      ROBOTS_BLOCKED: ['accesso non consentito dalle regole del sito', 'acceso no permitido por las reglas del sitio'],
+      FETCH_TIMEOUT: ['tempo di risposta superato', 'tiempo de respuesta agotado'],
+      FETCH_FAILED: ['sito non raggiungibile', 'sitio no disponible'],
+      HOST_UNAVAILABLE: ['host non raggiungibile', 'host no disponible'],
+      DNS_FAILED: ['dominio non raggiungibile', 'dominio no disponible'],
+      REDIRECT_NOT_ALLOWED: ['il sito ha reindirizzato a un altro indirizzo', 'el sitio redirigió a otra dirección'],
+      CONTENT_TYPE_UNSUPPORTED: ['formato della pagina non supportato', 'formato de página no compatible'],
+      PAGE_TOO_LARGE: ['pagina oltre il limite consentito', 'página supera el límite permitido'],
+      NO_BUSINESS_DATA: ['dati aziendali insufficienti', 'datos empresariales insuficientes'],
+      URL_NOT_ALLOWED: ['URL non consentito', 'URL no permitida'],
+    };
+    return labels[code] ? t(labels[code]![0], labels[code]![1]) : t('errore di lettura', 'error de lectura');
+  };
+  const auditAction = (action: string) => {
+    const labels: Record<string, [string, string]> = {
+      scan_created: ['Ricerca avviata', 'Investigación iniciada'],
+      scan_stopped: ['Ricerca fermata', 'Investigación detenida'],
+      scan_retry_started: ['Nuovo tentativo avviato', 'Nuevo intento iniciado'],
+      candidate_analysis_requested: ['Analisi IA richiesta', 'Análisis de IA solicitado'],
+      candidate_analysis_completed: ['Analisi IA completata', 'Análisis de IA completado'],
+      candidate_analysis_failed: ['Analisi IA non riuscita', 'Análisis de IA fallido'],
+      lead_imported: ['Lead importato', 'Lead importado'],
+      lead_import_duplicate: ['Lead già presente nell’Inbox', 'Lead ya presente en la bandeja'],
+    };
+    return labels[action] ? t(labels[action]![0], labels[action]![1]) : t('Attività registrata', 'Actividad registrada');
+  };
+
+  useEffect(() => {
+    if (selectedCandidate) {
+      setDraft({
+        name: selectedCandidate.businessName,
+        companyName: selectedCandidate.businessName,
+        email: selectedCandidate.email ?? '',
+        phone: selectedCandidate.phone ?? '',
+        location: selectedCandidate.location ?? '',
+        sector: selectedCandidate.category ?? activeScan?.sector ?? '',
+        notes: [
+          `${t('URL consultato', 'URL consultada')}: ${selectedCandidate.sourceUrl}`,
+          selectedCandidate.scoreReasons.length ? `${t('Motivazione punteggio', 'Motivo de puntuación')}: ${selectedCandidate.scoreReasons.map(scoreReason).join('; ')}` : '',
+        ].filter(Boolean).join('\n'),
+      });
+      setImportConfirmed(false);
+    }
+  // Reinitialize only when the user changes the selected candidate.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedCandidateId]);
+
+  const invalidateScanViews = (scanId?: string) => {
+    void qc.invalidateQueries({ queryKey: getListBusinessScraperScansQueryKey() });
+    void qc.invalidateQueries({ queryKey: getListBusinessScraperScansQueryKey(params) });
+    if (scanId) void qc.invalidateQueries({ queryKey: getGetBusinessScraperScanQueryKey(scanId) });
+    void qc.invalidateQueries({ queryKey: getGetBusinessScraperQuotaQueryKey() });
+  };
+
+  const submitScan = () => {
+    if (!sector.trim() || !niche.trim() || !location.trim() || !validUrls || !termsConfirmed) return;
+    createScan.mutate({
+      data: {
+        sector: sector.trim(), niche: niche.trim(), location: location.trim(),
+        urls, termsConfirmed: true,
+      },
+    }, {
+      onSuccess: (result) => {
+        invalidateScanViews(result.id);
+        setSelectedScanId(result.id);
+        setSelectedCandidateId('');
+        setSector('');
+        setNiche('');
+        setLocation('');
+        setUrlsText('');
+        setTermsConfirmed(false);
+        toast({ title: t('Ricerca avviata', 'Investigación iniciada') });
+      },
+      onError: (error) => toast({ title: operationError(error), variant: 'destructive' }),
+    });
+  };
+
+  const stopActiveScan = () => {
+    if (!activeScan) return;
+    stopScan.mutate({ scanId: activeScan.id }, {
+      onSuccess: () => { invalidateScanViews(activeScan.id); toast({ title: t('Richiesta di arresto inviata', 'Solicitud de detención enviada') }); },
+      onError: (error) => toast({ title: operationError(error), variant: 'destructive' }),
+    });
+  };
+
+  const retryFailedTargets = () => {
+    if (!activeScan) return;
+    retryScan.mutate({ scanId: activeScan.id }, {
+      onSuccess: () => { invalidateScanViews(activeScan.id); toast({ title: t('Nuovo tentativo avviato', 'Nuevo intento iniciado') }); },
+      onError: (error) => toast({ title: operationError(error), variant: 'destructive' }),
+    });
+  };
+
+  const analyzeCandidate = () => {
+    if (!selectedCandidate) return;
+    analyze.mutate({
+      candidateId: selectedCandidate.id,
+      data: { language: locale === 'es' ? 'es' : 'it' },
+    }, {
+      onSuccess: () => {
+        if (activeScan) void qc.invalidateQueries({ queryKey: getGetBusinessScraperScanQueryKey(activeScan.id) });
+        toast({ title: t('Analisi completata', 'Análisis completado') });
+      },
+      onError: (error) => toast({ title: operationError(error), variant: 'destructive' }),
+    });
+  };
+
+  const confirmImport = () => {
+    if (!selectedCandidate || !draft.name.trim() || !draft.companyName.trim() || !importConfirmed) return;
+    importCandidate.mutate({
+      candidateId: selectedCandidate.id,
+      data: {
+        name: draft.name.trim(), companyName: draft.companyName.trim(),
+        email: draft.email.trim() || null, phone: draft.phone.trim() || null,
+        location: draft.location.trim() || null, sector: draft.sector.trim() || null,
+        notes: draft.notes.trim() || null,
+      },
+    }, {
+      onSuccess: (result) => {
+        if (activeScan) invalidateScanViews(activeScan.id);
+        void qc.invalidateQueries({ queryKey: getListLeadInboxQueryKey() });
+        setImportConfirmed(false);
+        toast({
+          title: result.duplicate
+            ? t('Il contatto era già presente', 'El contacto ya estaba registrado')
+            : t('Lead aggiunto a “Da verificare”', 'Lead añadido a «Por verificar»'),
+          action: <button type="button" className="text-xs font-semibold text-primary underline" onClick={() => setPath('/lead-inbox')}>{t('Apri inbox', 'Abrir bandeja')}</button>,
+        });
+      },
+      onError: (error) => toast({ title: operationError(error), variant: 'destructive' }),
+    });
+  };
+
+  const exportCsv = () => {
+    if (!candidates.length) return;
+    const headers = [
+      t('Nome attività', 'Nombre del negocio'), t('Categoria', 'Categoría'),
+      t('Località', 'Ubicación'), t('Sito', 'Sitio'), t('Telefono', 'Teléfono'),
+      'Email', 'Social', t('Valutazione', 'Valoración'), t('Recensioni', 'Reseñas'),
+      t('Punteggio', 'Puntuación'), t('Motivi punteggio', 'Motivos de puntuación'),
+      t('Stato', 'Estado'), t('Data raccolta', 'Fecha de recopilación'), t('URL fonte', 'URL de origen'),
+    ];
+    const rows = candidates.map((candidate) => [
+      candidate.businessName, candidate.category, candidate.location, candidate.website,
+      candidate.phone, candidate.email, candidate.socialUrls.join(' | '), candidate.rating,
+      candidate.reviewCount, candidate.leadScore, candidate.scoreReasons.map(scoreReason).join(' | '),
+      candidateStatus(candidate), candidate.collectedAt, candidate.sourceUrl,
+    ]);
+    const csv = [headers, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n');
+    const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' });
+    const href = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = href;
+    anchor.download = `nextform-lead-${activeScan?.id ?? 'export'}.csv`;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(href), 1000);
+  };
+
+  const formatDate = (value: string) => new Date(value).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' });
+  const scanStatus = (status: string) => ({
+    queued: t('In coda', 'En cola'), running: t('In corso', 'En curso'),
+    stopping: t('Arresto in corso', 'Detención en curso'), completed: t('Completata', 'Completada'),
+    partial: t('Parziale', 'Parcial'), failed: t('Non riuscita', 'Fallida'),
+    stopped: t('Interrotta', 'Detenida'), interrupted: t('Interrotta', 'Interrumpida'),
+  }[status] ?? t('Stato non disponibile', 'Estado no disponible'));
+  const candidateStatus = (candidate: BusinessScraperCandidate) => candidate.status === 'imported'
+    ? t('Importato', 'Importado') : candidate.status === 'dismissed' ? t('Escluso', 'Descartado') : t('Da rivedere', 'Por revisar');
+  const retryAvailable = !!detail.data?.targets.some((target) => target.status === 'failed' && target.attempts < 2);
+  const totalPages = Math.max(1, Math.ceil((scans.data?.total ?? 0) / PAGE_SIZE));
+
+  return <div className="rise space-y-5">
+    <PageHeader
+      kicker={t('NEXTFORM AI · spazio operativo privato', 'NEXTFORM AI · espacio operativo privado')}
+      title={t('Business scraper', 'Business scraper')}
+      desc={t('Una ricerca controllata: inserisci tu i siti, verifica i risultati, scegli cosa portare in inbox.', 'Investigación controlada: tú indicas los sitios, revisas los resultados y decides qué enviar a la bandeja.')}
+      actions={<Link href="/acquisition-strategy" className="inline-flex items-center gap-2 rounded-md border border-border px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        {t('Strategia acquisizione', 'Estrategia de adquisición')}<ArrowUpRight className="h-4 w-4" />
+      </Link>}
+    />
+
+    <section className="grid gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(300px,.75fr)]">
+      <div className="panel overflow-hidden">
+        <div className="flex items-start gap-3 border-b border-border px-4 py-4 md:px-5">
+          <div className="rounded-md border border-primary/20 bg-primary/10 p-2 text-primary"><ShieldCheck className="h-4 w-4" /></div>
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold">{t('Avvia una ricerca', 'Iniciar una investigación')}</h2>
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t('Solo URL HTTPS espliciti inseriti da te. Nessuna scoperta autonoma, nessun social o mappa, nessun link seguito.', 'Solo URL HTTPS explícitas que tú introduces. Sin descubrimiento autónomo, redes ni mapas, y sin seguir enlaces.')}</p>
+          </div>
+        </div>
+        <div className="grid gap-4 p-4 md:grid-cols-3 md:px-5">
+          <Field label={t('Settore', 'Sector')}><Input aria-label={t('Settore', 'Sector')} value={sector} onChange={(event) => setSector(event.target.value)} maxLength={120} placeholder={t('Es. servizi professionali', 'Ej. servicios profesionales')} /></Field>
+          <Field label={t('Nicchia', 'Nicho')}><Input aria-label={t('Nicchia', 'Nicho')} value={niche} onChange={(event) => setNiche(event.target.value)} maxLength={120} placeholder={t('Es. studi indipendenti', 'Ej. estudios independientes')} /></Field>
+          <Field label={t('Località', 'Ubicación')}><Input aria-label={t('Località', 'Ubicación')} value={location} onChange={(event) => setLocation(event.target.value)} maxLength={120} placeholder={t('Città o area', 'Ciudad o zona')} /></Field>
+          <div className="md:col-span-3">
+            <Field label={t('Siti autorizzati · un URL HTTPS per riga', 'Sitios autorizados · una URL HTTPS por línea')} hint={t(`Inserisci da 1 a ${quota.data?.maxUrlsPerScan ?? 10} URL unici. Verrà letto solo il sito indicato.`, `Introduce de 1 a ${quota.data?.maxUrlsPerScan ?? 10} URL únicos. Solo se leerá el sitio indicado.`)}>
+              <Textarea value={urlsText} onChange={(event) => setUrlsText(event.target.value)} rows={4} spellCheck={false} placeholder={'https://esempio.it\nhttps://altro-esempio.es'} aria-label={t('URL dei siti autorizzati', 'URL de los sitios autorizados')} />
+            </Field>
+            {urls.length > 0 && <p className={`mt-2 text-xs ${validUrls ? 'text-muted-foreground' : 'text-destructive'}`} role={validUrls ? undefined : 'alert'}>
+              {validUrls ? t(`${urls.length} URL validi · HTTPS`, `${urls.length} URL válidas · HTTPS`) : t('Controlla gli URL: servono HTTPS validi, senza duplicati, entro il limite.', 'Revisa las URL: deben ser HTTPS válidas, sin duplicados y dentro del límite.')}
+            </p>}
+          </div>
+          <label className="flex cursor-pointer items-start gap-3 rounded-md border border-border bg-muted/30 p-3 text-sm leading-relaxed md:col-span-3">
+            <input type="checkbox" checked={termsConfirmed} onChange={(event) => setTermsConfirmed(event.target.checked)} className="mt-1 h-4 w-4 accent-primary" />
+            <span>{t('Confermo di avere il diritto di consultare questi siti pubblici e di rispettarne termini d’uso e norme applicabili.', 'Confirmo que tengo derecho a consultar estos sitios públicos y que respetaré sus condiciones de uso y la normativa aplicable.')}</span>
+          </label>
+          <div className="flex flex-wrap items-center justify-between gap-3 md:col-span-3">
+            <p className="flex items-center gap-2 text-xs text-muted-foreground"><CircleAlert className="h-4 w-4 shrink-0 text-primary" />{t('La ricerca non esplora altri domini né crea opportunità.', 'La investigación no explora otros dominios ni crea oportunidades.')}</p>
+            <Button onClick={submitScan} disabled={createScan.isPending || !sector.trim() || !niche.trim() || !location.trim() || !validUrls || !termsConfirmed}>
+              {createScan.isPending ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : null}
+              {t('Avvia ricerca', 'Iniciar investigación')}
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      <aside className="panel flex flex-col justify-between gap-4 p-4 md:p-5">
+        <div>
+          <div className="kicker">{t('Quota personale', 'Cuota personal')}</div>
+          {quota.isLoading ? <div className="mt-4 h-16 animate-pulse rounded bg-muted/60" aria-label={t('Caricamento quota', 'Cargando cuota')} /> :
+            quota.isError ? <ErrorBlock onRetry={() => void quota.refetch()} /> : quota.data ? <>
+              <div className="mt-3 flex items-end gap-2">
+                <span className="font-mono text-4xl font-semibold tracking-tight">{quota.data.remaining}</span>
+                <span className="pb-1 text-sm text-muted-foreground">{t(`di ${quota.data.limit} ricerche disponibili`, `de ${quota.data.limit} investigaciones disponibles`)}</span>
+              </div>
+              <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={quota.data.remaining} aria-valuemin={0} aria-valuemax={quota.data.limit}>
+                <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${Math.max(0, Math.min(100, (quota.data.remaining / quota.data.limit) * 100))}%` }} />
+              </div>
+              <p className="mt-3 text-xs text-muted-foreground">{t('Si rinnova', 'Se restablece')} <time dateTime={quota.data.resetAt}>{formatDate(quota.data.resetAt)}</time></p>
+              <p className="mt-1 text-xs text-muted-foreground">{t(`Massimo ${quota.data.maxUrlsPerScan} siti per ricerca`, `Máximo ${quota.data.maxUrlsPerScan} sitios por investigación`)}</p>
+              <p className={`mt-2 text-xs ${quota.data.aiAvailable ? 'text-primary' : 'text-muted-foreground'}`}>
+                {quota.data.aiAvailable ? t('OpenAI disponibile per analisi su richiesta', 'OpenAI disponible para análisis bajo petición') : t('Analisi IA non disponibile: OpenAI non configurato', 'Análisis de IA no disponible: OpenAI no está configurado')}
+              </p>
+            </> : null}
+        </div>
+        <div className="rounded-md border border-border bg-muted/30 p-3 text-xs leading-relaxed text-muted-foreground">
+          <strong className="font-semibold text-foreground">{t('Uso responsabile', 'Uso responsable')}</strong>
+          <p className="mt-1">{t('Esamina solo informazioni pubbliche pertinenti. I dati raccolti restano da verificare prima di qualsiasi contatto.', 'Consulta solo información pública pertinente. Los datos recopilados deben verificarse antes de cualquier contacto.')}</p>
+        </div>
+      </aside>
+    </section>
+
+    <section className="grid items-start gap-5 xl:grid-cols-[minmax(300px,.72fr)_minmax(0,1.28fr)]">
+      <div className="panel overflow-hidden">
+        <div className="border-b border-border p-4 md:px-5">
+          <div className="flex items-center justify-between gap-3">
+            <div><h2 className="text-sm font-semibold">{t('Cronologia ricerche', 'Historial de investigaciones')}</h2><p className="mt-1 text-xs text-muted-foreground">{t('Apri una ricerca per vedere risultati e stato.', 'Abre una investigación para ver sus resultados y estado.')}</p></div>
+            <span className="font-mono text-xs text-muted-foreground">{scans.data?.total ?? '—'}</span>
+          </div>
+          <div className="relative mt-4">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} className="pl-9" placeholder={t('Cerca settore, nicchia o luogo', 'Buscar sector, nicho o ubicación')} aria-label={t('Cerca ricerche', 'Buscar investigaciones')} />
+          </div>
+        </div>
+        <div className="min-h-40 p-3">
+          {scans.isLoading ? <LoadingRows n={4} /> :
+            scans.isError ? <ErrorBlock onRetry={() => void scans.refetch()} /> :
+              scans.data?.items.length ? <div className="space-y-1">
+                {scans.data.items.map((scan: BusinessScraperScanSummary) => <button
+                  key={scan.id}
+                  type="button"
+                  onClick={() => { setSelectedScanId(scan.id); setSelectedCandidateId(''); }}
+                  className={`w-full rounded-md border px-3 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selectedScanId === scan.id ? 'border-primary/40 bg-primary/[.055]' : 'border-transparent hover:border-border hover:bg-muted/40'}`}
+                  aria-current={selectedScanId === scan.id ? 'true' : undefined}
+                >
+                  <span className="flex items-start justify-between gap-2">
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-medium">{scan.niche} <span className="font-normal text-muted-foreground">· {scan.location}</span></span>
+                      <span className="mt-1 block text-xs text-muted-foreground">{scan.sector} · {formatDate(scan.createdAt)}</span>
+                    </span>
+                    <span className={`shrink-0 rounded-sm border px-1.5 py-0.5 text-[10px] font-medium ${scan.status === 'running' || scan.status === 'queued' ? 'border-primary/30 bg-primary/5 text-primary' : 'border-border text-muted-foreground'}`}>{scanStatus(scan.status)}</span>
+                  </span>
+                  <span className="mt-2 flex items-center gap-3 font-mono text-[10px] text-muted-foreground">
+                    <span>{scan.completedCount}/{scan.targetCount} {t('siti', 'sitios')}</span><span>{scan.candidateCount} {t('risultati', 'resultados')}</span>{scan.failedCount > 0 && <span className="text-destructive">{scan.failedCount} {t('errori', 'errores')}</span>}
+                  </span>
+                </button>)}
+              </div> : <EmptyBlock title={t('Nessuna ricerca trovata', 'No hay investigaciones')} desc={t('Le ricerche avviate appariranno qui.', 'Las investigaciones iniciadas aparecerán aquí.')} />}
+        </div>
+        <div className="flex items-center justify-between border-t border-border px-4 py-3">
+          <span className="text-xs text-muted-foreground">{t(`Pagina ${page} di ${totalPages}`, `Página ${page} de ${totalPages}`)}</span>
+          <div className="flex gap-1">
+            <Button variant="ghost" size="icon" aria-label={t('Pagina precedente', 'Página anterior')} disabled={page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))}><ChevronLeft className="h-4 w-4" /></Button>
+            <Button variant="ghost" size="icon" aria-label={t('Pagina successiva', 'Página siguiente')} disabled={page >= totalPages} onClick={() => setPage((value) => Math.min(totalPages, value + 1))}><ChevronRight className="h-4 w-4" /></Button>
+          </div>
+        </div>
+      </div>
+
+      <div className="min-w-0 space-y-4">
+        {!selectedScanId ? <EmptyBlock title={t('Seleziona una ricerca', 'Selecciona una investigación')} desc={t('Dettagli, siti e potenziali lead verranno mostrati qui.', 'Aquí verás los detalles, sitios y posibles leads.')} /> :
+          detail.isLoading ? <div className="panel p-4"><LoadingRows n={3} /></div> :
+            detail.isError ? <ErrorBlock onRetry={() => void detail.refetch()} /> :
+              activeScan ? <>
+                <div className="panel p-4 md:p-5">
+                  <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold">{activeScan.niche}</h2><span className="rounded-sm border border-border px-2 py-0.5 text-[10px] font-medium">{scanStatus(activeScan.status)}</span></div>
+                      <p className="mt-1 text-sm text-muted-foreground">{activeScan.sector} · {activeScan.location}</p>
+                      <p className="mt-2 font-mono text-xs text-muted-foreground">{activeScan.completedCount}/{activeScan.targetCount} {t('siti elaborati', 'sitios procesados')} · {activeScan.candidateCount} {t('risultati', 'resultados')} · {activeScan.failedCount} {t('errori', 'errores')}</p>
+                    </div>
+                    <div className="flex shrink-0 flex-wrap gap-2">
+                      {(activeScan.status === 'queued' || activeScan.status === 'running') && <Button variant="outline" size="sm" onClick={stopActiveScan} disabled={stopScan.isPending}><StopCircle className="mr-1.5 h-4 w-4" />{t('Ferma', 'Detener')}</Button>}
+                      {retryAvailable && <Button variant="outline" size="sm" onClick={retryFailedTargets} disabled={retryScan.isPending}><RotateCw className="mr-1.5 h-4 w-4" />{t('Riprova errori', 'Reintentar errores')}</Button>}
+                      <Button variant="outline" size="sm" onClick={exportCsv} disabled={!candidates.length}><ArrowDownToLine className="mr-1.5 h-4 w-4" />CSV</Button>
+                    </div>
+                  </div>
+                  {(activeScan.status === 'queued' || activeScan.status === 'running' || activeScan.status === 'stopping') && <p className="mt-4 flex items-center gap-2 border-t border-border pt-3 text-xs text-muted-foreground"><LoaderCircle className="h-3.5 w-3.5 animate-spin text-primary" />{t('Aggiornamento automatico ogni pochi secondi.', 'Actualización automática cada pocos segundos.')}</p>}
+                  {detail.data?.targets.length ? <div className="mt-4 border-t border-border pt-3">
+                    <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('Siti autorizzati', 'Sitios autorizados')}</h3>
+                    <div className="grid gap-1 sm:grid-cols-2">
+                      {detail.data.targets.map((target) => <div key={target.id} className="flex min-w-0 items-center justify-between gap-2 rounded border border-border/70 px-2.5 py-2 text-xs">
+                        <a href={target.sourceUrl} target="_blank" rel="noreferrer" className="flex min-w-0 items-center gap-1 truncate text-primary underline-offset-2 hover:underline">
+                          <span className="truncate">{target.sourceUrl}</span><ExternalLink className="h-3 w-3 shrink-0" />
+                        </a>
+                        <span className="shrink-0 text-muted-foreground">{scanStatus(target.status)}{target.errorCode ? ` · ${targetError(target.errorCode)}` : ''}</span>
+                      </div>)}
+                    </div>
+                  </div> : null}
+                  {(detail.data?.audit?.length ?? 0) > 0 && <details className="mt-4 border-t border-border pt-3">
+                    <summary className="cursor-pointer text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{t('Cronologia attività', 'Historial de actividad')} · {detail.data?.audit?.length}</summary>
+                    <ul className="mt-3 space-y-2">
+                      {detail.data?.audit?.map((event) => <li key={`${event.action}-${event.createdAt}`} className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                        <span>{auditAction(event.action)}</span><time dateTime={event.createdAt}>{formatDate(event.createdAt)}</time>
+                      </li>)}
+                    </ul>
+                  </details>}
+                </div>
+
+                <div className="panel overflow-hidden">
+                  <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3 md:px-5">
+                    <div><h2 className="text-sm font-semibold">{t('Risultati trovati', 'Resultados encontrados')}</h2><p className="mt-1 text-xs text-muted-foreground">{t('Dati raccolti dai soli URL indicati.', 'Datos recopilados únicamente de las URL indicadas.')}</p></div>
+                    {candidates.length > 0 && <span className="font-mono text-xs text-muted-foreground">{candidates.length}</span>}
+                  </div>
+                  {candidates.length ? <div className="divide-y divide-border">
+                    {candidates.map((candidate) => <button key={candidate.id} type="button" onClick={() => setSelectedCandidateId(candidate.id)} className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${selectedCandidateId === candidate.id ? 'bg-primary/[.045]' : ''}`}>
+                      <span className="min-w-0">
+                        <span className="flex items-center gap-2 truncate text-sm font-medium">{candidate.businessName}<span className="shrink-0 rounded-sm bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] text-primary">{candidate.leadScore}</span></span>
+                        <span className="mt-1 block truncate text-xs text-muted-foreground">{[candidate.category, candidate.location].filter(Boolean).join(' · ') || candidate.website}</span>
+                      </span>
+                      <span className="shrink-0 text-right">
+                        <span className="block text-[10px] text-muted-foreground">{candidateStatus(candidate)}</span>
+                        {selectedCandidateId === candidate.id && <Check className="ml-auto mt-1 h-3.5 w-3.5 text-primary" />}
+                      </span>
+                    </button>)}
+                  </div> : <div className="p-3"><EmptyBlock title={t('Nessun risultato ancora', 'Aún no hay resultados')} desc={t('I risultati appariranno man mano che i siti vengono elaborati.', 'Los resultados aparecerán a medida que se procesen los sitios.')} /></div>}
+                </div>
+
+                {selectedCandidate && <div className="panel overflow-hidden">
+                  <div className="flex items-start justify-between gap-3 border-b border-border px-4 py-4 md:px-5">
+                    <div className="min-w-0"><div className="kicker">{t('Anteprima lead · modifica prima dell’importazione', 'Vista previa · edita antes de importar')}</div><h2 className="mt-1 truncate text-lg font-semibold">{selectedCandidate.businessName}</h2>
+                      <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                        <a href={selectedCandidate.sourceUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">{t('URL consultato', 'URL consultada')}<SquareArrowOutUpRight className="h-3 w-3" /></a>
+                        <span>{t('Raccolto', 'Recopilado')} {formatDate(selectedCandidate.collectedAt)}</span>
+                      </p>
+                    </div>
+                    <span className="rounded-md border border-primary/25 bg-primary/[.06] px-2.5 py-1.5 text-center"><span className="block font-mono text-lg font-semibold text-primary">{selectedCandidate.leadScore}</span><span className="block text-[9px] uppercase tracking-wide text-muted-foreground">{t('Punteggio', 'Puntuación')}</span></span>
+                  </div>
+                  <div className="grid gap-4 p-4 md:grid-cols-2 md:px-5">
+                    <Field label={t('Nome contatto', 'Nombre de contacto')}><Input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} maxLength={200} /></Field>
+                    <Field label={t('Nome attività', 'Nombre del negocio')}><Input value={draft.companyName} onChange={(event) => setDraft({ ...draft, companyName: event.target.value })} maxLength={200} /></Field>
+                    <Field label="Email"><Input type="email" value={draft.email} onChange={(event) => setDraft({ ...draft, email: event.target.value })} maxLength={254} /></Field>
+                    <Field label={t('Telefono', 'Teléfono')}><Input value={draft.phone} onChange={(event) => setDraft({ ...draft, phone: event.target.value })} maxLength={80} /></Field>
+                    <Field label={t('Località', 'Ubicación')}><Input value={draft.location} onChange={(event) => setDraft({ ...draft, location: event.target.value })} maxLength={200} /></Field>
+                    <Field label={t('Settore', 'Sector')}><Input value={draft.sector} onChange={(event) => setDraft({ ...draft, sector: event.target.value })} maxLength={120} /></Field>
+                    <div className="md:col-span-2">
+                      <Field label={t('Note per la verifica', 'Notas para verificar')}><Textarea rows={3} value={draft.notes} onChange={(event) => setDraft({ ...draft, notes: event.target.value })} maxLength={2000} /></Field>
+                    </div>
+                    <div className="rounded-md border border-border bg-muted/25 p-3 md:col-span-2">
+                      <h3 className="text-xs font-semibold">{t('Perché questo punteggio', 'Motivos de esta puntuación')}</h3>
+                      {selectedCandidate.scoreReasons.length ? <ul className="mt-2 space-y-1 text-xs text-muted-foreground">{selectedCandidate.scoreReasons.map((reason, index) => <li key={`${reason}-${index}`} className="flex gap-2"><span className="text-primary">—</span><span>{reason}</span></li>)}</ul> : <p className="mt-1 text-xs text-muted-foreground">{t('Non sono disponibili motivazioni del punteggio.', 'No hay motivos de puntuación disponibles.')}</p>}
+                    </div>
+                    {selectedCandidate.analysis && <div className="rounded-md border border-primary/20 bg-primary/[.035] p-3 md:col-span-2">
+                      <div className="flex items-center justify-between gap-2"><h3 className="text-xs font-semibold">{t('Analisi IA', 'Análisis de IA')}</h3><span className="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground">{t('Affidabilità', 'Confianza')}: {selectedCandidate.analysis.confidence === 'high' ? t('alta', 'alta') : selectedCandidate.analysis.confidence === 'medium' ? t('media', 'media') : t('bassa', 'baja')}</span></div>
+                      {selectedCandidate.analysis.observations.length > 0 && <ul className="mt-2 space-y-1 text-xs text-muted-foreground">{selectedCandidate.analysis.observations.map((item, index) => <li key={`obs-${index}`}>— {item}</li>)}</ul>}
+                      {selectedCandidate.analysis.opportunities.length > 0 && <div className="mt-2"><p className="text-[10px] font-semibold uppercase tracking-wide text-primary">{t('Possibili opportunità', 'Posibles oportunidades')}</p><ul className="mt-1 space-y-1 text-xs text-muted-foreground">{selectedCandidate.analysis.opportunities.map((item, index) => <li key={`opp-${index}`}>— {item}</li>)}</ul></div>}
+                      {selectedCandidate.analysis.caveat && <p className="mt-2 text-xs text-muted-foreground">{selectedCandidate.analysis.caveat}</p>}
+                    </div>}
+                    <div className="rounded-md border border-amber-500/25 bg-amber-500/[.045] p-3 md:col-span-2">
+                      <div className="flex items-start gap-2"><WandSparkles className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" /><div className="min-w-0"><p className="text-xs font-semibold">{t('Analisi facoltativa con provider AI configurato', 'Análisis opcional con el proveedor de IA configurado')}</p>
+                        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{quota.data?.aiAvailable ? t('Solo avviando l’analisi, il testo visibile viene inviato al provider OpenAI configurato. Il risultato è un’ipotesi, non una verifica dei dati.', 'Solo al iniciar el análisis se envía el texto visible al proveedor OpenAI configurado. El resultado es una hipótesis, no una verificación de los datos.') : t('OpenAI non è configurato: l’analisi è disattivata e non verrà simulato alcun risultato.', 'OpenAI no está configurado: el análisis está desactivado y no se simulará ningún resultado.')}</p>
+                        {quota.data?.aiAvailable ? <Button className="mt-3" variant="outline" size="sm" onClick={analyzeCandidate} disabled={analyze.isPending}><WandSparkles className="mr-1.5 h-3.5 w-3.5" />{analyze.isPending ? t('Analisi in corso…', 'Analizando…') : selectedCandidate.analysis ? t('Aggiorna analisi', 'Actualizar análisis') : t('Richiedi analisi IA', 'Solicitar análisis de IA')}</Button> : <p className="mt-3 text-xs font-medium text-muted-foreground">{t('Configura OpenAI nelle Connessioni per abilitare l’analisi.', 'Configura OpenAI en Conexiones para activar el análisis.')}</p>}
+                      </div></div>
+                    </div>
+                    <div className="flex flex-col gap-3 border-t border-border pt-4 md:col-span-2">
+                      {selectedCandidate.status === 'imported' ? <div className="flex flex-wrap items-center gap-3 text-sm text-primary"><span className="flex items-center gap-2"><Check className="h-4 w-4" />{t('Questo candidato è già stato importato.', 'Este candidato ya se ha importado.')}</span><Link href="/lead-inbox" className="font-medium underline">{t('Apri inbox', 'Abrir bandeja')}</Link></div> :
+                        <><label className="flex cursor-pointer items-start gap-2 text-xs leading-relaxed text-muted-foreground"><input type="checkbox" checked={importConfirmed} onChange={(event) => setImportConfirmed(event.target.checked)} className="mt-0.5 h-4 w-4 accent-primary" /><span>{t('Ho verificato i campi modificabili e confermo una sola importazione come lead “Da verificare”. Non verrà creata un’opportunità.', 'He revisado los campos y confirmo una única importación como lead «Por verificar». No se creará una oportunidad.')}</span></label>
+                        <div className="flex flex-wrap items-center justify-between gap-3"><span className="text-xs text-muted-foreground">{t('Potrai qualificare il lead dall’inbox.', 'Podrás cualificar el lead desde la bandeja.')}</span><Button onClick={confirmImport} disabled={!importConfirmed || !draft.name.trim() || !draft.companyName.trim() || importCandidate.isPending}><Check className="mr-1.5 h-4 w-4" />{importCandidate.isPending ? t('Importazione…', 'Importando…') : t('Importa come lead', 'Importar como lead')}</Button></div></>}
+                    </div>
+                  </div>
+                </div>}
+              </> : null}
+      </div>
+    </section>
+  </div>;
+}

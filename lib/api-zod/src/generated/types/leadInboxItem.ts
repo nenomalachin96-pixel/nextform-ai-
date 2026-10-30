@@ -21,6 +21,20 @@ export interface LeadInboxItem {
   phone?: string | null;
   /** @nullable */
   username?: string | null;
+  /** @nullable */
+  sourceUrl: string | null;
+  /** @nullable */
+  collectedAt: Date | null;
+  /** @nullable */
+  sector: string | null;
+  /** @nullable */
+  location: string | null;
+  /**
+     * @minimum 0
+     * @maximum 100
+     * @nullable
+     */
+  leadScore: number | null;
   originalMessage: string;
   lastSource: LeadInboxSource;
   lastMessage: string;

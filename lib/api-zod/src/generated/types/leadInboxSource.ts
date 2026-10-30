@@ -14,4 +14,5 @@ export const LeadInboxSource = {
   instagram: 'instagram',
   tiktok: 'tiktok',
   manual: 'manual',
+  business_scraper: 'business_scraper',
 } as const;

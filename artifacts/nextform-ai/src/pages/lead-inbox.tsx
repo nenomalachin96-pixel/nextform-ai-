@@ -17,8 +17,9 @@ import { useI18n } from '@/lib/i18n';
 import { useSignedIn } from '@/lib/use-auth-query';
 import { toast } from '@/hooks/use-toast';
 
-const statuses: LeadInboxStatus[] = ['new', 'in_review', 'qualified', 'discarded'];
-const sources: LeadInboxSource[] = ['email', 'instagram', 'tiktok', 'manual'];
+const statuses: LeadInboxStatus[] = ['new', 'in_review', 'to_verify', 'qualified', 'discarded'];
+const sources: LeadInboxSource[] = ['email', 'instagram', 'tiktok', 'business_scraper', 'manual'];
+const captureSources: LeadInboxSource[] = ['email', 'instagram', 'tiktok', 'manual'];
 
 export default function LeadInbox() {
   const { t, locale } = useI18n();
@@ -119,8 +120,15 @@ export default function LeadInbox() {
         : t('Acquisizione non riuscita', 'No se pudo recibir'), variant: 'destructive' }),
     });
   };
-  const statusLabel = (value: string) => value === 'new' ? t('Nuovo', 'Nuevo') : value === 'in_review' ? t('In revisione', 'En revisión') : value === 'qualified' ? t('Qualificato', 'Cualificado') : t('Scartato', 'Descartado');
-  const sourceLabel = (value: string) => value === 'email' ? 'Email' : value === 'instagram' ? 'Instagram' : value === 'tiktok' ? 'TikTok' : t('Manuale', 'Manual');
+  const statusLabel = (value: string) => value === 'new' ? t('Nuovo', 'Nuevo')
+    : value === 'in_review' ? t('In revisione', 'En revisión')
+      : value === 'to_verify' ? t('Da verificare', 'Por verificar')
+        : value === 'qualified' ? t('Qualificato', 'Cualificado') : t('Scartato', 'Descartado');
+  const sourceLabel = (value: string) => value === 'email' ? 'Email'
+    : value === 'instagram' ? 'Instagram'
+      : value === 'tiktok' ? 'TikTok'
+        : value === 'business_scraper' ? t('Business Scraper', 'Business Scraper')
+          : t('Manuale', 'Manual');
   const providerLabel = (id: string) => id === 'email' ? 'Email' : id === 'instagram' ? 'Instagram' : id === 'tiktok' ? 'TikTok' : id;
   const integrationProviders = ['email', 'instagram', 'tiktok'].map((id) => ({ id, provider: hub.data?.providers.find((p) => p.id === id) }));
   const connectedProviderCount = integrationProviders.filter(({ provider }) => provider?.status === 'connected').length;
@@ -197,6 +205,11 @@ export default function LeadInbox() {
             <div className="border-b border-border p-4 sm:p-5">
               <div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="kicker mb-1">{sourceLabel(activeLead.source)} · {formatDate(activeLead.receivedAt)}</div><h2 className="break-words text-xl font-semibold tracking-tight" data-testid="text-detail-lead-name">{activeLead.name}</h2><p className="mt-1 text-sm text-muted-foreground">{activeLead.companyName || t('Azienda non indicata', 'Empresa no indicada')}</p></div><span className="rounded-sm border border-border px-2 py-1 font-mono text-[10px] uppercase text-muted-foreground">{statusLabel(activeLead.status)}</span></div>
               <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground">{activeLead.email && <span className="inline-flex items-center gap-1.5"><Mail className="h-3.5 w-3.5" />{activeLead.email}</span>}{activeLead.phone && <span>{activeLead.phone}</span>}{activeLead.username && <span className="inline-flex items-center gap-1"><AtSign className="h-3.5 w-3.5" />{activeLead.username}</span>}</div>
+              {activeLead.source === 'business_scraper' && <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
+                {activeLead.sourceUrl && <a href={activeLead.sourceUrl} target="_blank" rel="noreferrer" className="break-all text-primary underline-offset-2 hover:underline">{t('Apri URL fonte', 'Abrir URL de origen')} ↗</a>}
+                {activeLead.collectedAt && <span>{t('Raccolto', 'Recopilado')}: {formatDate(activeLead.collectedAt)}</span>}
+                {activeLead.leadScore !== null && activeLead.leadScore !== undefined && <span>{t('Punteggio', 'Puntuación')}: {activeLead.leadScore}/100</span>}
+              </div>}
             </div>
             <div className="space-y-5 p-4 sm:p-5">
               <section><div className="mb-2 flex items-center gap-2"><MessageSquareText className="h-4 w-4 text-primary" /><h3 className="text-xs font-semibold uppercase tracking-wider">{t('Messaggi', 'Mensajes')}</h3><span className="ml-auto font-mono text-[10px] text-muted-foreground">{activeLead.messageCount}</span></div>
@@ -224,7 +237,7 @@ export default function LeadInbox() {
       <div className="panel my-auto w-full max-w-xl p-5 sm:p-6">
         <div className="mb-5 flex items-start justify-between"><div><div className="kicker mb-1">{t('Inserimento manuale', 'Entrada manual')}</div><h2 className="text-lg font-semibold">{t('Nuova richiesta', 'Nueva solicitud')}</h2></div><Button size="icon" variant="ghost" onClick={() => setCaptureOpen(false)} aria-label={t('Chiudi', 'Cerrar')} data-testid="button-close-capture"><X className="h-4 w-4" /></Button></div>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label={t('Fonte', 'Origen')}><Select value={capture.source} onValueChange={(v) => setCapture({ ...capture, source: v as LeadInboxSource })}><SelectTrigger data-testid="input-capture-source"><SelectValue /></SelectTrigger><SelectContent>{sources.map((s) => <SelectItem key={s} value={s}>{sourceLabel(s)}</SelectItem>)}</SelectContent></Select></Field>
+          <Field label={t('Fonte', 'Origen')}><Select value={capture.source} onValueChange={(v) => setCapture({ ...capture, source: v as LeadInboxSource })}><SelectTrigger data-testid="input-capture-source"><SelectValue /></SelectTrigger><SelectContent>{captureSources.map((s) => <SelectItem key={s} value={s}>{sourceLabel(s)}</SelectItem>)}</SelectContent></Select></Field>
           <Field label={t('Nome', 'Nombre')}><Input value={capture.name} onChange={(e) => setCapture({ ...capture, name: e.target.value })} required data-testid="input-capture-name" /></Field>
           <Field label={t('Azienda', 'Empresa')}><Input value={capture.companyName || ''} onChange={(e) => setCapture({ ...capture, companyName: e.target.value })} data-testid="input-capture-company" /></Field>
           <Field label="Email"><Input type="email" value={capture.email || ''} onChange={(e) => setCapture({ ...capture, email: e.target.value })} data-testid="input-capture-email" /></Field>

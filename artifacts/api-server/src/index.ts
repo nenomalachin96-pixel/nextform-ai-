@@ -1,7 +1,9 @@
 import app from "./app";
 import { logger } from "./lib/logger";
 import { startWebhookWorker } from "./lib/webhookDelivery";
+import { recoverInterruptedBusinessScans } from "./routes/business-scraper";
 
+await recoverInterruptedBusinessScans();
 startWebhookWorker();
 
 const rawPort = process.env["PORT"];

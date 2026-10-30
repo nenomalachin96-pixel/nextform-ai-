@@ -55,6 +55,15 @@ import type {
   ApiLeadCreated,
   ApiLeadInput,
   Backup,
+  BusinessAnalysisInput,
+  BusinessLeadImportInput,
+  BusinessLeadImportResult,
+  BusinessScanInput,
+  BusinessScraperCandidate,
+  BusinessScraperQuota,
+  BusinessScraperScanDetail,
+  BusinessScraperScanPage,
+  BusinessScraperScanSummary,
   CompleteInstagramOAuthParams,
   ConfirmSocialPublish,
   ConnectionState,
@@ -82,6 +91,7 @@ import type {
   LeadInboxReceiveResult,
   LeadInboxUpdate,
   ListActivitiesParams,
+  ListBusinessScraperScansParams,
   ListDocumentsParams,
   ListLeadInboxParams,
   ListRecordsParams,
@@ -1083,6 +1093,682 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
         TContext
       > => {
       return useMutation(getGenerateAcquisitionOffersMutationOptions(options), queryClient);
+    }
+
+export const getGetBusinessScraperQuotaUrl = () => {
+
+
+
+
+  return `/api/business-scraper/quota`
+}
+
+export const getBusinessScraperQuota = async ( options?: Parameters<typeof customFetch>[1]): Promise<BusinessScraperQuota> => {
+
+  return customFetch<BusinessScraperQuota>(getGetBusinessScraperQuotaUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetBusinessScraperQuotaQueryKey = () => {
+    return [
+    `/api/business-scraper/quota`
+    ] as const;
+    }
+
+
+export const getGetBusinessScraperQuotaQueryOptions = <TData = Awaited<ReturnType<typeof getBusinessScraperQuota>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBusinessScraperQuota>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetBusinessScraperQuotaQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getBusinessScraperQuota>>> = ({ signal }) => getBusinessScraperQuota({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getBusinessScraperQuota>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetBusinessScraperQuotaQueryResult = NonNullable<Awaited<ReturnType<typeof getBusinessScraperQuota>>>
+export type GetBusinessScraperQuotaQueryError = ErrorType<unknown>
+
+
+export function useGetBusinessScraperQuota<TData = Awaited<ReturnType<typeof getBusinessScraperQuota>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBusinessScraperQuota>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBusinessScraperQuota>>,
+          TError,
+          Awaited<ReturnType<typeof getBusinessScraperQuota>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetBusinessScraperQuota<TData = Awaited<ReturnType<typeof getBusinessScraperQuota>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBusinessScraperQuota>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBusinessScraperQuota>>,
+          TError,
+          Awaited<ReturnType<typeof getBusinessScraperQuota>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetBusinessScraperQuota<TData = Awaited<ReturnType<typeof getBusinessScraperQuota>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBusinessScraperQuota>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useGetBusinessScraperQuota<TData = Awaited<ReturnType<typeof getBusinessScraperQuota>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBusinessScraperQuota>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetBusinessScraperQuotaQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListBusinessScraperScansUrl = (params?: ListBusinessScraperScansParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/business-scraper/scans?${stringifiedParams}` : `/api/business-scraper/scans`
+}
+
+export const listBusinessScraperScans = async (params?: ListBusinessScraperScansParams, options?: Parameters<typeof customFetch>[1]): Promise<BusinessScraperScanPage> => {
+
+  return customFetch<BusinessScraperScanPage>(getListBusinessScraperScansUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListBusinessScraperScansQueryKey = (params?: ListBusinessScraperScansParams,) => {
+    return [
+    `/api/business-scraper/scans`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListBusinessScraperScansQueryOptions = <TData = Awaited<ReturnType<typeof listBusinessScraperScans>>, TError = ErrorType<unknown>>(params?: ListBusinessScraperScansParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listBusinessScraperScans>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListBusinessScraperScansQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listBusinessScraperScans>>> = ({ signal }) => listBusinessScraperScans(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listBusinessScraperScans>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListBusinessScraperScansQueryResult = NonNullable<Awaited<ReturnType<typeof listBusinessScraperScans>>>
+export type ListBusinessScraperScansQueryError = ErrorType<unknown>
+
+
+export function useListBusinessScraperScans<TData = Awaited<ReturnType<typeof listBusinessScraperScans>>, TError = ErrorType<unknown>>(
+ params: undefined |  ListBusinessScraperScansParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listBusinessScraperScans>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listBusinessScraperScans>>,
+          TError,
+          Awaited<ReturnType<typeof listBusinessScraperScans>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListBusinessScraperScans<TData = Awaited<ReturnType<typeof listBusinessScraperScans>>, TError = ErrorType<unknown>>(
+ params?: ListBusinessScraperScansParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listBusinessScraperScans>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listBusinessScraperScans>>,
+          TError,
+          Awaited<ReturnType<typeof listBusinessScraperScans>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListBusinessScraperScans<TData = Awaited<ReturnType<typeof listBusinessScraperScans>>, TError = ErrorType<unknown>>(
+ params?: ListBusinessScraperScansParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listBusinessScraperScans>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useListBusinessScraperScans<TData = Awaited<ReturnType<typeof listBusinessScraperScans>>, TError = ErrorType<unknown>>(
+ params?: ListBusinessScraperScansParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listBusinessScraperScans>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListBusinessScraperScansQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateBusinessScraperScanUrl = () => {
+
+
+
+
+  return `/api/business-scraper/scans`
+}
+
+export const createBusinessScraperScan = async (businessScanInput: BusinessScanInput, options?: Parameters<typeof customFetch>[1]): Promise<BusinessScraperScanSummary> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<BusinessScraperScanSummary>(getCreateBusinessScraperScanUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(businessScanInput)
+  }
+);}
+
+
+
+
+
+export const getCreateBusinessScraperScanMutationKey = () => ['createBusinessScraperScan'] as const;
+
+export const getCreateBusinessScraperScanMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createBusinessScraperScan>>, TError,CreateBusinessScraperScanMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createBusinessScraperScan>>, TError,CreateBusinessScraperScanMutationVariables, TContext> => {
+
+const mutationKey = getCreateBusinessScraperScanMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createBusinessScraperScan>>, CreateBusinessScraperScanMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createBusinessScraperScan(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateBusinessScraperScanMutationResult = NonNullable<Awaited<ReturnType<typeof createBusinessScraperScan>>>
+    export type CreateBusinessScraperScanMutationBody = BodyType<BusinessScanInput>
+    export type CreateBusinessScraperScanMutationError = ErrorType<unknown>
+    export type CreateBusinessScraperScanMutationVariables = {data: BodyType<BusinessScanInput>}
+
+    export const useCreateBusinessScraperScan = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createBusinessScraperScan>>, TError,CreateBusinessScraperScanMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createBusinessScraperScan>>,
+        TError,
+        CreateBusinessScraperScanMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateBusinessScraperScanMutationOptions(options), queryClient);
+    }
+
+export const getGetBusinessScraperScanUrl = (scanId: string,) => {
+
+
+
+
+  return `/api/business-scraper/scans/${scanId}`
+}
+
+export const getBusinessScraperScan = async (scanId: string, options?: Parameters<typeof customFetch>[1]): Promise<BusinessScraperScanDetail> => {
+
+  return customFetch<BusinessScraperScanDetail>(getGetBusinessScraperScanUrl(scanId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetBusinessScraperScanQueryKey = (scanId: string,) => {
+    return [
+    `/api/business-scraper/scans/${scanId}`
+    ] as const;
+    }
+
+
+export const getGetBusinessScraperScanQueryOptions = <TData = Awaited<ReturnType<typeof getBusinessScraperScan>>, TError = ErrorType<unknown>>(scanId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBusinessScraperScan>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetBusinessScraperScanQueryKey(scanId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getBusinessScraperScan>>> = ({ signal }) => getBusinessScraperScan(scanId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: scanId !== null && scanId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getBusinessScraperScan>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetBusinessScraperScanQueryResult = NonNullable<Awaited<ReturnType<typeof getBusinessScraperScan>>>
+export type GetBusinessScraperScanQueryError = ErrorType<unknown>
+
+
+export function useGetBusinessScraperScan<TData = Awaited<ReturnType<typeof getBusinessScraperScan>>, TError = ErrorType<unknown>>(
+ scanId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBusinessScraperScan>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBusinessScraperScan>>,
+          TError,
+          Awaited<ReturnType<typeof getBusinessScraperScan>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetBusinessScraperScan<TData = Awaited<ReturnType<typeof getBusinessScraperScan>>, TError = ErrorType<unknown>>(
+ scanId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBusinessScraperScan>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBusinessScraperScan>>,
+          TError,
+          Awaited<ReturnType<typeof getBusinessScraperScan>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetBusinessScraperScan<TData = Awaited<ReturnType<typeof getBusinessScraperScan>>, TError = ErrorType<unknown>>(
+ scanId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBusinessScraperScan>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useGetBusinessScraperScan<TData = Awaited<ReturnType<typeof getBusinessScraperScan>>, TError = ErrorType<unknown>>(
+ scanId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBusinessScraperScan>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetBusinessScraperScanQueryOptions(scanId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getStopBusinessScraperScanUrl = (scanId: string,) => {
+
+
+
+
+  return `/api/business-scraper/scans/${scanId}/stop`
+}
+
+export const stopBusinessScraperScan = async (scanId: string, options?: Parameters<typeof customFetch>[1]): Promise<BusinessScraperScanSummary> => {
+
+  return customFetch<BusinessScraperScanSummary>(getStopBusinessScraperScanUrl(scanId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getStopBusinessScraperScanMutationKey = () => ['stopBusinessScraperScan'] as const;
+
+export const getStopBusinessScraperScanMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof stopBusinessScraperScan>>, TError,StopBusinessScraperScanMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof stopBusinessScraperScan>>, TError,StopBusinessScraperScanMutationVariables, TContext> => {
+
+const mutationKey = getStopBusinessScraperScanMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof stopBusinessScraperScan>>, StopBusinessScraperScanMutationVariables> = (props) => {
+          const {scanId} = props ?? {};
+
+          return  stopBusinessScraperScan(scanId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StopBusinessScraperScanMutationResult = NonNullable<Awaited<ReturnType<typeof stopBusinessScraperScan>>>
+
+    export type StopBusinessScraperScanMutationError = ErrorType<unknown>
+    export type StopBusinessScraperScanMutationVariables = {scanId: string}
+
+    export const useStopBusinessScraperScan = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof stopBusinessScraperScan>>, TError,StopBusinessScraperScanMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof stopBusinessScraperScan>>,
+        TError,
+        StopBusinessScraperScanMutationVariables,
+        TContext
+      > => {
+      return useMutation(getStopBusinessScraperScanMutationOptions(options), queryClient);
+    }
+
+export const getRetryBusinessScraperScanUrl = (scanId: string,) => {
+
+
+
+
+  return `/api/business-scraper/scans/${scanId}/retry`
+}
+
+export const retryBusinessScraperScan = async (scanId: string, options?: Parameters<typeof customFetch>[1]): Promise<BusinessScraperScanSummary> => {
+
+  return customFetch<BusinessScraperScanSummary>(getRetryBusinessScraperScanUrl(scanId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getRetryBusinessScraperScanMutationKey = () => ['retryBusinessScraperScan'] as const;
+
+export const getRetryBusinessScraperScanMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof retryBusinessScraperScan>>, TError,RetryBusinessScraperScanMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof retryBusinessScraperScan>>, TError,RetryBusinessScraperScanMutationVariables, TContext> => {
+
+const mutationKey = getRetryBusinessScraperScanMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof retryBusinessScraperScan>>, RetryBusinessScraperScanMutationVariables> = (props) => {
+          const {scanId} = props ?? {};
+
+          return  retryBusinessScraperScan(scanId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RetryBusinessScraperScanMutationResult = NonNullable<Awaited<ReturnType<typeof retryBusinessScraperScan>>>
+
+    export type RetryBusinessScraperScanMutationError = ErrorType<unknown>
+    export type RetryBusinessScraperScanMutationVariables = {scanId: string}
+
+    export const useRetryBusinessScraperScan = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof retryBusinessScraperScan>>, TError,RetryBusinessScraperScanMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof retryBusinessScraperScan>>,
+        TError,
+        RetryBusinessScraperScanMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRetryBusinessScraperScanMutationOptions(options), queryClient);
+    }
+
+export const getAnalyzeBusinessScraperCandidateUrl = (candidateId: string,) => {
+
+
+
+
+  return `/api/business-scraper/candidates/${candidateId}/analyze`
+}
+
+export const analyzeBusinessScraperCandidate = async (candidateId: string,
+    businessAnalysisInput: BusinessAnalysisInput, options?: Parameters<typeof customFetch>[1]): Promise<BusinessScraperCandidate> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<BusinessScraperCandidate>(getAnalyzeBusinessScraperCandidateUrl(candidateId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(businessAnalysisInput)
+  }
+);}
+
+
+
+
+
+export const getAnalyzeBusinessScraperCandidateMutationKey = () => ['analyzeBusinessScraperCandidate'] as const;
+
+export const getAnalyzeBusinessScraperCandidateMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof analyzeBusinessScraperCandidate>>, TError,AnalyzeBusinessScraperCandidateMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof analyzeBusinessScraperCandidate>>, TError,AnalyzeBusinessScraperCandidateMutationVariables, TContext> => {
+
+const mutationKey = getAnalyzeBusinessScraperCandidateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof analyzeBusinessScraperCandidate>>, AnalyzeBusinessScraperCandidateMutationVariables> = (props) => {
+          const {candidateId,data} = props ?? {};
+
+          return  analyzeBusinessScraperCandidate(candidateId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AnalyzeBusinessScraperCandidateMutationResult = NonNullable<Awaited<ReturnType<typeof analyzeBusinessScraperCandidate>>>
+    export type AnalyzeBusinessScraperCandidateMutationBody = BodyType<BusinessAnalysisInput>
+    export type AnalyzeBusinessScraperCandidateMutationError = ErrorType<unknown>
+    export type AnalyzeBusinessScraperCandidateMutationVariables = {candidateId: string;data: BodyType<BusinessAnalysisInput>}
+
+    export const useAnalyzeBusinessScraperCandidate = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof analyzeBusinessScraperCandidate>>, TError,AnalyzeBusinessScraperCandidateMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof analyzeBusinessScraperCandidate>>,
+        TError,
+        AnalyzeBusinessScraperCandidateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAnalyzeBusinessScraperCandidateMutationOptions(options), queryClient);
+    }
+
+export const getImportBusinessScraperCandidateUrl = (candidateId: string,) => {
+
+
+
+
+  return `/api/business-scraper/candidates/${candidateId}/import`
+}
+
+export const importBusinessScraperCandidate = async (candidateId: string,
+    businessLeadImportInput: BusinessLeadImportInput, options?: Parameters<typeof customFetch>[1]): Promise<BusinessLeadImportResult> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<BusinessLeadImportResult>(getImportBusinessScraperCandidateUrl(candidateId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(businessLeadImportInput)
+  }
+);}
+
+
+
+
+
+export const getImportBusinessScraperCandidateMutationKey = () => ['importBusinessScraperCandidate'] as const;
+
+export const getImportBusinessScraperCandidateMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importBusinessScraperCandidate>>, TError,ImportBusinessScraperCandidateMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof importBusinessScraperCandidate>>, TError,ImportBusinessScraperCandidateMutationVariables, TContext> => {
+
+const mutationKey = getImportBusinessScraperCandidateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof importBusinessScraperCandidate>>, ImportBusinessScraperCandidateMutationVariables> = (props) => {
+          const {candidateId,data} = props ?? {};
+
+          return  importBusinessScraperCandidate(candidateId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ImportBusinessScraperCandidateMutationResult = NonNullable<Awaited<ReturnType<typeof importBusinessScraperCandidate>>>
+    export type ImportBusinessScraperCandidateMutationBody = BodyType<BusinessLeadImportInput>
+    export type ImportBusinessScraperCandidateMutationError = ErrorType<unknown>
+    export type ImportBusinessScraperCandidateMutationVariables = {candidateId: string;data: BodyType<BusinessLeadImportInput>}
+
+    export const useImportBusinessScraperCandidate = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importBusinessScraperCandidate>>, TError,ImportBusinessScraperCandidateMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof importBusinessScraperCandidate>>,
+        TError,
+        ImportBusinessScraperCandidateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getImportBusinessScraperCandidateMutationOptions(options), queryClient);
     }
 
 export const getListLeadInboxUrl = (params?: ListLeadInboxParams,) => {

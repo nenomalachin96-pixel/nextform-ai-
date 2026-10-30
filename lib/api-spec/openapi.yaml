@@ -167,6 +167,132 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AcquisitionStrategyGeneration" }
+  /business-scraper/quota:
+    get:
+      operationId: getBusinessScraperQuota
+      responses:
+        "200":
+          description: Remaining user-scoped scan quota
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BusinessScraperQuota" }
+  /business-scraper/scans:
+    get:
+      operationId: listBusinessScraperScans
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+        - in: query
+          name: pageSize
+          schema: { type: integer, minimum: 1, maximum: 50, default: 10 }
+        - in: query
+          name: search
+          schema: { type: string, maxLength: 200 }
+      responses:
+        "200":
+          description: User-owned scan history
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BusinessScraperScanPage" }
+    post:
+      operationId: createBusinessScraperScan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BusinessScanInput" }
+      responses:
+        "202":
+          description: Scan accepted and queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BusinessScraperScanSummary" }
+  /business-scraper/scans/{scanId}:
+    parameters:
+      - in: path
+        name: scanId
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 200 }
+    get:
+      operationId: getBusinessScraperScan
+      responses:
+        "200":
+          description: Scan with targets and reviewable candidates
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BusinessScraperScanDetail" }
+  /business-scraper/scans/{scanId}/stop:
+    parameters:
+      - in: path
+        name: scanId
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 200 }
+    post:
+      operationId: stopBusinessScraperScan
+      responses:
+        "200":
+          description: Scan stop requested
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BusinessScraperScanSummary" }
+  /business-scraper/scans/{scanId}/retry:
+    parameters:
+      - in: path
+        name: scanId
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 200 }
+    post:
+      operationId: retryBusinessScraperScan
+      responses:
+        "202":
+          description: Failed targets queued for one controlled retry
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BusinessScraperScanSummary" }
+  /business-scraper/candidates/{candidateId}/analyze:
+    parameters:
+      - in: path
+        name: candidateId
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 200 }
+    post:
+      operationId: analyzeBusinessScraperCandidate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BusinessAnalysisInput" }
+      responses:
+        "200":
+          description: Sanitized observation-only analysis
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BusinessScraperCandidate" }
+  /business-scraper/candidates/{candidateId}/import:
+    parameters:
+      - in: path
+        name: candidateId
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 200 }
+    post:
+      operationId: importBusinessScraperCandidate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BusinessLeadImportInput" }
+      responses:
+        "201":
+          description: New CRM inbox lead created in verification state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BusinessLeadImportResult" }
+        "200":
+          description: Equivalent user-owned CRM lead already exists
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BusinessLeadImportResult" }
   /lead-inbox:
     get:
       operationId: listLeadInbox
@@ -1602,15 +1728,167 @@ components:
       properties:
         keyConfigured: { type: boolean }
         models: { type: array, items: { $ref: "#/components/schemas/AiModel" } }
+    BusinessScraperScanStatus:
+      type: string
+      enum: [queued, running, completed, partial, failed, stopping, stopped, interrupted]
+    BusinessScraperTargetStatus:
+      type: string
+      enum: [queued, running, completed, failed, stopped, interrupted]
+    BusinessScraperCandidateStatus:
+      type: string
+      enum: [review, imported, dismissed]
+    BusinessCandidateAnalysis:
+      type: object
+      required: [observations, opportunities, confidence, caveat]
+      properties:
+        observations: { type: array, maxItems: 5, items: { type: string, maxLength: 500 } }
+        opportunities: { type: array, maxItems: 5, items: { type: string, maxLength: 500 } }
+        confidence: { type: string, enum: [low, medium, high] }
+        caveat: { type: string, maxLength: 500 }
+    BusinessCandidateSiteSignals:
+      type: object
+      required: [pageTitle, metaDescription, hasH1, hasViewport, hasContactLink, language, https]
+      properties:
+        pageTitle: { type: ["string", "null"], maxLength: 200 }
+        metaDescription: { type: ["string", "null"], maxLength: 500 }
+        hasH1: { type: boolean }
+        hasViewport: { type: boolean }
+        hasContactLink: { type: boolean }
+        language: { type: ["string", "null"], maxLength: 20 }
+        https: { type: boolean }
+    BusinessScraperTarget:
+      type: object
+      required: [id, sourceUrl, status, attempts, errorCode, candidateId]
+      properties:
+        id: { type: string }
+        sourceUrl: { type: string, format: uri }
+        status: { $ref: "#/components/schemas/BusinessScraperTargetStatus" }
+        attempts: { type: integer, minimum: 0, maximum: 2 }
+        errorCode: { type: ["string", "null"] }
+        candidateId: { type: ["string", "null"] }
+    BusinessScraperCandidate:
+      type: object
+      required: [id, scanId, targetId, businessName, category, location, sourceUrl, website, phone, email, socialUrls, siteSignals, rating, reviewCount, leadScore, scoreReasons, analysis, status, importedLeadId, collectedAt]
+      properties:
+        id: { type: string }
+        scanId: { type: string }
+        targetId: { type: string }
+        businessName: { type: string, maxLength: 200 }
+        category: { type: ["string", "null"], maxLength: 200 }
+        location: { type: ["string", "null"], maxLength: 200 }
+        sourceUrl: { type: string, format: uri }
+        website: { type: ["string", "null"], format: uri }
+        phone: { type: ["string", "null"], maxLength: 80 }
+        email: { type: ["string", "null"], maxLength: 254 }
+        socialUrls: { type: array, maxItems: 10, items: { type: string, format: uri } }
+        siteSignals: { $ref: "#/components/schemas/BusinessCandidateSiteSignals" }
+        rating: { type: ["string", "null"], maxLength: 12 }
+        reviewCount: { type: ["integer", "null"], minimum: 0 }
+        leadScore: { type: integer, minimum: 0, maximum: 100 }
+        scoreReasons: { type: array, maxItems: 6, items: { type: string, maxLength: 200 } }
+        analysis:
+          anyOf:
+            - { $ref: "#/components/schemas/BusinessCandidateAnalysis" }
+            - { type: "null" }
+        status: { $ref: "#/components/schemas/BusinessScraperCandidateStatus" }
+        importedLeadId: { type: ["string", "null"] }
+        collectedAt: { type: string, format: date-time }
+    BusinessScraperScanSummary:
+      type: object
+      required: [id, sector, niche, location, status, targetCount, completedCount, failedCount, candidateCount, startedAt, completedAt, createdAt]
+      properties:
+        id: { type: string }
+        sector: { type: string, maxLength: 120 }
+        niche: { type: string, maxLength: 120 }
+        location: { type: string, maxLength: 120 }
+        status: { $ref: "#/components/schemas/BusinessScraperScanStatus" }
+        targetCount: { type: integer, minimum: 1, maximum: 10 }
+        completedCount: { type: integer, minimum: 0, maximum: 10 }
+        failedCount: { type: integer, minimum: 0, maximum: 10 }
+        candidateCount: { type: integer, minimum: 0, maximum: 10 }
+        startedAt: { type: ["string", "null"], format: date-time }
+        completedAt: { type: ["string", "null"], format: date-time }
+        createdAt: { type: string, format: date-time }
+    BusinessScraperScanDetail:
+      type: object
+      required: [scan, targets, candidates, audit]
+      properties:
+        scan: { $ref: "#/components/schemas/BusinessScraperScanSummary" }
+        targets: { type: array, items: { $ref: "#/components/schemas/BusinessScraperTarget" } }
+        candidates: { type: array, items: { $ref: "#/components/schemas/BusinessScraperCandidate" } }
+        audit: { type: array, items: { $ref: "#/components/schemas/BusinessScraperAuditEvent" } }
+    BusinessScraperAuditEvent:
+      type: object
+      required: [action, createdAt, details]
+      properties:
+        action: { type: string, maxLength: 80 }
+        createdAt: { type: string, format: date-time }
+        details:
+          type: object
+          additionalProperties: true
+    BusinessScraperScanPage:
+      type: object
+      required: [items, page, pageSize, total]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/BusinessScraperScanSummary" } }
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 50 }
+        total: { type: integer, minimum: 0 }
+    BusinessScraperQuota:
+      type: object
+      required: [limit, remaining, resetAt, maxUrlsPerScan, aiAvailable]
+      properties:
+        limit: { type: integer, minimum: 1 }
+        remaining: { type: integer, minimum: 0 }
+        resetAt: { type: string, format: date-time }
+        maxUrlsPerScan: { type: integer, minimum: 1, maximum: 10 }
+        aiAvailable: { type: boolean }
+    BusinessScanInput:
+      type: object
+      required: [sector, niche, location, urls, termsConfirmed]
+      properties:
+        sector: { type: string, minLength: 1, maxLength: 120 }
+        niche: { type: string, minLength: 1, maxLength: 120 }
+        location: { type: string, minLength: 1, maxLength: 120 }
+        urls:
+          type: array
+          minItems: 1
+          maxItems: 10
+          uniqueItems: true
+          items: { type: string, format: uri, maxLength: 2048 }
+        termsConfirmed: { type: boolean, enum: [true] }
+    BusinessLeadImportInput:
+      type: object
+      required: [name, companyName]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        companyName: { type: string, minLength: 1, maxLength: 200 }
+        email: { type: ["string", "null"], format: email, maxLength: 254 }
+        phone: { type: ["string", "null"], maxLength: 80 }
+        location: { type: ["string", "null"], maxLength: 200 }
+        sector: { type: ["string", "null"], maxLength: 120 }
+        notes: { type: ["string", "null"], maxLength: 2000 }
+    BusinessAnalysisInput:
+      type: object
+      required: [language]
+      properties:
+        language: { type: string, enum: [it, es] }
+    BusinessLeadImportResult:
+      type: object
+      required: [leadId, duplicate, status]
+      properties:
+        leadId: { type: string }
+        duplicate: { type: boolean }
+        status: { $ref: "#/components/schemas/LeadInboxStatus" }
     LeadInboxSource:
       type: string
-      enum: [email, instagram, tiktok, manual]
+      enum: [email, instagram, tiktok, manual, business_scraper]
     LeadInboxStatus:
       type: string
-      enum: [new, in_review, qualified, discarded]
+      enum: [new, in_review, to_verify, qualified, discarded]
     LeadInboxItem:
       type: object
-      required: [id, source, receivedAt, name, originalMessage, lastSource, lastMessage, lastMessageAt, status, messageCount, createdAt, updatedAt]
+      required: [id, source, receivedAt, name, originalMessage, lastSource, lastMessage, lastMessageAt, status, messageCount, sourceUrl, collectedAt, sector, location, leadScore, createdAt, updatedAt]
       properties:
         id: { type: string }
         source: { $ref: "#/components/schemas/LeadInboxSource" }
@@ -1620,6 +1898,11 @@ components:
         email: { type: ["string", "null"] }
         phone: { type: ["string", "null"] }
         username: { type: ["string", "null"] }
+        sourceUrl: { type: ["string", "null"], format: uri }
+        collectedAt: { type: ["string", "null"], format: date-time }
+        sector: { type: ["string", "null"] }
+        location: { type: ["string", "null"] }
+        leadScore: { type: ["integer", "null"], minimum: 0, maximum: 100 }
         originalMessage: { type: string }
         lastSource: { $ref: "#/components/schemas/LeadInboxSource" }
         lastMessage: { type: string }

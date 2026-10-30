@@ -15,6 +15,7 @@ import documentsRouter from "./documents";
 import integrationHubRouter from "./integration-hub";
 import { developerApiRouter, externalApiRouter } from "./developer-api";
 import acquisitionStrategiesRouter from "./acquisition-strategies";
+import businessScraperRouter from "./business-scraper";
 
 const router: IRouter = Router();
 
@@ -33,6 +34,7 @@ router.use(openclawRouter);
 router.use(documentsRouter);
 router.use(integrationHubRouter);
 router.use(acquisitionStrategiesRouter);
+router.use(businessScraperRouter);
 router.use(developerApiRouter);
 router.use(externalApiRouter);
 

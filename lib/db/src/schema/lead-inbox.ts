@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   foreignKey,
+  integer,
   index,
   pgTable,
   primaryKey,
@@ -10,8 +11,8 @@ import {
 } from "drizzle-orm/pg-core";
 import { workRecords } from "./workspace";
 
-export type LeadInboxSource = "email" | "instagram" | "tiktok" | "manual";
-export type LeadInboxStatus = "new" | "in_review" | "qualified" | "discarded";
+export type LeadInboxSource = "email" | "instagram" | "tiktok" | "manual" | "business_scraper";
+export type LeadInboxStatus = "new" | "in_review" | "to_verify" | "qualified" | "discarded";
 
 export const leadInbox = pgTable("nextform_lead_inbox", {
   userId: text("user_id").notNull(),
@@ -26,6 +27,12 @@ export const leadInbox = pgTable("nextform_lead_inbox", {
   phoneKey: text("phone_key"),
   username: text("username"),
   usernameKey: text("username_key"),
+  businessDedupeKey: text("business_dedupe_key"),
+  sourceUrl: text("source_url"),
+  collectedAt: timestamp("collected_at", { withTimezone: true }),
+  sector: text("sector"),
+  location: text("location"),
+  leadScore: integer("lead_score"),
   originalMessage: text("original_message").notNull(),
   lastSource: text("last_source").$type<LeadInboxSource>().notNull(),
   lastMessage: text("last_message").notNull(),
@@ -41,6 +48,7 @@ export const leadInbox = pgTable("nextform_lead_inbox", {
   uniqueIndex("nextform_lead_inbox_email_key_idx").on(t.userId, t.emailKey).where(sql`${t.emailKey} is not null`),
   uniqueIndex("nextform_lead_inbox_phone_key_idx").on(t.userId, t.phoneKey).where(sql`${t.phoneKey} is not null`),
   uniqueIndex("nextform_lead_inbox_username_key_idx").on(t.userId, t.usernameKey).where(sql`${t.usernameKey} is not null`),
+  uniqueIndex("nextform_lead_inbox_business_dedupe_idx").on(t.userId, t.businessDedupeKey).where(sql`${t.businessDedupeKey} is not null`),
   index("nextform_lead_inbox_status_date_idx").on(t.userId, t.status, t.lastMessageAt),
   foreignKey({
     columns: [t.userId, t.clientId],

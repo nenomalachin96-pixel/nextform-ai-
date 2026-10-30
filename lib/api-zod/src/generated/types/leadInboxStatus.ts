@@ -12,6 +12,7 @@ export type LeadInboxStatus = typeof LeadInboxStatus[keyof typeof LeadInboxStatu
 export const LeadInboxStatus = {
   new: 'new',
   in_review: 'in_review',
+  to_verify: 'to_verify',
   qualified: 'qualified',
   discarded: 'discarded',
 } as const;

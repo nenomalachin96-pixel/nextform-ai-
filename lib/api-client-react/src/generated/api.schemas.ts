@@ -1221,6 +1221,333 @@ export interface AiModelCatalog {
   models: AiModel[];
 }
 
+export type BusinessScraperScanStatus = typeof BusinessScraperScanStatus[keyof typeof BusinessScraperScanStatus];
+
+
+export const BusinessScraperScanStatus = {
+  queued: 'queued',
+  running: 'running',
+  completed: 'completed',
+  partial: 'partial',
+  failed: 'failed',
+  stopping: 'stopping',
+  stopped: 'stopped',
+  interrupted: 'interrupted',
+} as const;
+
+export type BusinessScraperTargetStatus = typeof BusinessScraperTargetStatus[keyof typeof BusinessScraperTargetStatus];
+
+
+export const BusinessScraperTargetStatus = {
+  queued: 'queued',
+  running: 'running',
+  completed: 'completed',
+  failed: 'failed',
+  stopped: 'stopped',
+  interrupted: 'interrupted',
+} as const;
+
+export type BusinessScraperCandidateStatus = typeof BusinessScraperCandidateStatus[keyof typeof BusinessScraperCandidateStatus];
+
+
+export const BusinessScraperCandidateStatus = {
+  review: 'review',
+  imported: 'imported',
+  dismissed: 'dismissed',
+} as const;
+
+export type BusinessCandidateAnalysisConfidence = typeof BusinessCandidateAnalysisConfidence[keyof typeof BusinessCandidateAnalysisConfidence];
+
+
+export const BusinessCandidateAnalysisConfidence = {
+  low: 'low',
+  medium: 'medium',
+  high: 'high',
+} as const;
+
+export interface BusinessCandidateAnalysis {
+  /**
+     * @maxItems 5
+     * @items.maxLength 500
+     */
+  observations: string[];
+  /**
+     * @maxItems 5
+     * @items.maxLength 500
+     */
+  opportunities: string[];
+  confidence: BusinessCandidateAnalysisConfidence;
+  /** @maxLength 500 */
+  caveat: string;
+}
+
+export interface BusinessCandidateSiteSignals {
+  /**
+     * @maxLength 200
+     * @nullable
+     */
+  pageTitle: string | null;
+  /**
+     * @maxLength 500
+     * @nullable
+     */
+  metaDescription: string | null;
+  hasH1: boolean;
+  hasViewport: boolean;
+  hasContactLink: boolean;
+  /**
+     * @maxLength 20
+     * @nullable
+     */
+  language: string | null;
+  https: boolean;
+}
+
+export interface BusinessScraperTarget {
+  id: string;
+  sourceUrl: string;
+  status: BusinessScraperTargetStatus;
+  /**
+     * @minimum 0
+     * @maximum 2
+     */
+  attempts: number;
+  /** @nullable */
+  errorCode: string | null;
+  /** @nullable */
+  candidateId: string | null;
+}
+
+export interface BusinessScraperCandidate {
+  id: string;
+  scanId: string;
+  targetId: string;
+  /** @maxLength 200 */
+  businessName: string;
+  /**
+     * @maxLength 200
+     * @nullable
+     */
+  category: string | null;
+  /**
+     * @maxLength 200
+     * @nullable
+     */
+  location: string | null;
+  sourceUrl: string;
+  /** @nullable */
+  website: string | null;
+  /**
+     * @maxLength 80
+     * @nullable
+     */
+  phone: string | null;
+  /**
+     * @maxLength 254
+     * @nullable
+     */
+  email: string | null;
+  /** @maxItems 10 */
+  socialUrls: string[];
+  siteSignals: BusinessCandidateSiteSignals;
+  /**
+     * @maxLength 12
+     * @nullable
+     */
+  rating: string | null;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  reviewCount: number | null;
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  leadScore: number;
+  /**
+     * @maxItems 6
+     * @items.maxLength 200
+     */
+  scoreReasons: string[];
+  analysis: BusinessCandidateAnalysis | null;
+  status: BusinessScraperCandidateStatus;
+  /** @nullable */
+  importedLeadId: string | null;
+  collectedAt: string;
+}
+
+export interface BusinessScraperScanSummary {
+  id: string;
+  /** @maxLength 120 */
+  sector: string;
+  /** @maxLength 120 */
+  niche: string;
+  /** @maxLength 120 */
+  location: string;
+  status: BusinessScraperScanStatus;
+  /**
+     * @minimum 1
+     * @maximum 10
+     */
+  targetCount: number;
+  /**
+     * @minimum 0
+     * @maximum 10
+     */
+  completedCount: number;
+  /**
+     * @minimum 0
+     * @maximum 10
+     */
+  failedCount: number;
+  /**
+     * @minimum 0
+     * @maximum 10
+     */
+  candidateCount: number;
+  /** @nullable */
+  startedAt: string | null;
+  /** @nullable */
+  completedAt: string | null;
+  createdAt: string;
+}
+
+export type BusinessScraperAuditEventDetails = { [key: string]: unknown };
+
+export interface BusinessScraperAuditEvent {
+  /** @maxLength 80 */
+  action: string;
+  createdAt: string;
+  details: BusinessScraperAuditEventDetails;
+}
+
+export interface BusinessScraperScanDetail {
+  scan: BusinessScraperScanSummary;
+  targets: BusinessScraperTarget[];
+  candidates: BusinessScraperCandidate[];
+  audit: BusinessScraperAuditEvent[];
+}
+
+export interface BusinessScraperScanPage {
+  items: BusinessScraperScanSummary[];
+  /** @minimum 1 */
+  page: number;
+  /**
+     * @minimum 1
+     * @maximum 50
+     */
+  pageSize: number;
+  /** @minimum 0 */
+  total: number;
+}
+
+export interface BusinessScraperQuota {
+  /** @minimum 1 */
+  limit: number;
+  /** @minimum 0 */
+  remaining: number;
+  resetAt: string;
+  /**
+     * @minimum 1
+     * @maximum 10
+     */
+  maxUrlsPerScan: number;
+  aiAvailable: boolean;
+}
+
+export interface BusinessScanInput {
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  sector: string;
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  niche: string;
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  location: string;
+  /**
+     * @minItems 1
+     * @maxItems 10
+     * @items.maxLength 2048
+     */
+  urls: string[];
+  termsConfirmed: true;
+}
+
+export interface BusinessLeadImportInput {
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  name: string;
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  companyName: string;
+  /**
+     * @maxLength 254
+     * @nullable
+     */
+  email?: string | null;
+  /**
+     * @maxLength 80
+     * @nullable
+     */
+  phone?: string | null;
+  /**
+     * @maxLength 200
+     * @nullable
+     */
+  location?: string | null;
+  /**
+     * @maxLength 120
+     * @nullable
+     */
+  sector?: string | null;
+  /**
+     * @maxLength 2000
+     * @nullable
+     */
+  notes?: string | null;
+}
+
+export type BusinessAnalysisInputLanguage = typeof BusinessAnalysisInputLanguage[keyof typeof BusinessAnalysisInputLanguage];
+
+
+export const BusinessAnalysisInputLanguage = {
+  it: 'it',
+  es: 'es',
+} as const;
+
+export interface BusinessAnalysisInput {
+  language: BusinessAnalysisInputLanguage;
+}
+
+export type LeadInboxStatus = typeof LeadInboxStatus[keyof typeof LeadInboxStatus];
+
+
+export const LeadInboxStatus = {
+  new: 'new',
+  in_review: 'in_review',
+  to_verify: 'to_verify',
+  qualified: 'qualified',
+  discarded: 'discarded',
+} as const;
+
+export interface BusinessLeadImportResult {
+  leadId: string;
+  duplicate: boolean;
+  status: LeadInboxStatus;
+}
+
 export type LeadInboxSource = typeof LeadInboxSource[keyof typeof LeadInboxSource];
 
 
@@ -1229,16 +1556,7 @@ export const LeadInboxSource = {
   instagram: 'instagram',
   tiktok: 'tiktok',
   manual: 'manual',
-} as const;
-
-export type LeadInboxStatus = typeof LeadInboxStatus[keyof typeof LeadInboxStatus];
-
-
-export const LeadInboxStatus = {
-  new: 'new',
-  in_review: 'in_review',
-  qualified: 'qualified',
-  discarded: 'discarded',
+  business_scraper: 'business_scraper',
 } as const;
 
 export interface LeadInboxItem {
@@ -1254,6 +1572,20 @@ export interface LeadInboxItem {
   phone?: string | null;
   /** @nullable */
   username?: string | null;
+  /** @nullable */
+  sourceUrl: string | null;
+  /** @nullable */
+  collectedAt: string | null;
+  /** @nullable */
+  sector: string | null;
+  /** @nullable */
+  location: string | null;
+  /**
+     * @minimum 0
+     * @maximum 100
+     * @nullable
+     */
+  leadScore: number | null;
   originalMessage: string;
   lastSource: LeadInboxSource;
   lastMessage: string;
@@ -1627,6 +1959,22 @@ export interface ApiLeadCreated {
 
 export type ListRecordsParams = {
 kind?: RecordKind;
+search?: string;
+};
+
+export type ListBusinessScraperScansParams = {
+/**
+ * @minimum 1
+ */
+page?: number;
+/**
+ * @minimum 1
+ * @maximum 50
+ */
+pageSize?: number;
+/**
+ * @maxLength 200
+ */
 search?: string;
 };
 

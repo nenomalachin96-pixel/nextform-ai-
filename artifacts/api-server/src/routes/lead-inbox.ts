@@ -59,6 +59,11 @@ async function itemResponse(row: typeof leadInbox.$inferSelect, store: Store = d
     email: row.email,
     phone: row.phone,
     username: row.username,
+    sourceUrl: row.sourceUrl,
+    collectedAt: row.collectedAt?.toISOString() ?? null,
+    sector: row.sector,
+    location: row.location,
+    leadScore: row.leadScore,
     originalMessage: row.originalMessage,
     lastSource: row.lastSource,
     lastMessage: row.lastMessage,
@@ -109,6 +114,7 @@ router.get("/lead-inbox", async (req, res): Promise<void> => {
 router.post("/lead-inbox", async (req, res): Promise<void> => {
   const uid = userId(req);
   const input = ReceiveLeadInboxBody.parse(req.body);
+  if (input.source === "business_scraper") fail(400, "USE_BUSINESS_SCRAPER_IMPORT");
   if (!input.originalMessage.trim()) fail(400, "MESSAGE_REQUIRED");
   const emailKey = normalizeEmail(input.email);
   const phoneKey = normalizePhone(input.phone);

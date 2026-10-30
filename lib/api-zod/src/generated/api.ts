@@ -1717,33 +1717,526 @@ export const GenerateAcquisitionOffersResponse = zod.object({
 })
 
 
+
+export const getBusinessScraperQuotaResponseRemainingMin = 0;
+
+export const getBusinessScraperQuotaResponseMaxUrlsPerScanMax = 10;
+
+
+
+export const GetBusinessScraperQuotaResponse = zod.object({
+  "limit": zod.number().int().min(1),
+  "remaining": zod.number().int().min(getBusinessScraperQuotaResponseRemainingMin),
+  "resetAt": zod.coerce.date(),
+  "maxUrlsPerScan": zod.number().int().min(1).max(getBusinessScraperQuotaResponseMaxUrlsPerScanMax),
+  "aiAvailable": zod.boolean()
+})
+
+
+export const listBusinessScraperScansQueryPageDefault = 1;
+
+export const listBusinessScraperScansQueryPageSizeDefault = 10;
+export const listBusinessScraperScansQueryPageSizeMax = 50;
+
+export const listBusinessScraperScansQuerySearchMax = 200;
+
+
+
+export const ListBusinessScraperScansQueryParams = zod.object({
+  "page": zod.coerce.number().int().min(1).default(listBusinessScraperScansQueryPageDefault),
+  "pageSize": zod.coerce.number().int().min(1).max(listBusinessScraperScansQueryPageSizeMax).default(listBusinessScraperScansQueryPageSizeDefault),
+  "search": zod.coerce.string().max(listBusinessScraperScansQuerySearchMax).optional()
+})
+
+export const listBusinessScraperScansResponseItemsItemSectorMax = 120;
+
+export const listBusinessScraperScansResponseItemsItemNicheMax = 120;
+
+export const listBusinessScraperScansResponseItemsItemLocationMax = 120;
+
+export const listBusinessScraperScansResponseItemsItemTargetCountMax = 10;
+
+export const listBusinessScraperScansResponseItemsItemCompletedCountMin = 0;
+export const listBusinessScraperScansResponseItemsItemCompletedCountMax = 10;
+
+export const listBusinessScraperScansResponseItemsItemFailedCountMin = 0;
+export const listBusinessScraperScansResponseItemsItemFailedCountMax = 10;
+
+export const listBusinessScraperScansResponseItemsItemCandidateCountMin = 0;
+export const listBusinessScraperScansResponseItemsItemCandidateCountMax = 10;
+
+
+export const listBusinessScraperScansResponsePageSizeMax = 50;
+
+export const listBusinessScraperScansResponseTotalMin = 0;
+
+
+
+export const ListBusinessScraperScansResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.string(),
+  "sector": zod.string().max(listBusinessScraperScansResponseItemsItemSectorMax),
+  "niche": zod.string().max(listBusinessScraperScansResponseItemsItemNicheMax),
+  "location": zod.string().max(listBusinessScraperScansResponseItemsItemLocationMax),
+  "status": zod.enum(['queued', 'running', 'completed', 'partial', 'failed', 'stopping', 'stopped', 'interrupted']),
+  "targetCount": zod.number().int().min(1).max(listBusinessScraperScansResponseItemsItemTargetCountMax),
+  "completedCount": zod.number().int().min(listBusinessScraperScansResponseItemsItemCompletedCountMin).max(listBusinessScraperScansResponseItemsItemCompletedCountMax),
+  "failedCount": zod.number().int().min(listBusinessScraperScansResponseItemsItemFailedCountMin).max(listBusinessScraperScansResponseItemsItemFailedCountMax),
+  "candidateCount": zod.number().int().min(listBusinessScraperScansResponseItemsItemCandidateCountMin).max(listBusinessScraperScansResponseItemsItemCandidateCountMax),
+  "startedAt": zod.coerce.date().nullable(),
+  "completedAt": zod.coerce.date().nullable(),
+  "createdAt": zod.coerce.date()
+})),
+  "page": zod.number().int().min(1),
+  "pageSize": zod.number().int().min(1).max(listBusinessScraperScansResponsePageSizeMax),
+  "total": zod.number().int().min(listBusinessScraperScansResponseTotalMin)
+})
+
+
+export const createBusinessScraperScanBodySectorMax = 120;
+
+export const createBusinessScraperScanBodyNicheMax = 120;
+
+export const createBusinessScraperScanBodyLocationMax = 120;
+
+export const createBusinessScraperScanBodyUrlsItemMax = 2048;
+
+export const createBusinessScraperScanBodyUrlsMax = 10;
+
+
+
+export const CreateBusinessScraperScanBody = zod.object({
+  "sector": zod.string().min(1).max(createBusinessScraperScanBodySectorMax),
+  "niche": zod.string().min(1).max(createBusinessScraperScanBodyNicheMax),
+  "location": zod.string().min(1).max(createBusinessScraperScanBodyLocationMax),
+  "urls": zod.array(zod.string().url().max(createBusinessScraperScanBodyUrlsItemMax)).min(1).max(createBusinessScraperScanBodyUrlsMax),
+  "termsConfirmed": zod.literal(true)
+})
+
+export const createBusinessScraperScanResponseSectorMax = 120;
+
+export const createBusinessScraperScanResponseNicheMax = 120;
+
+export const createBusinessScraperScanResponseLocationMax = 120;
+
+export const createBusinessScraperScanResponseTargetCountMax = 10;
+
+export const createBusinessScraperScanResponseCompletedCountMin = 0;
+export const createBusinessScraperScanResponseCompletedCountMax = 10;
+
+export const createBusinessScraperScanResponseFailedCountMin = 0;
+export const createBusinessScraperScanResponseFailedCountMax = 10;
+
+export const createBusinessScraperScanResponseCandidateCountMin = 0;
+export const createBusinessScraperScanResponseCandidateCountMax = 10;
+
+
+
+export const CreateBusinessScraperScanResponse = zod.object({
+  "id": zod.string(),
+  "sector": zod.string().max(createBusinessScraperScanResponseSectorMax),
+  "niche": zod.string().max(createBusinessScraperScanResponseNicheMax),
+  "location": zod.string().max(createBusinessScraperScanResponseLocationMax),
+  "status": zod.enum(['queued', 'running', 'completed', 'partial', 'failed', 'stopping', 'stopped', 'interrupted']),
+  "targetCount": zod.number().int().min(1).max(createBusinessScraperScanResponseTargetCountMax),
+  "completedCount": zod.number().int().min(createBusinessScraperScanResponseCompletedCountMin).max(createBusinessScraperScanResponseCompletedCountMax),
+  "failedCount": zod.number().int().min(createBusinessScraperScanResponseFailedCountMin).max(createBusinessScraperScanResponseFailedCountMax),
+  "candidateCount": zod.number().int().min(createBusinessScraperScanResponseCandidateCountMin).max(createBusinessScraperScanResponseCandidateCountMax),
+  "startedAt": zod.coerce.date().nullable(),
+  "completedAt": zod.coerce.date().nullable(),
+  "createdAt": zod.coerce.date()
+})
+
+
+export const getBusinessScraperScanPathScanIdMax = 200;
+
+
+
+export const GetBusinessScraperScanParams = zod.object({
+  "scanId": zod.coerce.string().min(1).max(getBusinessScraperScanPathScanIdMax)
+})
+
+export const getBusinessScraperScanResponseScanSectorMax = 120;
+
+export const getBusinessScraperScanResponseScanNicheMax = 120;
+
+export const getBusinessScraperScanResponseScanLocationMax = 120;
+
+export const getBusinessScraperScanResponseScanTargetCountMax = 10;
+
+export const getBusinessScraperScanResponseScanCompletedCountMin = 0;
+export const getBusinessScraperScanResponseScanCompletedCountMax = 10;
+
+export const getBusinessScraperScanResponseScanFailedCountMin = 0;
+export const getBusinessScraperScanResponseScanFailedCountMax = 10;
+
+export const getBusinessScraperScanResponseScanCandidateCountMin = 0;
+export const getBusinessScraperScanResponseScanCandidateCountMax = 10;
+
+export const getBusinessScraperScanResponseTargetsItemAttemptsMin = 0;
+export const getBusinessScraperScanResponseTargetsItemAttemptsMax = 2;
+
+export const getBusinessScraperScanResponseCandidatesItemBusinessNameMax = 200;
+
+export const getBusinessScraperScanResponseCandidatesItemCategoryMax = 200;
+
+export const getBusinessScraperScanResponseCandidatesItemLocationMax = 200;
+
+export const getBusinessScraperScanResponseCandidatesItemPhoneMax = 80;
+
+export const getBusinessScraperScanResponseCandidatesItemEmailMax = 254;
+
+export const getBusinessScraperScanResponseCandidatesItemSocialUrlsMax = 10;
+
+export const getBusinessScraperScanResponseCandidatesItemSiteSignalsPageTitleMax = 200;
+
+export const getBusinessScraperScanResponseCandidatesItemSiteSignalsMetaDescriptionMax = 500;
+
+export const getBusinessScraperScanResponseCandidatesItemSiteSignalsLanguageMax = 20;
+
+export const getBusinessScraperScanResponseCandidatesItemRatingMax = 12;
+
+export const getBusinessScraperScanResponseCandidatesItemReviewCountMin = 0;
+
+export const getBusinessScraperScanResponseCandidatesItemLeadScoreMin = 0;
+export const getBusinessScraperScanResponseCandidatesItemLeadScoreMax = 100;
+
+export const getBusinessScraperScanResponseCandidatesItemScoreReasonsItemMax = 200;
+
+export const getBusinessScraperScanResponseCandidatesItemScoreReasonsMax = 6;
+
+export const getBusinessScraperScanResponseCandidatesItemAnalysisOneObservationsItemMax = 500;
+
+export const getBusinessScraperScanResponseCandidatesItemAnalysisOneObservationsMax = 5;
+
+export const getBusinessScraperScanResponseCandidatesItemAnalysisOneOpportunitiesItemMax = 500;
+
+export const getBusinessScraperScanResponseCandidatesItemAnalysisOneOpportunitiesMax = 5;
+
+export const getBusinessScraperScanResponseCandidatesItemAnalysisOneCaveatMax = 500;
+
+export const getBusinessScraperScanResponseAuditItemActionMax = 80;
+
+
+
+export const GetBusinessScraperScanResponse = zod.object({
+  "scan": zod.object({
+  "id": zod.string(),
+  "sector": zod.string().max(getBusinessScraperScanResponseScanSectorMax),
+  "niche": zod.string().max(getBusinessScraperScanResponseScanNicheMax),
+  "location": zod.string().max(getBusinessScraperScanResponseScanLocationMax),
+  "status": zod.enum(['queued', 'running', 'completed', 'partial', 'failed', 'stopping', 'stopped', 'interrupted']),
+  "targetCount": zod.number().int().min(1).max(getBusinessScraperScanResponseScanTargetCountMax),
+  "completedCount": zod.number().int().min(getBusinessScraperScanResponseScanCompletedCountMin).max(getBusinessScraperScanResponseScanCompletedCountMax),
+  "failedCount": zod.number().int().min(getBusinessScraperScanResponseScanFailedCountMin).max(getBusinessScraperScanResponseScanFailedCountMax),
+  "candidateCount": zod.number().int().min(getBusinessScraperScanResponseScanCandidateCountMin).max(getBusinessScraperScanResponseScanCandidateCountMax),
+  "startedAt": zod.coerce.date().nullable(),
+  "completedAt": zod.coerce.date().nullable(),
+  "createdAt": zod.coerce.date()
+}),
+  "targets": zod.array(zod.object({
+  "id": zod.string(),
+  "sourceUrl": zod.string().url(),
+  "status": zod.enum(['queued', 'running', 'completed', 'failed', 'stopped', 'interrupted']),
+  "attempts": zod.number().int().min(getBusinessScraperScanResponseTargetsItemAttemptsMin).max(getBusinessScraperScanResponseTargetsItemAttemptsMax),
+  "errorCode": zod.string().nullable(),
+  "candidateId": zod.string().nullable()
+})),
+  "candidates": zod.array(zod.object({
+  "id": zod.string(),
+  "scanId": zod.string(),
+  "targetId": zod.string(),
+  "businessName": zod.string().max(getBusinessScraperScanResponseCandidatesItemBusinessNameMax),
+  "category": zod.string().max(getBusinessScraperScanResponseCandidatesItemCategoryMax).nullable(),
+  "location": zod.string().max(getBusinessScraperScanResponseCandidatesItemLocationMax).nullable(),
+  "sourceUrl": zod.string().url(),
+  "website": zod.string().url().nullable(),
+  "phone": zod.string().max(getBusinessScraperScanResponseCandidatesItemPhoneMax).nullable(),
+  "email": zod.string().max(getBusinessScraperScanResponseCandidatesItemEmailMax).nullable(),
+  "socialUrls": zod.array(zod.string().url()).max(getBusinessScraperScanResponseCandidatesItemSocialUrlsMax),
+  "siteSignals": zod.object({
+  "pageTitle": zod.string().max(getBusinessScraperScanResponseCandidatesItemSiteSignalsPageTitleMax).nullable(),
+  "metaDescription": zod.string().max(getBusinessScraperScanResponseCandidatesItemSiteSignalsMetaDescriptionMax).nullable(),
+  "hasH1": zod.boolean(),
+  "hasViewport": zod.boolean(),
+  "hasContactLink": zod.boolean(),
+  "language": zod.string().max(getBusinessScraperScanResponseCandidatesItemSiteSignalsLanguageMax).nullable(),
+  "https": zod.boolean()
+}),
+  "rating": zod.string().max(getBusinessScraperScanResponseCandidatesItemRatingMax).nullable(),
+  "reviewCount": zod.number().int().min(getBusinessScraperScanResponseCandidatesItemReviewCountMin).nullable(),
+  "leadScore": zod.number().int().min(getBusinessScraperScanResponseCandidatesItemLeadScoreMin).max(getBusinessScraperScanResponseCandidatesItemLeadScoreMax),
+  "scoreReasons": zod.array(zod.string().max(getBusinessScraperScanResponseCandidatesItemScoreReasonsItemMax)).max(getBusinessScraperScanResponseCandidatesItemScoreReasonsMax),
+  "analysis": zod.union([zod.object({
+  "observations": zod.array(zod.string().max(getBusinessScraperScanResponseCandidatesItemAnalysisOneObservationsItemMax)).max(getBusinessScraperScanResponseCandidatesItemAnalysisOneObservationsMax),
+  "opportunities": zod.array(zod.string().max(getBusinessScraperScanResponseCandidatesItemAnalysisOneOpportunitiesItemMax)).max(getBusinessScraperScanResponseCandidatesItemAnalysisOneOpportunitiesMax),
+  "confidence": zod.enum(['low', 'medium', 'high']),
+  "caveat": zod.string().max(getBusinessScraperScanResponseCandidatesItemAnalysisOneCaveatMax)
+}),zod.null()]),
+  "status": zod.enum(['review', 'imported', 'dismissed']),
+  "importedLeadId": zod.string().nullable(),
+  "collectedAt": zod.coerce.date()
+})),
+  "audit": zod.array(zod.object({
+  "action": zod.string().max(getBusinessScraperScanResponseAuditItemActionMax),
+  "createdAt": zod.coerce.date(),
+  "details": zod.record(zod.string(), zod.unknown())
+}))
+})
+
+
+export const stopBusinessScraperScanPathScanIdMax = 200;
+
+
+
+export const StopBusinessScraperScanParams = zod.object({
+  "scanId": zod.coerce.string().min(1).max(stopBusinessScraperScanPathScanIdMax)
+})
+
+export const stopBusinessScraperScanResponseSectorMax = 120;
+
+export const stopBusinessScraperScanResponseNicheMax = 120;
+
+export const stopBusinessScraperScanResponseLocationMax = 120;
+
+export const stopBusinessScraperScanResponseTargetCountMax = 10;
+
+export const stopBusinessScraperScanResponseCompletedCountMin = 0;
+export const stopBusinessScraperScanResponseCompletedCountMax = 10;
+
+export const stopBusinessScraperScanResponseFailedCountMin = 0;
+export const stopBusinessScraperScanResponseFailedCountMax = 10;
+
+export const stopBusinessScraperScanResponseCandidateCountMin = 0;
+export const stopBusinessScraperScanResponseCandidateCountMax = 10;
+
+
+
+export const StopBusinessScraperScanResponse = zod.object({
+  "id": zod.string(),
+  "sector": zod.string().max(stopBusinessScraperScanResponseSectorMax),
+  "niche": zod.string().max(stopBusinessScraperScanResponseNicheMax),
+  "location": zod.string().max(stopBusinessScraperScanResponseLocationMax),
+  "status": zod.enum(['queued', 'running', 'completed', 'partial', 'failed', 'stopping', 'stopped', 'interrupted']),
+  "targetCount": zod.number().int().min(1).max(stopBusinessScraperScanResponseTargetCountMax),
+  "completedCount": zod.number().int().min(stopBusinessScraperScanResponseCompletedCountMin).max(stopBusinessScraperScanResponseCompletedCountMax),
+  "failedCount": zod.number().int().min(stopBusinessScraperScanResponseFailedCountMin).max(stopBusinessScraperScanResponseFailedCountMax),
+  "candidateCount": zod.number().int().min(stopBusinessScraperScanResponseCandidateCountMin).max(stopBusinessScraperScanResponseCandidateCountMax),
+  "startedAt": zod.coerce.date().nullable(),
+  "completedAt": zod.coerce.date().nullable(),
+  "createdAt": zod.coerce.date()
+})
+
+
+export const retryBusinessScraperScanPathScanIdMax = 200;
+
+
+
+export const RetryBusinessScraperScanParams = zod.object({
+  "scanId": zod.coerce.string().min(1).max(retryBusinessScraperScanPathScanIdMax)
+})
+
+export const retryBusinessScraperScanResponseSectorMax = 120;
+
+export const retryBusinessScraperScanResponseNicheMax = 120;
+
+export const retryBusinessScraperScanResponseLocationMax = 120;
+
+export const retryBusinessScraperScanResponseTargetCountMax = 10;
+
+export const retryBusinessScraperScanResponseCompletedCountMin = 0;
+export const retryBusinessScraperScanResponseCompletedCountMax = 10;
+
+export const retryBusinessScraperScanResponseFailedCountMin = 0;
+export const retryBusinessScraperScanResponseFailedCountMax = 10;
+
+export const retryBusinessScraperScanResponseCandidateCountMin = 0;
+export const retryBusinessScraperScanResponseCandidateCountMax = 10;
+
+
+
+export const RetryBusinessScraperScanResponse = zod.object({
+  "id": zod.string(),
+  "sector": zod.string().max(retryBusinessScraperScanResponseSectorMax),
+  "niche": zod.string().max(retryBusinessScraperScanResponseNicheMax),
+  "location": zod.string().max(retryBusinessScraperScanResponseLocationMax),
+  "status": zod.enum(['queued', 'running', 'completed', 'partial', 'failed', 'stopping', 'stopped', 'interrupted']),
+  "targetCount": zod.number().int().min(1).max(retryBusinessScraperScanResponseTargetCountMax),
+  "completedCount": zod.number().int().min(retryBusinessScraperScanResponseCompletedCountMin).max(retryBusinessScraperScanResponseCompletedCountMax),
+  "failedCount": zod.number().int().min(retryBusinessScraperScanResponseFailedCountMin).max(retryBusinessScraperScanResponseFailedCountMax),
+  "candidateCount": zod.number().int().min(retryBusinessScraperScanResponseCandidateCountMin).max(retryBusinessScraperScanResponseCandidateCountMax),
+  "startedAt": zod.coerce.date().nullable(),
+  "completedAt": zod.coerce.date().nullable(),
+  "createdAt": zod.coerce.date()
+})
+
+
+export const analyzeBusinessScraperCandidatePathCandidateIdMax = 200;
+
+
+
+export const AnalyzeBusinessScraperCandidateParams = zod.object({
+  "candidateId": zod.coerce.string().min(1).max(analyzeBusinessScraperCandidatePathCandidateIdMax)
+})
+
+export const AnalyzeBusinessScraperCandidateBody = zod.object({
+  "language": zod.enum(['it', 'es'])
+})
+
+export const analyzeBusinessScraperCandidateResponseBusinessNameMax = 200;
+
+export const analyzeBusinessScraperCandidateResponseCategoryMax = 200;
+
+export const analyzeBusinessScraperCandidateResponseLocationMax = 200;
+
+export const analyzeBusinessScraperCandidateResponsePhoneMax = 80;
+
+export const analyzeBusinessScraperCandidateResponseEmailMax = 254;
+
+export const analyzeBusinessScraperCandidateResponseSocialUrlsMax = 10;
+
+export const analyzeBusinessScraperCandidateResponseSiteSignalsPageTitleMax = 200;
+
+export const analyzeBusinessScraperCandidateResponseSiteSignalsMetaDescriptionMax = 500;
+
+export const analyzeBusinessScraperCandidateResponseSiteSignalsLanguageMax = 20;
+
+export const analyzeBusinessScraperCandidateResponseRatingMax = 12;
+
+export const analyzeBusinessScraperCandidateResponseReviewCountMin = 0;
+
+export const analyzeBusinessScraperCandidateResponseLeadScoreMin = 0;
+export const analyzeBusinessScraperCandidateResponseLeadScoreMax = 100;
+
+export const analyzeBusinessScraperCandidateResponseScoreReasonsItemMax = 200;
+
+export const analyzeBusinessScraperCandidateResponseScoreReasonsMax = 6;
+
+export const analyzeBusinessScraperCandidateResponseAnalysisOneObservationsItemMax = 500;
+
+export const analyzeBusinessScraperCandidateResponseAnalysisOneObservationsMax = 5;
+
+export const analyzeBusinessScraperCandidateResponseAnalysisOneOpportunitiesItemMax = 500;
+
+export const analyzeBusinessScraperCandidateResponseAnalysisOneOpportunitiesMax = 5;
+
+export const analyzeBusinessScraperCandidateResponseAnalysisOneCaveatMax = 500;
+
+
+
+export const AnalyzeBusinessScraperCandidateResponse = zod.object({
+  "id": zod.string(),
+  "scanId": zod.string(),
+  "targetId": zod.string(),
+  "businessName": zod.string().max(analyzeBusinessScraperCandidateResponseBusinessNameMax),
+  "category": zod.string().max(analyzeBusinessScraperCandidateResponseCategoryMax).nullable(),
+  "location": zod.string().max(analyzeBusinessScraperCandidateResponseLocationMax).nullable(),
+  "sourceUrl": zod.string().url(),
+  "website": zod.string().url().nullable(),
+  "phone": zod.string().max(analyzeBusinessScraperCandidateResponsePhoneMax).nullable(),
+  "email": zod.string().max(analyzeBusinessScraperCandidateResponseEmailMax).nullable(),
+  "socialUrls": zod.array(zod.string().url()).max(analyzeBusinessScraperCandidateResponseSocialUrlsMax),
+  "siteSignals": zod.object({
+  "pageTitle": zod.string().max(analyzeBusinessScraperCandidateResponseSiteSignalsPageTitleMax).nullable(),
+  "metaDescription": zod.string().max(analyzeBusinessScraperCandidateResponseSiteSignalsMetaDescriptionMax).nullable(),
+  "hasH1": zod.boolean(),
+  "hasViewport": zod.boolean(),
+  "hasContactLink": zod.boolean(),
+  "language": zod.string().max(analyzeBusinessScraperCandidateResponseSiteSignalsLanguageMax).nullable(),
+  "https": zod.boolean()
+}),
+  "rating": zod.string().max(analyzeBusinessScraperCandidateResponseRatingMax).nullable(),
+  "reviewCount": zod.number().int().min(analyzeBusinessScraperCandidateResponseReviewCountMin).nullable(),
+  "leadScore": zod.number().int().min(analyzeBusinessScraperCandidateResponseLeadScoreMin).max(analyzeBusinessScraperCandidateResponseLeadScoreMax),
+  "scoreReasons": zod.array(zod.string().max(analyzeBusinessScraperCandidateResponseScoreReasonsItemMax)).max(analyzeBusinessScraperCandidateResponseScoreReasonsMax),
+  "analysis": zod.union([zod.object({
+  "observations": zod.array(zod.string().max(analyzeBusinessScraperCandidateResponseAnalysisOneObservationsItemMax)).max(analyzeBusinessScraperCandidateResponseAnalysisOneObservationsMax),
+  "opportunities": zod.array(zod.string().max(analyzeBusinessScraperCandidateResponseAnalysisOneOpportunitiesItemMax)).max(analyzeBusinessScraperCandidateResponseAnalysisOneOpportunitiesMax),
+  "confidence": zod.enum(['low', 'medium', 'high']),
+  "caveat": zod.string().max(analyzeBusinessScraperCandidateResponseAnalysisOneCaveatMax)
+}),zod.null()]),
+  "status": zod.enum(['review', 'imported', 'dismissed']),
+  "importedLeadId": zod.string().nullable(),
+  "collectedAt": zod.coerce.date()
+})
+
+
+export const importBusinessScraperCandidatePathCandidateIdMax = 200;
+
+
+
+export const ImportBusinessScraperCandidateParams = zod.object({
+  "candidateId": zod.coerce.string().min(1).max(importBusinessScraperCandidatePathCandidateIdMax)
+})
+
+export const importBusinessScraperCandidateBodyNameMax = 200;
+
+export const importBusinessScraperCandidateBodyCompanyNameMax = 200;
+
+export const importBusinessScraperCandidateBodyEmailMax = 254;
+
+export const importBusinessScraperCandidateBodyPhoneMax = 80;
+
+export const importBusinessScraperCandidateBodyLocationMax = 200;
+
+export const importBusinessScraperCandidateBodySectorMax = 120;
+
+export const importBusinessScraperCandidateBodyNotesMax = 2000;
+
+
+
+export const ImportBusinessScraperCandidateBody = zod.object({
+  "name": zod.string().min(1).max(importBusinessScraperCandidateBodyNameMax),
+  "companyName": zod.string().min(1).max(importBusinessScraperCandidateBodyCompanyNameMax),
+  "email": zod.string().email().max(importBusinessScraperCandidateBodyEmailMax).nullish(),
+  "phone": zod.string().max(importBusinessScraperCandidateBodyPhoneMax).nullish(),
+  "location": zod.string().max(importBusinessScraperCandidateBodyLocationMax).nullish(),
+  "sector": zod.string().max(importBusinessScraperCandidateBodySectorMax).nullish(),
+  "notes": zod.string().max(importBusinessScraperCandidateBodyNotesMax).nullish()
+})
+
+export const ImportBusinessScraperCandidateResponse = zod.object({
+  "leadId": zod.string(),
+  "duplicate": zod.boolean(),
+  "status": zod.enum(['new', 'in_review', 'to_verify', 'qualified', 'discarded'])
+})
+
+
 export const listLeadInboxQuerySearchMax = 200;
 
 
 
 export const ListLeadInboxQueryParams = zod.object({
-  "status": zod.enum(['new', 'in_review', 'qualified', 'discarded']).optional(),
-  "source": zod.enum(['email', 'instagram', 'tiktok', 'manual']).optional(),
+  "status": zod.enum(['new', 'in_review', 'to_verify', 'qualified', 'discarded']).optional(),
+  "source": zod.enum(['email', 'instagram', 'tiktok', 'manual', 'business_scraper']).optional(),
   "search": zod.coerce.string().max(listLeadInboxQuerySearchMax).optional()
 })
+
+export const listLeadInboxResponseLeadScoreMin = 0;
+export const listLeadInboxResponseLeadScoreMax = 100;
 
 
 
 
 export const ListLeadInboxResponseItem = zod.object({
   "id": zod.string(),
-  "source": zod.enum(['email', 'instagram', 'tiktok', 'manual']),
+  "source": zod.enum(['email', 'instagram', 'tiktok', 'manual', 'business_scraper']),
   "receivedAt": zod.coerce.date(),
   "name": zod.string(),
   "companyName": zod.string().nullish(),
   "email": zod.string().nullish(),
   "phone": zod.string().nullish(),
   "username": zod.string().nullish(),
+  "sourceUrl": zod.string().url().nullable(),
+  "collectedAt": zod.coerce.date().nullable(),
+  "sector": zod.string().nullable(),
+  "location": zod.string().nullable(),
+  "leadScore": zod.number().int().min(listLeadInboxResponseLeadScoreMin).max(listLeadInboxResponseLeadScoreMax).nullable(),
   "originalMessage": zod.string(),
-  "lastSource": zod.enum(['email', 'instagram', 'tiktok', 'manual']),
+  "lastSource": zod.enum(['email', 'instagram', 'tiktok', 'manual', 'business_scraper']),
   "lastMessage": zod.string(),
   "lastMessageAt": zod.coerce.date(),
-  "status": zod.enum(['new', 'in_review', 'qualified', 'discarded']),
+  "status": zod.enum(['new', 'in_review', 'to_verify', 'qualified', 'discarded']),
   "messageCount": zod.number().int().min(1),
   "assignedTo": zod.string().nullish(),
   "clientId": zod.string().nullish(),
@@ -1769,7 +2262,7 @@ export const receiveLeadInboxBodyOriginalMessageMax = 12000;
 
 
 export const ReceiveLeadInboxBody = zod.object({
-  "source": zod.enum(['email', 'instagram', 'tiktok', 'manual']),
+  "source": zod.enum(['email', 'instagram', 'tiktok', 'manual', 'business_scraper']),
   "receivedAt": zod.coerce.date().optional(),
   "name": zod.string().min(1).max(receiveLeadInboxBodyNameMax),
   "companyName": zod.string().max(receiveLeadInboxBodyCompanyNameMax).optional(),
@@ -1779,24 +2272,32 @@ export const ReceiveLeadInboxBody = zod.object({
   "originalMessage": zod.string().min(1).max(receiveLeadInboxBodyOriginalMessageMax)
 })
 
+export const receiveLeadInboxResponseLeadLeadScoreMin = 0;
+export const receiveLeadInboxResponseLeadLeadScoreMax = 100;
+
 
 
 
 export const ReceiveLeadInboxResponse = zod.object({
   "lead": zod.object({
   "id": zod.string(),
-  "source": zod.enum(['email', 'instagram', 'tiktok', 'manual']),
+  "source": zod.enum(['email', 'instagram', 'tiktok', 'manual', 'business_scraper']),
   "receivedAt": zod.coerce.date(),
   "name": zod.string(),
   "companyName": zod.string().nullish(),
   "email": zod.string().nullish(),
   "phone": zod.string().nullish(),
   "username": zod.string().nullish(),
+  "sourceUrl": zod.string().url().nullable(),
+  "collectedAt": zod.coerce.date().nullable(),
+  "sector": zod.string().nullable(),
+  "location": zod.string().nullable(),
+  "leadScore": zod.number().int().min(receiveLeadInboxResponseLeadLeadScoreMin).max(receiveLeadInboxResponseLeadLeadScoreMax).nullable(),
   "originalMessage": zod.string(),
-  "lastSource": zod.enum(['email', 'instagram', 'tiktok', 'manual']),
+  "lastSource": zod.enum(['email', 'instagram', 'tiktok', 'manual', 'business_scraper']),
   "lastMessage": zod.string(),
   "lastMessageAt": zod.coerce.date(),
-  "status": zod.enum(['new', 'in_review', 'qualified', 'discarded']),
+  "status": zod.enum(['new', 'in_review', 'to_verify', 'qualified', 'discarded']),
   "messageCount": zod.number().int().min(1),
   "assignedTo": zod.string().nullish(),
   "clientId": zod.string().nullish(),
@@ -1817,29 +2318,37 @@ export const updateLeadInboxBodyAssignedToMax = 200;
 
 
 export const UpdateLeadInboxBody = zod.object({
-  "status": zod.enum(['new', 'in_review', 'qualified', 'discarded']).optional(),
+  "status": zod.enum(['new', 'in_review', 'to_verify', 'qualified', 'discarded']).optional(),
   "assignedTo": zod.string().max(updateLeadInboxBodyAssignedToMax).nullish(),
   "clientId": zod.string().nullish(),
   "opportunityId": zod.string().nullish()
 })
+
+export const updateLeadInboxResponseLeadScoreMin = 0;
+export const updateLeadInboxResponseLeadScoreMax = 100;
 
 
 
 
 export const UpdateLeadInboxResponse = zod.object({
   "id": zod.string(),
-  "source": zod.enum(['email', 'instagram', 'tiktok', 'manual']),
+  "source": zod.enum(['email', 'instagram', 'tiktok', 'manual', 'business_scraper']),
   "receivedAt": zod.coerce.date(),
   "name": zod.string(),
   "companyName": zod.string().nullish(),
   "email": zod.string().nullish(),
   "phone": zod.string().nullish(),
   "username": zod.string().nullish(),
+  "sourceUrl": zod.string().url().nullable(),
+  "collectedAt": zod.coerce.date().nullable(),
+  "sector": zod.string().nullable(),
+  "location": zod.string().nullable(),
+  "leadScore": zod.number().int().min(updateLeadInboxResponseLeadScoreMin).max(updateLeadInboxResponseLeadScoreMax).nullable(),
   "originalMessage": zod.string(),
-  "lastSource": zod.enum(['email', 'instagram', 'tiktok', 'manual']),
+  "lastSource": zod.enum(['email', 'instagram', 'tiktok', 'manual', 'business_scraper']),
   "lastMessage": zod.string(),
   "lastMessageAt": zod.coerce.date(),
-  "status": zod.enum(['new', 'in_review', 'qualified', 'discarded']),
+  "status": zod.enum(['new', 'in_review', 'to_verify', 'qualified', 'discarded']),
   "messageCount": zod.number().int().min(1),
   "assignedTo": zod.string().nullish(),
   "clientId": zod.string().nullish(),
@@ -1856,7 +2365,7 @@ export const ListLeadInboxMessagesParams = zod.object({
 export const ListLeadInboxMessagesResponseItem = zod.object({
   "id": zod.string(),
   "leadId": zod.string(),
-  "source": zod.enum(['email', 'instagram', 'tiktok', 'manual']),
+  "source": zod.enum(['email', 'instagram', 'tiktok', 'manual', 'business_scraper']),
   "receivedAt": zod.coerce.date(),
   "originalMessage": zod.string()
 })
@@ -1902,6 +2411,9 @@ export const ConvertLeadInboxBody = zod.object({
   "nextActionDate": zod.coerce.date(),
   "notes": zod.string().max(convertLeadInboxBodyNotesMax).optional()
 })
+
+export const convertLeadInboxResponseLeadLeadScoreMin = 0;
+export const convertLeadInboxResponseLeadLeadScoreMax = 100;
 
 
 export const convertLeadInboxResponseClientOneTitleMax = 200;
@@ -2043,18 +2555,23 @@ export const convertLeadInboxResponseOpportunityOneAllowedActionsMax = 30;
 export const ConvertLeadInboxResponse = zod.object({
   "lead": zod.object({
   "id": zod.string(),
-  "source": zod.enum(['email', 'instagram', 'tiktok', 'manual']),
+  "source": zod.enum(['email', 'instagram', 'tiktok', 'manual', 'business_scraper']),
   "receivedAt": zod.coerce.date(),
   "name": zod.string(),
   "companyName": zod.string().nullish(),
   "email": zod.string().nullish(),
   "phone": zod.string().nullish(),
   "username": zod.string().nullish(),
+  "sourceUrl": zod.string().url().nullable(),
+  "collectedAt": zod.coerce.date().nullable(),
+  "sector": zod.string().nullable(),
+  "location": zod.string().nullable(),
+  "leadScore": zod.number().int().min(convertLeadInboxResponseLeadLeadScoreMin).max(convertLeadInboxResponseLeadLeadScoreMax).nullable(),
   "originalMessage": zod.string(),
-  "lastSource": zod.enum(['email', 'instagram', 'tiktok', 'manual']),
+  "lastSource": zod.enum(['email', 'instagram', 'tiktok', 'manual', 'business_scraper']),
   "lastMessage": zod.string(),
   "lastMessageAt": zod.coerce.date(),
-  "status": zod.enum(['new', 'in_review', 'qualified', 'discarded']),
+  "status": zod.enum(['new', 'in_review', 'to_verify', 'qualified', 'discarded']),
   "messageCount": zod.number().int().min(1),
   "assignedTo": zod.string().nullish(),
   "clientId": zod.string().nullish(),

@@ -511,6 +511,39 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
     await italianSave;
     assert.equal(await page.getByTestId("global-quick-action-lead").getAttribute("aria-label"), "Nuovo lead");
 
+    mark("Business Scraper bilingual and URL-only UI");
+    await page.goto(`${webOrigin}/business-scraper`);
+    await visible(page.getByRole("heading", { name: "Business scraper" }));
+    await visible(page.getByText("Solo URL HTTPS espliciti inseriti da te.", { exact: false }));
+    const spanishScraperSave = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/api/settings"
+      && response.request().method() === "PUT"
+      && response.ok(), { timeout: 15_000 });
+    await page.locator("aside").getByTestId("button-lang-es").click();
+    await spanishScraperSave;
+    await visible(page.getByText("Solo URL HTTPS explícitas que tú introduces.", { exact: false }));
+    await visible(page.getByText("Sitios autorizados", { exact: false }));
+    const italianScraperSave = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/api/settings"
+      && response.request().method() === "PUT"
+      && response.ok(), { timeout: 15_000 });
+    await page.locator("aside").getByTestId("button-lang-it").click();
+    await italianScraperSave;
+    const businessForm = page.getByLabel("URL dei siti autorizzati");
+    await page.getByLabel("Settore").fill("consulenza");
+    await page.getByLabel("Nicchia").fill("studi");
+    await page.getByLabel("Località").fill("Milano");
+    await businessForm.fill("http://example.test");
+    await page.getByText("Confermo di avere il diritto di consultare questi siti pubblici", { exact: false }).click();
+    assert.ok(await page.getByRole("button", { name: "Avvia ricerca" }).isDisabled(), "invalid HTTP URL cannot start a scan");
+    await page.setViewportSize({ width: 390, height: 760 });
+    const scraperMobileWidth = await page.locator("body").evaluate((element) => ({
+      body: element.ownerDocument.documentElement.scrollWidth,
+      viewport: element.ownerDocument.documentElement.clientWidth,
+    }));
+    assert.ok(scraperMobileWidth.body <= scraperMobileWidth.viewport, "Business Scraper fits a mobile viewport");
+    await page.setViewportSize({ width: 1440, height: 720 });
+
     mark("desktop sidebar navigation");
     const desktopNavigation = page.locator("aside nav").first();
     const desktopScroll = await desktopNavigation.evaluate((element) => {
@@ -684,6 +717,11 @@ async function main() {
     runCommand("isolated backend workspace tests", "pnpm", [
       "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/workspace.test.ts",
     ], testEnv);
+    phase = "isolated Business Scraper API tests";
+    runCommand("isolated Business Scraper tests", "pnpm", [
+      "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/business-scraper.test.ts",
+    ], testEnv);
+    console.log("PASS: isolated Business Scraper URL safety, robots, extraction, quota, import deduplication, audit, authentication, and user isolation.");
 
     const webOrigin = `http://localhost:${webPort}`;
     if (!liveOpenAiOnly) {
@@ -730,6 +768,7 @@ async function main() {
       console.log("PASS: authenticated document upload through temporary local storage");
       console.log("PASS: authenticated agent chat CRM previews, retry/duplicate handling, and Italian/Spanish UI (test fixtures; no model call)");
       console.log("PASS: acquisition strategy draft recovery, bilingual UI, no-key AI failure, sourced estimates, prompt/project linking, manual opportunity confirmation, and mobile layout");
+      console.log("PASS: Business Scraper URL-only form validation, Italian/Spanish switch, and mobile layout; no external site was scanned.");
     }
 
     if (process.env.NEXTFORM_OPENAI_LIVE_TEST !== "1") {
