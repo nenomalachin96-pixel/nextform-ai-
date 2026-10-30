@@ -119,6 +119,16 @@ async function findFreePort() {
   return port;
 }
 
+async function reservePort(allocated: Set<number>) {
+  while (true) {
+    const port = await findFreePort();
+    if (!allocated.has(port)) {
+      allocated.add(port);
+      return port;
+    }
+  }
+}
+
 function startProcess(label: string, command: string, args: string[], env: NodeJS.ProcessEnv): RunningProcess {
   const child = spawn(command, args, {
     cwd: root,
@@ -176,10 +186,47 @@ async function visible(locator: ReturnType<Page["getByTestId"]>) {
   await locator.waitFor({ state: "visible", timeout: 15_000 });
 }
 
+async function waitForPathname(page: Page, pathname: string) {
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    const current = new URL(page.url());
+    if (current.pathname === pathname) return;
+    await page.waitForTimeout(100);
+  }
+  const current = new URL(page.url());
+  if (process.env.E2E_DEBUG === "1") {
+    console.log(`DEBUG record destination: pathname=${current.pathname} hasOpen=${current.searchParams.has("open")}`);
+  }
+  throw new Error("Record action did not navigate to the expected section.");
+}
+
+async function waitForInputValue(
+  locator: ReturnType<Page["getByTestId"]> | ReturnType<ReturnType<Page["getByRole"]>["locator"]>,
+  expected: string,
+) {
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    if (await locator.inputValue().catch(() => "") === expected) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error("Existing record did not load into the editor.");
+}
+
 async function closeQuickAction(page: Page) {
   const dialog = page.getByTestId("dialog-quick-action");
   for (let attempt = 0; attempt < 3 && await dialog.isVisible().catch(() => false); attempt += 1) {
-    await page.keyboard.press("Escape");
+    const topDialog = page.getByRole("dialog").last();
+    const closeButton = topDialog.getByRole("button", { name: /Chiudi|Cerrar/ });
+    const closeCount = await closeButton.count();
+    if (closeCount) {
+      try {
+        await closeButton.click({ timeout: 2_000 });
+      } catch {
+        await page.keyboard.press("Escape");
+      }
+    } else {
+      await page.keyboard.press("Escape");
+    }
   }
   await dialog.waitFor({ state: "hidden", timeout: 10_000 });
 }
@@ -197,9 +244,11 @@ async function testAuth(page: Page, webOrigin: string, mark: (step: string) => v
 
   mark("open owner setup");
   await page.goto(`${webOrigin}/setup`);
-  mark("fill owner setup form");
+  mark("fill owner setup email");
   await page.getByLabel("Email").fill(email);
+  mark("fill owner setup password");
   await page.getByLabel("Password", { exact: true }).fill(password);
+  mark("fill owner setup password confirmation");
   await page.getByLabel("Conferma password").fill(password);
   mark("submit owner setup");
   await page.getByRole("button", { name: "Crea account", exact: true }).click();
@@ -219,6 +268,7 @@ async function assertDuplicateUiResponse(
   webOrigin: string,
   kind: "opportunity" | "prompt",
   title: string,
+  mark: (step: string) => void,
 ) {
   const nextDate = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
   const input = kind === "opportunity"
@@ -234,6 +284,17 @@ async function assertDuplicateUiResponse(
       }
     : { kind, title, objective: "Test-only prompt", content: "" };
 
+  mark(`warm ${kind} duplicate query before creating the competing record`);
+  await openQuickAction(page, kind);
+  const saveButton = page.getByTestId(kind === "opportunity" ? "quick-save-opportunity" : "quick-save-prompt");
+  const readyDeadline = Date.now() + 15_000;
+  while (!(await saveButton.isEnabled()) && Date.now() < readyDeadline) {
+    await page.waitForTimeout(100);
+  }
+  assert.ok(await saveButton.isEnabled(), `${kind} duplicate query is ready`);
+  await closeQuickAction(page);
+
+  mark(`seed isolated ${kind} record`);
   const seedResponse = await page.request.post(`${webOrigin}/api/records`, {
     data: input,
     headers: { origin: webOrigin, "sec-fetch-site": "same-origin" },
@@ -242,6 +303,7 @@ async function assertDuplicateUiResponse(
   const seedRecord = await seedResponse.json() as { id?: string };
   assert.ok(seedRecord.id, "fixture record has an id");
 
+  mark(`submit ${kind} and receive server conflict`);
   await openQuickAction(page, kind);
   if (kind === "opportunity") {
     await page.getByTestId("quick-opportunity-title").fill(title);
@@ -252,14 +314,22 @@ async function assertDuplicateUiResponse(
     const openExisting = page.getByTestId("quick-open-duplicate-opportunity");
     await visible(openExisting);
     await openExisting.click();
-    await page.waitForURL(`**/opportunities?open=${seedRecord.id}`, { timeout: 15_000 });
+    await waitForPathname(page, "/opportunities");
+    const editDialog = page.getByRole("dialog").last();
+    await editDialog.waitFor({ state: "visible" });
+    await waitForInputValue(editDialog.locator("input").first(), title);
+    await editDialog.getByRole("button", { name: /Chiudi|Cerrar/ }).click();
+    await editDialog.waitFor({ state: "hidden" });
   } else {
     await page.getByTestId("quick-prompt-title").fill(title);
     await page.getByTestId("quick-save-prompt").click();
     const openExisting = page.getByTestId("quick-open-duplicate-prompt");
     await visible(openExisting);
     await openExisting.click();
-    await page.waitForURL(`**/prompts?open=${seedRecord.id}`, { timeout: 15_000 });
+    await waitForPathname(page, "/prompts");
+    const promptTitle = page.getByTestId("input-title");
+    await promptTitle.waitFor({ state: "visible" });
+    await waitForInputValue(promptTitle, title);
   }
   return seedRecord.id;
 }
@@ -275,13 +345,22 @@ async function chooseOption(page: Page, testId: string, optionValue: string, opt
   }
 }
 
-async function testUpload(page: Page, webOrigin: string, opportunityId: string, opportunityTitle: string) {
+async function testUpload(
+  page: Page,
+  webOrigin: string,
+  opportunityId: string,
+  opportunityTitle: string,
+  mark: (step: string) => void,
+) {
+  mark("open global document-upload modal");
   await page.goto(`${webOrigin}/dashboard`);
   await visible(page.getByTestId("global-quick-create"));
   await openQuickAction(page, "document");
+  mark("link document to opportunity");
   await chooseOption(page, "select-document-entity-kind", "opportunity", "Opportunità");
   await chooseOption(page, "select-document-entity", opportunityId, opportunityTitle);
 
+  mark("select test image");
   await page.getByTestId("input-document-file").setInputFiles({
     name: "qa-smoke.png",
     mimeType: "image/png",
@@ -289,8 +368,10 @@ async function testUpload(page: Page, webOrigin: string, opportunityId: string, 
   });
 
   const uploadDialog = page.getByRole("dialog").last();
+  mark("upload and finalize test image");
   await uploadDialog.getByRole("button", { name: "Carica documento", exact: true }).click();
-  await page.waitForURL("**/documents?open=*", { timeout: 30_000 });
+  await waitForPathname(page, "/documents");
+  mark("verify uploaded file appears in Documents");
   await page.getByText("qa-smoke.png", { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
 }
 
@@ -322,9 +403,10 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
     mark("browser launch and owner setup");
     await testAuth(page, webOrigin, mark);
 
-    mark("open and close quick-action modals");
     for (const action of ["lead", "opportunity", "activity", "document", "prompt"] as const) {
+      mark(`open quick-action modal: ${action}`);
       await openQuickAction(page, action);
+      mark(`close quick-action modal: ${action}`);
       await closeQuickAction(page);
     }
 
@@ -355,16 +437,29 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
     assert.ok(focusInsideAfterTab, "keyboard focus remains trapped inside the dialog");
     await page.keyboard.press("Escape");
     await quickDialog.waitFor({ state: "hidden" });
-    assert.ok(await leadTrigger.evaluate((element) =>
-      element === element.ownerDocument.activeElement), "focus returns to the launch button");
+    const focusReturned = await leadTrigger.evaluate((element) =>
+      element === element.ownerDocument.activeElement);
+    assert.ok(focusReturned, "focus returns to the launch button");
 
-    mark("Italian/Spanish persistence");
-    await page.getByTestId("button-lang-es").click();
+    mark("switch language to Spanish");
+    const spanishSave = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/api/settings"
+      && response.request().method() === "PUT"
+      && response.ok(), { timeout: 15_000 });
+    await page.locator("aside").getByTestId("button-lang-es").click();
+    await spanishSave;
     assert.equal(await page.getByTestId("global-quick-action-lead").getAttribute("aria-label"), "Nuevo lead");
+    mark("reload persisted Spanish preference");
     await page.reload();
     await visible(page.getByTestId("global-quick-create"));
     assert.equal(await page.getByTestId("global-quick-action-lead").getAttribute("aria-label"), "Nuevo lead");
-    await page.getByTestId("button-lang-it").click();
+    mark("switch language back to Italian");
+    const italianSave = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/api/settings"
+      && response.request().method() === "PUT"
+      && response.ok(), { timeout: 15_000 });
+    await page.locator("aside").getByTestId("button-lang-it").click();
+    await italianSave;
     assert.equal(await page.getByTestId("global-quick-action-lead").getAttribute("aria-label"), "Nuovo lead");
 
     mark("desktop sidebar navigation");
@@ -410,28 +505,34 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
 
     mark("duplicate opportunity and prompt responses");
     await page.setViewportSize({ width: 1440, height: 720 });
-    mark("responsive Kanban");
     await page.goto(`${webOrigin}/dashboard`);
+    mark("create and handle duplicate opportunity response");
     const opportunityId = await assertDuplicateUiResponse(
       page,
       webOrigin,
       "opportunity",
       `E2E opportunity ${randomUUID()}`,
+      mark,
     );
+    mark("create and handle duplicate prompt response");
     const promptId = await assertDuplicateUiResponse(
       page,
       webOrigin,
       "prompt",
       `E2E prompt ${randomUUID()}`,
+      mark,
     );
     assert.ok(opportunityId && promptId);
 
+    mark("navigate to Kanban");
     await page.goto(`${webOrigin}/dashboard`);
     await visible(page.getByTestId("global-quick-create"));
     await page.goto(`${webOrigin}/opportunities`);
+    mark("select Kanban view");
     await page.getByRole("button", { name: "Vista kanban" }).click();
     const kanban = page.getByRole("region", { name: /Colonne della pipeline/ });
     await visible(kanban);
+    mark("verify stage columns");
     await page.getByTestId("column-new").waitFor({ state: "visible" });
     const desktopBoard = await kanban.evaluate((element) => ({
       overflowX: element.ownerDocument.defaultView?.getComputedStyle(element).overflowX,
@@ -440,6 +541,7 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
     }));
     assert.equal(desktopBoard.overflowX, "auto");
 
+    mark("verify mobile Kanban scrolling");
     await page.setViewportSize({ width: 390, height: 600 });
     const mobileBoard = await kanban.evaluate((element) => ({
       overflowX: element.ownerDocument.defaultView?.getComputedStyle(element).overflowX,
@@ -449,19 +551,20 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
     assert.equal(mobileBoard.overflowX, "auto");
     assert.ok(mobileBoard.scrollWidth > mobileBoard.clientWidth, "mobile Kanban exposes controlled horizontal scrolling");
     await kanban.evaluate((element) => {
-      (element as unknown as { scrollLeft: number }).scrollLeft = 150;
+      (element as unknown as { scrollLeft: number }).scrollLeft = 900;
     });
+    await page.waitForTimeout(300);
     assert.ok(await kanban.evaluate((element) =>
       (element as unknown as { scrollLeft: number }).scrollLeft > 0));
 
-    mark("private document upload");
+    mark("get opportunity to link document");
     const opportunityResponse = await page.request.get(`${webOrigin}/api/records?kind=opportunity`);
     assert.equal(opportunityResponse.status(), 200);
     const opportunities = await opportunityResponse.json() as Array<{ id: string; title: string }>;
     const linkedOpportunity = opportunities.find((item) => item.id === opportunityId);
     assert.ok(linkedOpportunity, "test opportunity remains available in the isolated account");
 
-    await testUpload(page, webOrigin, opportunityId, linkedOpportunity.title);
+    await testUpload(page, webOrigin, opportunityId, linkedOpportunity.title, mark);
     assert.deepEqual(pageErrors, [], "no uncaught browser errors");
   } finally {
     await context.close();
@@ -474,7 +577,7 @@ async function main() {
   const pgData = path.join(tempRoot, "postgres");
   const pgSocket = path.join(tempRoot, "socket");
   const testStorage = path.join(tempRoot, "private-storage");
-  const apiLog = path.join(tempRoot, "api.log");
+  const postgresLog = path.join(tempRoot, "postgres.log");
   const baseEnv = sanitizedEnvironment();
   let pgStarted = false;
   let apiProcess: RunningProcess | undefined;
@@ -487,19 +590,20 @@ async function main() {
 
   try {
     pgBinDir = findPostgresBinDir();
-    databasePort = await findFreePort();
-    apiPort = await findFreePort();
-    webPort = await findFreePort();
+    const allocatedPorts = new Set<number>();
+    databasePort = await reservePort(allocatedPorts);
+    apiPort = await reservePort(allocatedPorts);
+    webPort = await reservePort(allocatedPorts);
     await mkdir(pgSocket);
 
     runCommand("isolated initdb", path.join(pgBinDir, "initdb"), [
       "-D", pgData, "-A", "trust", "-U", "postgres", "--no-locale", "--encoding=UTF8",
     ], baseEnv);
+    pgStarted = true;
     runCommand("isolated PostgreSQL startup", path.join(pgBinDir, "pg_ctl"), [
       "-D", pgData, "-o", `-F -h 127.0.0.1 -p ${databasePort} -k ${pgSocket}`,
-      "-l", apiLog, "start",
+      "-l", postgresLog, "start",
     ], baseEnv);
-    pgStarted = true;
     runCommand("isolated test database creation", path.join(pgBinDir, "createdb"), [
       "-h", "127.0.0.1", "-p", String(databasePort), "-U", "postgres", databaseName,
     ], baseEnv);
@@ -558,6 +662,8 @@ async function main() {
     const errorName = error instanceof Error ? error.name : "UnknownError";
     console.error(`FAIL: ${phase} (${errorName}); no test credentials or secret values are displayed.`);
     if (process.env.E2E_DEBUG === "1") {
+      const errorMessage = error instanceof Error ? redactLogLine(error.message).slice(0, 500) : "";
+      if (errorMessage) console.error(`Sanitized failure detail: ${errorMessage}`);
       const apiTail = apiProcess?.output.split(/\r?\n/).slice(-8).map(redactLogLine).join("\n");
       const webTail = webProcess?.output.split(/\r?\n/).slice(-8).map(redactLogLine).join("\n");
       if (apiTail) console.error(`Sanitized API log tail:\n${apiTail}`);

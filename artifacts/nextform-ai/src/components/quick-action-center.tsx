@@ -62,6 +62,8 @@ export function QuickActionCenter() {
   const [duplicatePrompt, setDuplicatePrompt] = useState<WorkRecord | null>(null);
   const submissionGate = useRef(createSubmissionGate());
   const retryCount = useRef(0);
+  const quickDialogActive = useRef(false);
+  const returnFocusTarget = useRef<HTMLElement | null>(null);
   const [retryable, setRetryable] = useState(false);
   const [documentBusy, setDocumentBusy] = useState(false);
   const recordParams = { kind: 'opportunity' as const };
@@ -106,6 +108,12 @@ export function QuickActionCenter() {
   };
 
   const openAction = (next: Action, context?: Omit<QuickContext, 'action'>) => {
+    if (!quickDialogActive.current) {
+      returnFocusTarget.current = document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    }
+    quickDialogActive.current = true;
     setAction(next);
     setError('');
     setRetryable(false);
@@ -399,7 +407,19 @@ export function QuickActionCenter() {
 
   return <>
     <Dialog open={open} onOpenChange={(value) => { if (!value && !pending) reset(); }}>
-      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-xl" data-testid="dialog-quick-action">
+      <DialogContent
+        className="max-h-[92dvh] overflow-y-auto sm:max-w-xl"
+        data-testid="dialog-quick-action"
+        onCloseAutoFocus={(event) => {
+          const target = returnFocusTarget.current;
+          quickDialogActive.current = false;
+          returnFocusTarget.current = null;
+          if (target?.isConnected) {
+            event.preventDefault();
+            target.focus();
+          }
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{t('Crea rapidamente', 'Crear rápidamente')}</DialogTitle>
           <DialogDescription>{t('Completa il modulo essenziale e salva.', 'Completa el formulario esencial y guarda.')}</DialogDescription>

@@ -107,18 +107,18 @@ export function AuthAccessPage({ mode }: { mode: AuthMode }) {
       <form onSubmit={submit} className="space-y-4">
         {isReset ? <>
           <Field label={t('Token di recupero', 'Token de recuperación')}>
-            <Input autoComplete="one-time-code" required value={token} onChange={(event) => setToken(event.target.value)} />
+            <Input aria-label={t('Token di recupero', 'Token de recuperación')} autoComplete="one-time-code" required value={token} onChange={(event) => setToken(event.target.value)} />
           </Field>
         </> : <>
           <Field label={t('Email', 'Correo electrónico')}>
-            <Input type="email" autoComplete="username" required maxLength={320} value={email} onChange={(event) => setEmail(event.target.value)} />
+            <Input aria-label={t('Email', 'Correo electrónico')} type="email" autoComplete="username" required maxLength={320} value={email} onChange={(event) => setEmail(event.target.value)} />
           </Field>
         </>}
         <Field label={t('Password', 'Contraseña')} hint={(isSetup || isReset) ? t('Minimo 12 caratteri: maiuscola, minuscola, numero e simbolo.', 'Mínimo 12 caracteres: mayúscula, minúscula, número y símbolo.') : undefined}>
-          <Input type="password" autoComplete={isSetup || isReset ? 'new-password' : 'current-password'} required minLength={isSetup || isReset ? 12 : undefined} maxLength={72} value={password} onChange={(event) => setPassword(event.target.value)} />
+          <Input aria-label={t('Password', 'Contraseña')} type="password" autoComplete={isSetup || isReset ? 'new-password' : 'current-password'} required minLength={isSetup || isReset ? 12 : undefined} maxLength={72} value={password} onChange={(event) => setPassword(event.target.value)} />
         </Field>
         {(isSetup || isReset) && <Field label={t('Conferma password', 'Confirmar contraseña')}>
-          <Input type="password" autoComplete="new-password" required minLength={12} maxLength={72} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
+          <Input aria-label={t('Conferma password', 'Confirmar contraseña')} type="password" autoComplete="new-password" required minLength={12} maxLength={72} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
         </Field>}
         {!auth.authReady && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{messageFor('AUTH_NOT_CONFIGURED', t)}</p>}
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
