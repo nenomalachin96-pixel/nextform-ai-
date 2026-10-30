@@ -1,0 +1,584 @@
+import assert from "node:assert/strict";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { randomBytes, randomUUID } from "node:crypto";
+import { accessSync, constants, readdirSync } from "node:fs";
+import { access, mkdir, mkdtemp, rm } from "node:fs/promises";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium, type Browser, type Page } from "playwright-core";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const databaseName = "nextform_quick_actions_e2e_test";
+const base64Png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXHsAAAAASUVORK5CYII=";
+const sensitiveEnvironmentKeys = [
+  "OPENAI_API_KEY",
+  "OPENCLAW_GATEWAY_URL",
+  "OPENCLAW_GATEWAY_TOKEN",
+  "META_APP_ID",
+  "META_APP_SECRET",
+  "META_REDIRECT_URI",
+  "CLERK_PUBLISHABLE_KEY",
+  "CLERK_SECRET_KEY",
+  "VITE_CLERK_PUBLISHABLE_KEY",
+  "SESSION_SECRET",
+  "GOOGLE_APPLICATION_CREDENTIALS",
+  "DEFAULT_OBJECT_STORAGE_BUCKET_ID",
+  "PRIVATE_OBJECT_DIR",
+  "PRIVATE_OBJECT_SEARCH_PATHS",
+  "PUBLIC_OBJECT_SEARCH_PATHS",
+  "REPL_ID",
+];
+
+type RunningProcess = {
+  child: ChildProcess;
+  output: string;
+  label: string;
+};
+
+function sanitizedEnvironment() {
+  const env = { ...process.env };
+  for (const key of sensitiveEnvironmentKeys) delete env[key];
+  return env;
+}
+
+function runCommand(label: string, command: string, args: string[], env: NodeJS.ProcessEnv) {
+  const result = spawnSync(command, args, {
+    cwd: root,
+    env,
+    encoding: "utf8",
+    timeout: 120_000,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  if (result.error || result.status !== 0) {
+    const output = `${result.stderr ?? ""}\n${result.stdout ?? ""}`;
+    const safeLines = output
+      .split(/\r?\n/)
+      .filter((line) => /error|failed|not found|permission|already exists/i.test(line))
+      .slice(-4)
+      .map(redactLogLine);
+    throw new Error(`${label} failed${safeLines.length ? `: ${safeLines.join(" | ")}` : ""}`);
+  }
+}
+
+function redactLogLine(line: string) {
+  return line
+    .replace(/postgres(?:ql)?:\/\/\S+/gi, "[database-url]")
+    .replace(/\b[\w.+-]+@example\.test\b/gi, "[test-email]")
+    .replace(/(password|token|secret|cookie|authorization)(["'\s:=]+)[^\s,"'}]+/gi, "$1$2[redacted]")
+    .replace(/\bsk-(?:proj-)?[a-zA-Z0-9_-]+\b/g, "[redacted]");
+}
+
+function findPostgresBinDir() {
+  const configured = process.env.TEST_PG_BIN_DIR;
+  const candidates: string[] = [];
+  if (configured) candidates.push(configured);
+  try {
+    const bindir = spawnSync("pg_config", ["--bindir"], { encoding: "utf8" });
+    if (bindir.status === 0 && bindir.stdout.trim()) candidates.push(bindir.stdout.trim());
+  } catch {
+    // Continue to the PATH and Nix store candidates.
+  }
+  try {
+    const pathResult = spawnSync("sh", ["-lc", "dirname \"$(command -v initdb)\""], { encoding: "utf8" });
+    if (pathResult.status === 0 && pathResult.stdout.trim() !== ".") candidates.push(pathResult.stdout.trim());
+  } catch {
+    // Continue to the Nix store candidates.
+  }
+  try {
+    for (const entry of readdirSync("/nix/store")) {
+      if (entry.includes("postgresql-")) candidates.push(path.join("/nix/store", entry, "bin"));
+    }
+  } catch {
+    // Nix is optional for CI runners outside Replit.
+  }
+  for (const candidate of candidates) {
+    try {
+      accessSync(path.join(candidate, "initdb"), constants.X_OK);
+      accessSync(path.join(candidate, "pg_ctl"), constants.X_OK);
+      accessSync(path.join(candidate, "createdb"), constants.X_OK);
+      return candidate;
+    } catch {
+      // Try the next candidate.
+    }
+  }
+  throw new Error("PostgreSQL server tools are required (initdb, pg_ctl, createdb).");
+}
+
+async function findFreePort() {
+  const server = net.createServer();
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => resolve());
+  });
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const port = address.port;
+  await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  return port;
+}
+
+function startProcess(label: string, command: string, args: string[], env: NodeJS.ProcessEnv): RunningProcess {
+  const child = spawn(command, args, {
+    cwd: root,
+    env,
+    detached: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const running: RunningProcess = { child, output: "", label };
+  const capture = (chunk: Buffer) => {
+    running.output = `${running.output}${chunk.toString("utf8")}`.slice(-40_000);
+  };
+  child.stdout?.on("data", capture);
+  child.stderr?.on("data", capture);
+  return running;
+}
+
+async function stopProcess(processInfo: RunningProcess | undefined) {
+  if (!processInfo?.child.pid || processInfo.child.exitCode !== null) return;
+  try {
+    process.kill(-processInfo.child.pid, "SIGTERM");
+  } catch {
+    processInfo.child.kill("SIGTERM");
+  }
+  await Promise.race([
+    new Promise<void>((resolve) => processInfo.child.once("exit", () => resolve())),
+    new Promise<void>((resolve) => setTimeout(resolve, 4_000)),
+  ]);
+  if (processInfo.child.exitCode === null) {
+    try {
+      process.kill(-processInfo.child.pid, "SIGKILL");
+    } catch {
+      processInfo.child.kill("SIGKILL");
+    }
+  }
+}
+
+async function waitForHttp(url: string, processInfo: RunningProcess, timeoutMs = 60_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (processInfo.child.exitCode !== null) {
+      throw new Error(`${processInfo.label} exited before becoming ready.`);
+    }
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(1_500) });
+      if (response.ok) return;
+    } catch {
+      // The server may still be compiling or starting.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+  throw new Error(`${processInfo.label} did not become ready in time.`);
+}
+
+async function visible(locator: ReturnType<Page["getByTestId"]>) {
+  await locator.waitFor({ state: "visible", timeout: 15_000 });
+}
+
+async function closeQuickAction(page: Page) {
+  const dialog = page.getByTestId("dialog-quick-action");
+  for (let attempt = 0; attempt < 3 && await dialog.isVisible().catch(() => false); attempt += 1) {
+    await page.keyboard.press("Escape");
+  }
+  await dialog.waitFor({ state: "hidden", timeout: 10_000 });
+}
+
+async function openQuickAction(page: Page, action: "lead" | "opportunity" | "activity" | "document" | "prompt") {
+  await page.getByTestId(`global-quick-action-${action}`).click();
+  await visible(page.getByTestId("dialog-quick-action"));
+  await visible(page.getByTestId(`quick-tab-${action}`));
+  if (action === "document") await visible(page.getByTestId("input-document-file"));
+}
+
+async function testAuth(page: Page, webOrigin: string, mark: (step: string) => void) {
+  const email = `smoke-${randomUUID()}@example.test`;
+  const password = `Smoke-${randomBytes(16).toString("hex")}!A2b`;
+
+  mark("open owner setup");
+  await page.goto(`${webOrigin}/setup`);
+  mark("fill owner setup form");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByLabel("Conferma password").fill(password);
+  mark("submit owner setup");
+  await page.getByRole("button", { name: "Crea account", exact: true }).click();
+  mark("wait for owner setup confirmation");
+  await page.waitForURL("**/sign-in?setup=done", { timeout: 20_000 });
+  mark("submit browser login");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Accedi", exact: true }).click();
+  mark("wait for authenticated dashboard");
+  await page.waitForURL("**/dashboard", { timeout: 20_000 });
+  await visible(page.getByTestId("global-quick-create"));
+}
+
+async function assertDuplicateUiResponse(
+  page: Page,
+  webOrigin: string,
+  kind: "opportunity" | "prompt",
+  title: string,
+) {
+  const nextDate = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+  const input = kind === "opportunity"
+    ? {
+        kind,
+        title,
+        contact: "E2E contact",
+        source: "manual",
+        status: "new",
+        need: "Test-only qualification",
+        nextAction: "Test-only follow-up",
+        nextActionDate: nextDate,
+      }
+    : { kind, title, objective: "Test-only prompt", content: "" };
+
+  const seedResponse = await page.request.post(`${webOrigin}/api/records`, {
+    data: input,
+    headers: { origin: webOrigin, "sec-fetch-site": "same-origin" },
+  });
+  assert.equal(seedResponse.status(), 201, "isolated fixture record should be created");
+  const seedRecord = await seedResponse.json() as { id?: string };
+  assert.ok(seedRecord.id, "fixture record has an id");
+
+  await openQuickAction(page, kind);
+  if (kind === "opportunity") {
+    await page.getByTestId("quick-opportunity-title").fill(title);
+    await page.getByTestId("quick-opportunity-need").fill("Test-only qualification");
+    await page.getByTestId("quick-opportunity-next-action").fill("Test-only follow-up");
+    await page.getByTestId("quick-opportunity-next-date").fill(nextDate);
+    await page.getByTestId("quick-save-opportunity").click();
+    const openExisting = page.getByTestId("quick-open-duplicate-opportunity");
+    await visible(openExisting);
+    await openExisting.click();
+    await page.waitForURL(`**/opportunities?open=${seedRecord.id}`, { timeout: 15_000 });
+  } else {
+    await page.getByTestId("quick-prompt-title").fill(title);
+    await page.getByTestId("quick-save-prompt").click();
+    const openExisting = page.getByTestId("quick-open-duplicate-prompt");
+    await visible(openExisting);
+    await openExisting.click();
+    await page.waitForURL(`**/prompts?open=${seedRecord.id}`, { timeout: 15_000 });
+  }
+  return seedRecord.id;
+}
+
+async function chooseOption(page: Page, testId: string, optionValue: string, optionLabel: string) {
+  const control = page.getByTestId(testId);
+  const tagName = await control.evaluate((element) => element.tagName.toLowerCase());
+  if (tagName === "select") {
+    await control.selectOption(optionValue);
+  } else {
+    await control.click();
+    await page.getByRole("option", { name: optionLabel, exact: true }).click();
+  }
+}
+
+async function testUpload(page: Page, webOrigin: string, opportunityId: string, opportunityTitle: string) {
+  await page.goto(`${webOrigin}/dashboard`);
+  await visible(page.getByTestId("global-quick-create"));
+  await openQuickAction(page, "document");
+  await chooseOption(page, "select-document-entity-kind", "opportunity", "Opportunità");
+  await chooseOption(page, "select-document-entity", opportunityId, opportunityTitle);
+
+  await page.getByTestId("input-document-file").setInputFiles({
+    name: "qa-smoke.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(base64Png, "base64"),
+  });
+
+  const uploadDialog = page.getByRole("dialog").last();
+  await uploadDialog.getByRole("button", { name: "Carica documento", exact: true }).click();
+  await page.waitForURL("**/documents?open=*", { timeout: 30_000 });
+  await page.getByText("qa-smoke.png", { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+}
+
+async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => void) {
+  const mark = (step: string) => { setPhase(step); };
+  let resolvedExecutable = process.env.CHROMIUM_PATH ?? "";
+  if (!resolvedExecutable) {
+    try {
+      await access("/repl/tools/bin/chromium");
+      resolvedExecutable = "/repl/tools/bin/chromium";
+    } catch {
+      const result = spawnSync("sh", ["-lc", "command -v chromium || command -v chromium-browser"], { encoding: "utf8" });
+      resolvedExecutable = result.status === 0 ? result.stdout.trim() : "";
+    }
+  }
+  assert.ok(resolvedExecutable, "Set CHROMIUM_PATH or install Chromium for the browser smoke suite.");
+  const browser: Browser = await chromium.launch({
+    executablePath: resolvedExecutable,
+    headless: true,
+    args: ["--no-sandbox", "--disable-dev-shm-usage"],
+  });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 720 } });
+  const page = await context.newPage();
+  page.setDefaultTimeout(15_000);
+  const pageErrors: string[] = [];
+  page.on("pageerror", (error) => pageErrors.push(error.name));
+
+  try {
+    mark("browser launch and owner setup");
+    await testAuth(page, webOrigin, mark);
+
+    mark("open and close quick-action modals");
+    for (const action of ["lead", "opportunity", "activity", "document", "prompt"] as const) {
+      await openQuickAction(page, action);
+      await closeQuickAction(page);
+    }
+
+    mark("quick-action validation");
+    await openQuickAction(page, "lead");
+    await page.getByTestId("quick-lead-name").fill("QA contact");
+    await page.getByTestId("quick-lead-message").fill("QA validation only");
+    await page.getByTestId("quick-lead-email").fill("not-an-email");
+    await page.getByTestId("quick-save-lead").click();
+    await page.getByTestId("quick-action-error").waitFor({ state: "visible" });
+    assert.equal(await page.getByTestId("quick-lead-name").inputValue(), "QA contact");
+    assert.equal(await page.getByTestId("quick-lead-message").inputValue(), "QA validation only");
+    await closeQuickAction(page);
+
+    mark("keyboard focus in quick-action modal");
+    const leadTrigger = page.getByTestId("global-quick-action-lead");
+    await leadTrigger.focus();
+    await page.keyboard.press("Enter");
+    const quickDialog = page.getByTestId("dialog-quick-action");
+    await visible(quickDialog);
+    await page.getByTestId("quick-lead-name").waitFor({ state: "visible" });
+    const focusInsideBeforeTab = await quickDialog.evaluate((element) =>
+      element.contains(element.ownerDocument.activeElement as never));
+    assert.ok(focusInsideBeforeTab, "keyboard activation moves focus into the dialog");
+    await page.keyboard.press("Tab");
+    const focusInsideAfterTab = await quickDialog.evaluate((element) =>
+      element.contains(element.ownerDocument.activeElement as never));
+    assert.ok(focusInsideAfterTab, "keyboard focus remains trapped inside the dialog");
+    await page.keyboard.press("Escape");
+    await quickDialog.waitFor({ state: "hidden" });
+    assert.ok(await leadTrigger.evaluate((element) =>
+      element === element.ownerDocument.activeElement), "focus returns to the launch button");
+
+    mark("Italian/Spanish persistence");
+    await page.getByTestId("button-lang-es").click();
+    assert.equal(await page.getByTestId("global-quick-action-lead").getAttribute("aria-label"), "Nuevo lead");
+    await page.reload();
+    await visible(page.getByTestId("global-quick-create"));
+    assert.equal(await page.getByTestId("global-quick-action-lead").getAttribute("aria-label"), "Nuevo lead");
+    await page.getByTestId("button-lang-it").click();
+    assert.equal(await page.getByTestId("global-quick-action-lead").getAttribute("aria-label"), "Nuovo lead");
+
+    mark("desktop sidebar navigation");
+    const desktopNavigation = page.locator("aside nav").first();
+    const desktopScroll = await desktopNavigation.evaluate((element) => {
+      const nav = element as unknown as { scrollTop: number; scrollHeight: number; clientHeight: number };
+      nav.scrollTop = nav.scrollHeight;
+      return {
+        overflowY: element.ownerDocument.defaultView?.getComputedStyle(element).overflowY,
+        scrollTop: nav.scrollTop,
+        maxScroll: nav.scrollHeight - nav.clientHeight,
+      };
+    });
+    assert.equal(desktopScroll.overflowY, "auto");
+    if (desktopScroll.maxScroll > 0) assert.ok(desktopScroll.scrollTop > 0, "desktop navigation scrolls independently");
+    const settingsLink = page.getByTestId("link-nav-settings");
+    await settingsLink.scrollIntoViewIfNeeded();
+    await visible(settingsLink);
+    await visible(page.getByTestId("button-signout"));
+    await settingsLink.click();
+    await page.waitForURL("**/settings");
+
+    mark("mobile sidebar navigation");
+    await page.setViewportSize({ width: 390, height: 600 });
+    await page.goto(`${webOrigin}/dashboard`);
+    await page.getByTestId("button-mobile-menu").click();
+    const mobileNavigation = page.locator("#mobile-navigation-drawer nav");
+    await visible(mobileNavigation);
+    const mobileScroll = await mobileNavigation.evaluate((element) => {
+      const nav = element as unknown as { scrollTop: number; scrollHeight: number; clientHeight: number };
+      nav.scrollTop = nav.scrollHeight;
+      return {
+        overflowY: element.ownerDocument.defaultView?.getComputedStyle(element).overflowY,
+        scrollTop: nav.scrollTop,
+        maxScroll: nav.scrollHeight - nav.clientHeight,
+      };
+    });
+    assert.equal(mobileScroll.overflowY, "auto");
+    if (mobileScroll.maxScroll > 0) assert.ok(mobileScroll.scrollTop > 0, "mobile drawer scrolls independently");
+    await visible(page.getByTestId("drawer-link-nav-settings"));
+    await visible(page.getByTestId("button-signout-mobile-drawer"));
+    await page.getByTestId("button-mobile-menu-close").click();
+
+    mark("duplicate opportunity and prompt responses");
+    await page.setViewportSize({ width: 1440, height: 720 });
+    mark("responsive Kanban");
+    await page.goto(`${webOrigin}/dashboard`);
+    const opportunityId = await assertDuplicateUiResponse(
+      page,
+      webOrigin,
+      "opportunity",
+      `E2E opportunity ${randomUUID()}`,
+    );
+    const promptId = await assertDuplicateUiResponse(
+      page,
+      webOrigin,
+      "prompt",
+      `E2E prompt ${randomUUID()}`,
+    );
+    assert.ok(opportunityId && promptId);
+
+    await page.goto(`${webOrigin}/dashboard`);
+    await visible(page.getByTestId("global-quick-create"));
+    await page.goto(`${webOrigin}/opportunities`);
+    await page.getByRole("button", { name: "Vista kanban" }).click();
+    const kanban = page.getByRole("region", { name: /Colonne della pipeline/ });
+    await visible(kanban);
+    await page.getByTestId("column-new").waitFor({ state: "visible" });
+    const desktopBoard = await kanban.evaluate((element) => ({
+      overflowX: element.ownerDocument.defaultView?.getComputedStyle(element).overflowX,
+      scrollWidth: element.scrollWidth,
+      clientWidth: element.clientWidth,
+    }));
+    assert.equal(desktopBoard.overflowX, "auto");
+
+    await page.setViewportSize({ width: 390, height: 600 });
+    const mobileBoard = await kanban.evaluate((element) => ({
+      overflowX: element.ownerDocument.defaultView?.getComputedStyle(element).overflowX,
+      scrollWidth: element.scrollWidth,
+      clientWidth: element.clientWidth,
+    }));
+    assert.equal(mobileBoard.overflowX, "auto");
+    assert.ok(mobileBoard.scrollWidth > mobileBoard.clientWidth, "mobile Kanban exposes controlled horizontal scrolling");
+    await kanban.evaluate((element) => {
+      (element as unknown as { scrollLeft: number }).scrollLeft = 150;
+    });
+    assert.ok(await kanban.evaluate((element) =>
+      (element as unknown as { scrollLeft: number }).scrollLeft > 0));
+
+    mark("private document upload");
+    const opportunityResponse = await page.request.get(`${webOrigin}/api/records?kind=opportunity`);
+    assert.equal(opportunityResponse.status(), 200);
+    const opportunities = await opportunityResponse.json() as Array<{ id: string; title: string }>;
+    const linkedOpportunity = opportunities.find((item) => item.id === opportunityId);
+    assert.ok(linkedOpportunity, "test opportunity remains available in the isolated account");
+
+    await testUpload(page, webOrigin, opportunityId, linkedOpportunity.title);
+    assert.deepEqual(pageErrors, [], "no uncaught browser errors");
+  } finally {
+    await context.close();
+    await browser.close();
+  }
+}
+
+async function main() {
+  const tempRoot = await mkdtemp(path.join(os.tmpdir(), "nextform-quick-actions-e2e-"));
+  const pgData = path.join(tempRoot, "postgres");
+  const pgSocket = path.join(tempRoot, "socket");
+  const testStorage = path.join(tempRoot, "private-storage");
+  const apiLog = path.join(tempRoot, "api.log");
+  const baseEnv = sanitizedEnvironment();
+  let pgStarted = false;
+  let apiProcess: RunningProcess | undefined;
+  let webProcess: RunningProcess | undefined;
+  let phase = "temporary PostgreSQL setup";
+  let pgBinDir = "";
+  let databasePort = 0;
+  let apiPort = 0;
+  let webPort = 0;
+
+  try {
+    pgBinDir = findPostgresBinDir();
+    databasePort = await findFreePort();
+    apiPort = await findFreePort();
+    webPort = await findFreePort();
+    await mkdir(pgSocket);
+
+    runCommand("isolated initdb", path.join(pgBinDir, "initdb"), [
+      "-D", pgData, "-A", "trust", "-U", "postgres", "--no-locale", "--encoding=UTF8",
+    ], baseEnv);
+    runCommand("isolated PostgreSQL startup", path.join(pgBinDir, "pg_ctl"), [
+      "-D", pgData, "-o", `-F -h 127.0.0.1 -p ${databasePort} -k ${pgSocket}`,
+      "-l", apiLog, "start",
+    ], baseEnv);
+    pgStarted = true;
+    runCommand("isolated test database creation", path.join(pgBinDir, "createdb"), [
+      "-h", "127.0.0.1", "-p", String(databasePort), "-U", "postgres", databaseName,
+    ], baseEnv);
+
+    const databaseUrl = `postgresql://postgres@127.0.0.1:${databasePort}/${databaseName}`;
+    assert.ok(databaseUrl.includes(databaseName), "database is explicitly isolated");
+    const testEnv: NodeJS.ProcessEnv = {
+      ...baseEnv,
+      DATABASE_URL: databaseUrl,
+      NODE_ENV: "test",
+      SESSION_SECRET: randomBytes(48).toString("hex"),
+      PRIVATE_OBJECT_DIR: "nextform-e2e-private-bucket",
+      NEXTFORM_TEST_STORAGE_DIR: testStorage,
+    };
+
+    phase = "isolated schema setup";
+    runCommand("schema push to disposable database", "pnpm", [
+      "--filter", "@workspace/db", "run", "push",
+    ], testEnv);
+
+    phase = "API startup";
+    const webOrigin = `http://localhost:${webPort}`;
+    apiProcess = startProcess("test API", "pnpm", [
+      "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/src/index.ts",
+    ], {
+      ...testEnv,
+      PORT: String(apiPort),
+      NEXTFORM_TEST_WEB_ORIGIN: webOrigin,
+    });
+    await waitForHttp(`http://127.0.0.1:${apiPort}/api/auth/status`, apiProcess);
+
+    phase = "web startup";
+    webProcess = startProcess("test Vite server", "pnpm", [
+      "--filter", "@workspace/nextform-ai", "exec", "vite",
+      "--config", "vite.e2e.config.ts",
+      "--host", "127.0.0.1",
+      "--port", String(webPort),
+      "--strictPort",
+    ], {
+      ...baseEnv,
+      NODE_ENV: "development",
+      PORT: String(webPort),
+      BASE_PATH: "/",
+      NEXTFORM_E2E_API_ORIGIN: `http://127.0.0.1:${apiPort}`,
+    });
+    await waitForHttp(webOrigin, webProcess);
+
+    phase = "authenticated browser smoke suite";
+    await runBrowserSmoke(webOrigin, (step) => { phase = step; });
+    console.log("PASS: isolated owner setup and browser login");
+    console.log("PASS: all five quick-action modals, validation, keyboard focus, and language persistence");
+    console.log("PASS: desktop/mobile sidebar, Settings/Logout access, and responsive Kanban");
+    console.log("PASS: API 409 DUPLICATE handling and open-existing links for opportunities and prompts");
+    console.log("PASS: authenticated document upload through temporary local storage");
+  } catch (error) {
+    const errorName = error instanceof Error ? error.name : "UnknownError";
+    console.error(`FAIL: ${phase} (${errorName}); no test credentials or secret values are displayed.`);
+    if (process.env.E2E_DEBUG === "1") {
+      const apiTail = apiProcess?.output.split(/\r?\n/).slice(-8).map(redactLogLine).join("\n");
+      const webTail = webProcess?.output.split(/\r?\n/).slice(-8).map(redactLogLine).join("\n");
+      if (apiTail) console.error(`Sanitized API log tail:\n${apiTail}`);
+      if (webTail) console.error(`Sanitized web log tail:\n${webTail}`);
+    }
+    throw error;
+  } finally {
+    await stopProcess(webProcess);
+    await stopProcess(apiProcess);
+    if (pgStarted) {
+      spawnSync(path.join(pgBinDir, "pg_ctl"), ["-D", pgData, "-m", "immediate", "stop"], {
+        cwd: root,
+        env: baseEnv,
+        stdio: "ignore",
+        timeout: 15_000,
+      });
+    }
+    await rm(tempRoot, { recursive: true, force: true });
+  }
+}
+
+void main().catch(() => {
+  process.exitCode = 1;
+});

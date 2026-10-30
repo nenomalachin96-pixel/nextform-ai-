@@ -11,7 +11,8 @@
     "test:auth": "pnpm --filter @workspace/scripts exec tsx ../artifacts/api-server/tests/auth.test.ts",
     "test:documents": "pnpm --filter @workspace/scripts exec tsx ../artifacts/api-server/tests/documents.test.ts",
     "test:record-deduplication": "pnpm --filter @workspace/scripts exec tsx ../artifacts/api-server/tests/record-deduplication.test.ts",
-    "test:quick-action-ux": "pnpm --filter @workspace/scripts exec tsx ../artifacts/nextform-ai/tests/quick-action-ux.test.ts"
+    "test:quick-action-ux": "pnpm --filter @workspace/scripts exec tsx ../artifacts/nextform-ai/tests/quick-action-ux.test.ts",
+    "test:e2e:quick-actions": "pnpm --filter @workspace/scripts exec tsx src/quickActionsSmoke.ts"
   },
   "private": true,
   "dependencies": {

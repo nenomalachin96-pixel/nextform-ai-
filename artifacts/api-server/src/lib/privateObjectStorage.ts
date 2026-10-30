@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { mkdir, readFile, stat, unlink } from "node:fs/promises";
+import pathModule from "node:path";
 import { Storage, type File } from "@google-cloud/storage";
 
 const SIDECAR_ENDPOINT = "http://127.0.0.1:1106";
@@ -32,21 +35,64 @@ function parseObjectPath(path: string) {
   return { bucketName: parts[0], objectName: parts.slice(1).join("/") };
 }
 
+function testStorageDirectory() {
+  if (process.env.NODE_ENV !== "test") return undefined;
+  const directory = process.env.NEXTFORM_TEST_STORAGE_DIR;
+  return directory ? pathModule.resolve(directory) : undefined;
+}
+
+function documentIdFromPath(objectPath: string) {
+  const expectedPrefix = `${privateDirectory()}/documents/`;
+  const id = objectPath.startsWith(expectedPrefix)
+    ? objectPath.slice(expectedPrefix.length)
+    : "";
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error("INVALID_OBJECT_PATH");
+  return id;
+}
+
 export class PrivateObjectStorage {
   makeObjectPath(id = randomUUID()) {
     return `${privateDirectory()}/documents/${id}`;
   }
 
   fileForPath(path: string): File {
-    const expectedPrefix = `${privateDirectory()}/documents/`;
-    if (!path.startsWith(expectedPrefix) || !/^[0-9a-f-]{36}$/i.test(path.slice(expectedPrefix.length))) {
-      throw new Error("INVALID_OBJECT_PATH");
+    const id = documentIdFromPath(path);
+    const testDirectory = testStorageDirectory();
+    if (testDirectory) {
+      const localPath = pathModule.join(testDirectory, `${id}.bin`);
+      const localFile = {
+        getMetadata: async () => [{ size: (await stat(localPath)).size }],
+        download: async () => [await readFile(localPath)],
+        exists: async () => {
+          try {
+            await stat(localPath);
+            return [true];
+          } catch {
+            return [false];
+          }
+        },
+        createReadStream: () => createReadStream(localPath),
+        delete: async () => {
+          try {
+            await unlink(localPath);
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+          }
+        },
+      };
+      return localFile as unknown as File;
     }
     const { bucketName, objectName } = parseObjectPath(path);
     return objectStorageClient.bucket(bucketName).file(objectName);
   }
 
   async createUploadUrl(path: string) {
+    const id = documentIdFromPath(path);
+    if (testStorageDirectory()) {
+      const origin = process.env.NEXTFORM_TEST_WEB_ORIGIN;
+      if (!origin) throw new Error("TEST_STORAGE_ORIGIN_NOT_CONFIGURED");
+      return `${origin.replace(/\/+$/, "")}/api/__e2e/storage/${id}`;
+    }
     const file = this.fileForPath(path);
     const response = await fetch(`${SIDECAR_ENDPOINT}/object-storage/signed-object-url`, {
       method: "POST",

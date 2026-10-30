@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { writeFile, mkdir } from "node:fs/promises";
+import path from "node:path";
 import { and, desc, eq } from "drizzle-orm";
 import { Router, type IRouter, type Response } from "express";
 import {
@@ -63,6 +65,37 @@ async function removePending(uid: string, id: string, objectPath?: string) {
 }
 
 router.use(privateAccess);
+
+if (process.env.NODE_ENV === "test" && process.env.NEXTFORM_TEST_STORAGE_DIR) {
+  router.put("/__e2e/storage/:documentId", async (req, res): Promise<void> => {
+    const documentId = req.params.documentId;
+    if (!/^[0-9a-f-]{36}$/i.test(documentId)) {
+      res.status(400).json({ error: "INVALID_INPUT" });
+      return;
+    }
+
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of req) {
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      size += buffer.length;
+      if (size > MAX_FILE_SIZE) {
+        res.status(413).json({ error: "FILE_TOO_LARGE" });
+        return;
+      }
+      chunks.push(buffer);
+    }
+    if (size === 0) {
+      res.status(400).json({ error: "INVALID_INPUT" });
+      return;
+    }
+
+    const directory = path.resolve(process.env.NEXTFORM_TEST_STORAGE_DIR!);
+    await mkdir(directory, { recursive: true });
+    await writeFile(path.join(directory, `${documentId}.bin`), Buffer.concat(chunks), { flag: "wx" });
+    res.status(204).end();
+  });
+}
 
 router.get("/documents", async (req, res): Promise<void> => {
   const query = ListDocumentsQueryParams.parse(req.query);
