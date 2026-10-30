@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useLocation } from 'wouter';
 import { Copy, RotateCcw, Save, Trash2, Wand2 } from 'lucide-react';
 import {
   getListRecordsQueryKey, useCreateRecord, useDeleteRecord, useGetSettings, getGetSettingsQueryKey,
@@ -22,6 +23,7 @@ const empty = (): F => ({ title: '', objective: '', context: '', audience: '', t
 export default function Prompts() {
   const { t, locale } = useI18n();
   const signedIn = useSignedIn();
+  const [, setLocation] = useLocation();
   const invalidate = useInvalidate();
   const [search, setSearch] = useState('');
   const dq = useDebounced(search.trim());
@@ -35,6 +37,7 @@ export default function Prompts() {
   const [f, setF] = useState<F>(empty());
   const [confirm, setConfirm] = useState(false);
   const [err, setErr] = useState('');
+  const requestedPromptOpen = useRef<string | null>(null);
   const listed = useRef(list.data);
   listed.current = list.data;
 
@@ -49,6 +52,18 @@ export default function Prompts() {
     setCurrent(r); setErr('');
     setF({ title: r.title, objective: r.objective ?? '', context: r.context ?? '', audience: r.audience ?? '', tone: r.tone ?? '', constraints: r.constraints ?? '', format: r.format ?? '', content: r.content ?? '' });
   };
+  useEffect(() => {
+    const requestedId = new URLSearchParams(window.location.search).get('open');
+    if (!requestedId || !signedIn || !list.data || requestedPromptOpen.current === requestedId) return;
+    const requestedRecord = list.data.find((record) => record.id === requestedId);
+    if (!requestedRecord) {
+      if (dq) setSearch('');
+      return;
+    }
+    requestedPromptOpen.current = requestedId;
+    select(requestedRecord);
+    setLocation('/prompts');
+  }, [dq, list.data, setLocation, signedIn]);
   const fresh = () => { setCurrent(null); setF(empty()); setErr(''); };
   const set = (k: keyof F, v: string) => setF((p) => ({ ...p, [k]: v }));
 

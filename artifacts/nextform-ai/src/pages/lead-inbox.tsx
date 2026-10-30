@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocation } from 'wouter';
 import { ArrowUpRight, AtSign, Building2, Check, ChevronRight, CircleAlert, Inbox, Mail, MessageSquareText, Plus, RefreshCw, Search, X } from 'lucide-react';
@@ -53,6 +53,10 @@ export default function LeadInbox() {
   const update = useUpdateLeadInbox();
   const convert = useConvertLeadInbox();
   const leads = inbox.data ?? [];
+  useEffect(() => {
+    const requestedLeadId = new URLSearchParams(window.location.search).get('open');
+    if (requestedLeadId && inbox.data?.some((lead) => lead.id === requestedLeadId)) setSelectedId(requestedLeadId);
+  }, [inbox.data]);
   const hasContactIdentifier = !!capture.email?.trim() || !!capture.phone?.trim() || !!capture.username?.trim();
   const activeLead = leads.find((lead) => lead.id === selectedId) ?? null;
   const messages = useListLeadInboxMessages(activeLead?.id ?? '', {

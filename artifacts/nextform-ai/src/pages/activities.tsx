@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, Check, Pencil, Plus } from 'lucide-react';
 import {
@@ -68,6 +68,18 @@ export default function Activities() {
   }, { onSuccess: () => refresh(activity.opportunityId), onError: () => toast({ variant: 'destructive', title: t('Aggiornamento non riuscito', 'No se pudo actualizar') }) });
   const today = new Date().toISOString().slice(0, 10);
   const soon = new Date(); soon.setDate(soon.getDate() + 7);
+  useEffect(() => {
+    const requestedId = new URLSearchParams(window.location.search).get('open');
+    if (!requestedId || activities.isLoading) return;
+    const found = activities.data?.find((activity) => activity.id === requestedId);
+    if (found) {
+      window.requestAnimationFrame(() => document.getElementById(`activity-card-${requestedId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+      return;
+    }
+    if (status || priority || dueFrom || dueTo || opportunityId) {
+      setStatus(''); setPriority(''); setDueFrom(''); setDueTo(''); setOpportunityId('');
+    }
+  }, [activities.data, activities.isLoading, dueFrom, dueTo, opportunityId, priority, status]);
   const tone = (a: ActivityListItem) => a.status === 'open' && a.dueDate.slice(0, 10) < today ? 'border-l-2 border-l-destructive bg-destructive/[.035]'
     : a.status === 'open' && a.dueDate.slice(0, 10) <= soon.toISOString().slice(0, 10) ? 'border-l-2 border-l-amber-400' : '';
   const openNew = () => {
@@ -91,7 +103,7 @@ export default function Activities() {
     </section>
     {activities.isLoading ? <LoadingRows n={5} /> : activities.isError ? <ErrorBlock message={t('Impossibile caricare le attività.', 'No se pudieron cargar las actividades.')} onRetry={() => activities.refetch()} /> :
        !activities.data?.length ? <EmptyBlock title={t('Nessuna attività per questi filtri', 'No hay actividades con estos filtros')} desc={t('Crea un’attività da un’opportunità per iniziare a registrare i prossimi passi.', 'Crea una actividad desde una oportunidad para registrar los próximos pasos.')} action={opportunities.data?.length ? <Button onClick={() => openQuickAction('activity')} data-testid="button-empty-new-activity"><Plus className="mr-1 h-4 w-4" />{t('Crea attività', 'Crear actividad')}</Button> : undefined} /> :
-      <ul className="panel divide-y divide-border overflow-hidden" data-testid="list-activities">{activities.data.map((a) => <li key={a.id} className={`flex flex-col gap-3 p-4 transition-colors sm:flex-row sm:items-center ${tone(a)}`} data-testid={`row-activity-${a.id}`}>
+      <ul className="panel divide-y divide-border overflow-hidden" data-testid="list-activities">{activities.data.map((a) => <li id={`activity-card-${a.id}`} key={a.id} className={`flex flex-col gap-3 p-4 transition-colors sm:flex-row sm:items-center ${tone(a)}`} data-testid={`row-activity-${a.id}`}>
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-primary/20 bg-primary/10 text-primary"><CalendarClock className="h-4 w-4" /></div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2"><h2 className="font-semibold" data-testid={`text-activity-title-${a.id}`}>{a.title}</h2><span className="rounded border border-border px-1.5 py-0.5 font-mono text-[10px] uppercase text-muted-foreground">{t(...activityType[a.type])}</span><span className={`text-[11px] ${a.priority === 'high' ? 'text-destructive' : 'text-muted-foreground'}`}>{a.priority === 'high' ? t('Priorità alta', 'Prioridad alta') : a.priority === 'low' ? t('Priorità bassa', 'Prioridad baja') : t('Priorità normale', 'Prioridad normal')}</span></div>

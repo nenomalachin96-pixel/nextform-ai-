@@ -1,7 +1,9 @@
 import { Link } from 'wouter';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   getGetSummaryQueryKey, getListActivitiesQueryKey, getListRecordsQueryKey,
-  getListLeadInboxQueryKey, useGetSummary, useListActivities, useListRecords, useListLeadInbox, type WorkRecord,
+  getListLeadInboxQueryKey, useGetSummary, useListActivities, useListRecords, useListLeadInbox,
+  useUpdateActivity, type ActivityListItem, type WorkRecord,
 } from '@workspace/api-client-react';
 import { EmptyBlock, ErrorBlock, LoadingRows, PageHeader } from '@/components/kit';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -11,7 +13,8 @@ import { useSignedIn } from '@/lib/use-auth-query';
 import { localDateText } from '@/lib/opportunity-automation';
 import { openQuickAction } from '@/components/quick-action-center';
 import { Button } from '@/components/ui/button';
-import { Activity, Bot, BriefcaseBusiness, FileUp, UserPlus, ArrowRight } from 'lucide-react';
+import { Activity, BriefcaseBusiness, Check, FileUp, UserPlus, ArrowRight, Wand2 } from 'lucide-react';
+import { toast } from '@/hooks/use-toast';
 
 function money(value: number, locale: string) {
   return new Intl.NumberFormat(locale === 'es' ? 'es-ES' : 'it-IT', {
@@ -22,6 +25,8 @@ function money(value: number, locale: string) {
 export default function Dashboard() {
   const { t, locale } = useI18n();
   const signedIn = useSignedIn();
+  const queryClient = useQueryClient();
+  const updateActivity = useUpdateActivity();
   const q = useGetSummary({ query: { enabled: signedIn, queryKey: getGetSummaryQueryKey() } });
   const activities = useListActivities({}, { query: { enabled: signedIn, queryKey: getListActivitiesQueryKey(), refetchOnMount: 'always' } });
   const opportunityParams = { kind: 'opportunity' as const };
@@ -47,6 +52,18 @@ export default function Dashboard() {
     !record.nextAction?.trim() || !record.nextActionDate || record.nextActionDate.slice(0, 10) <= today,
   );
   const newLeads = (inbox.data ?? []).filter((lead) => lead.status === 'new');
+  const completeActivity = (item: ActivityListItem) => updateActivity.mutate({
+    activityId: item.id,
+    data: { type: item.type, title: item.title, description: item.description, dueDate: item.dueDate.slice(0, 10), status: 'completed', priority: item.priority },
+  }, {
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: getListActivitiesQueryKey() });
+      void queryClient.invalidateQueries({ queryKey: getListActivitiesQueryKey({}) });
+      void queryClient.invalidateQueries({ queryKey: getGetSummaryQueryKey() });
+      toast({ title: t('Attività completata', 'Actividad completada') });
+    },
+    onError: () => toast({ title: t('Aggiornamento non riuscito', 'No se pudo actualizar'), variant: 'destructive' }),
+  });
   const weightedValue = (opportunities.data ?? []).filter((record) => record.kind === 'opportunity')
     .reduce((total, record) => total + (record.estimatedValue ?? 0) * ((record.probability ?? 0) / 100), 0);
   const totals: { k: string; n?: number; href: string; label: string }[] = [
@@ -75,16 +92,16 @@ export default function Dashboard() {
       <PageHeader kicker={t('Oggi', 'Hoy')} title={t('Lavoro rapido', 'Trabajo rápido')} desc={t('Il prossimo passo, senza rumore.', 'El siguiente paso, sin ruido.')} />
       <section className="panel mb-5 overflow-hidden border-primary/20 bg-gradient-to-br from-primary/[.09] via-card/90 to-card p-4 sm:p-5" data-testid="dashboard-daily-center">
         <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
-          <div><p className="kicker">{t('Azioni rapide', 'Acciones rápidas')}</p><h2 className="mt-1 text-lg font-semibold">{t('Vai al lavoro', 'Ir al trabajo')}</h2></div>
+          <div><p className="kicker">{t('Azioni rapide', 'Acciones rápidas')}</p><h2 className="mt-1 text-lg font-semibold">{t('Crea rapidamente', 'Crear rápidamente')}</h2></div>
           <span className="font-mono text-xs text-muted-foreground">{new Date().toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' })}</span>
         </div>
         <div className="grid gap-2 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
           {[
-            { id: 'lead' as const, icon: UserPlus, label: t('Crea lead', 'Crear lead') },
-            { id: 'opportunity' as const, icon: BriefcaseBusiness, label: t('Crea opportunità', 'Crear oportunidad') },
-            { id: 'activity' as const, icon: Activity, label: t('Crea attività', 'Crear actividad') },
+            { id: 'lead' as const, icon: UserPlus, label: t('Nuovo lead', 'Nuevo lead') },
+            { id: 'opportunity' as const, icon: BriefcaseBusiness, label: t('Nuova opportunità', 'Nueva oportunidad') },
+            { id: 'activity' as const, icon: Activity, label: t('Nuova attività', 'Nueva actividad') },
             { id: 'document' as const, icon: FileUp, label: t('Carica documento', 'Subir documento') },
-            { id: 'agent' as const, icon: Bot, label: t('Apri agente', 'Abrir agente') },
+            { id: 'prompt' as const, icon: Wand2, label: t('Nuovo prompt', 'Nuevo prompt') },
           ].map(({ id, icon: Icon, label }) => <Button key={id} variant="outline" className="h-auto justify-start gap-2 border-border/90 bg-background/50 px-3 py-3 text-left text-xs" onClick={() => openQuickAction(id)} data-testid={`dashboard-action-${id}`}><Icon className="h-4 w-4 shrink-0 text-primary" />{label}</Button>)}
         </div>
       </section>
@@ -96,7 +113,7 @@ export default function Dashboard() {
               <div className="mt-2 text-2xl font-semibold tabular-nums text-primary">{activities.isLoading ? '…' : dueToday.length}</div>
             </Link>
             <Link href="/lead-inbox" className="panel p-4 transition-colors hover:border-primary/40" data-testid="dashboard-new-leads-count">
-              <div className="kicker text-muted-foreground">{t('Nuovi contatti', 'Contactos nuevos')}</div>
+              <div className="kicker text-muted-foreground">{t('Lead nuovi', 'Nuevos leads')}</div>
               <div className="mt-2 text-2xl font-semibold tabular-nums text-primary">{inbox.isLoading ? '…' : newLeads.length}</div>
             </Link>
             <Link href="/opportunities" className="panel p-4 transition-colors hover:border-primary/40" data-testid="dashboard-urgent-opportunities-count">
@@ -113,19 +130,28 @@ export default function Dashboard() {
               <div className="mb-2 flex items-center justify-between"><h2 className="kicker">{t('Attività di oggi', 'Actividades de hoy')}</h2><Link href="/activities" className="text-xs text-primary hover:underline">{t('Apri', 'Abrir')} <ArrowRight className="inline h-3 w-3" /></Link></div>
               {activities.isError ? <ErrorBlock message={t('Impossibile caricare le attività.', 'No se pudieron cargar las actividades.')} onRetry={() => activities.refetch()} /> :
                 activities.isLoading ? <LoadingRows n={2} /> : !dueToday.length ? <EmptyBlock title={t('Nessuna attività oggi', 'Sin actividades hoy')} /> :
-                  <ul className="panel divide-y divide-border overflow-hidden" data-testid="dashboard-today-activities">{dueToday.slice(0, 5).map((activity) => <li key={activity.id}><Link href="/activities" className="block px-4 py-3 transition-colors hover:bg-accent/40"><p className="truncate text-sm font-medium">{activity.title}</p><p className="mt-1 truncate text-xs text-muted-foreground">{activity.opportunityTitle}</p></Link></li>)}</ul>}
+                  <ul className="panel divide-y divide-border overflow-hidden" data-testid="dashboard-today-activities">{dueToday.slice(0, 5).map((item) => <li key={item.id} className="flex items-center gap-2 px-3 py-2">
+                    <Link href={`/activities?open=${encodeURIComponent(item.id)}`} className="min-w-0 flex-1 rounded px-1 py-1 transition-colors hover:bg-accent/40"><p className="truncate text-sm font-medium">{item.title}</p><p className="mt-1 truncate text-xs text-muted-foreground">{item.opportunityTitle}</p></Link>
+                    <Button size="icon" variant="ghost" onClick={() => completeActivity(item)} disabled={updateActivity.isPending} aria-label={t('Completa attività', 'Completar actividad')} data-testid={`dashboard-complete-activity-${item.id}`}><Check className="h-4 w-4" /></Button>
+                  </li>)}</ul>}
             </section>
             <section>
-              <div className="mb-2 flex items-center justify-between"><h2 className="kicker">{t('Nuovi contatti', 'Contactos nuevos')}</h2><Link href="/lead-inbox" className="text-xs text-primary hover:underline">{t('Apri inbox', 'Abrir bandeja')} <ArrowRight className="inline h-3 w-3" /></Link></div>
+              <div className="mb-2 flex items-center justify-between"><h2 className="kicker">{t('Lead nuovi', 'Nuevos leads')}</h2><Link href="/lead-inbox" className="text-xs text-primary hover:underline">{t('Apri inbox', 'Abrir bandeja')} <ArrowRight className="inline h-3 w-3" /></Link></div>
               {inbox.isError ? <ErrorBlock message={t('Impossibile caricare i contatti.', 'No se pudieron cargar los contactos.')} onRetry={() => inbox.refetch()} /> :
                 inbox.isLoading ? <LoadingRows n={2} /> : !newLeads.length ? <EmptyBlock title={t('Inbox in ordine', 'Bandeja al día')} /> :
-                  <ul className="panel divide-y divide-border overflow-hidden" data-testid="dashboard-new-leads">{newLeads.slice(0, 5).map((lead) => <li key={lead.id}><Link href="/lead-inbox" className="block px-4 py-3 transition-colors hover:bg-accent/40"><p className="truncate text-sm font-medium">{lead.name}</p><p className="mt-1 truncate text-xs text-muted-foreground">{lead.companyName || lead.email || lead.source}</p><p className="mt-1 line-clamp-1 text-xs text-muted-foreground">{lead.lastMessage}</p></Link></li>)}</ul>}
+                  <ul className="panel divide-y divide-border overflow-hidden" data-testid="dashboard-new-leads">{newLeads.slice(0, 5).map((lead) => <li key={lead.id} className="flex items-center gap-2 px-3 py-2">
+                    <Link href={`/lead-inbox?open=${encodeURIComponent(lead.id)}`} className="min-w-0 flex-1 rounded px-1 py-1 transition-colors hover:bg-accent/40"><p className="truncate text-sm font-medium">{lead.name}</p><p className="mt-1 truncate text-xs text-muted-foreground">{lead.companyName || lead.email || lead.source}</p><p className="mt-1 line-clamp-1 text-xs text-muted-foreground">{lead.lastMessage}</p></Link>
+                    <Button size="sm" variant="outline" onClick={() => openQuickAction('opportunity', { lead })} data-testid={`dashboard-convert-lead-${lead.id}`}>{t('Crea opportunità', 'Crear oportunidad')}</Button>
+                  </li>)}</ul>}
             </section>
             <section>
               <div className="mb-2 flex items-center justify-between"><h2 className="kicker">{t('Opportunità urgenti', 'Oportunidades urgentes')}</h2><Link href="/opportunities" className="text-xs text-primary hover:underline">{t('Apri pipeline', 'Abrir pipeline')} <ArrowRight className="inline h-3 w-3" /></Link></div>
               {opportunities.isError ? <ErrorBlock message={t('Impossibile caricare le opportunità.', 'No se pudieron cargar las oportunidades.')} onRetry={() => opportunities.refetch()} /> :
                 opportunities.isLoading ? <LoadingRows n={2} /> : !urgentOpportunities.length ? <EmptyBlock title={t('Nessun prossimo passo urgente', 'Sin próximos pasos urgentes')} /> :
-                  <ul className="panel divide-y divide-border overflow-hidden" data-testid="dashboard-urgent-opportunities">{urgentOpportunities.slice(0, 5).map((record) => <li key={record.id}><Link href="/opportunities" className="block px-4 py-3 transition-colors hover:bg-accent/40"><p className="truncate text-sm font-medium">{record.title}</p><p className="mt-1 truncate text-xs text-muted-foreground">{record.nextAction?.trim() || t('Azione da definire', 'Acción pendiente')}{record.nextActionDate ? ` · ${new Date(`${record.nextActionDate.slice(0, 10)}T00:00:00`).toLocaleDateString(locale)}` : ''}</p></Link></li>)}</ul>}
+                  <ul className="panel divide-y divide-border overflow-hidden" data-testid="dashboard-urgent-opportunities">{urgentOpportunities.slice(0, 5).map((record) => <li key={record.id} className="flex items-center gap-2 px-3 py-2">
+                    <Link href={`/opportunities?open=${encodeURIComponent(record.id)}`} className="min-w-0 flex-1 rounded px-1 py-1 transition-colors hover:bg-accent/40"><p className="truncate text-sm font-medium">{record.title}</p><p className="mt-1 truncate text-xs text-muted-foreground">{record.nextAction?.trim() || t('Azione da definire', 'Acción pendiente')}{record.nextActionDate ? ` · ${new Date(`${record.nextActionDate.slice(0, 10)}T00:00:00`).toLocaleDateString(locale)}` : ''}</p></Link>
+                    <Button size="sm" variant="outline" onClick={() => openQuickAction('activity', { opportunityId: record.id, title: record.nextAction ?? '' })} data-testid={`dashboard-new-activity-${record.id}`}>{t('Nuova attività', 'Nueva actividad')}</Button>
+                  </li>)}</ul>}
             </section>
           </div>
           <details className="panel mt-5 p-4" data-testid="dashboard-details">

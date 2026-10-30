@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
-import { Activity, Bot, FileText, Files, FlaskConical, FolderKanban, LayoutDashboard, LogOut, Plug, Settings, Share2, Target, Users, Code2, Inbox, Search, Plus, Menu, X } from 'lucide-react';
+import { Activity, Bot, BriefcaseBusiness, FileText, FileUp, Files, FlaskConical, FolderKanban, LayoutDashboard, LogOut, Plug, Settings, Share2, Target, Users, Code2, Inbox, Search, Plus, Menu, X, UserPlus, Wand2 } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
 import { LangSwitch } from '@/components/lang-switch';
 import { Wordmark } from '@/components/wordmark';
@@ -98,8 +98,23 @@ export function Shell({ children }: { children: ReactNode }) {
           <button type="button" onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))} className="flex min-w-0 flex-1 items-center gap-2 rounded-md border border-border bg-card/70 px-3 py-2 text-left text-xs text-muted-foreground transition-colors hover:border-primary/40 sm:max-w-sm" data-testid="button-shell-search">
             <Search className="h-3.5 w-3.5" /><span className="flex-1 truncate">{t('Cerca nel workspace', 'Buscar en el espacio')}</span><kbd className="hidden rounded border border-border px-1.5 py-0.5 font-mono text-[10px] sm:inline">Ctrl/⌘ K</kbd>
           </button>
-          <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('nextform:quick-action', { detail: 'lead' }))} className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90" data-testid="button-shell-quick-create"><Plus className="h-4 w-4" /><span className="hidden sm:inline">{t('Nuovo', 'Nuevo')}</span><kbd className="hidden rounded border border-primary-foreground/30 px-1 font-mono text-[10px] sm:inline">⌘ J</kbd></button>
+          <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('nextform:quick-action', { detail: 'lead' }))} className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90" data-testid="button-shell-quick-create"><Plus className="h-4 w-4" /><span className="hidden sm:inline">{t('Nuovo lead', 'Nuevo lead')}</span><kbd className="hidden rounded border border-primary-foreground/30 px-1 font-mono text-[10px] sm:inline">⌘ J</kbd></button>
         </div>
+        <section className="mx-auto mb-4 max-w-6xl rounded-md border border-border bg-card/60 p-2" aria-label={t('Crea rapidamente', 'Crear rápidamente')} data-testid="global-quick-create">
+          <div className="flex min-w-0 items-center gap-2 overflow-x-auto">
+            <span className="hidden shrink-0 px-2 text-xs font-semibold text-muted-foreground lg:block">{t('Crea rapidamente', 'Crear rápidamente')}</span>
+            {[
+              { id: 'lead', icon: UserPlus, label: t('Nuovo lead', 'Nuevo lead') },
+              { id: 'opportunity', icon: BriefcaseBusiness, label: t('Nuova opportunità', 'Nueva oportunidad') },
+              { id: 'activity', icon: Activity, label: t('Nuova attività', 'Nueva actividad') },
+              { id: 'document', icon: FileUp, label: t('Carica documento', 'Subir documento') },
+              { id: 'prompt', icon: Wand2, label: t('Nuovo prompt', 'Nuevo prompt') },
+            ].map(({ id, icon: Icon, label }) => <button key={id} type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('nextform:quick-action', { detail: id }))}
+              className="inline-flex min-h-9 shrink-0 items-center gap-2 rounded-md border border-transparent px-3 text-xs font-medium text-muted-foreground transition-colors hover:border-primary/30 hover:bg-primary/5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              aria-label={label} data-testid={`global-quick-action-${id}`}><Icon className="h-4 w-4 text-primary" />{label}</button>)}
+          </div>
+        </section>
         <div className="mx-auto max-w-6xl">{children}</div>
       </main>
       <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-sidebar-border bg-sidebar/95 px-1 py-2 backdrop-blur md:hidden" aria-label={t('Navigazione rapida', 'Navegación rápida')} data-testid="mobile-navigation">

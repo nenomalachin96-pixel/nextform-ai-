@@ -103,7 +103,7 @@ function DocumentCard({ document, onDeleted }: { document: DocumentItem; onDelet
   };
 
   return (
-    <article className="panel min-w-0 overflow-hidden" data-testid={`document-${document.id}`}>
+    <article id={`document-card-${document.id}`} className="panel min-w-0 overflow-hidden" data-testid={`document-${document.id}`} data-document-id={document.id}>
       <div className="flex gap-3 p-3">
         {isImage ? (
           <button type="button" onClick={() => setPreviewOpen(true)} className="h-16 w-16 shrink-0 overflow-hidden rounded-md border border-border bg-muted" aria-label={t('Anteprima immagine', 'Vista previa de imagen')}>
@@ -167,6 +167,8 @@ export function DocumentAttachments({
   onCountChange,
   requestUpload = false,
   onRequestUploadHandled,
+  autoOpen = false,
+  onUploaded,
 }: {
   entityKind?: DocumentEntityKind;
   entityId?: string;
@@ -178,6 +180,8 @@ export function DocumentAttachments({
   onCountChange?: (count: number) => void;
   requestUpload?: boolean;
   onRequestUploadHandled?: () => void;
+  autoOpen?: boolean;
+  onUploaded?: (document: { id: string; entityKind: DocumentEntityKind; entityId: string }) => void;
 }) {
   const { t } = useI18n();
   const signedIn = useSignedIn();
@@ -219,6 +223,13 @@ export function DocumentAttachments({
     setVerifying(false);
     setError('');
   };
+  useEffect(() => {
+    if (!autoOpen || !globalMode) return;
+    resetForm();
+    setSelectedKind(initialEntityKind ?? 'client');
+    setSelectedEntityId(initialEntityId ?? '');
+    setOpen(true);
+  }, [autoOpen, globalMode, initialEntityKind, initialEntityId]);
   const filteredDocuments = useMemo(() => {
     const term = searchTerm.trim().toLocaleLowerCase();
     return (query.data ?? []).filter((document) => !term ||
@@ -246,6 +257,7 @@ export function DocumentAttachments({
       setOpen(false);
       resetForm();
       await invalidate();
+      onUploaded?.({ id, entityKind: activeKind, entityId: activeEntityId });
     } catch (e) {
       const code = apiCode(e);
       if (code.includes('FILE_TYPE_MISMATCH') || code.includes('UPLOAD_SIZE_MISMATCH') ||
@@ -453,6 +465,11 @@ export function DocumentsPage() {
     enabled: signedIn,
   });
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['documents'] });
+  useEffect(() => {
+    const requestedId = new URLSearchParams(window.location.search).get('open');
+    if (!requestedId || !query.data?.some((document) => document.id === requestedId)) return;
+    window.requestAnimationFrame(() => document.getElementById(`document-card-${requestedId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+  }, [query.data]);
 
   return (
     <div>
