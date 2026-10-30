@@ -29,6 +29,7 @@ const DocumentsPage = lazy(() =>
 );
 const SettingsPage = lazy(() => import('@/pages/settings'));
 const LeadInbox = lazy(() => import('@/pages/lead-inbox'));
+const AcquisitionStrategy = lazy(() => import('@/pages/acquisition-strategy'));
 
 const queryClient = new QueryClient();
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -89,6 +90,9 @@ function RoutedApp() {
         <Route path="/drafts" component={page(Drafts)} />
         <Route path="/connections" component={page(Connections)} />
         <Route path="/lead-inbox" component={page(LeadInbox)} />
+        <Route path="/acquisition-strategy" component={page(AcquisitionStrategy)} />
+        <Route path="/acquisition-strategy/new" component={page(AcquisitionStrategy)} />
+        <Route path="/acquisition-strategy/:strategyId" component={page(AcquisitionStrategy)} />
         <Route path="/api-webhooks" component={page(ApiWebhooks)} />
         <Route path="/social" component={page(Social)} />
         <Route path="/settings" component={page(SettingsPage)} />

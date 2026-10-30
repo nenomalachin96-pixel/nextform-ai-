@@ -6,6 +6,24 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from './acquisitionLandingPage';
+export * from './acquisitionLandingPageMode';
+export * from './acquisitionLanguage';
+export * from './acquisitionNiche';
+export * from './acquisitionNicheAnalysis';
+export * from './acquisitionNicheAnalysisInput';
+export * from './acquisitionNicheAnalysisOpportunityPotential';
+export * from './acquisitionOffer';
+export * from './acquisitionOffersInput';
+export * from './acquisitionProblem';
+export * from './acquisitionSimulator';
+export * from './acquisitionStrategy';
+export * from './acquisitionStrategyData';
+export * from './acquisitionStrategyGeneration';
+export * from './acquisitionStrategyGenerationProvider';
+export * from './acquisitionStrategyInput';
+export * from './acquisitionStrategyStatus';
+export * from './acquisitionStrategyUpdate';
 export * from './activity';
 export * from './activityInput';
 export * from './activityListItem';

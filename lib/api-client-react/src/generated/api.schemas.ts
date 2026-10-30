@@ -78,6 +78,307 @@ export interface DocumentItem {
   createdAt: string;
 }
 
+export type AcquisitionProblem = typeof AcquisitionProblem[keyof typeof AcquisitionProblem];
+
+
+export const AcquisitionProblem = {
+  landing_page: 'landing_page',
+  lead_capture: 'lead_capture',
+  lead_attention: 'lead_attention',
+  follow_ups: 'follow_ups',
+  ltv: 'ltv',
+  loyalty: 'loyalty',
+  offers_communication: 'offers_communication',
+  upsell_cross_sell: 'upsell_cross_sell',
+} as const;
+
+export type AcquisitionLanguage = typeof AcquisitionLanguage[keyof typeof AcquisitionLanguage];
+
+
+export const AcquisitionLanguage = {
+  it: 'it',
+  es: 'es',
+} as const;
+
+export type AcquisitionStrategyStatus = typeof AcquisitionStrategyStatus[keyof typeof AcquisitionStrategyStatus];
+
+
+export const AcquisitionStrategyStatus = {
+  draft: 'draft',
+  saved: 'saved',
+} as const;
+
+export type AcquisitionNicheAnalysisOpportunityPotential = typeof AcquisitionNicheAnalysisOpportunityPotential[keyof typeof AcquisitionNicheAnalysisOpportunityPotential];
+
+
+export const AcquisitionNicheAnalysisOpportunityPotential = {
+  low: 'low',
+  medium: 'medium',
+  high: 'high',
+} as const;
+
+export interface AcquisitionNicheAnalysis {
+  opportunityPotential: AcquisitionNicheAnalysisOpportunityPotential;
+  /**
+     * @minLength 1
+     * @maxLength 600
+     */
+  summary: string;
+  /**
+     * @maxItems 6
+     * @items.minLength 1
+     * @items.maxLength 240
+     */
+  commonProblems: string[];
+  /**
+     * @maxItems 6
+     * @items.minLength 1
+     * @items.maxLength 240
+     */
+  commercialSignals: string[];
+  /**
+     * @maxItems 6
+     * @items.minLength 1
+     * @items.maxLength 240
+     */
+  hypotheses: string[];
+}
+
+export interface AcquisitionOffer {
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  id: string;
+  /**
+     * @minLength 1
+     * @maxLength 180
+     */
+  title: string;
+  /**
+     * @minLength 1
+     * @maxLength 500
+     */
+  problem: string;
+  /**
+     * @minLength 1
+     * @maxLength 700
+     */
+  solution: string;
+  /**
+     * @minLength 1
+     * @maxLength 400
+     */
+  expectedResult: string;
+  /**
+     * @minItems 1
+     * @maxItems 8
+     * @items.minLength 1
+     * @items.maxLength 180
+     */
+  deliverables: string[];
+  /**
+     * @minimum 0
+     * @maximum 1000000
+     */
+  setupPrice: number;
+  /**
+     * @minimum 0
+     * @maximum 1000000
+     */
+  recurringPrice: number;
+}
+
+export interface AcquisitionNiche {
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  id: string;
+  /**
+     * @minLength 1
+     * @maxLength 160
+     */
+  name: string;
+  /**
+     * @minimum 0
+     * @maximum 1000000000
+     * @nullable
+     */
+  audienceEstimate?: number | null;
+  /**
+     * @maxLength 1000
+     * @nullable
+     */
+  audienceSource?: string | null;
+  analysis?: AcquisitionNicheAnalysis | null;
+  /** @maxItems 4 */
+  offers?: AcquisitionOffer[];
+}
+
+export interface AcquisitionSimulator {
+  /**
+     * @minimum 0
+     * @maximum 100000
+     */
+  leadsPerMonth: number;
+  /**
+     * @minimum 0
+     * @maximum 100000000
+     */
+  adBudget: number;
+  /**
+     * @minimum 0
+     * @maximum 100000000
+     */
+  averageTicket: number;
+}
+
+export type AcquisitionLandingPageMode = typeof AcquisitionLandingPageMode[keyof typeof AcquisitionLandingPageMode];
+
+
+export const AcquisitionLandingPageMode = {
+  service: 'service',
+  product: 'product',
+  lead_capture: 'lead_capture',
+} as const;
+
+export interface AcquisitionLandingPage {
+  /** @maxLength 160 */
+  agencyName: string;
+  /**
+     * @maxLength 100
+     * @nullable
+     */
+  nicheId: string | null;
+  language: AcquisitionLanguage;
+  mode: AcquisitionLandingPageMode;
+  /** @maxLength 30000 */
+  prompt: string;
+  /**
+     * @maxLength 200
+     * @nullable
+     */
+  promptRecordId: string | null;
+}
+
+export interface AcquisitionStrategyData {
+  /** @maxItems 4 */
+  selectedProblems: AcquisitionProblem[];
+  /** @maxLength 500 */
+  customProblem: string;
+  /** @maxItems 20 */
+  niches: AcquisitionNiche[];
+  simulator: AcquisitionSimulator;
+  landingPage: AcquisitionLandingPage;
+  /**
+     * @maxLength 100
+     * @nullable
+     */
+  selectedOfferId: string | null;
+}
+
+export interface AcquisitionStrategy {
+  id: string;
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  title: string;
+  /** @nullable */
+  projectId: string | null;
+  /**
+     * @minimum 1
+     * @maximum 7
+     */
+  currentStep: number;
+  status: AcquisitionStrategyStatus;
+  data: AcquisitionStrategyData;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AcquisitionStrategyInput {
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  id: string;
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  title: string;
+  /**
+     * @minimum 1
+     * @maximum 7
+     */
+  currentStep: number;
+  status?: AcquisitionStrategyStatus;
+  /** @nullable */
+  projectId: string | null;
+  data: AcquisitionStrategyData;
+}
+
+export interface AcquisitionStrategyUpdate {
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  title: string;
+  /**
+     * @minimum 1
+     * @maximum 7
+     */
+  currentStep: number;
+  status?: AcquisitionStrategyStatus;
+  /** @nullable */
+  projectId: string | null;
+  data: AcquisitionStrategyData;
+}
+
+export interface AcquisitionNicheAnalysisInput {
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  nicheId: string;
+}
+
+export interface AcquisitionOffersInput {
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  nicheId: string;
+  /**
+     * @minimum 2
+     * @maximum 4
+     */
+  count: number;
+}
+
+export type AcquisitionStrategyGenerationProvider = typeof AcquisitionStrategyGenerationProvider[keyof typeof AcquisitionStrategyGenerationProvider];
+
+
+export const AcquisitionStrategyGenerationProvider = {
+  openai: 'openai',
+} as const;
+
+export interface AcquisitionStrategyGeneration {
+  strategy: AcquisitionStrategy;
+  provider: AcquisitionStrategyGenerationProvider;
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  model: string;
+  /** @minimum 0 */
+  inputTokens: number;
+  /** @minimum 0 */
+  outputTokens: number;
+}
+
 export type RecordKind = typeof RecordKind[keyof typeof RecordKind];
 
 

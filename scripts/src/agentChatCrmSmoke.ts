@@ -129,7 +129,14 @@ async function visible(locator: ReturnType<Page["getByTestId"]>) {
 async function setLocale(page: Page, locale: Locale) {
   const button = page.getByTestId(`button-lang-${locale}`).first();
   await visible(button);
-  if (await button.getAttribute("aria-pressed") !== "true") await button.click();
+  if (await button.getAttribute("aria-pressed") !== "true") {
+    const saved = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/api/settings"
+      && response.request().method() === "PUT"
+      && response.ok(), { timeout: 15_000 });
+    await button.click();
+    await saved;
+  }
   await page.locator(`[data-testid="button-lang-${locale}"][aria-pressed="true"]`)
     .first().waitFor({ state: "visible", timeout: 15_000 });
 }

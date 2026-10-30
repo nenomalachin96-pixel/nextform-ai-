@@ -78,6 +78,95 @@ paths:
       operationId: deleteRecord
       responses:
         "204": { description: Deleted }
+  /acquisition-strategies:
+    get:
+      operationId: listAcquisitionStrategies
+      responses:
+        "200":
+          description: Acquisition strategies for the authenticated user
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AcquisitionStrategy" }
+    post:
+      operationId: createAcquisitionStrategy
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AcquisitionStrategyInput" }
+      responses:
+        "201":
+          description: Draft strategy created or safely resumed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AcquisitionStrategy" }
+  /acquisition-strategies/{strategyId}:
+    parameters:
+      - in: path
+        name: strategyId
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 200 }
+    get:
+      operationId: getAcquisitionStrategy
+      responses:
+        "200":
+          description: Acquisition strategy
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AcquisitionStrategy" }
+    put:
+      operationId: updateAcquisitionStrategy
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AcquisitionStrategyUpdate" }
+      responses:
+        "200":
+          description: Saved strategy draft or CRM-linked strategy
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AcquisitionStrategy" }
+  /acquisition-strategies/{strategyId}/analyze:
+    parameters:
+      - in: path
+        name: strategyId
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 200 }
+    post:
+      operationId: analyzeAcquisitionNiche
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AcquisitionNicheAnalysisInput" }
+      responses:
+        "200":
+          description: Niche analysis stored as explicit AI hypotheses
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AcquisitionStrategyGeneration" }
+  /acquisition-strategies/{strategyId}/offers:
+    parameters:
+      - in: path
+        name: strategyId
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 200 }
+    post:
+      operationId: generateAcquisitionOffers
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AcquisitionOffersInput" }
+      responses:
+        "200":
+          description: Editable offer drafts stored for the selected niche
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AcquisitionStrategyGeneration" }
   /lead-inbox:
     get:
       operationId: listLeadInbox
@@ -917,6 +1006,146 @@ components:
         mimeType: { type: string }
         fileSize: { type: integer }
         createdAt: { type: string, format: date-time }
+    AcquisitionProblem:
+      type: string
+      enum: [landing_page, lead_capture, lead_attention, follow_ups, ltv, loyalty, offers_communication, upsell_cross_sell]
+    AcquisitionLanguage:
+      type: string
+      enum: [it, es]
+    AcquisitionStrategyStatus:
+      type: string
+      enum: [draft, saved]
+    AcquisitionNicheAnalysis:
+      type: object
+      required: [opportunityPotential, summary, commonProblems, commercialSignals, hypotheses]
+      properties:
+        opportunityPotential: { type: string, enum: [low, medium, high] }
+        summary: { type: string, minLength: 1, maxLength: 600 }
+        commonProblems:
+          type: array
+          maxItems: 6
+          items: { type: string, minLength: 1, maxLength: 240 }
+        commercialSignals:
+          type: array
+          maxItems: 6
+          items: { type: string, minLength: 1, maxLength: 240 }
+        hypotheses:
+          type: array
+          maxItems: 6
+          items: { type: string, minLength: 1, maxLength: 240 }
+    AcquisitionOffer:
+      type: object
+      required: [id, title, problem, solution, expectedResult, deliverables, setupPrice, recurringPrice]
+      properties:
+        id: { type: string, minLength: 1, maxLength: 100 }
+        title: { type: string, minLength: 1, maxLength: 180 }
+        problem: { type: string, minLength: 1, maxLength: 500 }
+        solution: { type: string, minLength: 1, maxLength: 700 }
+        expectedResult: { type: string, minLength: 1, maxLength: 400 }
+        deliverables:
+          type: array
+          minItems: 1
+          maxItems: 8
+          items: { type: string, minLength: 1, maxLength: 180 }
+        setupPrice: { type: number, minimum: 0, maximum: 1000000 }
+        recurringPrice: { type: number, minimum: 0, maximum: 1000000 }
+    AcquisitionNiche:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, minLength: 1, maxLength: 100 }
+        name: { type: string, minLength: 1, maxLength: 160 }
+        audienceEstimate: { type: ["number", "null"], minimum: 0, maximum: 1000000000 }
+        audienceSource: { type: ["string", "null"], maxLength: 1000 }
+        analysis: { oneOf: [{ $ref: "#/components/schemas/AcquisitionNicheAnalysis" }, { type: "null" }] }
+        offers:
+          type: array
+          maxItems: 4
+          items: { $ref: "#/components/schemas/AcquisitionOffer" }
+    AcquisitionSimulator:
+      type: object
+      required: [leadsPerMonth, adBudget, averageTicket]
+      properties:
+        leadsPerMonth: { type: integer, minimum: 0, maximum: 100000 }
+        adBudget: { type: number, minimum: 0, maximum: 100000000 }
+        averageTicket: { type: number, minimum: 0, maximum: 100000000 }
+    AcquisitionLandingPage:
+      type: object
+      required: [agencyName, nicheId, language, mode, prompt, promptRecordId]
+      properties:
+        agencyName: { type: string, maxLength: 160 }
+        nicheId: { type: ["string", "null"], maxLength: 100 }
+        language: { $ref: "#/components/schemas/AcquisitionLanguage" }
+        mode: { type: string, enum: [service, product, lead_capture] }
+        prompt: { type: string, maxLength: 30000 }
+        promptRecordId: { type: ["string", "null"], maxLength: 200 }
+    AcquisitionStrategyData:
+      type: object
+      required: [selectedProblems, customProblem, niches, simulator, landingPage, selectedOfferId]
+      properties:
+        selectedProblems:
+          type: array
+          maxItems: 4
+          items: { $ref: "#/components/schemas/AcquisitionProblem" }
+        customProblem: { type: string, maxLength: 500 }
+        niches:
+          type: array
+          maxItems: 20
+          items: { $ref: "#/components/schemas/AcquisitionNiche" }
+        simulator: { $ref: "#/components/schemas/AcquisitionSimulator" }
+        landingPage: { $ref: "#/components/schemas/AcquisitionLandingPage" }
+        selectedOfferId: { type: ["string", "null"], maxLength: 100 }
+    AcquisitionStrategy:
+      type: object
+      required: [id, title, projectId, currentStep, status, data, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        projectId: { type: ["string", "null"] }
+        currentStep: { type: integer, minimum: 1, maximum: 7 }
+        status: { $ref: "#/components/schemas/AcquisitionStrategyStatus" }
+        data: { $ref: "#/components/schemas/AcquisitionStrategyData" }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    AcquisitionStrategyInput:
+      type: object
+      required: [id, title, currentStep, projectId, data]
+      properties:
+        id: { type: string, minLength: 1, maxLength: 200 }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        currentStep: { type: integer, minimum: 1, maximum: 7 }
+        status: { $ref: "#/components/schemas/AcquisitionStrategyStatus" }
+        projectId: { type: ["string", "null"] }
+        data: { $ref: "#/components/schemas/AcquisitionStrategyData" }
+    AcquisitionStrategyUpdate:
+      type: object
+      required: [title, currentStep, projectId, data]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        currentStep: { type: integer, minimum: 1, maximum: 7 }
+        status: { $ref: "#/components/schemas/AcquisitionStrategyStatus" }
+        projectId: { type: ["string", "null"] }
+        data: { $ref: "#/components/schemas/AcquisitionStrategyData" }
+    AcquisitionNicheAnalysisInput:
+      type: object
+      required: [nicheId]
+      properties:
+        nicheId: { type: string, minLength: 1, maxLength: 100 }
+    AcquisitionOffersInput:
+      type: object
+      required: [nicheId, count]
+      properties:
+        nicheId: { type: string, minLength: 1, maxLength: 100 }
+        count: { type: integer, minimum: 2, maximum: 4 }
+    AcquisitionStrategyGeneration:
+      type: object
+      required: [strategy, provider, model, inputTokens, outputTokens]
+      properties:
+        strategy: { $ref: "#/components/schemas/AcquisitionStrategy" }
+        provider: { type: string, enum: [openai] }
+        model: { type: string, minLength: 1, maxLength: 100 }
+        inputTokens: { type: integer, minimum: 0 }
+        outputTokens: { type: integer, minimum: 0 }
     RecordKind:
       type: string
       enum: [prompt, agent, opportunity, client, project, draft]

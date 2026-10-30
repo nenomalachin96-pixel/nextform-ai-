@@ -25,6 +25,12 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AcquisitionNicheAnalysisInput,
+  AcquisitionOffersInput,
+  AcquisitionStrategy,
+  AcquisitionStrategyGeneration,
+  AcquisitionStrategyInput,
+  AcquisitionStrategyUpdate,
   Activity,
   ActivityInput,
   ActivityListItem,
@@ -556,6 +562,527 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
         TContext
       > => {
       return useMutation(getDeleteRecordMutationOptions(options), queryClient);
+    }
+
+export const getListAcquisitionStrategiesUrl = () => {
+
+
+
+
+  return `/api/acquisition-strategies`
+}
+
+export const listAcquisitionStrategies = async ( options?: Parameters<typeof customFetch>[1]): Promise<AcquisitionStrategy[]> => {
+
+  return customFetch<AcquisitionStrategy[]>(getListAcquisitionStrategiesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListAcquisitionStrategiesQueryKey = () => {
+    return [
+    `/api/acquisition-strategies`
+    ] as const;
+    }
+
+
+export const getListAcquisitionStrategiesQueryOptions = <TData = Awaited<ReturnType<typeof listAcquisitionStrategies>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAcquisitionStrategies>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAcquisitionStrategiesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAcquisitionStrategies>>> = ({ signal }) => listAcquisitionStrategies({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAcquisitionStrategies>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListAcquisitionStrategiesQueryResult = NonNullable<Awaited<ReturnType<typeof listAcquisitionStrategies>>>
+export type ListAcquisitionStrategiesQueryError = ErrorType<unknown>
+
+
+export function useListAcquisitionStrategies<TData = Awaited<ReturnType<typeof listAcquisitionStrategies>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAcquisitionStrategies>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAcquisitionStrategies>>,
+          TError,
+          Awaited<ReturnType<typeof listAcquisitionStrategies>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListAcquisitionStrategies<TData = Awaited<ReturnType<typeof listAcquisitionStrategies>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAcquisitionStrategies>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAcquisitionStrategies>>,
+          TError,
+          Awaited<ReturnType<typeof listAcquisitionStrategies>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListAcquisitionStrategies<TData = Awaited<ReturnType<typeof listAcquisitionStrategies>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAcquisitionStrategies>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useListAcquisitionStrategies<TData = Awaited<ReturnType<typeof listAcquisitionStrategies>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAcquisitionStrategies>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListAcquisitionStrategiesQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateAcquisitionStrategyUrl = () => {
+
+
+
+
+  return `/api/acquisition-strategies`
+}
+
+export const createAcquisitionStrategy = async (acquisitionStrategyInput: AcquisitionStrategyInput, options?: Parameters<typeof customFetch>[1]): Promise<AcquisitionStrategy> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<AcquisitionStrategy>(getCreateAcquisitionStrategyUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(acquisitionStrategyInput)
+  }
+);}
+
+
+
+
+
+export const getCreateAcquisitionStrategyMutationKey = () => ['createAcquisitionStrategy'] as const;
+
+export const getCreateAcquisitionStrategyMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAcquisitionStrategy>>, TError,CreateAcquisitionStrategyMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createAcquisitionStrategy>>, TError,CreateAcquisitionStrategyMutationVariables, TContext> => {
+
+const mutationKey = getCreateAcquisitionStrategyMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createAcquisitionStrategy>>, CreateAcquisitionStrategyMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createAcquisitionStrategy(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateAcquisitionStrategyMutationResult = NonNullable<Awaited<ReturnType<typeof createAcquisitionStrategy>>>
+    export type CreateAcquisitionStrategyMutationBody = BodyType<AcquisitionStrategyInput>
+    export type CreateAcquisitionStrategyMutationError = ErrorType<unknown>
+    export type CreateAcquisitionStrategyMutationVariables = {data: BodyType<AcquisitionStrategyInput>}
+
+    export const useCreateAcquisitionStrategy = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAcquisitionStrategy>>, TError,CreateAcquisitionStrategyMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createAcquisitionStrategy>>,
+        TError,
+        CreateAcquisitionStrategyMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateAcquisitionStrategyMutationOptions(options), queryClient);
+    }
+
+export const getGetAcquisitionStrategyUrl = (strategyId: string,) => {
+
+
+
+
+  return `/api/acquisition-strategies/${strategyId}`
+}
+
+export const getAcquisitionStrategy = async (strategyId: string, options?: Parameters<typeof customFetch>[1]): Promise<AcquisitionStrategy> => {
+
+  return customFetch<AcquisitionStrategy>(getGetAcquisitionStrategyUrl(strategyId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAcquisitionStrategyQueryKey = (strategyId: string,) => {
+    return [
+    `/api/acquisition-strategies/${strategyId}`
+    ] as const;
+    }
+
+
+export const getGetAcquisitionStrategyQueryOptions = <TData = Awaited<ReturnType<typeof getAcquisitionStrategy>>, TError = ErrorType<unknown>>(strategyId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAcquisitionStrategy>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAcquisitionStrategyQueryKey(strategyId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAcquisitionStrategy>>> = ({ signal }) => getAcquisitionStrategy(strategyId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: strategyId !== null && strategyId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAcquisitionStrategy>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetAcquisitionStrategyQueryResult = NonNullable<Awaited<ReturnType<typeof getAcquisitionStrategy>>>
+export type GetAcquisitionStrategyQueryError = ErrorType<unknown>
+
+
+export function useGetAcquisitionStrategy<TData = Awaited<ReturnType<typeof getAcquisitionStrategy>>, TError = ErrorType<unknown>>(
+ strategyId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAcquisitionStrategy>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAcquisitionStrategy>>,
+          TError,
+          Awaited<ReturnType<typeof getAcquisitionStrategy>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAcquisitionStrategy<TData = Awaited<ReturnType<typeof getAcquisitionStrategy>>, TError = ErrorType<unknown>>(
+ strategyId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAcquisitionStrategy>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAcquisitionStrategy>>,
+          TError,
+          Awaited<ReturnType<typeof getAcquisitionStrategy>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAcquisitionStrategy<TData = Awaited<ReturnType<typeof getAcquisitionStrategy>>, TError = ErrorType<unknown>>(
+ strategyId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAcquisitionStrategy>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useGetAcquisitionStrategy<TData = Awaited<ReturnType<typeof getAcquisitionStrategy>>, TError = ErrorType<unknown>>(
+ strategyId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAcquisitionStrategy>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetAcquisitionStrategyQueryOptions(strategyId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUpdateAcquisitionStrategyUrl = (strategyId: string,) => {
+
+
+
+
+  return `/api/acquisition-strategies/${strategyId}`
+}
+
+export const updateAcquisitionStrategy = async (strategyId: string,
+    acquisitionStrategyUpdate: AcquisitionStrategyUpdate, options?: Parameters<typeof customFetch>[1]): Promise<AcquisitionStrategy> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<AcquisitionStrategy>(getUpdateAcquisitionStrategyUrl(strategyId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(acquisitionStrategyUpdate)
+  }
+);}
+
+
+
+
+
+export const getUpdateAcquisitionStrategyMutationKey = () => ['updateAcquisitionStrategy'] as const;
+
+export const getUpdateAcquisitionStrategyMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateAcquisitionStrategy>>, TError,UpdateAcquisitionStrategyMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateAcquisitionStrategy>>, TError,UpdateAcquisitionStrategyMutationVariables, TContext> => {
+
+const mutationKey = getUpdateAcquisitionStrategyMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateAcquisitionStrategy>>, UpdateAcquisitionStrategyMutationVariables> = (props) => {
+          const {strategyId,data} = props ?? {};
+
+          return  updateAcquisitionStrategy(strategyId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateAcquisitionStrategyMutationResult = NonNullable<Awaited<ReturnType<typeof updateAcquisitionStrategy>>>
+    export type UpdateAcquisitionStrategyMutationBody = BodyType<AcquisitionStrategyUpdate>
+    export type UpdateAcquisitionStrategyMutationError = ErrorType<unknown>
+    export type UpdateAcquisitionStrategyMutationVariables = {strategyId: string;data: BodyType<AcquisitionStrategyUpdate>}
+
+    export const useUpdateAcquisitionStrategy = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateAcquisitionStrategy>>, TError,UpdateAcquisitionStrategyMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateAcquisitionStrategy>>,
+        TError,
+        UpdateAcquisitionStrategyMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateAcquisitionStrategyMutationOptions(options), queryClient);
+    }
+
+export const getAnalyzeAcquisitionNicheUrl = (strategyId: string,) => {
+
+
+
+
+  return `/api/acquisition-strategies/${strategyId}/analyze`
+}
+
+export const analyzeAcquisitionNiche = async (strategyId: string,
+    acquisitionNicheAnalysisInput: AcquisitionNicheAnalysisInput, options?: Parameters<typeof customFetch>[1]): Promise<AcquisitionStrategyGeneration> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<AcquisitionStrategyGeneration>(getAnalyzeAcquisitionNicheUrl(strategyId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(acquisitionNicheAnalysisInput)
+  }
+);}
+
+
+
+
+
+export const getAnalyzeAcquisitionNicheMutationKey = () => ['analyzeAcquisitionNiche'] as const;
+
+export const getAnalyzeAcquisitionNicheMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof analyzeAcquisitionNiche>>, TError,AnalyzeAcquisitionNicheMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof analyzeAcquisitionNiche>>, TError,AnalyzeAcquisitionNicheMutationVariables, TContext> => {
+
+const mutationKey = getAnalyzeAcquisitionNicheMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof analyzeAcquisitionNiche>>, AnalyzeAcquisitionNicheMutationVariables> = (props) => {
+          const {strategyId,data} = props ?? {};
+
+          return  analyzeAcquisitionNiche(strategyId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AnalyzeAcquisitionNicheMutationResult = NonNullable<Awaited<ReturnType<typeof analyzeAcquisitionNiche>>>
+    export type AnalyzeAcquisitionNicheMutationBody = BodyType<AcquisitionNicheAnalysisInput>
+    export type AnalyzeAcquisitionNicheMutationError = ErrorType<unknown>
+    export type AnalyzeAcquisitionNicheMutationVariables = {strategyId: string;data: BodyType<AcquisitionNicheAnalysisInput>}
+
+    export const useAnalyzeAcquisitionNiche = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof analyzeAcquisitionNiche>>, TError,AnalyzeAcquisitionNicheMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof analyzeAcquisitionNiche>>,
+        TError,
+        AnalyzeAcquisitionNicheMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAnalyzeAcquisitionNicheMutationOptions(options), queryClient);
+    }
+
+export const getGenerateAcquisitionOffersUrl = (strategyId: string,) => {
+
+
+
+
+  return `/api/acquisition-strategies/${strategyId}/offers`
+}
+
+export const generateAcquisitionOffers = async (strategyId: string,
+    acquisitionOffersInput: AcquisitionOffersInput, options?: Parameters<typeof customFetch>[1]): Promise<AcquisitionStrategyGeneration> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<AcquisitionStrategyGeneration>(getGenerateAcquisitionOffersUrl(strategyId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(acquisitionOffersInput)
+  }
+);}
+
+
+
+
+
+export const getGenerateAcquisitionOffersMutationKey = () => ['generateAcquisitionOffers'] as const;
+
+export const getGenerateAcquisitionOffersMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof generateAcquisitionOffers>>, TError,GenerateAcquisitionOffersMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof generateAcquisitionOffers>>, TError,GenerateAcquisitionOffersMutationVariables, TContext> => {
+
+const mutationKey = getGenerateAcquisitionOffersMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof generateAcquisitionOffers>>, GenerateAcquisitionOffersMutationVariables> = (props) => {
+          const {strategyId,data} = props ?? {};
+
+          return  generateAcquisitionOffers(strategyId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type GenerateAcquisitionOffersMutationResult = NonNullable<Awaited<ReturnType<typeof generateAcquisitionOffers>>>
+    export type GenerateAcquisitionOffersMutationBody = BodyType<AcquisitionOffersInput>
+    export type GenerateAcquisitionOffersMutationError = ErrorType<unknown>
+    export type GenerateAcquisitionOffersMutationVariables = {strategyId: string;data: BodyType<AcquisitionOffersInput>}
+
+    export const useGenerateAcquisitionOffers = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof generateAcquisitionOffers>>, TError,GenerateAcquisitionOffersMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof generateAcquisitionOffers>>,
+        TError,
+        GenerateAcquisitionOffersMutationVariables,
+        TContext
+      > => {
+      return useMutation(getGenerateAcquisitionOffersMutationOptions(options), queryClient);
     }
 
 export const getListLeadInboxUrl = (params?: ListLeadInboxParams,) => {

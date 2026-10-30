@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
-import { Activity, Bot, BriefcaseBusiness, FileText, FileUp, Files, FlaskConical, FolderKanban, LayoutDashboard, LogOut, Plug, Settings, Share2, Target, Users, Code2, Inbox, Search, Plus, Menu, X, UserPlus, Wand2 } from 'lucide-react';
+import { Activity, Bot, BriefcaseBusiness, FileText, FileUp, Files, FlaskConical, FolderKanban, LayoutDashboard, LogOut, Plug, Settings, Share2, Target, Users, Code2, Inbox, Search, Plus, Menu, X, UserPlus, Wand2, Compass } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
 import { LangSwitch } from '@/components/lang-switch';
 import { Wordmark } from '@/components/wordmark';
@@ -16,6 +16,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const nav = [
     { href: '/dashboard', icon: LayoutDashboard, label: t('Panoramica', 'Resumen'), id: 'dashboard' },
     { href: '/prompts', icon: FlaskConical, label: t('Laboratorio prompt', 'Laboratorio de prompts'), id: 'prompts' },
+    { href: '/acquisition-strategy', icon: Compass, label: t('Strategia acquisizione', 'Estrategia de adquisición'), id: 'acquisition-strategy' },
     { href: '/agents', icon: Bot, label: t('Agenti', 'Agentes'), id: 'agents' },
     { href: '/opportunities', icon: Target, label: t('Opportunità', 'Oportunidades'), id: 'opportunities' },
     { href: '/lead-inbox', icon: Inbox, label: t('Inbox contatti', 'Bandeja de contactos'), id: 'lead-inbox' },
@@ -48,7 +49,7 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
           <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain px-3 py-4">
             {nav.map((n) => {
-              const active = loc === n.href || (n.href === '/agents' && loc.startsWith('/agents/'));
+              const active = loc === n.href || (n.href === '/agents' && loc.startsWith('/agents/')) || (n.href === '/acquisition-strategy' && loc.startsWith('/acquisition-strategy/'));
               return (
                 <Link key={n.id} href={n.href} aria-current={active ? 'page' : undefined} data-testid={'link-nav-' + n.id}
                   className={'flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-md border-l-2 px-3 py-2 text-sm transition-colors ' + (active ? 'border-primary bg-sidebar-accent text-sidebar-accent-foreground' : 'border-transparent text-sidebar-foreground hover:bg-sidebar-accent/60')}>
@@ -80,7 +81,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <nav className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3" aria-label={t('Tutte le sezioni', 'Todas las secciones')}>
           <div className="grid gap-1 sm:grid-cols-2">
             {nav.map((n) => {
-              const active = loc === n.href || (n.href === '/agents' && loc.startsWith('/agents/'));
+              const active = loc === n.href || (n.href === '/agents' && loc.startsWith('/agents/')) || (n.href === '/acquisition-strategy' && loc.startsWith('/acquisition-strategy/'));
               return <Link key={n.id} href={n.href} onClick={() => setMobileOpen(false)} aria-current={active ? 'page' : undefined} data-testid={'drawer-link-nav-' + n.id}
                 className={'flex min-h-11 items-center gap-3 rounded-md border-l-2 px-3 py-2 text-sm transition-colors ' + (active ? 'border-primary bg-sidebar-accent text-sidebar-accent-foreground' : 'border-transparent text-sidebar-foreground hover:bg-sidebar-accent/60')}>
                 <n.icon className="h-4 w-4 shrink-0" />{n.label}
@@ -119,7 +120,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </main>
       <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-sidebar-border bg-sidebar/95 px-1 py-2 backdrop-blur md:hidden" aria-label={t('Navigazione rapida', 'Navegación rápida')} data-testid="mobile-navigation">
         {[nav[0], nav[4], nav[3], nav[5]].map((n) => {
-          const active = loc === n.href || (n.href === '/agents' && loc.startsWith('/agents/'));
+          const active = loc === n.href || (n.href === '/agents' && loc.startsWith('/agents/')) || (n.href === '/acquisition-strategy' && loc.startsWith('/acquisition-strategy/'));
           return <Link key={n.id} href={n.href} data-testid={'mobile-link-nav-' + n.id} aria-current={active ? 'page' : undefined}
             className={'flex min-w-0 flex-col items-center gap-1 rounded px-1 py-1 text-[10px] ' + (active ? 'text-primary' : 'text-sidebar-foreground')}>
             <n.icon className="h-4 w-4" /><span className="max-w-[68px] truncate">{n.label}</span>

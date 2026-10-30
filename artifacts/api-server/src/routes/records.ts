@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
-import { and, eq, or } from "drizzle-orm";
-import { agentChatMessages, agentChats, db, leadInbox, workRecords } from "@workspace/db";
+import { and, eq, or, sql } from "drizzle-orm";
+import { acquisitionStrategies, agentChatMessages, agentChats, db, leadInbox, workRecords } from "@workspace/db";
 import {
   ListRecordsQueryParams, ListRecordsResponse, CreateRecordBody,
   UpdateRecordBody, UpdateRecordParams, DeleteRecordParams, GetSummaryResponse,
@@ -46,6 +46,16 @@ router.delete("/records/:id", async (req, res) => {
     if (all.some(r => r.clientId === id || r.projectId === id || r.convertedClientId === id || r.sourceOpportunityId === id)) {
       fail(409, "RECORD_IN_USE");
     }
+    const [linkedStrategy] = await tx.select({ id: acquisitionStrategies.id }).from(acquisitionStrategies).where(and(
+      eq(acquisitionStrategies.userId, uid),
+      eq(acquisitionStrategies.projectId, id),
+    )).limit(1);
+    if (linkedStrategy) fail(409, "RECORD_IN_USE");
+    const [linkedPromptStrategy] = await tx.select({ id: acquisitionStrategies.id }).from(acquisitionStrategies).where(and(
+      eq(acquisitionStrategies.userId, uid),
+      sql`${acquisitionStrategies.data}->'landingPage'->>'promptRecordId' = ${id}`,
+    )).limit(1);
+    if (linkedPromptStrategy) fail(409, "RECORD_IN_USE");
     const [linkedLead] = await tx.select({ id: leadInbox.id }).from(leadInbox).where(and(
       eq(leadInbox.userId, uid),
       or(eq(leadInbox.clientId, id), eq(leadInbox.opportunityId, id)),

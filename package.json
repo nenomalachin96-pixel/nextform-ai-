@@ -14,9 +14,10 @@
     "test:agent-opportunity": "pnpm --filter @workspace/scripts exec tsx ../artifacts/nextform-ai/tests/agent-opportunity.test.ts && pnpm --filter @workspace/scripts exec tsx ../artifacts/api-server/tests/agent-opportunity-prompt.test.ts",
     "test:agent-crm": "pnpm --filter @workspace/scripts exec tsx ../artifacts/api-server/tests/agent-crm-draft-prompt.test.ts && pnpm --filter @workspace/scripts exec tsx ../artifacts/nextform-ai/tests/agent-crm-drafts.test.ts",
     "test:agent-chat-policy": "pnpm --filter @workspace/scripts exec tsx ../artifacts/api-server/tests/agent-chat-policy.test.ts",
+    "test:acquisition-strategy": "pnpm --filter @workspace/scripts exec tsx ../artifacts/api-server/tests/acquisition-strategy-ai.test.ts && pnpm --filter @workspace/scripts exec tsx ../artifacts/nextform-ai/tests/acquisition-simulator.test.ts && pnpm --filter @workspace/scripts exec tsx ../artifacts/nextform-ai/tests/acquisition-strategy-i18n.test.ts",
     "test:openai:live": "NEXTFORM_OPENAI_LIVE_TEST=1 NEXTFORM_SKIP_BROWSER_E2E=1 pnpm --filter @workspace/scripts exec tsx src/quickActionsSmoke.ts",
     "test:quick-action-ux": "pnpm --filter @workspace/scripts exec tsx ../artifacts/nextform-ai/tests/quick-action-ux.test.ts",
-    "test:e2e:quick-actions": "pnpm run test:agent-crm && pnpm run test:agent-opportunity && pnpm run test:agent-chat-policy && pnpm --filter @workspace/scripts exec tsx src/quickActionsSmoke.ts"
+    "test:e2e:quick-actions": "pnpm run test:agent-crm && pnpm run test:agent-opportunity && pnpm run test:agent-chat-policy && pnpm run test:acquisition-strategy && pnpm --filter @workspace/scripts exec tsx src/quickActionsSmoke.ts"
   },
   "private": true,
   "dependencies": {

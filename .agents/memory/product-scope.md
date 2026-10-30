@@ -8,6 +8,8 @@ The interface must support Italian and Spanish, persist each signed-in user's la
 
 Document files must remain private and isolated by account; never expose public file URLs.
 
+For acquisition strategy, any market-size figures must be user-supplied with a source and labeled as estimates. AI-generated niche observations are hypotheses, not verified market facts.
+
 **Why:** The user explicitly set these scope, privacy, accuracy, budget and language rules.
 
 **How to apply:** Treat new features and copy as operational and verifiable, keep optional paid providers off until deliberately configured, preserve the Italian/Spanish UI boundary, route private document access through authenticated ownership checks, and avoid publication suggestions for this product.

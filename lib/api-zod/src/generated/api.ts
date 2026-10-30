@@ -621,6 +621,1102 @@ export const DeleteRecordParams = zod.object({
 export const DeleteRecordResponse = zod.void()
 
 
+export const listAcquisitionStrategiesResponseTitleMax = 200;
+
+export const listAcquisitionStrategiesResponseCurrentStepMax = 7;
+
+export const listAcquisitionStrategiesResponseDataSelectedProblemsMax = 4;
+
+export const listAcquisitionStrategiesResponseDataCustomProblemMax = 500;
+
+export const listAcquisitionStrategiesResponseDataNichesItemIdMax = 100;
+
+export const listAcquisitionStrategiesResponseDataNichesItemNameMax = 160;
+
+export const listAcquisitionStrategiesResponseDataNichesItemAudienceEstimateMin = 0;
+export const listAcquisitionStrategiesResponseDataNichesItemAudienceEstimateMax = 1000000000;
+
+export const listAcquisitionStrategiesResponseDataNichesItemAudienceSourceMax = 1000;
+
+export const listAcquisitionStrategiesResponseDataNichesItemAnalysisOneSummaryMax = 600;
+
+export const listAcquisitionStrategiesResponseDataNichesItemAnalysisOneCommonProblemsItemMax = 240;
+
+export const listAcquisitionStrategiesResponseDataNichesItemAnalysisOneCommonProblemsMax = 6;
+
+export const listAcquisitionStrategiesResponseDataNichesItemAnalysisOneCommercialSignalsItemMax = 240;
+
+export const listAcquisitionStrategiesResponseDataNichesItemAnalysisOneCommercialSignalsMax = 6;
+
+export const listAcquisitionStrategiesResponseDataNichesItemAnalysisOneHypothesesItemMax = 240;
+
+export const listAcquisitionStrategiesResponseDataNichesItemAnalysisOneHypothesesMax = 6;
+
+export const listAcquisitionStrategiesResponseDataNichesItemOffersItemIdMax = 100;
+
+export const listAcquisitionStrategiesResponseDataNichesItemOffersItemTitleMax = 180;
+
+export const listAcquisitionStrategiesResponseDataNichesItemOffersItemProblemMax = 500;
+
+export const listAcquisitionStrategiesResponseDataNichesItemOffersItemSolutionMax = 700;
+
+export const listAcquisitionStrategiesResponseDataNichesItemOffersItemExpectedResultMax = 400;
+
+export const listAcquisitionStrategiesResponseDataNichesItemOffersItemDeliverablesItemMax = 180;
+
+export const listAcquisitionStrategiesResponseDataNichesItemOffersItemDeliverablesMax = 8;
+
+export const listAcquisitionStrategiesResponseDataNichesItemOffersItemSetupPriceMin = 0;
+export const listAcquisitionStrategiesResponseDataNichesItemOffersItemSetupPriceMax = 1000000;
+
+export const listAcquisitionStrategiesResponseDataNichesItemOffersItemRecurringPriceMin = 0;
+export const listAcquisitionStrategiesResponseDataNichesItemOffersItemRecurringPriceMax = 1000000;
+
+export const listAcquisitionStrategiesResponseDataNichesItemOffersMax = 4;
+
+export const listAcquisitionStrategiesResponseDataNichesMax = 20;
+
+export const listAcquisitionStrategiesResponseDataSimulatorLeadsPerMonthMin = 0;
+export const listAcquisitionStrategiesResponseDataSimulatorLeadsPerMonthMax = 100000;
+
+export const listAcquisitionStrategiesResponseDataSimulatorAdBudgetMin = 0;
+export const listAcquisitionStrategiesResponseDataSimulatorAdBudgetMax = 100000000;
+
+export const listAcquisitionStrategiesResponseDataSimulatorAverageTicketMin = 0;
+export const listAcquisitionStrategiesResponseDataSimulatorAverageTicketMax = 100000000;
+
+export const listAcquisitionStrategiesResponseDataLandingPageAgencyNameMax = 160;
+
+export const listAcquisitionStrategiesResponseDataLandingPageNicheIdMax = 100;
+
+export const listAcquisitionStrategiesResponseDataLandingPagePromptMax = 30000;
+
+export const listAcquisitionStrategiesResponseDataLandingPagePromptRecordIdMax = 200;
+
+export const listAcquisitionStrategiesResponseDataSelectedOfferIdMax = 100;
+
+
+
+export const ListAcquisitionStrategiesResponseItem = zod.object({
+  "id": zod.string(),
+  "title": zod.string().min(1).max(listAcquisitionStrategiesResponseTitleMax),
+  "projectId": zod.string().nullable(),
+  "currentStep": zod.number().int().min(1).max(listAcquisitionStrategiesResponseCurrentStepMax),
+  "status": zod.enum(['draft', 'saved']),
+  "data": zod.object({
+  "selectedProblems": zod.array(zod.enum(['landing_page', 'lead_capture', 'lead_attention', 'follow_ups', 'ltv', 'loyalty', 'offers_communication', 'upsell_cross_sell'])).max(listAcquisitionStrategiesResponseDataSelectedProblemsMax),
+  "customProblem": zod.string().max(listAcquisitionStrategiesResponseDataCustomProblemMax),
+  "niches": zod.array(zod.object({
+  "id": zod.string().min(1).max(listAcquisitionStrategiesResponseDataNichesItemIdMax),
+  "name": zod.string().min(1).max(listAcquisitionStrategiesResponseDataNichesItemNameMax),
+  "audienceEstimate": zod.number().min(listAcquisitionStrategiesResponseDataNichesItemAudienceEstimateMin).max(listAcquisitionStrategiesResponseDataNichesItemAudienceEstimateMax).nullish(),
+  "audienceSource": zod.string().max(listAcquisitionStrategiesResponseDataNichesItemAudienceSourceMax).nullish(),
+  "analysis": zod.union([zod.object({
+  "opportunityPotential": zod.enum(['low', 'medium', 'high']),
+  "summary": zod.string().min(1).max(listAcquisitionStrategiesResponseDataNichesItemAnalysisOneSummaryMax),
+  "commonProblems": zod.array(zod.string().min(1).max(listAcquisitionStrategiesResponseDataNichesItemAnalysisOneCommonProblemsItemMax)).max(listAcquisitionStrategiesResponseDataNichesItemAnalysisOneCommonProblemsMax),
+  "commercialSignals": zod.array(zod.string().min(1).max(listAcquisitionStrategiesResponseDataNichesItemAnalysisOneCommercialSignalsItemMax)).max(listAcquisitionStrategiesResponseDataNichesItemAnalysisOneCommercialSignalsMax),
+  "hypotheses": zod.array(zod.string().min(1).max(listAcquisitionStrategiesResponseDataNichesItemAnalysisOneHypothesesItemMax)).max(listAcquisitionStrategiesResponseDataNichesItemAnalysisOneHypothesesMax)
+}),zod.null()]).optional(),
+  "offers": zod.array(zod.object({
+  "id": zod.string().min(1).max(listAcquisitionStrategiesResponseDataNichesItemOffersItemIdMax),
+  "title": zod.string().min(1).max(listAcquisitionStrategiesResponseDataNichesItemOffersItemTitleMax),
+  "problem": zod.string().min(1).max(listAcquisitionStrategiesResponseDataNichesItemOffersItemProblemMax),
+  "solution": zod.string().min(1).max(listAcquisitionStrategiesResponseDataNichesItemOffersItemSolutionMax),
+  "expectedResult": zod.string().min(1).max(listAcquisitionStrategiesResponseDataNichesItemOffersItemExpectedResultMax),
+  "deliverables": zod.array(zod.string().min(1).max(listAcquisitionStrategiesResponseDataNichesItemOffersItemDeliverablesItemMax)).min(1).max(listAcquisitionStrategiesResponseDataNichesItemOffersItemDeliverablesMax),
+  "setupPrice": zod.number().min(listAcquisitionStrategiesResponseDataNichesItemOffersItemSetupPriceMin).max(listAcquisitionStrategiesResponseDataNichesItemOffersItemSetupPriceMax),
+  "recurringPrice": zod.number().min(listAcquisitionStrategiesResponseDataNichesItemOffersItemRecurringPriceMin).max(listAcquisitionStrategiesResponseDataNichesItemOffersItemRecurringPriceMax)
+})).max(listAcquisitionStrategiesResponseDataNichesItemOffersMax).optional()
+})).max(listAcquisitionStrategiesResponseDataNichesMax),
+  "simulator": zod.object({
+  "leadsPerMonth": zod.number().int().min(listAcquisitionStrategiesResponseDataSimulatorLeadsPerMonthMin).max(listAcquisitionStrategiesResponseDataSimulatorLeadsPerMonthMax),
+  "adBudget": zod.number().min(listAcquisitionStrategiesResponseDataSimulatorAdBudgetMin).max(listAcquisitionStrategiesResponseDataSimulatorAdBudgetMax),
+  "averageTicket": zod.number().min(listAcquisitionStrategiesResponseDataSimulatorAverageTicketMin).max(listAcquisitionStrategiesResponseDataSimulatorAverageTicketMax)
+}),
+  "landingPage": zod.object({
+  "agencyName": zod.string().max(listAcquisitionStrategiesResponseDataLandingPageAgencyNameMax),
+  "nicheId": zod.string().max(listAcquisitionStrategiesResponseDataLandingPageNicheIdMax).nullable(),
+  "language": zod.enum(['it', 'es']),
+  "mode": zod.enum(['service', 'product', 'lead_capture']),
+  "prompt": zod.string().max(listAcquisitionStrategiesResponseDataLandingPagePromptMax),
+  "promptRecordId": zod.string().max(listAcquisitionStrategiesResponseDataLandingPagePromptRecordIdMax).nullable()
+}),
+  "selectedOfferId": zod.string().max(listAcquisitionStrategiesResponseDataSelectedOfferIdMax).nullable()
+}),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+export const ListAcquisitionStrategiesResponse = zod.array(ListAcquisitionStrategiesResponseItem)
+
+
+export const createAcquisitionStrategyBodyIdMax = 200;
+
+export const createAcquisitionStrategyBodyTitleMax = 200;
+
+export const createAcquisitionStrategyBodyCurrentStepMax = 7;
+
+export const createAcquisitionStrategyBodyDataSelectedProblemsMax = 4;
+
+export const createAcquisitionStrategyBodyDataCustomProblemMax = 500;
+
+export const createAcquisitionStrategyBodyDataNichesItemIdMax = 100;
+
+export const createAcquisitionStrategyBodyDataNichesItemNameMax = 160;
+
+export const createAcquisitionStrategyBodyDataNichesItemAudienceEstimateMin = 0;
+export const createAcquisitionStrategyBodyDataNichesItemAudienceEstimateMax = 1000000000;
+
+export const createAcquisitionStrategyBodyDataNichesItemAudienceSourceMax = 1000;
+
+export const createAcquisitionStrategyBodyDataNichesItemAnalysisOneSummaryMax = 600;
+
+export const createAcquisitionStrategyBodyDataNichesItemAnalysisOneCommonProblemsItemMax = 240;
+
+export const createAcquisitionStrategyBodyDataNichesItemAnalysisOneCommonProblemsMax = 6;
+
+export const createAcquisitionStrategyBodyDataNichesItemAnalysisOneCommercialSignalsItemMax = 240;
+
+export const createAcquisitionStrategyBodyDataNichesItemAnalysisOneCommercialSignalsMax = 6;
+
+export const createAcquisitionStrategyBodyDataNichesItemAnalysisOneHypothesesItemMax = 240;
+
+export const createAcquisitionStrategyBodyDataNichesItemAnalysisOneHypothesesMax = 6;
+
+export const createAcquisitionStrategyBodyDataNichesItemOffersItemIdMax = 100;
+
+export const createAcquisitionStrategyBodyDataNichesItemOffersItemTitleMax = 180;
+
+export const createAcquisitionStrategyBodyDataNichesItemOffersItemProblemMax = 500;
+
+export const createAcquisitionStrategyBodyDataNichesItemOffersItemSolutionMax = 700;
+
+export const createAcquisitionStrategyBodyDataNichesItemOffersItemExpectedResultMax = 400;
+
+export const createAcquisitionStrategyBodyDataNichesItemOffersItemDeliverablesItemMax = 180;
+
+export const createAcquisitionStrategyBodyDataNichesItemOffersItemDeliverablesMax = 8;
+
+export const createAcquisitionStrategyBodyDataNichesItemOffersItemSetupPriceMin = 0;
+export const createAcquisitionStrategyBodyDataNichesItemOffersItemSetupPriceMax = 1000000;
+
+export const createAcquisitionStrategyBodyDataNichesItemOffersItemRecurringPriceMin = 0;
+export const createAcquisitionStrategyBodyDataNichesItemOffersItemRecurringPriceMax = 1000000;
+
+export const createAcquisitionStrategyBodyDataNichesItemOffersMax = 4;
+
+export const createAcquisitionStrategyBodyDataNichesMax = 20;
+
+export const createAcquisitionStrategyBodyDataSimulatorLeadsPerMonthMin = 0;
+export const createAcquisitionStrategyBodyDataSimulatorLeadsPerMonthMax = 100000;
+
+export const createAcquisitionStrategyBodyDataSimulatorAdBudgetMin = 0;
+export const createAcquisitionStrategyBodyDataSimulatorAdBudgetMax = 100000000;
+
+export const createAcquisitionStrategyBodyDataSimulatorAverageTicketMin = 0;
+export const createAcquisitionStrategyBodyDataSimulatorAverageTicketMax = 100000000;
+
+export const createAcquisitionStrategyBodyDataLandingPageAgencyNameMax = 160;
+
+export const createAcquisitionStrategyBodyDataLandingPageNicheIdMax = 100;
+
+export const createAcquisitionStrategyBodyDataLandingPagePromptMax = 30000;
+
+export const createAcquisitionStrategyBodyDataLandingPagePromptRecordIdMax = 200;
+
+export const createAcquisitionStrategyBodyDataSelectedOfferIdMax = 100;
+
+
+
+export const CreateAcquisitionStrategyBody = zod.object({
+  "id": zod.string().min(1).max(createAcquisitionStrategyBodyIdMax),
+  "title": zod.string().min(1).max(createAcquisitionStrategyBodyTitleMax),
+  "currentStep": zod.number().int().min(1).max(createAcquisitionStrategyBodyCurrentStepMax),
+  "status": zod.enum(['draft', 'saved']).optional(),
+  "projectId": zod.string().nullable(),
+  "data": zod.object({
+  "selectedProblems": zod.array(zod.enum(['landing_page', 'lead_capture', 'lead_attention', 'follow_ups', 'ltv', 'loyalty', 'offers_communication', 'upsell_cross_sell'])).max(createAcquisitionStrategyBodyDataSelectedProblemsMax),
+  "customProblem": zod.string().max(createAcquisitionStrategyBodyDataCustomProblemMax),
+  "niches": zod.array(zod.object({
+  "id": zod.string().min(1).max(createAcquisitionStrategyBodyDataNichesItemIdMax),
+  "name": zod.string().min(1).max(createAcquisitionStrategyBodyDataNichesItemNameMax),
+  "audienceEstimate": zod.number().min(createAcquisitionStrategyBodyDataNichesItemAudienceEstimateMin).max(createAcquisitionStrategyBodyDataNichesItemAudienceEstimateMax).nullish(),
+  "audienceSource": zod.string().max(createAcquisitionStrategyBodyDataNichesItemAudienceSourceMax).nullish(),
+  "analysis": zod.union([zod.object({
+  "opportunityPotential": zod.enum(['low', 'medium', 'high']),
+  "summary": zod.string().min(1).max(createAcquisitionStrategyBodyDataNichesItemAnalysisOneSummaryMax),
+  "commonProblems": zod.array(zod.string().min(1).max(createAcquisitionStrategyBodyDataNichesItemAnalysisOneCommonProblemsItemMax)).max(createAcquisitionStrategyBodyDataNichesItemAnalysisOneCommonProblemsMax),
+  "commercialSignals": zod.array(zod.string().min(1).max(createAcquisitionStrategyBodyDataNichesItemAnalysisOneCommercialSignalsItemMax)).max(createAcquisitionStrategyBodyDataNichesItemAnalysisOneCommercialSignalsMax),
+  "hypotheses": zod.array(zod.string().min(1).max(createAcquisitionStrategyBodyDataNichesItemAnalysisOneHypothesesItemMax)).max(createAcquisitionStrategyBodyDataNichesItemAnalysisOneHypothesesMax)
+}),zod.null()]).optional(),
+  "offers": zod.array(zod.object({
+  "id": zod.string().min(1).max(createAcquisitionStrategyBodyDataNichesItemOffersItemIdMax),
+  "title": zod.string().min(1).max(createAcquisitionStrategyBodyDataNichesItemOffersItemTitleMax),
+  "problem": zod.string().min(1).max(createAcquisitionStrategyBodyDataNichesItemOffersItemProblemMax),
+  "solution": zod.string().min(1).max(createAcquisitionStrategyBodyDataNichesItemOffersItemSolutionMax),
+  "expectedResult": zod.string().min(1).max(createAcquisitionStrategyBodyDataNichesItemOffersItemExpectedResultMax),
+  "deliverables": zod.array(zod.string().min(1).max(createAcquisitionStrategyBodyDataNichesItemOffersItemDeliverablesItemMax)).min(1).max(createAcquisitionStrategyBodyDataNichesItemOffersItemDeliverablesMax),
+  "setupPrice": zod.number().min(createAcquisitionStrategyBodyDataNichesItemOffersItemSetupPriceMin).max(createAcquisitionStrategyBodyDataNichesItemOffersItemSetupPriceMax),
+  "recurringPrice": zod.number().min(createAcquisitionStrategyBodyDataNichesItemOffersItemRecurringPriceMin).max(createAcquisitionStrategyBodyDataNichesItemOffersItemRecurringPriceMax)
+})).max(createAcquisitionStrategyBodyDataNichesItemOffersMax).optional()
+})).max(createAcquisitionStrategyBodyDataNichesMax),
+  "simulator": zod.object({
+  "leadsPerMonth": zod.number().int().min(createAcquisitionStrategyBodyDataSimulatorLeadsPerMonthMin).max(createAcquisitionStrategyBodyDataSimulatorLeadsPerMonthMax),
+  "adBudget": zod.number().min(createAcquisitionStrategyBodyDataSimulatorAdBudgetMin).max(createAcquisitionStrategyBodyDataSimulatorAdBudgetMax),
+  "averageTicket": zod.number().min(createAcquisitionStrategyBodyDataSimulatorAverageTicketMin).max(createAcquisitionStrategyBodyDataSimulatorAverageTicketMax)
+}),
+  "landingPage": zod.object({
+  "agencyName": zod.string().max(createAcquisitionStrategyBodyDataLandingPageAgencyNameMax),
+  "nicheId": zod.string().max(createAcquisitionStrategyBodyDataLandingPageNicheIdMax).nullable(),
+  "language": zod.enum(['it', 'es']),
+  "mode": zod.enum(['service', 'product', 'lead_capture']),
+  "prompt": zod.string().max(createAcquisitionStrategyBodyDataLandingPagePromptMax),
+  "promptRecordId": zod.string().max(createAcquisitionStrategyBodyDataLandingPagePromptRecordIdMax).nullable()
+}),
+  "selectedOfferId": zod.string().max(createAcquisitionStrategyBodyDataSelectedOfferIdMax).nullable()
+})
+})
+
+export const createAcquisitionStrategyResponseTitleMax = 200;
+
+export const createAcquisitionStrategyResponseCurrentStepMax = 7;
+
+export const createAcquisitionStrategyResponseDataSelectedProblemsMax = 4;
+
+export const createAcquisitionStrategyResponseDataCustomProblemMax = 500;
+
+export const createAcquisitionStrategyResponseDataNichesItemIdMax = 100;
+
+export const createAcquisitionStrategyResponseDataNichesItemNameMax = 160;
+
+export const createAcquisitionStrategyResponseDataNichesItemAudienceEstimateMin = 0;
+export const createAcquisitionStrategyResponseDataNichesItemAudienceEstimateMax = 1000000000;
+
+export const createAcquisitionStrategyResponseDataNichesItemAudienceSourceMax = 1000;
+
+export const createAcquisitionStrategyResponseDataNichesItemAnalysisOneSummaryMax = 600;
+
+export const createAcquisitionStrategyResponseDataNichesItemAnalysisOneCommonProblemsItemMax = 240;
+
+export const createAcquisitionStrategyResponseDataNichesItemAnalysisOneCommonProblemsMax = 6;
+
+export const createAcquisitionStrategyResponseDataNichesItemAnalysisOneCommercialSignalsItemMax = 240;
+
+export const createAcquisitionStrategyResponseDataNichesItemAnalysisOneCommercialSignalsMax = 6;
+
+export const createAcquisitionStrategyResponseDataNichesItemAnalysisOneHypothesesItemMax = 240;
+
+export const createAcquisitionStrategyResponseDataNichesItemAnalysisOneHypothesesMax = 6;
+
+export const createAcquisitionStrategyResponseDataNichesItemOffersItemIdMax = 100;
+
+export const createAcquisitionStrategyResponseDataNichesItemOffersItemTitleMax = 180;
+
+export const createAcquisitionStrategyResponseDataNichesItemOffersItemProblemMax = 500;
+
+export const createAcquisitionStrategyResponseDataNichesItemOffersItemSolutionMax = 700;
+
+export const createAcquisitionStrategyResponseDataNichesItemOffersItemExpectedResultMax = 400;
+
+export const createAcquisitionStrategyResponseDataNichesItemOffersItemDeliverablesItemMax = 180;
+
+export const createAcquisitionStrategyResponseDataNichesItemOffersItemDeliverablesMax = 8;
+
+export const createAcquisitionStrategyResponseDataNichesItemOffersItemSetupPriceMin = 0;
+export const createAcquisitionStrategyResponseDataNichesItemOffersItemSetupPriceMax = 1000000;
+
+export const createAcquisitionStrategyResponseDataNichesItemOffersItemRecurringPriceMin = 0;
+export const createAcquisitionStrategyResponseDataNichesItemOffersItemRecurringPriceMax = 1000000;
+
+export const createAcquisitionStrategyResponseDataNichesItemOffersMax = 4;
+
+export const createAcquisitionStrategyResponseDataNichesMax = 20;
+
+export const createAcquisitionStrategyResponseDataSimulatorLeadsPerMonthMin = 0;
+export const createAcquisitionStrategyResponseDataSimulatorLeadsPerMonthMax = 100000;
+
+export const createAcquisitionStrategyResponseDataSimulatorAdBudgetMin = 0;
+export const createAcquisitionStrategyResponseDataSimulatorAdBudgetMax = 100000000;
+
+export const createAcquisitionStrategyResponseDataSimulatorAverageTicketMin = 0;
+export const createAcquisitionStrategyResponseDataSimulatorAverageTicketMax = 100000000;
+
+export const createAcquisitionStrategyResponseDataLandingPageAgencyNameMax = 160;
+
+export const createAcquisitionStrategyResponseDataLandingPageNicheIdMax = 100;
+
+export const createAcquisitionStrategyResponseDataLandingPagePromptMax = 30000;
+
+export const createAcquisitionStrategyResponseDataLandingPagePromptRecordIdMax = 200;
+
+export const createAcquisitionStrategyResponseDataSelectedOfferIdMax = 100;
+
+
+
+export const CreateAcquisitionStrategyResponse = zod.object({
+  "id": zod.string(),
+  "title": zod.string().min(1).max(createAcquisitionStrategyResponseTitleMax),
+  "projectId": zod.string().nullable(),
+  "currentStep": zod.number().int().min(1).max(createAcquisitionStrategyResponseCurrentStepMax),
+  "status": zod.enum(['draft', 'saved']),
+  "data": zod.object({
+  "selectedProblems": zod.array(zod.enum(['landing_page', 'lead_capture', 'lead_attention', 'follow_ups', 'ltv', 'loyalty', 'offers_communication', 'upsell_cross_sell'])).max(createAcquisitionStrategyResponseDataSelectedProblemsMax),
+  "customProblem": zod.string().max(createAcquisitionStrategyResponseDataCustomProblemMax),
+  "niches": zod.array(zod.object({
+  "id": zod.string().min(1).max(createAcquisitionStrategyResponseDataNichesItemIdMax),
+  "name": zod.string().min(1).max(createAcquisitionStrategyResponseDataNichesItemNameMax),
+  "audienceEstimate": zod.number().min(createAcquisitionStrategyResponseDataNichesItemAudienceEstimateMin).max(createAcquisitionStrategyResponseDataNichesItemAudienceEstimateMax).nullish(),
+  "audienceSource": zod.string().max(createAcquisitionStrategyResponseDataNichesItemAudienceSourceMax).nullish(),
+  "analysis": zod.union([zod.object({
+  "opportunityPotential": zod.enum(['low', 'medium', 'high']),
+  "summary": zod.string().min(1).max(createAcquisitionStrategyResponseDataNichesItemAnalysisOneSummaryMax),
+  "commonProblems": zod.array(zod.string().min(1).max(createAcquisitionStrategyResponseDataNichesItemAnalysisOneCommonProblemsItemMax)).max(createAcquisitionStrategyResponseDataNichesItemAnalysisOneCommonProblemsMax),
+  "commercialSignals": zod.array(zod.string().min(1).max(createAcquisitionStrategyResponseDataNichesItemAnalysisOneCommercialSignalsItemMax)).max(createAcquisitionStrategyResponseDataNichesItemAnalysisOneCommercialSignalsMax),
+  "hypotheses": zod.array(zod.string().min(1).max(createAcquisitionStrategyResponseDataNichesItemAnalysisOneHypothesesItemMax)).max(createAcquisitionStrategyResponseDataNichesItemAnalysisOneHypothesesMax)
+}),zod.null()]).optional(),
+  "offers": zod.array(zod.object({
+  "id": zod.string().min(1).max(createAcquisitionStrategyResponseDataNichesItemOffersItemIdMax),
+  "title": zod.string().min(1).max(createAcquisitionStrategyResponseDataNichesItemOffersItemTitleMax),
+  "problem": zod.string().min(1).max(createAcquisitionStrategyResponseDataNichesItemOffersItemProblemMax),
+  "solution": zod.string().min(1).max(createAcquisitionStrategyResponseDataNichesItemOffersItemSolutionMax),
+  "expectedResult": zod.string().min(1).max(createAcquisitionStrategyResponseDataNichesItemOffersItemExpectedResultMax),
+  "deliverables": zod.array(zod.string().min(1).max(createAcquisitionStrategyResponseDataNichesItemOffersItemDeliverablesItemMax)).min(1).max(createAcquisitionStrategyResponseDataNichesItemOffersItemDeliverablesMax),
+  "setupPrice": zod.number().min(createAcquisitionStrategyResponseDataNichesItemOffersItemSetupPriceMin).max(createAcquisitionStrategyResponseDataNichesItemOffersItemSetupPriceMax),
+  "recurringPrice": zod.number().min(createAcquisitionStrategyResponseDataNichesItemOffersItemRecurringPriceMin).max(createAcquisitionStrategyResponseDataNichesItemOffersItemRecurringPriceMax)
+})).max(createAcquisitionStrategyResponseDataNichesItemOffersMax).optional()
+})).max(createAcquisitionStrategyResponseDataNichesMax),
+  "simulator": zod.object({
+  "leadsPerMonth": zod.number().int().min(createAcquisitionStrategyResponseDataSimulatorLeadsPerMonthMin).max(createAcquisitionStrategyResponseDataSimulatorLeadsPerMonthMax),
+  "adBudget": zod.number().min(createAcquisitionStrategyResponseDataSimulatorAdBudgetMin).max(createAcquisitionStrategyResponseDataSimulatorAdBudgetMax),
+  "averageTicket": zod.number().min(createAcquisitionStrategyResponseDataSimulatorAverageTicketMin).max(createAcquisitionStrategyResponseDataSimulatorAverageTicketMax)
+}),
+  "landingPage": zod.object({
+  "agencyName": zod.string().max(createAcquisitionStrategyResponseDataLandingPageAgencyNameMax),
+  "nicheId": zod.string().max(createAcquisitionStrategyResponseDataLandingPageNicheIdMax).nullable(),
+  "language": zod.enum(['it', 'es']),
+  "mode": zod.enum(['service', 'product', 'lead_capture']),
+  "prompt": zod.string().max(createAcquisitionStrategyResponseDataLandingPagePromptMax),
+  "promptRecordId": zod.string().max(createAcquisitionStrategyResponseDataLandingPagePromptRecordIdMax).nullable()
+}),
+  "selectedOfferId": zod.string().max(createAcquisitionStrategyResponseDataSelectedOfferIdMax).nullable()
+}),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+export const getAcquisitionStrategyPathStrategyIdMax = 200;
+
+
+
+export const GetAcquisitionStrategyParams = zod.object({
+  "strategyId": zod.coerce.string().min(1).max(getAcquisitionStrategyPathStrategyIdMax)
+})
+
+export const getAcquisitionStrategyResponseTitleMax = 200;
+
+export const getAcquisitionStrategyResponseCurrentStepMax = 7;
+
+export const getAcquisitionStrategyResponseDataSelectedProblemsMax = 4;
+
+export const getAcquisitionStrategyResponseDataCustomProblemMax = 500;
+
+export const getAcquisitionStrategyResponseDataNichesItemIdMax = 100;
+
+export const getAcquisitionStrategyResponseDataNichesItemNameMax = 160;
+
+export const getAcquisitionStrategyResponseDataNichesItemAudienceEstimateMin = 0;
+export const getAcquisitionStrategyResponseDataNichesItemAudienceEstimateMax = 1000000000;
+
+export const getAcquisitionStrategyResponseDataNichesItemAudienceSourceMax = 1000;
+
+export const getAcquisitionStrategyResponseDataNichesItemAnalysisOneSummaryMax = 600;
+
+export const getAcquisitionStrategyResponseDataNichesItemAnalysisOneCommonProblemsItemMax = 240;
+
+export const getAcquisitionStrategyResponseDataNichesItemAnalysisOneCommonProblemsMax = 6;
+
+export const getAcquisitionStrategyResponseDataNichesItemAnalysisOneCommercialSignalsItemMax = 240;
+
+export const getAcquisitionStrategyResponseDataNichesItemAnalysisOneCommercialSignalsMax = 6;
+
+export const getAcquisitionStrategyResponseDataNichesItemAnalysisOneHypothesesItemMax = 240;
+
+export const getAcquisitionStrategyResponseDataNichesItemAnalysisOneHypothesesMax = 6;
+
+export const getAcquisitionStrategyResponseDataNichesItemOffersItemIdMax = 100;
+
+export const getAcquisitionStrategyResponseDataNichesItemOffersItemTitleMax = 180;
+
+export const getAcquisitionStrategyResponseDataNichesItemOffersItemProblemMax = 500;
+
+export const getAcquisitionStrategyResponseDataNichesItemOffersItemSolutionMax = 700;
+
+export const getAcquisitionStrategyResponseDataNichesItemOffersItemExpectedResultMax = 400;
+
+export const getAcquisitionStrategyResponseDataNichesItemOffersItemDeliverablesItemMax = 180;
+
+export const getAcquisitionStrategyResponseDataNichesItemOffersItemDeliverablesMax = 8;
+
+export const getAcquisitionStrategyResponseDataNichesItemOffersItemSetupPriceMin = 0;
+export const getAcquisitionStrategyResponseDataNichesItemOffersItemSetupPriceMax = 1000000;
+
+export const getAcquisitionStrategyResponseDataNichesItemOffersItemRecurringPriceMin = 0;
+export const getAcquisitionStrategyResponseDataNichesItemOffersItemRecurringPriceMax = 1000000;
+
+export const getAcquisitionStrategyResponseDataNichesItemOffersMax = 4;
+
+export const getAcquisitionStrategyResponseDataNichesMax = 20;
+
+export const getAcquisitionStrategyResponseDataSimulatorLeadsPerMonthMin = 0;
+export const getAcquisitionStrategyResponseDataSimulatorLeadsPerMonthMax = 100000;
+
+export const getAcquisitionStrategyResponseDataSimulatorAdBudgetMin = 0;
+export const getAcquisitionStrategyResponseDataSimulatorAdBudgetMax = 100000000;
+
+export const getAcquisitionStrategyResponseDataSimulatorAverageTicketMin = 0;
+export const getAcquisitionStrategyResponseDataSimulatorAverageTicketMax = 100000000;
+
+export const getAcquisitionStrategyResponseDataLandingPageAgencyNameMax = 160;
+
+export const getAcquisitionStrategyResponseDataLandingPageNicheIdMax = 100;
+
+export const getAcquisitionStrategyResponseDataLandingPagePromptMax = 30000;
+
+export const getAcquisitionStrategyResponseDataLandingPagePromptRecordIdMax = 200;
+
+export const getAcquisitionStrategyResponseDataSelectedOfferIdMax = 100;
+
+
+
+export const GetAcquisitionStrategyResponse = zod.object({
+  "id": zod.string(),
+  "title": zod.string().min(1).max(getAcquisitionStrategyResponseTitleMax),
+  "projectId": zod.string().nullable(),
+  "currentStep": zod.number().int().min(1).max(getAcquisitionStrategyResponseCurrentStepMax),
+  "status": zod.enum(['draft', 'saved']),
+  "data": zod.object({
+  "selectedProblems": zod.array(zod.enum(['landing_page', 'lead_capture', 'lead_attention', 'follow_ups', 'ltv', 'loyalty', 'offers_communication', 'upsell_cross_sell'])).max(getAcquisitionStrategyResponseDataSelectedProblemsMax),
+  "customProblem": zod.string().max(getAcquisitionStrategyResponseDataCustomProblemMax),
+  "niches": zod.array(zod.object({
+  "id": zod.string().min(1).max(getAcquisitionStrategyResponseDataNichesItemIdMax),
+  "name": zod.string().min(1).max(getAcquisitionStrategyResponseDataNichesItemNameMax),
+  "audienceEstimate": zod.number().min(getAcquisitionStrategyResponseDataNichesItemAudienceEstimateMin).max(getAcquisitionStrategyResponseDataNichesItemAudienceEstimateMax).nullish(),
+  "audienceSource": zod.string().max(getAcquisitionStrategyResponseDataNichesItemAudienceSourceMax).nullish(),
+  "analysis": zod.union([zod.object({
+  "opportunityPotential": zod.enum(['low', 'medium', 'high']),
+  "summary": zod.string().min(1).max(getAcquisitionStrategyResponseDataNichesItemAnalysisOneSummaryMax),
+  "commonProblems": zod.array(zod.string().min(1).max(getAcquisitionStrategyResponseDataNichesItemAnalysisOneCommonProblemsItemMax)).max(getAcquisitionStrategyResponseDataNichesItemAnalysisOneCommonProblemsMax),
+  "commercialSignals": zod.array(zod.string().min(1).max(getAcquisitionStrategyResponseDataNichesItemAnalysisOneCommercialSignalsItemMax)).max(getAcquisitionStrategyResponseDataNichesItemAnalysisOneCommercialSignalsMax),
+  "hypotheses": zod.array(zod.string().min(1).max(getAcquisitionStrategyResponseDataNichesItemAnalysisOneHypothesesItemMax)).max(getAcquisitionStrategyResponseDataNichesItemAnalysisOneHypothesesMax)
+}),zod.null()]).optional(),
+  "offers": zod.array(zod.object({
+  "id": zod.string().min(1).max(getAcquisitionStrategyResponseDataNichesItemOffersItemIdMax),
+  "title": zod.string().min(1).max(getAcquisitionStrategyResponseDataNichesItemOffersItemTitleMax),
+  "problem": zod.string().min(1).max(getAcquisitionStrategyResponseDataNichesItemOffersItemProblemMax),
+  "solution": zod.string().min(1).max(getAcquisitionStrategyResponseDataNichesItemOffersItemSolutionMax),
+  "expectedResult": zod.string().min(1).max(getAcquisitionStrategyResponseDataNichesItemOffersItemExpectedResultMax),
+  "deliverables": zod.array(zod.string().min(1).max(getAcquisitionStrategyResponseDataNichesItemOffersItemDeliverablesItemMax)).min(1).max(getAcquisitionStrategyResponseDataNichesItemOffersItemDeliverablesMax),
+  "setupPrice": zod.number().min(getAcquisitionStrategyResponseDataNichesItemOffersItemSetupPriceMin).max(getAcquisitionStrategyResponseDataNichesItemOffersItemSetupPriceMax),
+  "recurringPrice": zod.number().min(getAcquisitionStrategyResponseDataNichesItemOffersItemRecurringPriceMin).max(getAcquisitionStrategyResponseDataNichesItemOffersItemRecurringPriceMax)
+})).max(getAcquisitionStrategyResponseDataNichesItemOffersMax).optional()
+})).max(getAcquisitionStrategyResponseDataNichesMax),
+  "simulator": zod.object({
+  "leadsPerMonth": zod.number().int().min(getAcquisitionStrategyResponseDataSimulatorLeadsPerMonthMin).max(getAcquisitionStrategyResponseDataSimulatorLeadsPerMonthMax),
+  "adBudget": zod.number().min(getAcquisitionStrategyResponseDataSimulatorAdBudgetMin).max(getAcquisitionStrategyResponseDataSimulatorAdBudgetMax),
+  "averageTicket": zod.number().min(getAcquisitionStrategyResponseDataSimulatorAverageTicketMin).max(getAcquisitionStrategyResponseDataSimulatorAverageTicketMax)
+}),
+  "landingPage": zod.object({
+  "agencyName": zod.string().max(getAcquisitionStrategyResponseDataLandingPageAgencyNameMax),
+  "nicheId": zod.string().max(getAcquisitionStrategyResponseDataLandingPageNicheIdMax).nullable(),
+  "language": zod.enum(['it', 'es']),
+  "mode": zod.enum(['service', 'product', 'lead_capture']),
+  "prompt": zod.string().max(getAcquisitionStrategyResponseDataLandingPagePromptMax),
+  "promptRecordId": zod.string().max(getAcquisitionStrategyResponseDataLandingPagePromptRecordIdMax).nullable()
+}),
+  "selectedOfferId": zod.string().max(getAcquisitionStrategyResponseDataSelectedOfferIdMax).nullable()
+}),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+export const updateAcquisitionStrategyPathStrategyIdMax = 200;
+
+
+
+export const UpdateAcquisitionStrategyParams = zod.object({
+  "strategyId": zod.coerce.string().min(1).max(updateAcquisitionStrategyPathStrategyIdMax)
+})
+
+export const updateAcquisitionStrategyBodyTitleMax = 200;
+
+export const updateAcquisitionStrategyBodyCurrentStepMax = 7;
+
+export const updateAcquisitionStrategyBodyDataSelectedProblemsMax = 4;
+
+export const updateAcquisitionStrategyBodyDataCustomProblemMax = 500;
+
+export const updateAcquisitionStrategyBodyDataNichesItemIdMax = 100;
+
+export const updateAcquisitionStrategyBodyDataNichesItemNameMax = 160;
+
+export const updateAcquisitionStrategyBodyDataNichesItemAudienceEstimateMin = 0;
+export const updateAcquisitionStrategyBodyDataNichesItemAudienceEstimateMax = 1000000000;
+
+export const updateAcquisitionStrategyBodyDataNichesItemAudienceSourceMax = 1000;
+
+export const updateAcquisitionStrategyBodyDataNichesItemAnalysisOneSummaryMax = 600;
+
+export const updateAcquisitionStrategyBodyDataNichesItemAnalysisOneCommonProblemsItemMax = 240;
+
+export const updateAcquisitionStrategyBodyDataNichesItemAnalysisOneCommonProblemsMax = 6;
+
+export const updateAcquisitionStrategyBodyDataNichesItemAnalysisOneCommercialSignalsItemMax = 240;
+
+export const updateAcquisitionStrategyBodyDataNichesItemAnalysisOneCommercialSignalsMax = 6;
+
+export const updateAcquisitionStrategyBodyDataNichesItemAnalysisOneHypothesesItemMax = 240;
+
+export const updateAcquisitionStrategyBodyDataNichesItemAnalysisOneHypothesesMax = 6;
+
+export const updateAcquisitionStrategyBodyDataNichesItemOffersItemIdMax = 100;
+
+export const updateAcquisitionStrategyBodyDataNichesItemOffersItemTitleMax = 180;
+
+export const updateAcquisitionStrategyBodyDataNichesItemOffersItemProblemMax = 500;
+
+export const updateAcquisitionStrategyBodyDataNichesItemOffersItemSolutionMax = 700;
+
+export const updateAcquisitionStrategyBodyDataNichesItemOffersItemExpectedResultMax = 400;
+
+export const updateAcquisitionStrategyBodyDataNichesItemOffersItemDeliverablesItemMax = 180;
+
+export const updateAcquisitionStrategyBodyDataNichesItemOffersItemDeliverablesMax = 8;
+
+export const updateAcquisitionStrategyBodyDataNichesItemOffersItemSetupPriceMin = 0;
+export const updateAcquisitionStrategyBodyDataNichesItemOffersItemSetupPriceMax = 1000000;
+
+export const updateAcquisitionStrategyBodyDataNichesItemOffersItemRecurringPriceMin = 0;
+export const updateAcquisitionStrategyBodyDataNichesItemOffersItemRecurringPriceMax = 1000000;
+
+export const updateAcquisitionStrategyBodyDataNichesItemOffersMax = 4;
+
+export const updateAcquisitionStrategyBodyDataNichesMax = 20;
+
+export const updateAcquisitionStrategyBodyDataSimulatorLeadsPerMonthMin = 0;
+export const updateAcquisitionStrategyBodyDataSimulatorLeadsPerMonthMax = 100000;
+
+export const updateAcquisitionStrategyBodyDataSimulatorAdBudgetMin = 0;
+export const updateAcquisitionStrategyBodyDataSimulatorAdBudgetMax = 100000000;
+
+export const updateAcquisitionStrategyBodyDataSimulatorAverageTicketMin = 0;
+export const updateAcquisitionStrategyBodyDataSimulatorAverageTicketMax = 100000000;
+
+export const updateAcquisitionStrategyBodyDataLandingPageAgencyNameMax = 160;
+
+export const updateAcquisitionStrategyBodyDataLandingPageNicheIdMax = 100;
+
+export const updateAcquisitionStrategyBodyDataLandingPagePromptMax = 30000;
+
+export const updateAcquisitionStrategyBodyDataLandingPagePromptRecordIdMax = 200;
+
+export const updateAcquisitionStrategyBodyDataSelectedOfferIdMax = 100;
+
+
+
+export const UpdateAcquisitionStrategyBody = zod.object({
+  "title": zod.string().min(1).max(updateAcquisitionStrategyBodyTitleMax),
+  "currentStep": zod.number().int().min(1).max(updateAcquisitionStrategyBodyCurrentStepMax),
+  "status": zod.enum(['draft', 'saved']).optional(),
+  "projectId": zod.string().nullable(),
+  "data": zod.object({
+  "selectedProblems": zod.array(zod.enum(['landing_page', 'lead_capture', 'lead_attention', 'follow_ups', 'ltv', 'loyalty', 'offers_communication', 'upsell_cross_sell'])).max(updateAcquisitionStrategyBodyDataSelectedProblemsMax),
+  "customProblem": zod.string().max(updateAcquisitionStrategyBodyDataCustomProblemMax),
+  "niches": zod.array(zod.object({
+  "id": zod.string().min(1).max(updateAcquisitionStrategyBodyDataNichesItemIdMax),
+  "name": zod.string().min(1).max(updateAcquisitionStrategyBodyDataNichesItemNameMax),
+  "audienceEstimate": zod.number().min(updateAcquisitionStrategyBodyDataNichesItemAudienceEstimateMin).max(updateAcquisitionStrategyBodyDataNichesItemAudienceEstimateMax).nullish(),
+  "audienceSource": zod.string().max(updateAcquisitionStrategyBodyDataNichesItemAudienceSourceMax).nullish(),
+  "analysis": zod.union([zod.object({
+  "opportunityPotential": zod.enum(['low', 'medium', 'high']),
+  "summary": zod.string().min(1).max(updateAcquisitionStrategyBodyDataNichesItemAnalysisOneSummaryMax),
+  "commonProblems": zod.array(zod.string().min(1).max(updateAcquisitionStrategyBodyDataNichesItemAnalysisOneCommonProblemsItemMax)).max(updateAcquisitionStrategyBodyDataNichesItemAnalysisOneCommonProblemsMax),
+  "commercialSignals": zod.array(zod.string().min(1).max(updateAcquisitionStrategyBodyDataNichesItemAnalysisOneCommercialSignalsItemMax)).max(updateAcquisitionStrategyBodyDataNichesItemAnalysisOneCommercialSignalsMax),
+  "hypotheses": zod.array(zod.string().min(1).max(updateAcquisitionStrategyBodyDataNichesItemAnalysisOneHypothesesItemMax)).max(updateAcquisitionStrategyBodyDataNichesItemAnalysisOneHypothesesMax)
+}),zod.null()]).optional(),
+  "offers": zod.array(zod.object({
+  "id": zod.string().min(1).max(updateAcquisitionStrategyBodyDataNichesItemOffersItemIdMax),
+  "title": zod.string().min(1).max(updateAcquisitionStrategyBodyDataNichesItemOffersItemTitleMax),
+  "problem": zod.string().min(1).max(updateAcquisitionStrategyBodyDataNichesItemOffersItemProblemMax),
+  "solution": zod.string().min(1).max(updateAcquisitionStrategyBodyDataNichesItemOffersItemSolutionMax),
+  "expectedResult": zod.string().min(1).max(updateAcquisitionStrategyBodyDataNichesItemOffersItemExpectedResultMax),
+  "deliverables": zod.array(zod.string().min(1).max(updateAcquisitionStrategyBodyDataNichesItemOffersItemDeliverablesItemMax)).min(1).max(updateAcquisitionStrategyBodyDataNichesItemOffersItemDeliverablesMax),
+  "setupPrice": zod.number().min(updateAcquisitionStrategyBodyDataNichesItemOffersItemSetupPriceMin).max(updateAcquisitionStrategyBodyDataNichesItemOffersItemSetupPriceMax),
+  "recurringPrice": zod.number().min(updateAcquisitionStrategyBodyDataNichesItemOffersItemRecurringPriceMin).max(updateAcquisitionStrategyBodyDataNichesItemOffersItemRecurringPriceMax)
+})).max(updateAcquisitionStrategyBodyDataNichesItemOffersMax).optional()
+})).max(updateAcquisitionStrategyBodyDataNichesMax),
+  "simulator": zod.object({
+  "leadsPerMonth": zod.number().int().min(updateAcquisitionStrategyBodyDataSimulatorLeadsPerMonthMin).max(updateAcquisitionStrategyBodyDataSimulatorLeadsPerMonthMax),
+  "adBudget": zod.number().min(updateAcquisitionStrategyBodyDataSimulatorAdBudgetMin).max(updateAcquisitionStrategyBodyDataSimulatorAdBudgetMax),
+  "averageTicket": zod.number().min(updateAcquisitionStrategyBodyDataSimulatorAverageTicketMin).max(updateAcquisitionStrategyBodyDataSimulatorAverageTicketMax)
+}),
+  "landingPage": zod.object({
+  "agencyName": zod.string().max(updateAcquisitionStrategyBodyDataLandingPageAgencyNameMax),
+  "nicheId": zod.string().max(updateAcquisitionStrategyBodyDataLandingPageNicheIdMax).nullable(),
+  "language": zod.enum(['it', 'es']),
+  "mode": zod.enum(['service', 'product', 'lead_capture']),
+  "prompt": zod.string().max(updateAcquisitionStrategyBodyDataLandingPagePromptMax),
+  "promptRecordId": zod.string().max(updateAcquisitionStrategyBodyDataLandingPagePromptRecordIdMax).nullable()
+}),
+  "selectedOfferId": zod.string().max(updateAcquisitionStrategyBodyDataSelectedOfferIdMax).nullable()
+})
+})
+
+export const updateAcquisitionStrategyResponseTitleMax = 200;
+
+export const updateAcquisitionStrategyResponseCurrentStepMax = 7;
+
+export const updateAcquisitionStrategyResponseDataSelectedProblemsMax = 4;
+
+export const updateAcquisitionStrategyResponseDataCustomProblemMax = 500;
+
+export const updateAcquisitionStrategyResponseDataNichesItemIdMax = 100;
+
+export const updateAcquisitionStrategyResponseDataNichesItemNameMax = 160;
+
+export const updateAcquisitionStrategyResponseDataNichesItemAudienceEstimateMin = 0;
+export const updateAcquisitionStrategyResponseDataNichesItemAudienceEstimateMax = 1000000000;
+
+export const updateAcquisitionStrategyResponseDataNichesItemAudienceSourceMax = 1000;
+
+export const updateAcquisitionStrategyResponseDataNichesItemAnalysisOneSummaryMax = 600;
+
+export const updateAcquisitionStrategyResponseDataNichesItemAnalysisOneCommonProblemsItemMax = 240;
+
+export const updateAcquisitionStrategyResponseDataNichesItemAnalysisOneCommonProblemsMax = 6;
+
+export const updateAcquisitionStrategyResponseDataNichesItemAnalysisOneCommercialSignalsItemMax = 240;
+
+export const updateAcquisitionStrategyResponseDataNichesItemAnalysisOneCommercialSignalsMax = 6;
+
+export const updateAcquisitionStrategyResponseDataNichesItemAnalysisOneHypothesesItemMax = 240;
+
+export const updateAcquisitionStrategyResponseDataNichesItemAnalysisOneHypothesesMax = 6;
+
+export const updateAcquisitionStrategyResponseDataNichesItemOffersItemIdMax = 100;
+
+export const updateAcquisitionStrategyResponseDataNichesItemOffersItemTitleMax = 180;
+
+export const updateAcquisitionStrategyResponseDataNichesItemOffersItemProblemMax = 500;
+
+export const updateAcquisitionStrategyResponseDataNichesItemOffersItemSolutionMax = 700;
+
+export const updateAcquisitionStrategyResponseDataNichesItemOffersItemExpectedResultMax = 400;
+
+export const updateAcquisitionStrategyResponseDataNichesItemOffersItemDeliverablesItemMax = 180;
+
+export const updateAcquisitionStrategyResponseDataNichesItemOffersItemDeliverablesMax = 8;
+
+export const updateAcquisitionStrategyResponseDataNichesItemOffersItemSetupPriceMin = 0;
+export const updateAcquisitionStrategyResponseDataNichesItemOffersItemSetupPriceMax = 1000000;
+
+export const updateAcquisitionStrategyResponseDataNichesItemOffersItemRecurringPriceMin = 0;
+export const updateAcquisitionStrategyResponseDataNichesItemOffersItemRecurringPriceMax = 1000000;
+
+export const updateAcquisitionStrategyResponseDataNichesItemOffersMax = 4;
+
+export const updateAcquisitionStrategyResponseDataNichesMax = 20;
+
+export const updateAcquisitionStrategyResponseDataSimulatorLeadsPerMonthMin = 0;
+export const updateAcquisitionStrategyResponseDataSimulatorLeadsPerMonthMax = 100000;
+
+export const updateAcquisitionStrategyResponseDataSimulatorAdBudgetMin = 0;
+export const updateAcquisitionStrategyResponseDataSimulatorAdBudgetMax = 100000000;
+
+export const updateAcquisitionStrategyResponseDataSimulatorAverageTicketMin = 0;
+export const updateAcquisitionStrategyResponseDataSimulatorAverageTicketMax = 100000000;
+
+export const updateAcquisitionStrategyResponseDataLandingPageAgencyNameMax = 160;
+
+export const updateAcquisitionStrategyResponseDataLandingPageNicheIdMax = 100;
+
+export const updateAcquisitionStrategyResponseDataLandingPagePromptMax = 30000;
+
+export const updateAcquisitionStrategyResponseDataLandingPagePromptRecordIdMax = 200;
+
+export const updateAcquisitionStrategyResponseDataSelectedOfferIdMax = 100;
+
+
+
+export const UpdateAcquisitionStrategyResponse = zod.object({
+  "id": zod.string(),
+  "title": zod.string().min(1).max(updateAcquisitionStrategyResponseTitleMax),
+  "projectId": zod.string().nullable(),
+  "currentStep": zod.number().int().min(1).max(updateAcquisitionStrategyResponseCurrentStepMax),
+  "status": zod.enum(['draft', 'saved']),
+  "data": zod.object({
+  "selectedProblems": zod.array(zod.enum(['landing_page', 'lead_capture', 'lead_attention', 'follow_ups', 'ltv', 'loyalty', 'offers_communication', 'upsell_cross_sell'])).max(updateAcquisitionStrategyResponseDataSelectedProblemsMax),
+  "customProblem": zod.string().max(updateAcquisitionStrategyResponseDataCustomProblemMax),
+  "niches": zod.array(zod.object({
+  "id": zod.string().min(1).max(updateAcquisitionStrategyResponseDataNichesItemIdMax),
+  "name": zod.string().min(1).max(updateAcquisitionStrategyResponseDataNichesItemNameMax),
+  "audienceEstimate": zod.number().min(updateAcquisitionStrategyResponseDataNichesItemAudienceEstimateMin).max(updateAcquisitionStrategyResponseDataNichesItemAudienceEstimateMax).nullish(),
+  "audienceSource": zod.string().max(updateAcquisitionStrategyResponseDataNichesItemAudienceSourceMax).nullish(),
+  "analysis": zod.union([zod.object({
+  "opportunityPotential": zod.enum(['low', 'medium', 'high']),
+  "summary": zod.string().min(1).max(updateAcquisitionStrategyResponseDataNichesItemAnalysisOneSummaryMax),
+  "commonProblems": zod.array(zod.string().min(1).max(updateAcquisitionStrategyResponseDataNichesItemAnalysisOneCommonProblemsItemMax)).max(updateAcquisitionStrategyResponseDataNichesItemAnalysisOneCommonProblemsMax),
+  "commercialSignals": zod.array(zod.string().min(1).max(updateAcquisitionStrategyResponseDataNichesItemAnalysisOneCommercialSignalsItemMax)).max(updateAcquisitionStrategyResponseDataNichesItemAnalysisOneCommercialSignalsMax),
+  "hypotheses": zod.array(zod.string().min(1).max(updateAcquisitionStrategyResponseDataNichesItemAnalysisOneHypothesesItemMax)).max(updateAcquisitionStrategyResponseDataNichesItemAnalysisOneHypothesesMax)
+}),zod.null()]).optional(),
+  "offers": zod.array(zod.object({
+  "id": zod.string().min(1).max(updateAcquisitionStrategyResponseDataNichesItemOffersItemIdMax),
+  "title": zod.string().min(1).max(updateAcquisitionStrategyResponseDataNichesItemOffersItemTitleMax),
+  "problem": zod.string().min(1).max(updateAcquisitionStrategyResponseDataNichesItemOffersItemProblemMax),
+  "solution": zod.string().min(1).max(updateAcquisitionStrategyResponseDataNichesItemOffersItemSolutionMax),
+  "expectedResult": zod.string().min(1).max(updateAcquisitionStrategyResponseDataNichesItemOffersItemExpectedResultMax),
+  "deliverables": zod.array(zod.string().min(1).max(updateAcquisitionStrategyResponseDataNichesItemOffersItemDeliverablesItemMax)).min(1).max(updateAcquisitionStrategyResponseDataNichesItemOffersItemDeliverablesMax),
+  "setupPrice": zod.number().min(updateAcquisitionStrategyResponseDataNichesItemOffersItemSetupPriceMin).max(updateAcquisitionStrategyResponseDataNichesItemOffersItemSetupPriceMax),
+  "recurringPrice": zod.number().min(updateAcquisitionStrategyResponseDataNichesItemOffersItemRecurringPriceMin).max(updateAcquisitionStrategyResponseDataNichesItemOffersItemRecurringPriceMax)
+})).max(updateAcquisitionStrategyResponseDataNichesItemOffersMax).optional()
+})).max(updateAcquisitionStrategyResponseDataNichesMax),
+  "simulator": zod.object({
+  "leadsPerMonth": zod.number().int().min(updateAcquisitionStrategyResponseDataSimulatorLeadsPerMonthMin).max(updateAcquisitionStrategyResponseDataSimulatorLeadsPerMonthMax),
+  "adBudget": zod.number().min(updateAcquisitionStrategyResponseDataSimulatorAdBudgetMin).max(updateAcquisitionStrategyResponseDataSimulatorAdBudgetMax),
+  "averageTicket": zod.number().min(updateAcquisitionStrategyResponseDataSimulatorAverageTicketMin).max(updateAcquisitionStrategyResponseDataSimulatorAverageTicketMax)
+}),
+  "landingPage": zod.object({
+  "agencyName": zod.string().max(updateAcquisitionStrategyResponseDataLandingPageAgencyNameMax),
+  "nicheId": zod.string().max(updateAcquisitionStrategyResponseDataLandingPageNicheIdMax).nullable(),
+  "language": zod.enum(['it', 'es']),
+  "mode": zod.enum(['service', 'product', 'lead_capture']),
+  "prompt": zod.string().max(updateAcquisitionStrategyResponseDataLandingPagePromptMax),
+  "promptRecordId": zod.string().max(updateAcquisitionStrategyResponseDataLandingPagePromptRecordIdMax).nullable()
+}),
+  "selectedOfferId": zod.string().max(updateAcquisitionStrategyResponseDataSelectedOfferIdMax).nullable()
+}),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+export const analyzeAcquisitionNichePathStrategyIdMax = 200;
+
+
+
+export const AnalyzeAcquisitionNicheParams = zod.object({
+  "strategyId": zod.coerce.string().min(1).max(analyzeAcquisitionNichePathStrategyIdMax)
+})
+
+export const analyzeAcquisitionNicheBodyNicheIdMax = 100;
+
+
+
+export const AnalyzeAcquisitionNicheBody = zod.object({
+  "nicheId": zod.string().min(1).max(analyzeAcquisitionNicheBodyNicheIdMax)
+})
+
+export const analyzeAcquisitionNicheResponseStrategyTitleMax = 200;
+
+export const analyzeAcquisitionNicheResponseStrategyCurrentStepMax = 7;
+
+export const analyzeAcquisitionNicheResponseStrategyDataSelectedProblemsMax = 4;
+
+export const analyzeAcquisitionNicheResponseStrategyDataCustomProblemMax = 500;
+
+export const analyzeAcquisitionNicheResponseStrategyDataNichesItemIdMax = 100;
+
+export const analyzeAcquisitionNicheResponseStrategyDataNichesItemNameMax = 160;
+
+export const analyzeAcquisitionNicheResponseStrategyDataNichesItemAudienceEstimateMin = 0;
+export const analyzeAcquisitionNicheResponseStrategyDataNichesItemAudienceEstimateMax = 1000000000;
+
+export const analyzeAcquisitionNicheResponseStrategyDataNichesItemAudienceSourceMax = 1000;
+
+export const analyzeAcquisitionNicheResponseStrategyDataNichesItemAnalysisOneSummaryMax = 600;
+
+export const analyzeAcquisitionNicheResponseStrategyDataNichesItemAnalysisOneCommonProblemsItemMax = 240;
+
+export const analyzeAcquisitionNicheResponseStrategyDataNichesItemAnalysisOneCommonProblemsMax = 6;
+
+export const analyzeAcquisitionNicheResponseStrategyDataNichesItemAnalysisOneCommercialSignalsItemMax = 240;
+
+export const analyzeAcquisitionNicheResponseStrategyDataNichesItemAnalysisOneCommercialSignalsMax = 6;
+
+export const analyzeAcquisitionNicheResponseStrategyDataNichesItemAnalysisOneHypothesesItemMax = 240;
+
+export const analyzeAcquisitionNicheResponseStrategyDataNichesItemAnalysisOneHypothesesMax = 6;
+
+export const analyzeAcquisitionNicheResponseStrategyDataNichesItemOffersItemIdMax = 100;
+
+export const analyzeAcquisitionNicheResponseStrategyDataNichesItemOffersItemTitleMax = 180;
+
+export const analyzeAcquisitionNicheResponseStrategyDataNichesItemOffersItemProblemMax = 500;
+
+export const analyzeAcquisitionNicheResponseStrategyDataNichesItemOffersItemSolutionMax = 700;
+
+export const analyzeAcquisitionNicheResponseStrategyDataNichesItemOffersItemExpectedResultMax = 400;
+
+export const analyzeAcquisitionNicheResponseStrategyDataNichesItemOffersItemDeliverablesItemMax = 180;
+
+export const analyzeAcquisitionNicheResponseStrategyDataNichesItemOffersItemDeliverablesMax = 8;
+
+export const analyzeAcquisitionNicheResponseStrategyDataNichesItemOffersItemSetupPriceMin = 0;
+export const analyzeAcquisitionNicheResponseStrategyDataNichesItemOffersItemSetupPriceMax = 1000000;
+
+export const analyzeAcquisitionNicheResponseStrategyDataNichesItemOffersItemRecurringPriceMin = 0;
+export const analyzeAcquisitionNicheResponseStrategyDataNichesItemOffersItemRecurringPriceMax = 1000000;
+
+export const analyzeAcquisitionNicheResponseStrategyDataNichesItemOffersMax = 4;
+
+export const analyzeAcquisitionNicheResponseStrategyDataNichesMax = 20;
+
+export const analyzeAcquisitionNicheResponseStrategyDataSimulatorLeadsPerMonthMin = 0;
+export const analyzeAcquisitionNicheResponseStrategyDataSimulatorLeadsPerMonthMax = 100000;
+
+export const analyzeAcquisitionNicheResponseStrategyDataSimulatorAdBudgetMin = 0;
+export const analyzeAcquisitionNicheResponseStrategyDataSimulatorAdBudgetMax = 100000000;
+
+export const analyzeAcquisitionNicheResponseStrategyDataSimulatorAverageTicketMin = 0;
+export const analyzeAcquisitionNicheResponseStrategyDataSimulatorAverageTicketMax = 100000000;
+
+export const analyzeAcquisitionNicheResponseStrategyDataLandingPageAgencyNameMax = 160;
+
+export const analyzeAcquisitionNicheResponseStrategyDataLandingPageNicheIdMax = 100;
+
+export const analyzeAcquisitionNicheResponseStrategyDataLandingPagePromptMax = 30000;
+
+export const analyzeAcquisitionNicheResponseStrategyDataLandingPagePromptRecordIdMax = 200;
+
+export const analyzeAcquisitionNicheResponseStrategyDataSelectedOfferIdMax = 100;
+
+export const analyzeAcquisitionNicheResponseModelMax = 100;
+
+export const analyzeAcquisitionNicheResponseInputTokensMin = 0;
+
+export const analyzeAcquisitionNicheResponseOutputTokensMin = 0;
+
+
+
+export const AnalyzeAcquisitionNicheResponse = zod.object({
+  "strategy": zod.object({
+  "id": zod.string(),
+  "title": zod.string().min(1).max(analyzeAcquisitionNicheResponseStrategyTitleMax),
+  "projectId": zod.string().nullable(),
+  "currentStep": zod.number().int().min(1).max(analyzeAcquisitionNicheResponseStrategyCurrentStepMax),
+  "status": zod.enum(['draft', 'saved']),
+  "data": zod.object({
+  "selectedProblems": zod.array(zod.enum(['landing_page', 'lead_capture', 'lead_attention', 'follow_ups', 'ltv', 'loyalty', 'offers_communication', 'upsell_cross_sell'])).max(analyzeAcquisitionNicheResponseStrategyDataSelectedProblemsMax),
+  "customProblem": zod.string().max(analyzeAcquisitionNicheResponseStrategyDataCustomProblemMax),
+  "niches": zod.array(zod.object({
+  "id": zod.string().min(1).max(analyzeAcquisitionNicheResponseStrategyDataNichesItemIdMax),
+  "name": zod.string().min(1).max(analyzeAcquisitionNicheResponseStrategyDataNichesItemNameMax),
+  "audienceEstimate": zod.number().min(analyzeAcquisitionNicheResponseStrategyDataNichesItemAudienceEstimateMin).max(analyzeAcquisitionNicheResponseStrategyDataNichesItemAudienceEstimateMax).nullish(),
+  "audienceSource": zod.string().max(analyzeAcquisitionNicheResponseStrategyDataNichesItemAudienceSourceMax).nullish(),
+  "analysis": zod.union([zod.object({
+  "opportunityPotential": zod.enum(['low', 'medium', 'high']),
+  "summary": zod.string().min(1).max(analyzeAcquisitionNicheResponseStrategyDataNichesItemAnalysisOneSummaryMax),
+  "commonProblems": zod.array(zod.string().min(1).max(analyzeAcquisitionNicheResponseStrategyDataNichesItemAnalysisOneCommonProblemsItemMax)).max(analyzeAcquisitionNicheResponseStrategyDataNichesItemAnalysisOneCommonProblemsMax),
+  "commercialSignals": zod.array(zod.string().min(1).max(analyzeAcquisitionNicheResponseStrategyDataNichesItemAnalysisOneCommercialSignalsItemMax)).max(analyzeAcquisitionNicheResponseStrategyDataNichesItemAnalysisOneCommercialSignalsMax),
+  "hypotheses": zod.array(zod.string().min(1).max(analyzeAcquisitionNicheResponseStrategyDataNichesItemAnalysisOneHypothesesItemMax)).max(analyzeAcquisitionNicheResponseStrategyDataNichesItemAnalysisOneHypothesesMax)
+}),zod.null()]).optional(),
+  "offers": zod.array(zod.object({
+  "id": zod.string().min(1).max(analyzeAcquisitionNicheResponseStrategyDataNichesItemOffersItemIdMax),
+  "title": zod.string().min(1).max(analyzeAcquisitionNicheResponseStrategyDataNichesItemOffersItemTitleMax),
+  "problem": zod.string().min(1).max(analyzeAcquisitionNicheResponseStrategyDataNichesItemOffersItemProblemMax),
+  "solution": zod.string().min(1).max(analyzeAcquisitionNicheResponseStrategyDataNichesItemOffersItemSolutionMax),
+  "expectedResult": zod.string().min(1).max(analyzeAcquisitionNicheResponseStrategyDataNichesItemOffersItemExpectedResultMax),
+  "deliverables": zod.array(zod.string().min(1).max(analyzeAcquisitionNicheResponseStrategyDataNichesItemOffersItemDeliverablesItemMax)).min(1).max(analyzeAcquisitionNicheResponseStrategyDataNichesItemOffersItemDeliverablesMax),
+  "setupPrice": zod.number().min(analyzeAcquisitionNicheResponseStrategyDataNichesItemOffersItemSetupPriceMin).max(analyzeAcquisitionNicheResponseStrategyDataNichesItemOffersItemSetupPriceMax),
+  "recurringPrice": zod.number().min(analyzeAcquisitionNicheResponseStrategyDataNichesItemOffersItemRecurringPriceMin).max(analyzeAcquisitionNicheResponseStrategyDataNichesItemOffersItemRecurringPriceMax)
+})).max(analyzeAcquisitionNicheResponseStrategyDataNichesItemOffersMax).optional()
+})).max(analyzeAcquisitionNicheResponseStrategyDataNichesMax),
+  "simulator": zod.object({
+  "leadsPerMonth": zod.number().int().min(analyzeAcquisitionNicheResponseStrategyDataSimulatorLeadsPerMonthMin).max(analyzeAcquisitionNicheResponseStrategyDataSimulatorLeadsPerMonthMax),
+  "adBudget": zod.number().min(analyzeAcquisitionNicheResponseStrategyDataSimulatorAdBudgetMin).max(analyzeAcquisitionNicheResponseStrategyDataSimulatorAdBudgetMax),
+  "averageTicket": zod.number().min(analyzeAcquisitionNicheResponseStrategyDataSimulatorAverageTicketMin).max(analyzeAcquisitionNicheResponseStrategyDataSimulatorAverageTicketMax)
+}),
+  "landingPage": zod.object({
+  "agencyName": zod.string().max(analyzeAcquisitionNicheResponseStrategyDataLandingPageAgencyNameMax),
+  "nicheId": zod.string().max(analyzeAcquisitionNicheResponseStrategyDataLandingPageNicheIdMax).nullable(),
+  "language": zod.enum(['it', 'es']),
+  "mode": zod.enum(['service', 'product', 'lead_capture']),
+  "prompt": zod.string().max(analyzeAcquisitionNicheResponseStrategyDataLandingPagePromptMax),
+  "promptRecordId": zod.string().max(analyzeAcquisitionNicheResponseStrategyDataLandingPagePromptRecordIdMax).nullable()
+}),
+  "selectedOfferId": zod.string().max(analyzeAcquisitionNicheResponseStrategyDataSelectedOfferIdMax).nullable()
+}),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+}),
+  "provider": zod.enum(['openai']),
+  "model": zod.string().min(1).max(analyzeAcquisitionNicheResponseModelMax),
+  "inputTokens": zod.number().int().min(analyzeAcquisitionNicheResponseInputTokensMin),
+  "outputTokens": zod.number().int().min(analyzeAcquisitionNicheResponseOutputTokensMin)
+})
+
+
+export const generateAcquisitionOffersPathStrategyIdMax = 200;
+
+
+
+export const GenerateAcquisitionOffersParams = zod.object({
+  "strategyId": zod.coerce.string().min(1).max(generateAcquisitionOffersPathStrategyIdMax)
+})
+
+export const generateAcquisitionOffersBodyNicheIdMax = 100;
+
+export const generateAcquisitionOffersBodyCountMin = 2;
+export const generateAcquisitionOffersBodyCountMax = 4;
+
+
+
+export const GenerateAcquisitionOffersBody = zod.object({
+  "nicheId": zod.string().min(1).max(generateAcquisitionOffersBodyNicheIdMax),
+  "count": zod.number().int().min(generateAcquisitionOffersBodyCountMin).max(generateAcquisitionOffersBodyCountMax)
+})
+
+export const generateAcquisitionOffersResponseStrategyTitleMax = 200;
+
+export const generateAcquisitionOffersResponseStrategyCurrentStepMax = 7;
+
+export const generateAcquisitionOffersResponseStrategyDataSelectedProblemsMax = 4;
+
+export const generateAcquisitionOffersResponseStrategyDataCustomProblemMax = 500;
+
+export const generateAcquisitionOffersResponseStrategyDataNichesItemIdMax = 100;
+
+export const generateAcquisitionOffersResponseStrategyDataNichesItemNameMax = 160;
+
+export const generateAcquisitionOffersResponseStrategyDataNichesItemAudienceEstimateMin = 0;
+export const generateAcquisitionOffersResponseStrategyDataNichesItemAudienceEstimateMax = 1000000000;
+
+export const generateAcquisitionOffersResponseStrategyDataNichesItemAudienceSourceMax = 1000;
+
+export const generateAcquisitionOffersResponseStrategyDataNichesItemAnalysisOneSummaryMax = 600;
+
+export const generateAcquisitionOffersResponseStrategyDataNichesItemAnalysisOneCommonProblemsItemMax = 240;
+
+export const generateAcquisitionOffersResponseStrategyDataNichesItemAnalysisOneCommonProblemsMax = 6;
+
+export const generateAcquisitionOffersResponseStrategyDataNichesItemAnalysisOneCommercialSignalsItemMax = 240;
+
+export const generateAcquisitionOffersResponseStrategyDataNichesItemAnalysisOneCommercialSignalsMax = 6;
+
+export const generateAcquisitionOffersResponseStrategyDataNichesItemAnalysisOneHypothesesItemMax = 240;
+
+export const generateAcquisitionOffersResponseStrategyDataNichesItemAnalysisOneHypothesesMax = 6;
+
+export const generateAcquisitionOffersResponseStrategyDataNichesItemOffersItemIdMax = 100;
+
+export const generateAcquisitionOffersResponseStrategyDataNichesItemOffersItemTitleMax = 180;
+
+export const generateAcquisitionOffersResponseStrategyDataNichesItemOffersItemProblemMax = 500;
+
+export const generateAcquisitionOffersResponseStrategyDataNichesItemOffersItemSolutionMax = 700;
+
+export const generateAcquisitionOffersResponseStrategyDataNichesItemOffersItemExpectedResultMax = 400;
+
+export const generateAcquisitionOffersResponseStrategyDataNichesItemOffersItemDeliverablesItemMax = 180;
+
+export const generateAcquisitionOffersResponseStrategyDataNichesItemOffersItemDeliverablesMax = 8;
+
+export const generateAcquisitionOffersResponseStrategyDataNichesItemOffersItemSetupPriceMin = 0;
+export const generateAcquisitionOffersResponseStrategyDataNichesItemOffersItemSetupPriceMax = 1000000;
+
+export const generateAcquisitionOffersResponseStrategyDataNichesItemOffersItemRecurringPriceMin = 0;
+export const generateAcquisitionOffersResponseStrategyDataNichesItemOffersItemRecurringPriceMax = 1000000;
+
+export const generateAcquisitionOffersResponseStrategyDataNichesItemOffersMax = 4;
+
+export const generateAcquisitionOffersResponseStrategyDataNichesMax = 20;
+
+export const generateAcquisitionOffersResponseStrategyDataSimulatorLeadsPerMonthMin = 0;
+export const generateAcquisitionOffersResponseStrategyDataSimulatorLeadsPerMonthMax = 100000;
+
+export const generateAcquisitionOffersResponseStrategyDataSimulatorAdBudgetMin = 0;
+export const generateAcquisitionOffersResponseStrategyDataSimulatorAdBudgetMax = 100000000;
+
+export const generateAcquisitionOffersResponseStrategyDataSimulatorAverageTicketMin = 0;
+export const generateAcquisitionOffersResponseStrategyDataSimulatorAverageTicketMax = 100000000;
+
+export const generateAcquisitionOffersResponseStrategyDataLandingPageAgencyNameMax = 160;
+
+export const generateAcquisitionOffersResponseStrategyDataLandingPageNicheIdMax = 100;
+
+export const generateAcquisitionOffersResponseStrategyDataLandingPagePromptMax = 30000;
+
+export const generateAcquisitionOffersResponseStrategyDataLandingPagePromptRecordIdMax = 200;
+
+export const generateAcquisitionOffersResponseStrategyDataSelectedOfferIdMax = 100;
+
+export const generateAcquisitionOffersResponseModelMax = 100;
+
+export const generateAcquisitionOffersResponseInputTokensMin = 0;
+
+export const generateAcquisitionOffersResponseOutputTokensMin = 0;
+
+
+
+export const GenerateAcquisitionOffersResponse = zod.object({
+  "strategy": zod.object({
+  "id": zod.string(),
+  "title": zod.string().min(1).max(generateAcquisitionOffersResponseStrategyTitleMax),
+  "projectId": zod.string().nullable(),
+  "currentStep": zod.number().int().min(1).max(generateAcquisitionOffersResponseStrategyCurrentStepMax),
+  "status": zod.enum(['draft', 'saved']),
+  "data": zod.object({
+  "selectedProblems": zod.array(zod.enum(['landing_page', 'lead_capture', 'lead_attention', 'follow_ups', 'ltv', 'loyalty', 'offers_communication', 'upsell_cross_sell'])).max(generateAcquisitionOffersResponseStrategyDataSelectedProblemsMax),
+  "customProblem": zod.string().max(generateAcquisitionOffersResponseStrategyDataCustomProblemMax),
+  "niches": zod.array(zod.object({
+  "id": zod.string().min(1).max(generateAcquisitionOffersResponseStrategyDataNichesItemIdMax),
+  "name": zod.string().min(1).max(generateAcquisitionOffersResponseStrategyDataNichesItemNameMax),
+  "audienceEstimate": zod.number().min(generateAcquisitionOffersResponseStrategyDataNichesItemAudienceEstimateMin).max(generateAcquisitionOffersResponseStrategyDataNichesItemAudienceEstimateMax).nullish(),
+  "audienceSource": zod.string().max(generateAcquisitionOffersResponseStrategyDataNichesItemAudienceSourceMax).nullish(),
+  "analysis": zod.union([zod.object({
+  "opportunityPotential": zod.enum(['low', 'medium', 'high']),
+  "summary": zod.string().min(1).max(generateAcquisitionOffersResponseStrategyDataNichesItemAnalysisOneSummaryMax),
+  "commonProblems": zod.array(zod.string().min(1).max(generateAcquisitionOffersResponseStrategyDataNichesItemAnalysisOneCommonProblemsItemMax)).max(generateAcquisitionOffersResponseStrategyDataNichesItemAnalysisOneCommonProblemsMax),
+  "commercialSignals": zod.array(zod.string().min(1).max(generateAcquisitionOffersResponseStrategyDataNichesItemAnalysisOneCommercialSignalsItemMax)).max(generateAcquisitionOffersResponseStrategyDataNichesItemAnalysisOneCommercialSignalsMax),
+  "hypotheses": zod.array(zod.string().min(1).max(generateAcquisitionOffersResponseStrategyDataNichesItemAnalysisOneHypothesesItemMax)).max(generateAcquisitionOffersResponseStrategyDataNichesItemAnalysisOneHypothesesMax)
+}),zod.null()]).optional(),
+  "offers": zod.array(zod.object({
+  "id": zod.string().min(1).max(generateAcquisitionOffersResponseStrategyDataNichesItemOffersItemIdMax),
+  "title": zod.string().min(1).max(generateAcquisitionOffersResponseStrategyDataNichesItemOffersItemTitleMax),
+  "problem": zod.string().min(1).max(generateAcquisitionOffersResponseStrategyDataNichesItemOffersItemProblemMax),
+  "solution": zod.string().min(1).max(generateAcquisitionOffersResponseStrategyDataNichesItemOffersItemSolutionMax),
+  "expectedResult": zod.string().min(1).max(generateAcquisitionOffersResponseStrategyDataNichesItemOffersItemExpectedResultMax),
+  "deliverables": zod.array(zod.string().min(1).max(generateAcquisitionOffersResponseStrategyDataNichesItemOffersItemDeliverablesItemMax)).min(1).max(generateAcquisitionOffersResponseStrategyDataNichesItemOffersItemDeliverablesMax),
+  "setupPrice": zod.number().min(generateAcquisitionOffersResponseStrategyDataNichesItemOffersItemSetupPriceMin).max(generateAcquisitionOffersResponseStrategyDataNichesItemOffersItemSetupPriceMax),
+  "recurringPrice": zod.number().min(generateAcquisitionOffersResponseStrategyDataNichesItemOffersItemRecurringPriceMin).max(generateAcquisitionOffersResponseStrategyDataNichesItemOffersItemRecurringPriceMax)
+})).max(generateAcquisitionOffersResponseStrategyDataNichesItemOffersMax).optional()
+})).max(generateAcquisitionOffersResponseStrategyDataNichesMax),
+  "simulator": zod.object({
+  "leadsPerMonth": zod.number().int().min(generateAcquisitionOffersResponseStrategyDataSimulatorLeadsPerMonthMin).max(generateAcquisitionOffersResponseStrategyDataSimulatorLeadsPerMonthMax),
+  "adBudget": zod.number().min(generateAcquisitionOffersResponseStrategyDataSimulatorAdBudgetMin).max(generateAcquisitionOffersResponseStrategyDataSimulatorAdBudgetMax),
+  "averageTicket": zod.number().min(generateAcquisitionOffersResponseStrategyDataSimulatorAverageTicketMin).max(generateAcquisitionOffersResponseStrategyDataSimulatorAverageTicketMax)
+}),
+  "landingPage": zod.object({
+  "agencyName": zod.string().max(generateAcquisitionOffersResponseStrategyDataLandingPageAgencyNameMax),
+  "nicheId": zod.string().max(generateAcquisitionOffersResponseStrategyDataLandingPageNicheIdMax).nullable(),
+  "language": zod.enum(['it', 'es']),
+  "mode": zod.enum(['service', 'product', 'lead_capture']),
+  "prompt": zod.string().max(generateAcquisitionOffersResponseStrategyDataLandingPagePromptMax),
+  "promptRecordId": zod.string().max(generateAcquisitionOffersResponseStrategyDataLandingPagePromptRecordIdMax).nullable()
+}),
+  "selectedOfferId": zod.string().max(generateAcquisitionOffersResponseStrategyDataSelectedOfferIdMax).nullable()
+}),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+}),
+  "provider": zod.enum(['openai']),
+  "model": zod.string().min(1).max(generateAcquisitionOffersResponseModelMax),
+  "inputTokens": zod.number().int().min(generateAcquisitionOffersResponseInputTokensMin),
+  "outputTokens": zod.number().int().min(generateAcquisitionOffersResponseOutputTokensMin)
+})
+
+
 export const listLeadInboxQuerySearchMax = 200;
 
 

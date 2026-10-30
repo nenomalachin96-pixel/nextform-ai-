@@ -2,3 +2,4 @@
 - [Access verification](access-verification.md) — distinguish direct-handler identity fixtures from live Clerk sessions when validating protected pages.
 - [Tenant-scoped foreign keys](tenant-scoped-foreign-keys.md) — PostgreSQL composite foreign keys need a matching unique or primary key on the referenced column pair.
 - [Isolated PostgreSQL tests](isolated-postgres-tests.md) — use a writable test socket and disposable database/private storage for authenticated browser smoke suites.
+- [OpenAI live test isolation](openai-live-tests.md) — keep real provider checks opt-in, low-token, local, and confined to disposable PostgreSQL.

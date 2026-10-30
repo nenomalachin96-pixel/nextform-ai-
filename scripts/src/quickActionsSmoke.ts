@@ -9,6 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { runAgentChatCrmSmoke } from "./agentChatCrmSmoke.js";
+import { runAcquisitionStrategySmoke } from "./acquisitionStrategySmoke.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const databaseName = "nextform_quick_actions_e2e_test";
@@ -615,6 +616,7 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
 
     await testUpload(page, webOrigin, opportunityId, linkedOpportunity.title, mark);
     await runAgentChatCrmSmoke(page, webOrigin, opportunityId, mark);
+    await runAcquisitionStrategySmoke(page, webOrigin, mark);
     assert.deepEqual(pageErrors, [], "no uncaught browser errors");
   } finally {
     await context.close();
@@ -638,6 +640,8 @@ async function main() {
   let databasePort = 0;
   let apiPort = 0;
   let webPort = 0;
+  const skipBrowserE2E = process.env.NEXTFORM_SKIP_BROWSER_E2E === "1";
+  const liveOpenAiOnly = skipBrowserE2E && process.env.NEXTFORM_OPENAI_LIVE_TEST === "1";
 
   try {
     pgBinDir = findPostgresBinDir();
@@ -681,34 +685,38 @@ async function main() {
       "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/workspace.test.ts",
     ], testEnv);
 
-    phase = "API startup";
     const webOrigin = `http://localhost:${webPort}`;
-    apiProcess = startProcess("test API", "pnpm", [
-      "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/src/index.ts",
-    ], {
-      ...testEnv,
-      PORT: String(apiPort),
-      NEXTFORM_TEST_WEB_ORIGIN: webOrigin,
-    });
-    await waitForHttp(`http://127.0.0.1:${apiPort}/api/auth/status`, apiProcess);
+    if (!liveOpenAiOnly) {
+      phase = "API startup";
+      apiProcess = startProcess("test API", "pnpm", [
+        "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/src/index.ts",
+      ], {
+        ...testEnv,
+        PORT: String(apiPort),
+        NEXTFORM_TEST_WEB_ORIGIN: webOrigin,
+      });
+      await waitForHttp(`http://127.0.0.1:${apiPort}/api/auth/status`, apiProcess);
+    }
 
-    phase = "web startup";
-    webProcess = startProcess("test Vite server", "pnpm", [
-      "--filter", "@workspace/nextform-ai", "exec", "vite",
-      "--config", "vite.e2e.config.ts",
-      "--host", "127.0.0.1",
-      "--port", String(webPort),
-      "--strictPort",
-    ], {
-      ...baseEnv,
-      NODE_ENV: "development",
-      PORT: String(webPort),
-      BASE_PATH: "/",
-      NEXTFORM_E2E_API_ORIGIN: `http://127.0.0.1:${apiPort}`,
-    });
-    await waitForHttp(webOrigin, webProcess);
+    if (!skipBrowserE2E) {
+      phase = "web startup";
+      webProcess = startProcess("test Vite server", "pnpm", [
+        "--filter", "@workspace/nextform-ai", "exec", "vite",
+        "--config", "vite.e2e.config.ts",
+        "--host", "127.0.0.1",
+        "--port", String(webPort),
+        "--strictPort",
+      ], {
+        ...baseEnv,
+        NODE_ENV: "development",
+        PORT: String(webPort),
+        BASE_PATH: "/",
+        NEXTFORM_E2E_API_ORIGIN: `http://127.0.0.1:${apiPort}`,
+      });
+      await waitForHttp(webOrigin, webProcess);
+    }
 
-    if (process.env.NEXTFORM_SKIP_BROWSER_E2E === "1") {
+    if (skipBrowserE2E) {
       console.log("SKIPPED: browser suite intentionally omitted for the isolated live-provider check.");
     } else {
       phase = "authenticated browser smoke suite";
@@ -721,6 +729,7 @@ async function main() {
       console.log("PASS: isolated backend CRM/activity checks, including concurrent duplicate activity submissions");
       console.log("PASS: authenticated document upload through temporary local storage");
       console.log("PASS: authenticated agent chat CRM previews, retry/duplicate handling, and Italian/Spanish UI (test fixtures; no model call)");
+      console.log("PASS: acquisition strategy draft recovery, bilingual UI, no-key AI failure, sourced estimates, prompt/project linking, manual opportunity confirmation, and mobile layout");
     }
 
     if (process.env.NEXTFORM_OPENAI_LIVE_TEST !== "1") {

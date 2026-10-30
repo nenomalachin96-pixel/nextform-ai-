@@ -13,7 +13,7 @@ import { useSignedIn } from '@/lib/use-auth-query';
 import { localDateText } from '@/lib/opportunity-automation';
 import { openQuickAction } from '@/components/quick-action-center';
 import { Button } from '@/components/ui/button';
-import { Activity, BriefcaseBusiness, Check, FileUp, UserPlus, ArrowRight, Wand2 } from 'lucide-react';
+import { Activity, BriefcaseBusiness, Check, FileUp, UserPlus, ArrowRight, Wand2, Compass } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
 
 function money(value: number, locale: string) {
@@ -105,6 +105,10 @@ export default function Dashboard() {
           ].map(({ id, icon: Icon, label }) => <Button key={id} variant="outline" title={label} aria-label={label} className="h-auto justify-start gap-2 border-border/90 bg-background/50 px-3 py-3 text-left text-xs focus-visible:ring-2 focus-visible:ring-primary" onClick={() => openQuickAction(id)} data-testid={`dashboard-action-${id}`}><Icon className="h-4 w-4 shrink-0 text-primary" />{label}</Button>)}
         </div>
       </section>
+      <Link href="/acquisition-strategy" className="panel mb-5 flex items-center gap-4 border-primary/25 bg-primary/[.04] p-4 transition-colors hover:border-primary/50" data-testid="dashboard-acquisition-strategy">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md border border-primary/25 bg-primary/10 text-primary"><Compass className="h-5 w-5" /></span>
+        <span className="min-w-0 flex-1"><span className="block text-sm font-semibold">{t('Strategia di acquisizione', 'Estrategia de adquisición')}</span><span className="mt-1 block text-xs text-muted-foreground">{t('Confronta nicchie, definisci offerte e salva un piano verificabile.', 'Compara nichos, define ofertas y guarda un plan verificable.')}</span></span><ArrowRight className="h-4 w-4 text-primary" />
+      </Link>
       {q.isError && <ErrorBlock onRetry={() => q.refetch()} message={errMsg(q.error)} />}
       <>
           <section className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4" data-testid="dashboard-essential-kpis">
