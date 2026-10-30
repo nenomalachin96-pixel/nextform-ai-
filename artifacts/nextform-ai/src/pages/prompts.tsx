@@ -86,7 +86,7 @@ export default function Prompts() {
   return (
     <div>
       <PageHeader kicker={t('Laboratorio', 'Laboratorio')} title={t('Laboratorio prompt', 'Laboratorio de prompts')}
-        desc={t('Compila i campi guida, componi un prompt strutturato in modo deterministico e rifinisci il testo. Ogni salvataggio crea una versione.', 'Completa los campos guía, compón un prompt estructurado de forma determinista y afina el texto. Cada guardado crea una versión.')} />
+        desc={t('Componi, testa e salva i tuoi prompt.', 'Compón, prueba y guarda tus prompts.')} />
       <div className="grid gap-5 lg:grid-cols-[260px_1fr]">
         <RecordList items={list.data} loading={list.isLoading} error={list.error} onRetry={() => list.refetch()} selected={current?.id ?? null}
           onSelect={select} onNew={fresh} search={search} onSearch={setSearch} testid="prompt" />

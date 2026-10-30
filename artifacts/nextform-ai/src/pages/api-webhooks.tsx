@@ -114,8 +114,10 @@ export default function ApiWebhooks() {
 
   return <div>
     <PageHeader kicker={t('Accesso sviluppatore', 'Acceso de desarrollador')} title={t('API e webhook', 'API y webhooks')}
-      desc={t('Credenziali e consegna eventi per le integrazioni del workspace. I segreti vengono mostrati una sola volta alla creazione.', 'Credenciales y entrega de eventos para las integraciones del espacio de trabajo. Los secretos se muestran una sola vez al crearlos.')} />
-    <section className="panel mb-5 p-5" data-testid="panel-api-endpoints">
+      desc={t('Credenziali e consegna eventi.', 'Credenciales y entrega de eventos.')} />
+    <details className="panel mb-5 p-5" data-testid="panel-api-endpoints">
+      <summary className="cursor-pointer font-semibold">{t('Endpoint API', 'Endpoints API')} <span className="ml-2 text-xs font-normal text-muted-foreground">{t('Documentazione tecnica', 'Documentación técnica')}</span></summary>
+      <div className="mt-4">
       <h2 className="font-semibold">{t('Endpoint disponibili', 'Endpoints disponibles')}</h2>
       <p className="mt-1 text-sm text-muted-foreground">{t('Usa una chiave API nell’header Authorization: Bearer. Le chiavi sono isolate per account e revocabili.', 'Usa una clave API en el encabezado Authorization: Bearer. Las claves están aisladas por cuenta y se pueden revocar.')}</p>
       <div className="mt-4 grid gap-3 md:grid-cols-2">
@@ -129,7 +131,8 @@ export default function ApiWebhooks() {
         </article>
       </div>
       <p className="mt-3 text-xs text-muted-foreground">{t('Eventi: lead.created, opportunity.created, activity.created, document.uploaded, agent.completed. I webhook inviano solo payload minimi e restano disattivati finché non li abiliti.', 'Eventos: lead.created, opportunity.created, activity.created, document.uploaded, agent.completed. Los webhooks solo envían cargas mínimas y permanecen desactivados hasta que los habilites.')}</p>
-    </section>
+      </div>
+    </details>
     {oneTime && <section className="mb-5 rounded-md border border-primary/40 bg-primary/5 p-4" role="alert" data-testid="notice-one-time-secret">
       <div className="flex items-start gap-3">
         <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-primary" />

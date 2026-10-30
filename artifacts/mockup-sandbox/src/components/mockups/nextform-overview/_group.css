@@ -1,0 +1,116 @@
+@import url('https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap');
+
+/* Scoped copy of NEXTFORM AI's dark theme tokens from src/index.css. */
+.nextform-overview {
+  --button-outline: rgba(255, 255, 255, 0.1);
+  --badge-outline: rgba(255, 255, 255, 0.05);
+  --opaque-button-border-intensity: 9;
+  --elevate-1: rgba(255, 255, 255, 0.04);
+  --elevate-2: rgba(255, 255, 255, 0.09);
+
+  --background: 222 47% 5%;
+  --foreground: 210 40% 96%;
+  --border: 218 30% 16%;
+  --card: 222 42% 8%;
+  --card-foreground: 210 40% 96%;
+  --card-border: 218 30% 17%;
+  --sidebar: 223 50% 4%;
+  --sidebar-foreground: 214 25% 78%;
+  --sidebar-border: 218 30% 13%;
+  --sidebar-primary: 188 95% 50%;
+  --sidebar-primary-foreground: 222 47% 5%;
+  --sidebar-accent: 220 38% 12%;
+  --sidebar-accent-foreground: 188 95% 62%;
+  --sidebar-ring: 188 95% 50%;
+  --popover: 222 44% 7%;
+  --popover-foreground: 210 40% 96%;
+  --popover-border: 218 30% 18%;
+  --primary: 188 95% 50%;
+  --primary-foreground: 222 47% 5%;
+  --secondary: 220 36% 14%;
+  --secondary-foreground: 210 40% 96%;
+  --muted: 220 36% 11%;
+  --muted-foreground: 215 18% 64%;
+  --accent: 220 40% 15%;
+  --accent-foreground: 188 95% 70%;
+  --destructive: 0 72% 56%;
+  --destructive-foreground: 0 0% 98%;
+  --input: 218 28% 24%;
+  --ring: 188 95% 50%;
+  --chart-1: 188 95% 50%;
+  --chart-2: 210 80% 60%;
+  --chart-3: 220 50% 45%;
+  --chart-4: 170 60% 45%;
+  --chart-5: 215 20% 60%;
+
+  --app-font-sans: 'Schibsted Grotesk', system-ui, sans-serif;
+  --app-font-serif: Georgia, serif;
+  --app-font-mono: 'IBM Plex Mono', monospace;
+  --font-sans: var(--app-font-sans);
+  --font-mono: var(--app-font-mono);
+  --font-serif: var(--app-font-serif);
+  --radius: 0.375rem;
+  --spacing: 0.25rem;
+
+  --shadow-2xs: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0);
+  --shadow-xs: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0);
+  --shadow-sm:
+    0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0),
+    0px 1px 2px -1px hsl(202.8169 89.1213% 53.1373% / 0);
+  --shadow:
+    0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0),
+    0px 1px 2px -1px hsl(202.8169 89.1213% 53.1373% / 0);
+  --shadow-md:
+    0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0),
+    0px 2px 4px -1px hsl(202.8169 89.1213% 53.1373% / 0);
+  --shadow-lg:
+    0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0),
+    0px 4px 6px -1px hsl(202.8169 89.1213% 53.1373% / 0);
+  --shadow-xl:
+    0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0),
+    0px 8px 10px -1px hsl(202.8169 89.1213% 53.1373% / 0);
+  --shadow-2xl: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0);
+
+  min-height: 100vh;
+  color: hsl(var(--foreground));
+  background-color: hsl(var(--background));
+  background-image:
+    radial-gradient(1200px 500px at 85% -10%, hsl(188 95% 50% / 0.07), transparent 60%),
+    linear-gradient(hsl(218 30% 16% / 0.25) 1px, transparent 1px),
+    linear-gradient(90deg, hsl(218 30% 16% / 0.25) 1px, transparent 1px);
+  background-size: auto, 48px 48px, 48px 48px;
+  background-attachment: fixed;
+  font-family: var(--app-font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.nextform-overview .font-mono {
+  letter-spacing: -0.01em;
+}
+
+.nextform-overview .kicker {
+  color: hsl(var(--primary));
+  font-family: var(--app-font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.nextform-overview .panel {
+  border: 1px solid hsl(var(--card-border));
+  border-radius: var(--radius);
+  background: hsl(var(--card) / 0.85);
+}
+
+@keyframes nextform-rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+.nextform-overview .rise {
+  animation: nextform-rise 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nextform-overview .rise { animation: none; }
+}

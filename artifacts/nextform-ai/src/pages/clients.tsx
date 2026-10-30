@@ -3,7 +3,7 @@ import { RecordManager } from '@/components/record-manager';
 export default function Clients() {
   return (
     <RecordManager kind="client" showDocuments clientWorkspace testid="client" kicker={['Anagrafica', 'Registro']} heading={['Clienti', 'Clientes']}
-      desc={['Archivio manuale dei clienti dell\'agenzia. Nessun dato precaricato.', 'Archivo manual de clientes de la agencia. Sin datos precargados.']}
+      desc={['Gestisci clienti e relazioni.', 'Gestiona clientes y relaciones.']}
       newLabel={['Nuovo cliente', 'Nuevo cliente']} emptyTitle={['Nessun cliente registrato', 'Ningún cliente registrado']}
       emptyDesc={['Aggiungi il primo cliente per collegarlo a progetti, agenti e bozze.', 'Añade el primer cliente para vincularlo a proyectos, agentes y borradores.']}
       meta={(r) => [r.contact, r.email, r.phone, r.sector, r.website].filter(Boolean).join(' / ')}

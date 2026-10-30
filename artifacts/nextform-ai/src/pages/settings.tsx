@@ -81,14 +81,18 @@ export default function SettingsPage() {
           <p className="mt-3 text-xs text-muted-foreground">{t('Salvata nel tuo profilo dopo l\'accesso.', 'Se guarda en tu perfil tras iniciar sesión.')}</p>
         </section>
         <section className="panel p-5">
-          <div className="kicker mb-3">{t('Backup', 'Copia de seguridad')}</div>
-          <p className="mb-4 text-sm text-muted-foreground">{t('Scarica un file JSON con record e impostazioni. Il ripristino unisce i dati del file a quelli attuali: non elimina nulla.', 'Descarga un archivo JSON con registros y ajustes. La restauración fusiona los datos del archivo con los actuales: no elimina nada.')}</p>
+          <details>
+          <summary className="cursor-pointer font-semibold">{t('Backup', 'Copia de seguridad')} <span className="ml-2 text-xs font-normal text-muted-foreground">{t('Esporta o unisci dati', 'Exporta o fusiona datos')}</span></summary>
+          <div className="mt-4">
+          <p className="mb-4 text-sm text-muted-foreground">{t('Il ripristino unisce i dati: non elimina nulla.', 'La restauración fusiona los datos: no elimina nada.')}</p>
           <div className="flex flex-wrap gap-2">
             <Button onClick={download} disabled={busy} data-testid="button-export"><Download className="mr-1.5 h-4 w-4" />{busy ? t('Preparazione...', 'Preparando...') : t('Scarica backup JSON', 'Descargar copia JSON')}</Button>
             <Button variant="outline" onClick={() => file.current?.click()} disabled={restore.isPending} data-testid="button-restore"><Upload className="mr-1.5 h-4 w-4" />{restore.isPending ? t('Ripristino...', 'Restaurando...') : t('Ripristina da file', 'Restaurar desde archivo')}</Button>
             <input ref={file} type="file" accept="application/json,.json" className="hidden" data-testid="input-backup-file" onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
           </div>
           {msg && <p className={'mt-3 text-sm ' + (msg.ok ? 'text-primary' : 'text-destructive')} role="status" data-testid="text-backup-result">{msg.text}</p>}
+          </div>
+          </details>
         </section>
       </div>
       <ConfirmDialog open={!!pending} onOpenChange={(o) => !o && setPending(null)} onConfirm={doRestore}

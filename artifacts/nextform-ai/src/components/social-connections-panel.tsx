@@ -46,14 +46,16 @@ export function SocialConnectionsPanel() {
   });
 
   return (
-    <section className="panel p-5" data-testid="panel-social-connections">
-      <div className="mb-4 flex items-center gap-3">
+    <details className="panel p-5" data-testid="panel-social-connections">
+      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-3">
         <Activity className="h-5 w-5 text-primary" />
-        <div>
-          <div className="font-semibold">{t('Connessioni Social', 'Conexiones sociales')}</div>
-          <div className="text-xs text-muted-foreground">{t('Nessun profilo o metrica viene simulato.', 'No se simulan perfiles ni métricas.')}</div>
-        </div>
-      </div>
+        <span className="font-semibold">{t('Connessioni Social', 'Conexiones sociales')}</span>
+        <span className="ml-auto text-right text-xs text-muted-foreground" data-testid="summary-social-status">
+          {query.isLoading ? t('Verifica…', 'Comprobando…') : query.isError ? t('Non disponibile', 'No disponible') : `${stateText(instagram, 'instagram', t)} · ${stateText(tiktok, 'tiktok', t)}`}
+        </span>
+      </summary>
+      <div className="mt-4">
+        <p className="mb-4 text-xs text-muted-foreground">{t('Profili e metriche solo da provider reali.', 'Perfiles y métricas solo de proveedores reales.')}</p>
       {query.isLoading ? <LoadingRows /> : query.isError ? (
         <ErrorBlock onRetry={() => query.refetch()} message={errMsg(query.error)} />
       ) : (
@@ -137,6 +139,7 @@ export function SocialConnectionsPanel() {
       )}
       {sync.isError && <p className="mt-3 text-xs text-destructive" role="alert">{errMsg(sync.error)}</p>}
       {oauth.isError && <p className="mt-3 text-xs text-destructive" role="alert">{errMsg(oauth.error)}</p>}
-    </section>
+      </div>
+    </details>
   );
 }

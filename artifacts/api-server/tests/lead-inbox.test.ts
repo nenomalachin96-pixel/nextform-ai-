@@ -135,6 +135,7 @@ async function main() {
     const converted = await invoke(leadInboxRouter, "/lead-inbox/:leadId/convert", "post", uidA, {
       companyName: "Northwind Example",
       contactName: "Ada B2B",
+      owner: "owner@example.invalid",
       need: "Qualificare i contatti commerciali",
       interestedService: "Consulenza IA",
       estimatedValue: 2500,
@@ -146,8 +147,8 @@ async function main() {
     assert.equal(converted.status, 200);
     const conversion = converted.body as {
       lead: { status: string; source: string; clientId: string; opportunityId: string };
-      client: { id: string; kind: string; source?: string; content?: string };
-      opportunity: { id: string; kind: string; status?: string; source?: string; content?: string; clientId?: string };
+      client: { id: string; kind: string; source?: string; content?: string; owner?: string };
+      opportunity: { id: string; kind: string; status?: string; source?: string; content?: string; clientId?: string; owner?: string };
       clientCreated: boolean;
       alreadyConverted: boolean;
     };
@@ -162,6 +163,8 @@ async function main() {
     assert.equal(conversion.opportunity.status, "qualified");
     assert.equal(conversion.opportunity.source, "email");
     assert.equal(conversion.opportunity.clientId, conversion.client.id);
+    assert.equal(conversion.client.owner, "owner@example.invalid");
+    assert.equal(conversion.opportunity.owner, "owner@example.invalid");
     assert.equal(conversion.client.content, "Cerco aiuto per qualificare i contatti commerciali.");
     assert.equal(conversion.opportunity.content, "Cerco aiuto per qualificare i contatti commerciali.");
 

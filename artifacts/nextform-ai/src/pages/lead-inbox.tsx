@@ -136,7 +136,7 @@ export default function LeadInbox() {
   return <div className="rise">
     <PageHeader kicker={t('NEXTFORM AI · spazio operativo privato', 'NEXTFORM AI · espacio operativo privado')}
       title={t('Inbox contatti', 'Bandeja de contactos')}
-      desc={t('Raccogli, verifica e qualifica richieste reali prima di trasformarle in opportunità.', 'Reúne, revisa y cualifica solicitudes reales antes de convertirlas en oportunidades.')}
+      desc={t('Rivedi le richieste e qualificane le più promettenti.', 'Revisa las solicitudes y cualifica las más prometedoras.')}
       actions={<Button onClick={() => setCaptureOpen(true)} data-testid="button-capture-lead"><Plus className="mr-1.5 h-4 w-4" />{t('Acquisisci contatto', 'Añadir contacto')}</Button>} />
 
     <section className="panel mb-4 border-primary/20 bg-primary/[.035] p-4" data-testid="panel-receipt-state">

@@ -249,13 +249,29 @@ export default function Connections() {
 
   return (
     <div>
-      <PageHeader kicker={t('Provider AI', 'Proveedor de IA')} title={t('Connessioni', 'Conexiones')} desc={t('Stato OpenAI, gateway OpenClaw e consumo OpenAI registrato dal server.', 'Estado de OpenAI, gateway OpenClaw y consumo de OpenAI registrado por el servidor.')} />
-      <section className="panel mb-5 p-5" data-testid="panel-integration-hub">
+      <PageHeader kicker={t('Sistema', 'Sistema')} title={t('Connessioni', 'Conexiones')} desc={t('Stato servizi e integrazioni.', 'Estado de servicios e integraciones.')} />
+      <section className="mb-5 grid gap-2 sm:grid-cols-3" data-testid="connections-status-summary" aria-label={t('Riepilogo connessioni', 'Resumen de conexiones')}>
+        <div className="panel flex min-w-0 items-center justify-between gap-3 p-3">
+          <span className="text-xs font-medium">OpenAI</span>
+          <span className="truncate text-right text-xs text-muted-foreground" data-testid="summary-openai-status">{q.isLoading ? t('Verifica…', 'Comprobando…') : q.isError || !s ? t('Non disponibile', 'No disponible') : statusText}</span>
+        </div>
+        <div className="panel flex min-w-0 items-center justify-between gap-3 p-3">
+          <span className="text-xs font-medium">{t('Integration Hub', 'Integration Hub')}</span>
+          <span className="truncate text-right text-xs text-muted-foreground" data-testid="summary-hub-status">{hub.isLoading ? t('Verifica…', 'Comprobando…') : hub.isError || !hub.data ? t('Non disponibile', 'No disponible') : `${hub.data.providers.filter((provider) => provider.status === 'connected').length}/${hub.data.providers.length} ${t('collegati', 'conectados')}`}</span>
+        </div>
+        <div className="panel flex min-w-0 items-center justify-between gap-3 p-3">
+          <span className="text-xs font-medium">{t('Test motore IA', 'Prueba del motor de IA')}</span>
+          <span className="truncate text-right text-xs text-muted-foreground" data-testid="summary-ai-diagnostics-status">{diagnostics.isLoading ? t('Verifica…', 'Comprobando…') : diagnostics.isError ? t('Non disponibile', 'No disponible') : diagnosticKeyStatusText}</span>
+        </div>
+      </section>
+      <details className="panel mb-5 p-5" data-testid="panel-integration-hub">
+        <summary className="cursor-pointer font-semibold">{t('Integration Hub', 'Integration Hub')} <span className="ml-2 text-xs font-normal text-muted-foreground">{hub.isLoading ? t('Verifica…', 'Comprobando…') : hub.data ? `${hub.data.providers.filter((provider) => provider.status === 'connected').length} ${t('collegati', 'conectados')}` : t('Stato non disponibile', 'Estado no disponible')}</span></summary>
+        <div className="mt-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="kicker mb-1">{t('Visibilità e budget', 'Visibilidad y presupuesto')}</div>
             <h2 className="text-lg font-semibold">{t('Integration Hub', 'Integration Hub')}</h2>
-            <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{t('Stato effettivo delle integrazioni restituito dal server. Gli scope non collegati sono permessi previsti, non autorizzazioni attive.', 'Estado real de las integraciones devuelto por el servidor. Los alcances no conectados son permisos previstos, no autorizaciones activas.')}</p>
+            <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{t('Stato effettivo delle connessioni. Le integrazioni non collegate non sono attive.', 'Estado real de las conexiones. Las integraciones no conectadas no están activas.')}</p>
           </div>
           {q.data && <div className="rounded-md border border-primary/25 bg-primary/5 px-3 py-2 text-right">
             <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{t('Allowance mensile AI', 'Límite mensual de IA')}</div>
@@ -281,7 +297,7 @@ export default function Connections() {
                     </div>
                     <div className="mt-1 text-xs text-muted-foreground">{t('Autenticazione', 'Autenticación')}: <span className="font-mono">{provider.authMethod === 'oauth' ? 'OAuth' : provider.authMethod}</span>{isLeadProvider(provider.id) && provider.status !== 'connected' && <> · {t('OAuth previsto', 'OAuth previsto')}</>}{provider.lastSync ? <> · {t('Ultimo sync provider', 'Última sincronización del proveedor')}: {new Date(provider.lastSync).toLocaleString(locale)}</> : isLeadProvider(provider.id) && <> · {t('Nessun sync registrato', 'Sin sincronización registrada')}</>}</div>
                     {isLeadProvider(provider.id) && <div className="mt-1 text-xs text-muted-foreground">{t('Importazione automatica lead: non attiva', 'Importación automática de leads: inactiva')}</div>}
-                    {!!provider.scopes.length && <div className="mt-2 flex flex-wrap gap-1.5">{provider.scopes.map((scope) => <span key={scope} className="rounded border border-border bg-muted/30 px-2 py-1 font-mono text-[10px] text-muted-foreground">{scope}</span>)}</div>}
+                    {!!provider.scopes.length && <details className="mt-2"><summary className="cursor-pointer text-[10px] text-muted-foreground">{t('Dettagli accesso', 'Detalles de acceso')}</summary><div className="mt-2 flex flex-wrap gap-1.5">{provider.scopes.map((scope) => <span key={scope} className="rounded border border-border bg-muted/30 px-2 py-1 font-mono text-[10px] text-muted-foreground">{scope}</span>)}</div></details>}
                     {provider.lastError && <p className="mt-2 text-xs text-destructive" role="status">{provider.lastError}</p>}
                   </div>
                   {active && provider.revocable && provider.id === 'instagram' ?
@@ -297,10 +313,13 @@ export default function Connections() {
                 </article>;
               })}
             </div>}
-      </section>
+        </div>
+      </details>
       {q.isLoading ? <LoadingRows /> : q.isError || !s ? <ErrorBlock onRetry={() => q.refetch()} message={errMsg(q.error)} /> : (
         <div className="grid gap-5 lg:grid-cols-2 rise">
-          <section className="panel p-5">
+          <details className="panel p-5">
+            <summary className="cursor-pointer font-semibold">{t('OpenAI', 'OpenAI')} <span className="ml-2 text-xs font-normal text-muted-foreground">{statusText}</span></summary>
+            <div className="mt-4">
             <div className="mb-4 flex items-center gap-3">
               <Plug className="h-5 w-5 text-primary" />
               <div className="font-semibold">OpenAI</div>
@@ -335,7 +354,8 @@ export default function Connections() {
                  {s.lastTestError && <> · {t('codice', 'código')}: <span className="font-mono">{s.lastTestError}</span></>}
                </span>}
             </div>
-          </section>
+            </div>
+          </details>
           <section className="space-y-5">
             <div className="panel p-5">
               <div className="kicker mb-3">{t('Utilizzo registrato', 'Uso registrado')}</div>
@@ -346,17 +366,22 @@ export default function Connections() {
               </dl>
               <p className="mt-2 text-xs text-muted-foreground">{t('Solo conteggi reali. Nessun costo o saldo stimato.', 'Solo recuentos reales. Sin costes ni saldo estimados.')}</p>
             </div>
-            <div className="panel p-5 text-sm leading-relaxed text-muted-foreground" data-testid="panel-setup">
+            <details className="panel p-5 text-sm leading-relaxed text-muted-foreground" data-testid="panel-setup">
+              <summary className="cursor-pointer font-semibold text-foreground">{t('Configurazione OpenAI', 'Configuración de OpenAI')} <span className="ml-2 text-xs font-normal text-muted-foreground">{t('Istruzioni tecniche e sicurezza', 'Instrucciones técnicas y seguridad')}</span></summary>
+              <div className="mt-4">
               <div className="kicker mb-2">{t('Configurazione opzionale', 'Configuración opcional')}</div>
               <p>{t('L\'AI è facoltativa. Nell\'editor Replit apri Strumenti (Tools) → Secrets → New Secret. Inserisci OPENAI_API_KEY come nome e la tua chiave come valore esclusivamente nel campo protetto di Replit. Non incollarla in questa app, in chat o nei log.', 'La IA es opcional. En el editor de Replit abre Herramientas (Tools) → Secrets → New Secret. Introduce OPENAI_API_KEY como nombre y tu clave como valor únicamente en el campo protegido de Replit. No la pegues en esta app, en el chat ni en los registros.')}</p>
               <p className="mt-2">{t('Dopo il salvataggio, arresta e riavvia il workflow API Server, poi ricarica Connessioni. Lo stato indica se la chiave è presente; solo «Testa connessione» ne verifica il funzionamento con una richiesta reale. Nessun test viene eseguito automaticamente.', 'Tras guardar, detén y reinicia el workflow API Server y recarga Conexiones. El estado indica si la clave está presente; solo «Probar conexión» comprueba su funcionamiento con una solicitud real. No se ejecuta ninguna prueba automáticamente.')}</p>
               <p className="mt-2">{t('Un abbonamento ChatGPT non include l\'accesso API. I test possono generare costi addebitati dal provider.', 'Una suscripción a ChatGPT no incluye acceso a la API. Las pruebas pueden generar cargos del proveedor.')}</p>
               <p className="mt-2">{t('Altri provider sono solo un\'estensione futura: nessuna connessione attiva.', 'Otros proveedores son solo una extensión futura: ninguna conexión activa.')}</p>
-            </div>
+              </div>
+            </details>
           </section>
         </div>
       )}
-      <section className="panel mt-5 p-5" data-testid="panel-ai-diagnostics">
+      <details className="panel mt-5 p-5" data-testid="panel-ai-diagnostics">
+        <summary className="cursor-pointer text-sm font-semibold">{t('Diagnostica AI', 'Diagnóstico de IA')} <span className="ml-2 text-xs font-normal text-muted-foreground">{diagnostics.isLoading ? t('Controllo…', 'Comprobando…') : diagnosticKeyStatusText}</span></summary>
+        <div className="mt-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="kicker mb-1">{t('Diagnostica', 'Diagnóstico')}</div>
@@ -479,8 +504,11 @@ export default function Connections() {
               ))}
             </div>}
         </div>
-      </section>
-      <section className="panel mt-5 p-5" data-testid="panel-openclaw-connection">
+        </div>
+      </details>
+      <details className="panel mt-5 p-5" data-testid="panel-openclaw-connection">
+        <summary className="cursor-pointer font-semibold">{t('Gateway OpenClaw', 'Pasarela OpenClaw')} <span className="ml-2 text-xs font-normal text-muted-foreground">{openClaw.data?.status === 'reachable' ? t('Raggiungibile', 'Accesible') : t('Non configurato', 'No configurado')}</span></summary>
+        <div className="mt-4">
         <div className="mb-4 flex items-center gap-3">
           <Plug className="h-5 w-5 text-primary" />
           <div>
@@ -518,12 +546,13 @@ export default function Connections() {
         <Button className="mt-3" variant="outline" size="sm" onClick={() => openClaw.refetch()} disabled={openClaw.isFetching} data-testid="button-test-openclaw">
           <RefreshCw className="mr-1.5 h-3.5 w-3.5" />{openClaw.isFetching ? t('Verifica in corso...', 'Comprobando...') : t('Verifica Gateway', 'Comprobar Gateway')}
         </Button>
-      </section>
+        </div>
+      </details>
       <div className="mt-5"><SocialConnectionsPanel /></div>
-      <section className="panel mt-5 p-5" data-testid="panel-outlook-status">
-        <div className="font-semibold">Outlook</div>
-        <p className="mt-1 text-xs text-muted-foreground">{t('Non collegato. Nessun accesso o sincronizzazione Outlook è attivo.', 'No conectado. No hay acceso ni sincronización de Outlook activos.')}</p>
-      </section>
+      <details className="panel mt-5 p-5" data-testid="panel-outlook-status">
+        <summary className="cursor-pointer font-semibold">Outlook <span className="ml-2 text-xs font-normal text-muted-foreground">{t('Non collegato', 'No conectado')}</span></summary>
+        <p className="mt-3 text-xs text-muted-foreground">{t('Nessun accesso o sincronizzazione Outlook è attivo.', 'No hay acceso ni sincronización de Outlook activos.')}</p>
+      </details>
     </div>
   );
 }

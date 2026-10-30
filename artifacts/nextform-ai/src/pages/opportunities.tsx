@@ -25,6 +25,7 @@ import { useInvalidate, useSignedIn } from '@/lib/use-auth-query';
 import { toast } from '@/hooks/use-toast';
 import { OpportunityActivityTimeline } from '@/components/opportunity-activity-timeline';
 import { dateAfterLocalDays, getStageGuidance } from '@/lib/opportunity-automation';
+import { openQuickAction } from '@/components/quick-action-center';
 
 const stages: { value: OpportunityStage; label: [string, string]; tone: string }[] = [
   { value: 'new', label: ['Nuova', 'Nueva'], tone: 'stage-new' },
@@ -347,10 +348,10 @@ export default function Opportunities() {
     <PageHeader
       kicker={t('Sviluppo commerciale · archivio privato', 'Desarrollo comercial · archivo privado')}
       title={t('Opportunità', 'Oportunidades')}
-      desc={t('Pipeline commerciale basata sui tuoi record reali. Ogni fase attiva richiede una prossima azione e una data.', 'Pipeline comercial basada en tus registros reales. Cada fase activa requiere una siguiente acción y una fecha.')}
+      desc={t('Gestisci fasi e prossime azioni.', 'Gestiona fases y próximos pasos.')}
       actions={<>
         <CsvImport onDone={invalidate} />
-        <Button onClick={() => openForm('new')}><Plus className="mr-2 h-4 w-4" />{t('Nuova opportunità', 'Nueva oportunidad')}</Button>
+        <Button onClick={() => openQuickAction('opportunity')} data-testid="button-new-opportunity-quick"><Plus className="mr-2 h-4 w-4" />{t('Nuova opportunità', 'Nueva oportunidad')}</Button>
       </>}
     />
 
@@ -382,14 +383,14 @@ export default function Opportunities() {
     </section>
 
     {list.isLoading ? <LoadingRows n={5} /> : list.isError ? <ErrorBlock message={errMsg(list.error)} onRetry={() => list.refetch()} /> :
-      !records.length ? <EmptyBlock title={t('Pipeline ancora vuota', 'Pipeline aún vacía')} desc={t('Aggiungi un’opportunità reale o importa un CSV. Nessun record dimostrativo viene mostrato.', 'Añade una oportunidad real o importa un CSV. No se muestran registros de demostración.')} action={<Button onClick={() => openForm('new')}><Plus className="mr-2 h-4 w-4" />{t('Crea opportunità', 'Crear oportunidad')}</Button>} /> :
+      !records.length ? <EmptyBlock title={t('Pipeline ancora vuota', 'Pipeline aún vacía')} desc={t('Aggiungi un’opportunità reale o importa un CSV. Nessun record dimostrativo viene mostrato.', 'Añade una oportunidad real o importa un CSV. No se muestran registros de demostración.')} action={<Button onClick={() => openQuickAction('opportunity')} data-testid="button-empty-create-opportunity"><Plus className="mr-2 h-4 w-4" />{t('Crea opportunità', 'Crear oportunidad')}</Button>} /> :
       !filtered.length ? <EmptyBlock title={t('Nessun risultato con questi filtri', 'Sin resultados con estos filtros')} desc={t('Modifica o azzera i filtri per vedere altre opportunità.', 'Cambia o limpia los filtros para ver otras oportunidades.')} /> :
-      view === 'board' ? <div className="flex gap-3 overflow-x-auto pb-3">
+      view === 'board' ? <div role="region" tabIndex={0} className="flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-4 [scrollbar-color:hsl(var(--primary)/.35)_transparent]" aria-label={t('Colonne della pipeline. Scorri orizzontalmente per vedere tutte le fasi.', 'Columnas del pipeline. Desplázate horizontalmente para ver todas las fases.')}>
         {stages.map((stage) => {
           const stageRecords = filtered.filter((record) => record.status === stage.value);
           const sum = stageRecords.reduce((total, record) => total + (record.estimatedValue ?? 0) * ((record.probability ?? 0) / 100), 0);
-          return <section key={stage.value} className="w-[270px] min-w-[270px] rounded-lg border border-border bg-muted/25 p-2.5" data-testid={`column-${stage.value}`}>
-            <header className="mb-2 flex items-start justify-between gap-2 px-1 py-1.5">
+          return <section key={stage.value} className="w-[min(84vw,300px)] min-w-[min(84vw,300px)] snap-start rounded-lg border border-border bg-muted/25 p-3 sm:w-[300px] sm:min-w-[300px]" data-testid={`column-${stage.value}`}>
+            <header className="mb-2 flex items-start justify-between gap-2 rounded-md border-b border-border bg-card px-2 py-2.5">
               <div className="min-w-0"><h2 className="truncate text-sm font-semibold">{t(...stage.label)}</h2><p className="mt-1 font-mono text-[11px] text-muted-foreground">{stageRecords.length} · {money(sum, locale)}</p></div>
               <Badge variant="outline" className={`shrink-0 ${stage.tone}`}>{stageRecords.length}</Badge>
             </header>

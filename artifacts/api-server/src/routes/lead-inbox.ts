@@ -303,6 +303,7 @@ router.post("/lead-inbox/:leadId/convert", async (req, res): Promise<void> => {
         phone: lead.phone ?? undefined,
         source: lead.source,
         content: lead.originalMessage,
+        owner: input.owner?.trim() || undefined,
       });
       client = await saveRecord(uid, clientInput, undefined, tx);
     }
@@ -314,6 +315,7 @@ router.post("/lead-inbox/:leadId/convert", async (req, res): Promise<void> => {
       email: lead.email ?? undefined,
       phone: lead.phone ?? undefined,
       source: lead.source,
+      owner: input.owner?.trim() || undefined,
       status: "qualified",
       need: input.need.trim(),
       interestedService: input.interestedService?.trim() || undefined,

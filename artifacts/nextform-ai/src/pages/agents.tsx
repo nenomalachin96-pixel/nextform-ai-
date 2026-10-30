@@ -70,6 +70,10 @@ export default function Agents() {
       } catch { setErr(t('Lo schema di output deve essere un oggetto JSON valido.', 'El esquema de salida debe ser un objeto JSON válido.')); return; }
     }
     const body = clean({ ...f, maxTokens, aiProvider: 'openai' as const, kind: 'agent' as const }) as unknown as RecordInput;
+    if (actions.data && !actions.isError) {
+      const availableIds = new Set(actions.data.filter((action) => action.available).map((action) => action.id));
+      body.allowedActions = f.allowedActions.filter((id) => availableIds.has(id));
+    }
     body.aiModel = f.aiModel.trim();
     body.aiFallbackModel = f.aiFallbackModel.trim();
     body.outputSchema = f.outputSchema.trim();
@@ -91,16 +95,51 @@ export default function Agents() {
   };
   const isTools = (current?.agentType ?? f.agentType) === 'tools';
   const savedTools = current?.agentType === 'tools';
+  const providerStatus = !current?.aiProvider
+    ? t('Provider non configurato', 'Proveedor no configurado')
+    : current.aiProvider !== 'openai'
+      ? t('Provider non collegato', 'Proveedor no conectado')
+      : settings.isLoading
+        ? t('Verifica stato…', 'Comprobando estado…')
+        : settings.data?.configured
+          ? t('Chiave presente', 'Clave presente')
+          : t('Chiave non configurata', 'Clave no configurada');
+  const availableActions = (actions.data ?? []).filter((action) => action.available);
+  const availableActionIds = new Set(availableActions.map((action) => action.id));
+  const unavailableSavedPermissionCount = actions.data === undefined || actions.isError
+    ? 0
+    : f.allowedActions.filter((id) => !availableActionIds.has(id)).length;
+  const permissionGroups = [
+    { id: 'crm', label: t('CRM', 'CRM'), match: ['crm', 'record', 'lead'] },
+    { id: 'documents', label: t('Documenti', 'Documentos'), match: ['document', 'file'] },
+    { id: 'email', label: t('Email', 'Email'), match: ['email'] },
+    { id: 'calendar', label: t('Calendario', 'Calendario'), match: ['calendar'] },
+    { id: 'messaging', label: t('Messaggistica', 'Mensajería'), match: ['message', 'messaging', 'social'] },
+  ].map((group) => ({
+    ...group,
+    items: availableActions.filter((action) => {
+      const category = `${action.category} ${action.permission} ${action.id}`.toLowerCase();
+      return group.match.some((term) => category.includes(term));
+    }),
+  }));
+  const groupedActionIds = new Set(permissionGroups.flatMap((group) => group.items.map((action) => action.id)));
+  const otherActions = availableActions.filter((action) => !groupedActionIds.has(action.id));
 
   return (
     <div>
       <PageHeader kicker={t('Configurazione AI', 'Configuración de IA')} title={t('Agenti', 'Agentes')}
-        desc={t('Istruzioni versionate, configurazione del modello e permessi espliciti. Le azioni indicate sono solo permessi pianificati: nessuna operazione esterna viene eseguita da questa configurazione.', 'Instrucciones versionadas, configuración del modelo y permisos explícitos. Las acciones indicadas son permisos planificados: esta configuración no ejecuta operaciones externas.')} />
+        desc={t('Istruzioni e chat dei tuoi agenti.', 'Instrucciones y chat de tus agentes.')} />
       <div className="grid gap-5 lg:grid-cols-[260px_1fr]">
         <RecordList items={list.data} loading={list.isLoading} error={list.error} onRetry={() => list.refetch()} selected={current?.id ?? null}
           onSelect={select} onNew={fresh} search={search} onSearch={setSearch} testid="agent"
           onChat={openSavedChat} />
         <div className="space-y-5 rise">
+          {current && <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="agent-status-summary">
+            <span className="rounded border border-border px-2 py-1 font-medium">{current.title}</span>
+            <span className="rounded border border-border px-2 py-1 text-muted-foreground">{current.agentType === 'tools' ? t('Descrittivo', 'Descriptivo') : t('Conversazionale', 'Conversacional')}</span>
+            <span className="rounded border border-primary/25 bg-primary/5 px-2 py-1 text-primary">{current.aiProvider === 'openai' ? 'OpenAI' : current.aiProvider || t('Nessun provider', 'Sin proveedor')}</span>
+            <span className="text-muted-foreground" data-testid="agent-provider-status">{providerStatus}</span>
+          </div>}
           <div className="panel grid gap-4 p-4 sm:grid-cols-2">
             <Field label={t('Nome agente', 'Nombre del agente') + ' *'}><Input value={f.title} onChange={(e) => set('title', e.target.value)} data-testid="input-title" /></Field>
             <Field label={t('Cliente associato', 'Cliente asociado')}>
@@ -121,7 +160,9 @@ export default function Agents() {
             <div className="sm:col-span-2"><Field label={t('Istruzioni', 'Instrucciones')}><Textarea rows={8} className="font-mono text-sm" value={f.content} onChange={(e) => set('content', e.target.value)} data-testid="input-content" /></Field></div>
             <div className="sm:col-span-2"><Field label={t('Documentazione di contesto (testo)', 'Documentación de contexto (texto)')}><Textarea rows={6} value={f.context} onChange={(e) => set('context', e.target.value)} data-testid="input-context" /></Field></div>
             <div className="sm:col-span-2"><Field label={t('Vincoli', 'Restricciones')}><Textarea rows={3} value={f.constraints} onChange={(e) => set('constraints', e.target.value)} data-testid="input-constraints" /></Field></div>
-            <div className="sm:col-span-2 border-t border-border pt-4">
+            <details className="sm:col-span-2 border-t border-border pt-4">
+              <summary className="cursor-pointer text-sm font-semibold">{t('Impostazioni avanzate', 'Configuración avanzada')} <span className="ml-2 text-xs font-normal text-muted-foreground">{t('Modello, limiti e schema', 'Modelo, límites y esquema')}</span></summary>
+              <div className="mt-4">
               <div className="kicker mb-3">{t('Runtime AI', 'Runtime de IA')}</div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label={t('Provider', 'Proveedor')}>
@@ -149,17 +190,20 @@ export default function Agents() {
                 </Field>
                 <Field label={t('maxTokens (1024–4096)', 'maxTokens (1024–4096)')}><Input type="number" min={1024} max={4096} step={1} value={f.maxTokens} onChange={(e) => set('maxTokens', e.target.value)} data-testid="input-agent-max-tokens" /></Field>
                 <div className="sm:col-span-2"><Field label={t('Schema JSON di output (opzionale)', 'Esquema JSON de salida (opcional)')}><Textarea rows={5} className="font-mono text-xs" value={f.outputSchema} onChange={(e) => set('outputSchema', e.target.value)} placeholder={'{\n  "type": "object",\n  "properties": {}\n}'} data-testid="input-output-schema" /></Field></div>
-              </div>
-            </div>
-            <div className="sm:col-span-2 border-t border-border pt-4">
-              <div className="kicker mb-1">{t('Permessi azione', 'Permisos de acción')}</div>
-              <p className="mb-3 text-xs text-muted-foreground">{t('Seleziona solo le capacità richieste. Sono permessi pianificati, non un’esecuzione o un collegamento attivo.', 'Selecciona solo las capacidades necesarias. Son permisos planificados, no una ejecución ni una conexión activa.')}</p>
-              {actions.isLoading ? <div className="h-16 animate-pulse rounded bg-muted/50" /> : actions.isError ? <p className="text-xs text-destructive" role="alert">{t('Elenco azioni non disponibile. Nessun permesso modificato.', 'Lista de acciones no disponible. No se modificaron permisos.')}</p> : !actions.data?.length ? <p className="rounded border border-dashed border-border p-3 text-xs text-muted-foreground">{t('Nessuna azione configurabile disponibile.', 'No hay acciones configurables disponibles.')}</p> :
-                <div className="grid gap-2 sm:grid-cols-2">{actions.data.map((action) => <label key={action.id} className="flex items-start gap-2 rounded-md border border-border p-3 text-sm">
+              </div></div>
+            </details>
+            <details className="sm:col-span-2 border-t border-border pt-4">
+              <summary className="cursor-pointer text-sm font-semibold">{t('Permessi e strumenti', 'Permisos y herramientas')} <span className="ml-2 text-xs font-normal text-muted-foreground">{t('Pianificati, non attivi', 'Planificados, no activos')}</span></summary>
+              <div className="mt-4">
+              <div className="kicker mb-1">{t('Permessi pianificati', 'Permisos planificados')}</div>
+              <p className="mb-3 text-xs text-muted-foreground">{t('Le azioni restano inattive finché non sono collegate.', 'Las acciones permanecen inactivas hasta que se conecten.')}{unavailableSavedPermissionCount > 0 && <> · {t(`${unavailableSavedPermissionCount} permessi non disponibili saranno rimossi al salvataggio.`, `${unavailableSavedPermissionCount} permisos no disponibles se quitarán al guardar.`)}</>}</p>
+              {actions.isLoading ? <div className="h-16 animate-pulse rounded bg-muted/50" /> : actions.isError ? <p className="text-xs text-destructive" role="alert">{t('Elenco azioni non disponibile. Nessun permesso modificato.', 'Lista de acciones no disponible. No se modificaron permisos.')}</p> : !availableActions.length ? <p className="rounded border border-dashed border-border p-3 text-xs text-muted-foreground">{t('Nessuna azione disponibile.', 'No hay acciones disponibles.')}</p> :
+                <div className="space-y-4">{[...permissionGroups.map((group) => ({ id: group.id, label: group.label, items: group.items })), ...(otherActions.length ? [{ id: 'other', label: t('Altri', 'Otros'), items: otherActions }] : [])].filter((group) => group.items.length > 0).map((group) => <section key={group.id}><h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{group.label}</h3><div className="grid gap-2 sm:grid-cols-2">{group.items.map((action) => <label key={action.id} className="flex items-start gap-2 rounded-md border border-border p-3 text-sm">
                   <input type="checkbox" checked={f.allowedActions.includes(action.id)} onChange={(e) => setF((prev) => ({ ...prev, allowedActions: e.target.checked ? [...prev.allowedActions, action.id] : prev.allowedActions.filter((id) => id !== action.id) }))} data-testid={`checkbox-agent-action-${action.id}`} />
-                  <span className="min-w-0"><span className="block font-medium">{action.permission}</span><span className="block font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{action.category} · {action.id}</span><span className="mt-1 block text-[11px] text-muted-foreground">{action.available ? t('Previsto, non attivato', 'Planificado, no activado') : t('Non disponibile', 'No disponible')}{action.requiresConfirmation ? ` · ${t('richiederà conferma', 'requerirá confirmación')}` : ''}</span></span>
-                </label>)}</div>}
-            </div>
+                  <span className="min-w-0"><span className="block font-medium">{action.permission}</span><span className="block font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{action.category} · {action.id}</span><span className="mt-1 block text-[11px] text-muted-foreground">{action.available ? t('Pianificato · non attivo', 'Planificado · no activo') : t('Non disponibile', 'No disponible')}{action.requiresConfirmation ? ` · ${t('richiederà conferma', 'requerirá confirmación')}` : ''}</span></span>
+                </label>)}</div></section>)}</div>}
+              </div>
+            </details>
             {err && <p className="text-sm text-destructive sm:col-span-2" role="alert" data-testid="text-form-error">{err}</p>}
             <div className="flex flex-wrap gap-2 sm:col-span-2">
               <Button onClick={save} disabled={create.isPending || update.isPending} data-testid="button-save"><Save className="mr-1.5 h-4 w-4" />{current ? t('Aggiorna', 'Actualizar') : t('Salva', 'Guardar')}</Button>

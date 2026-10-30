@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Check, Clock3, Pencil, Plus } from 'lucide-react';
 import {
   getGetOpportunityTimelineQueryKey, getListActivitiesQueryKey,
-  useCreateOpportunityActivity, useGetOpportunityTimeline, useListActivities, useUpdateActivity,
+  useGetOpportunityTimeline, useListActivities, useUpdateActivity,
   type ActivityInput, type ActivityListItem, type ActivityUpdate, type OpportunityTimelineEntry,
 } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,7 @@ import { EmptyBlock, ErrorBlock, LoadingRows } from '@/components/kit';
 import { useI18n } from '@/lib/i18n';
 import { useSignedIn } from '@/lib/use-auth-query';
 import { toast } from '@/hooks/use-toast';
+import { openQuickAction } from '@/components/quick-action-center';
 
 const stageNames: Record<string, [string, string]> = {
   new: ['Nuova', 'Nueva'], qualified: ['Qualificata', 'Cualificada'], contact_due: ['Contatto da fare', 'Contacto pendiente'],
@@ -38,7 +39,6 @@ export function OpportunityActivityTimeline({ opportunityId, opportunityName }: 
   const [editing, setEditing] = useState<ActivityListItem | null>(null);
   const timeline = useGetOpportunityTimeline(opportunityId, { query: { enabled: signedIn && !!opportunityId, queryKey: getGetOpportunityTimelineQueryKey(opportunityId) } });
   const activityList = useListActivities({ opportunityId }, { query: { enabled: signedIn && !!opportunityId, queryKey: getListActivitiesQueryKey({ opportunityId }) } });
-  const create = useCreateOpportunityActivity();
   const update = useUpdateActivity();
   const refresh = () => {
     qc.invalidateQueries({ queryKey: getGetOpportunityTimelineQueryKey(opportunityId) });
@@ -49,11 +49,6 @@ export function OpportunityActivityTimeline({ opportunityId, opportunityName }: 
     if (editing) {
       update.mutate({ activityId: editing.id, data: values as ActivityUpdate }, {
         onSuccess: () => { refresh(); setEditorOpen(false); setEditing(null); toast({ title: t('Attività aggiornata', 'Actividad actualizada') }); },
-        onError: () => toast({ variant: 'destructive', title: t('Salvataggio non riuscito', 'No se pudo guardar') }),
-      });
-    } else {
-      create.mutate({ opportunityId, data: values as ActivityInput }, {
-        onSuccess: () => { refresh(); setEditorOpen(false); toast({ title: t('Attività creata', 'Actividad creada') }); },
         onError: () => toast({ variant: 'destructive', title: t('Salvataggio non riuscito', 'No se pudo guardar') }),
       });
     }
@@ -73,7 +68,7 @@ export function OpportunityActivityTimeline({ opportunityId, opportunityName }: 
   return <section className="mt-5 border-t border-border pt-4" data-testid={`timeline-opportunity-${opportunityId}`}>
     <div className="mb-3 flex items-center justify-between gap-3">
       <div><p className="kicker">{t('Registro commerciale', 'Registro comercial')}</p><h3 className="mt-1 text-base font-semibold">{t('Attività e fasi', 'Actividad y etapas')}</h3></div>
-      <Button size="sm" onClick={() => { setEditing(null); setEditorOpen(true); }} data-testid={`button-add-activity-${opportunityId}`}><Plus className="mr-1.5 h-4 w-4" />{t('Aggiungi attività', 'Añadir actividad')}</Button>
+      <Button size="sm" onClick={() => openQuickAction('activity', { opportunityId })} data-testid={`button-add-activity-${opportunityId}`}><Plus className="mr-1.5 h-4 w-4" />{t('Aggiungi attività', 'Añadir actividad')}</Button>
     </div>
     {timeline.isLoading ? <LoadingRows n={3} /> : timeline.isError ? <ErrorBlock message={t('Impossibile caricare la cronologia.', 'No se pudo cargar la cronología.')} onRetry={() => timeline.refetch()} /> :
       !timeline.data?.length ? <EmptyBlock title={t('Nessuna attività registrata', 'No hay actividad registrada')} desc={t('I cambi di fase e i prossimi contatti appariranno qui.', 'Los cambios de etapa y próximos contactos aparecerán aquí.')} /> :
@@ -103,6 +98,6 @@ export function OpportunityActivityTimeline({ opportunityId, opportunityName }: 
             </article>
           </li>)}
         </ol>}
-    <ActivityEditor open={editorOpen} onOpenChange={(v) => { setEditorOpen(v); if (!v) setEditing(null); }} activity={editing} onSave={save} pending={create.isPending || update.isPending} opportunityName={opportunityName} />
+    <ActivityEditor open={editorOpen} onOpenChange={(v) => { setEditorOpen(v); if (!v) setEditing(null); }} activity={editing} onSave={save} pending={update.isPending} opportunityName={opportunityName} />
   </section>;
 }

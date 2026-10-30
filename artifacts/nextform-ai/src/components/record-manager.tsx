@@ -20,6 +20,7 @@ import { toast } from '@/hooks/use-toast';
 import { DocumentAttachments } from '@/components/document-archive';
 import { ClientWorkspace, type ClientWorkspaceSection } from '@/components/client-workspace';
 import { ActivityEditor } from '@/components/activity-editor';
+import { openQuickAction } from '@/components/quick-action-center';
 
 export type FieldDef = {
   key: keyof RecordInput; label: [string, string]; type?: 'text' | 'textarea' | 'date' | 'url' | 'email' | 'tel';
@@ -217,7 +218,7 @@ export function RecordManager(p: Props) {
         <DialogContent className={`max-h-[92dvh] overflow-y-auto ${isClientWorkspaceRecord ? 'sm:max-w-5xl' : 'sm:max-w-2xl'}`}>
           <DialogHeader>
             <DialogTitle>{editing === 'new' ? t(...p.newLabel) : t('Modifica record', 'Editar registro')}</DialogTitle>
-            <DialogDescription>{t('Tutti i dati restano nel tuo archivio privato.', 'Todos los datos permanecen en tu archivo privado.')}</DialogDescription>
+            <DialogDescription>{t('Modifica i campi e salva.', 'Edita los campos y guarda.')}</DialogDescription>
           </DialogHeader>
           {isClientWorkspaceRecord && activeClient ? (
             <ClientWorkspace
@@ -245,12 +246,9 @@ export function RecordManager(p: Props) {
                   onRequestUploadHandled={() => setUploadRequested(false)}
                 />
               }
-              onNewOpportunity={() => {
-                setEditing(null);
-                setLocation(`/opportunities?new=1&clientId=${encodeURIComponent(activeClient.id)}`);
-              }}
-              onNewActivity={openNewActivity}
-              onUploadDocument={() => { setWorkspaceSection('documents'); setUploadRequested(true); }}
+              onNewOpportunity={() => openQuickAction('opportunity', { clientId: activeClient.id, title: activeClient.title, contact: activeClient.contact ?? '' })}
+              onNewActivity={() => openQuickAction('activity', { opportunityId: linkedOpportunities.length === 1 ? linkedOpportunities[0].id : undefined })}
+              onUploadDocument={() => openQuickAction('document', { clientId: activeClient.id })}
               onOpenAgent={() => setAgentPickerOpen(true)}
               onSelectAgent={openClientAgent}
             />

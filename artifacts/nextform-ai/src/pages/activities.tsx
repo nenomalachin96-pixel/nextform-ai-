@@ -13,6 +13,7 @@ import { EmptyBlock, ErrorBlock, Field, LoadingRows, PageHeader } from '@/compon
 import { useI18n } from '@/lib/i18n';
 import { useSignedIn } from '@/lib/use-auth-query';
 import { toast } from '@/hooks/use-toast';
+import { openQuickAction } from '@/components/quick-action-center';
 
 const activityType: Record<string, [string, string]> = {
   call: ['Chiamata', 'Llamada'], email: ['Email', 'Email'], meeting: ['Riunione', 'Reunión'],
@@ -79,8 +80,8 @@ export default function Activities() {
   return <div>
     <PageHeader kicker={t('Agenda commerciale · spazio privato', 'Agenda comercial · espacio privado')}
       title={t('Attività', 'Actividades')}
-      desc={t('Un’unica agenda per chiamate, email, riunioni e prossimi passi delle opportunità.', 'Una agenda para llamadas, correos, reuniones y próximos pasos de las oportunidades.')}
-      actions={<Button onClick={openNew} disabled={!opportunities.data?.length} data-testid="button-new-activity"><Plus className="mr-1.5 h-4 w-4" />{t('Nuova attività', 'Nueva actividad')}</Button>} />
+      desc={t('Prossimi passi collegati alle opportunità.', 'Próximos pasos vinculados a oportunidades.')}
+      actions={<Button onClick={() => openQuickAction('activity')} disabled={!opportunities.data?.length} data-testid="button-new-activity"><Plus className="mr-1.5 h-4 w-4" />{t('Nuova attività', 'Nueva actividad')}</Button>} />
     <section className="panel mb-4 grid gap-3 p-3 sm:grid-cols-2 xl:grid-cols-5" data-testid="filters-activities">
       <Field label={t('Stato', 'Estado')}><Select value={status || 'all'} onValueChange={(v) => setStatus(v === 'all' ? '' : v)}><SelectTrigger data-testid="filter-activity-status"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">{t('Tutti gli stati', 'Todos los estados')}</SelectItem><SelectItem value="open">{t('Aperte', 'Abiertas')}</SelectItem><SelectItem value="completed">{t('Completate', 'Completadas')}</SelectItem></SelectContent></Select></Field>
       <Field label={t('Priorità', 'Prioridad')}><Select value={priority || 'all'} onValueChange={(v) => setPriority(v === 'all' ? '' : v)}><SelectTrigger data-testid="filter-activity-priority"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">{t('Tutte', 'Todas')}</SelectItem><SelectItem value="low">{t('Bassa', 'Baja')}</SelectItem><SelectItem value="normal">{t('Normale', 'Normal')}</SelectItem><SelectItem value="high">{t('Alta', 'Alta')}</SelectItem></SelectContent></Select></Field>
@@ -89,7 +90,7 @@ export default function Activities() {
       <Field label={t('Opportunità', 'Oportunidad')}><Select value={opportunityId || 'all'} onValueChange={(v) => setOpportunityId(v === 'all' ? '' : v)}><SelectTrigger data-testid="filter-activity-opportunity"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">{t('Tutte le opportunità', 'Todas las oportunidades')}</SelectItem>{(opportunities.data ?? []).map((o) => <SelectItem key={o.id} value={o.id}>{o.title}</SelectItem>)}</SelectContent></Select></Field>
     </section>
     {activities.isLoading ? <LoadingRows n={5} /> : activities.isError ? <ErrorBlock message={t('Impossibile caricare le attività.', 'No se pudieron cargar las actividades.')} onRetry={() => activities.refetch()} /> :
-      !activities.data?.length ? <EmptyBlock title={t('Nessuna attività per questi filtri', 'No hay actividades con estos filtros')} desc={t('Crea un’attività da un’opportunità per iniziare a registrare i prossimi passi.', 'Crea una actividad desde una oportunidad para registrar los próximos pasos.')} action={opportunities.data?.length ? <Button onClick={openNew} data-testid="button-empty-new-activity"><Plus className="mr-1 h-4 w-4" />{t('Crea attività', 'Crear actividad')}</Button> : undefined} /> :
+       !activities.data?.length ? <EmptyBlock title={t('Nessuna attività per questi filtri', 'No hay actividades con estos filtros')} desc={t('Crea un’attività da un’opportunità per iniziare a registrare i prossimi passi.', 'Crea una actividad desde una oportunidad para registrar los próximos pasos.')} action={opportunities.data?.length ? <Button onClick={() => openQuickAction('activity')} data-testid="button-empty-new-activity"><Plus className="mr-1 h-4 w-4" />{t('Crea attività', 'Crear actividad')}</Button> : undefined} /> :
       <ul className="panel divide-y divide-border overflow-hidden" data-testid="list-activities">{activities.data.map((a) => <li key={a.id} className={`flex flex-col gap-3 p-4 transition-colors sm:flex-row sm:items-center ${tone(a)}`} data-testid={`row-activity-${a.id}`}>
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-primary/20 bg-primary/10 text-primary"><CalendarClock className="h-4 w-4" /></div>
         <div className="min-w-0 flex-1">

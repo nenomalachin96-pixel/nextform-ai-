@@ -88,7 +88,8 @@ export default function Drafts() {
   return (
     <div>
       <PageHeader kicker={t('Preparazione', 'Preparación')} title={t('Bozze di messaggi e offerte', 'Borradores de mensajes y ofertas')}
-        desc={t('Prepara testi con modelli deterministici modificabili. Nulla viene inviato: copia il testo e usalo nel tuo strumento.', 'Prepara textos con plantillas deterministas editables. No se envía nada: copia el texto y úsalo en tu herramienta.')} />
+        desc={t('Prepara, modifica e copia i tuoi testi.', 'Prepara, edita y copia tus textos.')} />
+      <p className="mb-4 -mt-3 text-xs text-muted-foreground">{t('Le bozze non vengono inviate.', 'Los borradores no se envían.')}</p>
       <div className="grid gap-5 lg:grid-cols-[260px_1fr]">
         <RecordList items={list.data} loading={list.isLoading} error={list.error} onRetry={() => list.refetch()} selected={current?.id ?? null}
           onSelect={select} onNew={fresh} search={search} onSearch={setSearch} testid="draft" />

@@ -159,6 +159,8 @@ type DocumentRecordOptions = Record<DocumentEntityKind, DocumentRecordChoice[]>;
 export function DocumentAttachments({
   entityKind,
   entityId,
+  initialEntityKind,
+  initialEntityId,
   mode = 'attachments',
   records,
   searchTerm = '',
@@ -168,6 +170,8 @@ export function DocumentAttachments({
 }: {
   entityKind?: DocumentEntityKind;
   entityId?: string;
+  initialEntityKind?: DocumentEntityKind;
+  initialEntityId?: string;
   mode?: 'attachments' | 'global';
   records?: DocumentRecordOptions;
   searchTerm?: string;
@@ -181,8 +185,8 @@ export function DocumentAttachments({
   const [open, setOpen] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [category, setCategory] = useState<DocumentCategory>('other');
-  const [selectedKind, setSelectedKind] = useState<DocumentEntityKind>('client');
-  const [selectedEntityId, setSelectedEntityId] = useState('');
+  const [selectedKind, setSelectedKind] = useState<DocumentEntityKind>(initialEntityKind ?? 'client');
+  const [selectedEntityId, setSelectedEntityId] = useState(initialEntityId ?? '');
   const [documentDate, setDocumentDate] = useState(new Date().toISOString().slice(0, 10));
   const [description, setDescription] = useState('');
   const [pendingId, setPendingId] = useState<string | null>(null);
@@ -320,7 +324,7 @@ export function DocumentAttachments({
   return (
     <>
       {globalMode ? (
-        <Button type="button" onClick={() => { resetForm(); setOpen(true); }} data-testid="button-global-document-upload">
+        <Button type="button" onClick={() => { resetForm(); setSelectedKind(initialEntityKind ?? 'client'); setSelectedEntityId(initialEntityId ?? ''); setOpen(true); }} data-testid="button-global-document-upload">
           <Upload className="mr-1.5 h-4 w-4" />{t('Carica documento', 'Subir documento')}
         </Button>
       ) : (
@@ -453,7 +457,7 @@ export function DocumentsPage() {
   return (
     <div>
       <PageHeader kicker={t('Archivio privato', 'Archivo privado')} title={t('Documenti', 'Documentos')}
-        desc={t('Fatture, pagamenti, contratti e file collegati a clienti, opportunità e progetti.', 'Facturas, pagos, contratos y archivos vinculados a clientes, oportunidades y proyectos.')}
+        desc={t('File collegati ai tuoi record.', 'Archivos vinculados a tus registros.')}
         actions={<DocumentAttachments mode="global" records={{
           client: (clients.data ?? []).map((item) => ({ id: item.id, title: item.title })),
           opportunity: (opportunities.data ?? []).map((item) => ({ id: item.id, title: item.title })),
@@ -478,7 +482,7 @@ export function DocumentsPage() {
       </div>
       {query.isLoading ? <LoadingRows /> : query.isError ? <ErrorBlock message={t('Impossibile caricare i documenti.', 'No se pudieron cargar los documentos.')} onRetry={() => void query.refetch()} /> :
         query.data?.length ? <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{query.data.map((item) => <DocumentCard key={item.id} document={item} onDeleted={() => void invalidate()} />)}</div> :
-          <EmptyBlock title={t('Nessun documento trovato', 'No se encontraron documentos')} desc={t('Usa “Carica documento” qui sopra oppure allega un file dalla scheda di un cliente, un’opportunità o un progetto.', 'Usa “Subir documento” aquí o adjunta un archivo desde la ficha de un cliente, una oportunidad o un proyecto.')} />}
+          <EmptyBlock title={t('Nessun documento trovato', 'No se encontraron documentos')} desc={t('Usa “Carica documento” per collegarlo a cliente, opportunità o progetto.', 'Usa “Subir documento” para vincularlo a un cliente, oportunidad o proyecto.')} />}
     </div>
   );
 }

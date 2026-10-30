@@ -775,6 +775,8 @@ export const convertLeadInboxBodyCompanyNameMax = 200;
 
 export const convertLeadInboxBodyContactNameMax = 500;
 
+export const convertLeadInboxBodyOwnerMax = 200;
+
 export const convertLeadInboxBodyNeedMax = 10000;
 
 export const convertLeadInboxBodyInterestedServiceMax = 3000;
@@ -795,6 +797,7 @@ export const ConvertLeadInboxBody = zod.object({
   "companyName": zod.string().min(1).max(convertLeadInboxBodyCompanyNameMax),
   "contactName": zod.string().max(convertLeadInboxBodyContactNameMax).optional(),
   "clientId": zod.string().nullish(),
+  "owner": zod.string().max(convertLeadInboxBodyOwnerMax).optional(),
   "need": zod.string().min(1).max(convertLeadInboxBodyNeedMax),
   "interestedService": zod.string().max(convertLeadInboxBodyInterestedServiceMax).optional(),
   "estimatedValue": zod.number().min(convertLeadInboxBodyEstimatedValueMin).max(convertLeadInboxBodyEstimatedValueMax).optional(),

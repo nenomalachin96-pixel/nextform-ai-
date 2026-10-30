@@ -16,6 +16,8 @@ export interface LeadInboxConversionInput {
   contactName?: string;
   /** @nullable */
   clientId?: string | null;
+  /** @maxLength 200 */
+  owner?: string;
   /**
      * @minLength 1
      * @maxLength 10000
