@@ -1,6 +1,8 @@
 import type { OpportunityStage } from './opportunity-automation';
+import { dateAfterLocalDays, getStageGuidance } from './opportunity-automation';
 
 export type AgentOpportunityDraft = {
+  mode?: 'create' | 'update';
   companyName: string;
   contact?: string;
   need?: string;
@@ -11,6 +13,40 @@ export type AgentOpportunityDraft = {
   probability?: number;
   nextAction?: string;
   nextActionDate?: string;
+};
+
+export type AgentOpportunityPreview = {
+  companyName: string;
+  contact: string;
+  need: string;
+  service: string;
+  source: string;
+  status: OpportunityStage;
+  estimatedValue?: number;
+  probability: number;
+  nextAction: string;
+  nextActionDate: string;
+  defaults: {
+    source: boolean;
+    status: boolean;
+    probability: boolean;
+    nextAction: boolean;
+    nextActionDate: boolean;
+  };
+};
+
+export type AgentOpportunityClientContext = {
+  id: string;
+  title: string;
+  contact?: string | null;
+  source?: string | null;
+};
+
+export type AgentOpportunityPreviewOptions = {
+  agentTitle: string;
+  language: 'it' | 'es';
+  client?: AgentOpportunityClientContext;
+  now?: Date;
 };
 
 const markerPattern = /<NEXTFORM_OPPORTUNITY_DRAFT>([\s\S]*?)<\/NEXTFORM_OPPORTUNITY_DRAFT>/i;
@@ -30,14 +66,15 @@ function validCalendarDate(value: unknown): string | undefined {
     : undefined;
 }
 
-export function parseAgentOpportunityDraft(content: string): AgentOpportunityDraft | null {
+export function parseAgentOpportunityDraft(content: string, fallbackCompanyName?: string): AgentOpportunityDraft | null {
   const match = markerPattern.exec(content);
   if (!match) return null;
   try {
     const raw: unknown = JSON.parse(match[1]);
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
     const data = raw as Record<string, unknown>;
-    const companyName = optionalText(data.companyName, 200);
+    const mode = data.mode === 'create' || data.mode === 'update' ? data.mode : undefined;
+    const companyName = optionalText(data.companyName, 200) || optionalText(fallbackCompanyName, 200);
     if (!companyName) return null;
     const validStages: OpportunityStage[] = [
       'new', 'qualified', 'contact_due', 'conversation',
@@ -56,6 +93,7 @@ export function parseAgentOpportunityDraft(content: string): AgentOpportunityDra
       ? data.probability
       : undefined;
     const draft: AgentOpportunityDraft = {
+      ...(mode ? { mode } : {}),
       companyName,
       contact: optionalText(data.contact, 500),
       need: optionalText(data.need, 10_000),
@@ -67,13 +105,50 @@ export function parseAgentOpportunityDraft(content: string): AgentOpportunityDra
       nextAction: optionalText(data.nextAction, 2_000),
       nextActionDate: validCalendarDate(data.nextActionDate),
     };
-    return draft.contact || draft.need || draft.service || estimatedValue !== undefined ||
-      draft.source || status || probability !== undefined || draft.nextAction || draft.nextActionDate
+    return draft.need || draft.service
       ? draft
       : null;
   } catch {
     return null;
   }
+}
+
+export function prepareAgentOpportunityPreview(
+  draft: AgentOpportunityDraft | null,
+  options: AgentOpportunityPreviewOptions,
+): AgentOpportunityPreview | null {
+  if (!draft) return null;
+  const companyName = draft.companyName.trim() || options.client?.title.trim() || '';
+  const need = draft.need?.trim() || '';
+  const service = draft.service?.trim() || '';
+  if (!companyName || (!need && !service)) return null;
+
+  const status = draft.status ?? 'new';
+  const guidance = getStageGuidance(status);
+  const clientSource = options.client?.source?.trim();
+  const source = draft.source?.trim() || clientSource ||
+    (options.language === 'es' ? `Chat con agente · ${options.agentTitle}` : `Chat agente · ${options.agentTitle}`);
+  const defaultAction = guidance.nextAction[options.language === 'es' ? 1 : 0];
+
+  return {
+    companyName,
+    contact: draft.contact?.trim() || options.client?.contact?.trim() || '',
+    need,
+    service,
+    source,
+    status,
+    ...(draft.estimatedValue !== undefined ? { estimatedValue: draft.estimatedValue } : {}),
+    probability: draft.probability ?? guidance.probability,
+    nextAction: draft.nextAction?.trim() || defaultAction,
+    nextActionDate: draft.nextActionDate || dateAfterLocalDays(guidance.daysUntil, options.now),
+    defaults: {
+      source: !draft.source?.trim() && !clientSource,
+      status: draft.status === undefined,
+      probability: draft.probability === undefined,
+      nextAction: !draft.nextAction?.trim(),
+      nextActionDate: !draft.nextActionDate,
+    },
+  };
 }
 
 export function visibleAgentMessage(content: string): string {

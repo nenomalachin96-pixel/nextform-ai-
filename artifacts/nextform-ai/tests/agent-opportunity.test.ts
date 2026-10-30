@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
-import { parseAgentOpportunityDraft, visibleAgentMessage } from '../src/lib/agent-opportunity';
+import {
+  parseAgentOpportunityDraft,
+  prepareAgentOpportunityPreview,
+  visibleAgentMessage,
+} from '../src/lib/agent-opportunity';
 
 const content = [
   'Dai dati condivisi emerge un possibile progetto per Acme.',
@@ -45,4 +49,54 @@ assert.equal(parseAgentOpportunityDraft(
 ), null);
 assert.equal(visibleAgentMessage('Risposta\n<NEXTFORM_OPPORTUNITY_DRAFT>{"incomplete":true}'), 'Risposta');
 
-console.info('PASS: agent opportunity draft validation and hidden metadata rendering');
+const naturalReply = [
+  'Creo una proposta per Acme, che cerca un agente IA per qualificare i lead.',
+  '<NEXTFORM_OPPORTUNITY_DRAFT>{"mode":"create","companyName":"Acme","need":"Qualificare i lead","service":"Agente IA"}</NEXTFORM_OPPORTUNITY_DRAFT>',
+].join('\n');
+const naturalDraft = parseAgentOpportunityDraft(naturalReply);
+assert.equal(naturalDraft?.mode, 'create');
+assert.equal(naturalDraft?.companyName, 'Acme');
+const preview = prepareAgentOpportunityPreview(naturalDraft, {
+  agentTitle: 'Sales',
+  language: 'it',
+  now: new Date(2026, 9, 30),
+});
+assert.ok(preview);
+assert.equal(preview.companyName, 'Acme');
+assert.equal(preview.contact, '');
+assert.equal(preview.need, 'Qualificare i lead');
+assert.equal(preview.service, 'Agente IA');
+assert.equal(preview.estimatedValue, undefined, 'unknown estimated value must stay blank');
+assert.equal(preview.status, 'new');
+assert.equal(preview.probability, 10);
+assert.equal(preview.source, 'Chat agente · Sales');
+assert.equal(preview.nextActionDate, '2026-11-01');
+assert.equal(preview.defaults.status, true);
+assert.equal(preview.defaults.probability, true);
+assert.equal(preview.defaults.nextAction, true);
+assert.equal(preview.defaults.nextActionDate, true);
+
+assert.equal(parseAgentOpportunityDraft(
+  '<NEXTFORM_OPPORTUNITY_DRAFT>{"mode":"create","companyName":"Acme"}</NEXTFORM_OPPORTUNITY_DRAFT>',
+), null, 'company-only draft is missing a critical need/service and must not offer a save action');
+
+const linkedClientDraft = parseAgentOpportunityDraft(
+  '<NEXTFORM_OPPORTUNITY_DRAFT>{"mode":"create","need":"Automatizzare le richieste commerciali"}</NEXTFORM_OPPORTUNITY_DRAFT>',
+  'Cliente vinculado',
+);
+const linkedClientPreview = prepareAgentOpportunityPreview(linkedClientDraft, {
+  agentTitle: 'Sales',
+  language: 'es',
+  client: { id: 'client-1', title: 'Cliente vinculado', contact: 'Ana Ruiz', source: 'Recomendación' },
+  now: new Date(2026, 9, 30),
+});
+assert.ok(linkedClientPreview);
+assert.equal(linkedClientPreview.companyName, 'Cliente vinculado');
+assert.equal(linkedClientPreview.contact, 'Ana Ruiz');
+assert.equal(linkedClientPreview.source, 'Recomendación');
+assert.equal(linkedClientPreview.probability, 10);
+assert.equal(linkedClientPreview.nextAction, 'Verificar empresa, necesidad y persona de contacto');
+assert.equal(linkedClientPreview.nextActionDate, '2026-11-01');
+assert.equal(linkedClientPreview.estimatedValue, undefined);
+
+console.info('PASS: complete natural-language draft, critical-field gating, defaults, linked-client context, and metadata rendering');

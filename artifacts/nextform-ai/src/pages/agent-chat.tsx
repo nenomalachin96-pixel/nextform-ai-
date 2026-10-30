@@ -14,6 +14,7 @@ import { useI18n } from '@/lib/i18n';
 import { useSignedIn } from '@/lib/use-auth-query';
 import { AgentOpportunityDialog } from '@/components/agent-opportunity-dialog';
 import { parseAgentOpportunityDraft, visibleAgentMessage, type AgentOpportunityDraft } from '@/lib/agent-opportunity';
+import { AgentOpportunityProposal } from '@/components/agent-opportunity-proposal';
 import type { WorkRecord } from '@workspace/api-client-react';
 
 function chatError(error: unknown, t: (it: string, es: string) => string) {
@@ -94,17 +95,23 @@ export default function AgentChat() {
   const opportunities = useListRecords(opportunityParams, {
     query: { enabled: signedIn && !!linkedOpportunityId, queryKey: getListRecordsQueryKey(opportunityParams) },
   });
+  const linkedOpportunity = opportunities.data?.find((record) => record.id === linkedOpportunityId && record.kind === 'opportunity');
+  const linkedClientId = queryClientId || (linkedOpportunity?.kind === 'opportunity' ? linkedOpportunity.clientId ?? '' : '');
   const clients = useListRecords(clientParams, {
-    query: { enabled: signedIn && !!queryClientId, queryKey: getListRecordsQueryKey(clientParams) },
+    query: { enabled: signedIn && !!linkedClientId, queryKey: getListRecordsQueryKey(clientParams) },
   });
   const settings = useGetSettings({
     query: { enabled: signedIn, queryKey: getGetSettingsQueryKey() },
   });
   const agent = agents.data?.find((record) => record.id === agentId);
-  const linkedOpportunity = opportunities.data?.find((record) => record.id === linkedOpportunityId && record.kind === 'opportunity');
-  const linkedClient = clients.data?.find((record) => record.id === queryClientId && record.kind === 'client');
+  const linkedClient = clients.data?.find((record) => record.id === linkedClientId && record.kind === 'client');
+  const allowedAgentActions = agent?.kind === 'agent' && agent.allowedActions != null
+    ? agent.allowedActions
+    : ['crm.opportunity.create', 'crm.opportunity.update'];
+  const canCreateOpportunity = allowedAgentActions.includes('crm.opportunity.create');
+  const canUpdateOpportunity = allowedAgentActions.includes('crm.opportunity.update');
   const visibleMessages = (chat.data?.messages ?? []).filter((message) =>
-    queryClientId ? message.clientId === queryClientId : !message.clientId,
+    linkedClientId ? message.clientId === linkedClientId : !message.clientId,
   );
   const eligible = !!agent && agent.kind === 'agent' && agent.agentType !== 'tools';
   const [openError, setOpenError] = useState('');
@@ -182,7 +189,7 @@ export default function AgentChat() {
   const opportunityContextReady = !linkedOpportunityId || (
     !!linkedOpportunity && providerChoice === 'openai'
   );
-  const clientContextReady = !queryClientId || !!linkedClient;
+  const clientContextReady = !linkedClientId || !!linkedClient;
   const unavailableMessage = providerChoice === 'openai'
     ? !openAIAvailable && settings.data
       ? t('OpenAI non è configurato. L’invio è disattivato: verifica Connessioni.', 'OpenAI no está configurado. El envío está desactivado: revisa Conexiones.')
@@ -237,10 +244,10 @@ export default function AgentChat() {
           {t('L’opportunità collegata non è disponibile nel tuo CRM. La chat non invierà messaggi finché non riapri un’opportunità valida.', 'La oportunidad vinculada no está disponible en tu CRM. El chat no enviará mensajes hasta que vuelvas a abrir una oportunidad válida.')}
         </div>
       )}
-      {queryClientId && clients.isError && (
+      {linkedClientId && clients.isError && (
         <ErrorBlock onRetry={() => clients.refetch()} message={t('Impossibile caricare il cliente collegato. Riprova.', 'No se pudo cargar el cliente vinculado. Inténtalo de nuevo.')} />
       )}
-      {queryClientId && !clients.isLoading && !clients.isError && !linkedClient && (
+      {linkedClientId && !clients.isLoading && !clients.isError && !linkedClient && (
         <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive" role="alert" data-testid="text-chat-client-not-found">
           {t('Il cliente collegato non è disponibile nel tuo CRM. La chat non invierà messaggi finché non riapri il cliente.', 'El cliente vinculado no está disponible en tu CRM. El chat no enviará mensajes hasta que vuelvas a abrir el cliente.')}
         </div>
@@ -304,8 +311,9 @@ export default function AgentChat() {
             )}
             {visibleMessages.map((message) => {
               const draft = message.role === 'assistant' && message.status === 'complete'
-                ? parseAgentOpportunityDraft(message.content)
+                ? parseAgentOpportunityDraft(message.content, linkedClient?.title)
                 : null;
+              const draftMode = draft?.mode ?? (linkedOpportunity ? 'update' : 'create');
               const displayContent = message.status === 'failed'
                 ? chatError({ data: { error: message.content } }, t)
                 : visibleAgentMessage(message.content);
@@ -321,16 +329,25 @@ export default function AgentChat() {
                     {message.status === 'failed' && <span className="text-destructive">{t('Non riuscito', 'Fallido')}</span>}
                   </div>
                   {displayContent && <p className="whitespace-pre-wrap break-words text-sm leading-relaxed" data-testid={'text-message-content-' + message.id}>{displayContent}</p>}
-                  {draft && (!linkedOpportunityId || linkedOpportunity) && (
+                  {draft && draftMode === 'create' && canCreateOpportunity && (!linkedOpportunityId || linkedOpportunity) && (
+                    <AgentOpportunityProposal
+                      draft={draft}
+                      agentTitle={agent.title}
+                      client={linkedClient?.kind === 'client' ? {
+                        id: linkedClient.id,
+                        title: linkedClient.title,
+                        contact: linkedClient.contact,
+                        source: linkedClient.source,
+                      } : undefined}
+                    />
+                  )}
+                  {draft && draftMode === 'update' && canUpdateOpportunity && linkedOpportunity && (
                     <Button size="sm" variant="outline" className="mt-3" onClick={() => setOpportunityEditor({
-                      mode: linkedOpportunity ? 'update' : 'create',
-                      ...(linkedOpportunity ? { opportunity: linkedOpportunity } : {}),
+                      mode: 'update',
+                      opportunity: linkedOpportunity,
                       draft,
                     })} data-testid={`button-opportunity-from-message-${message.id}`}>
-                      <BriefcaseBusiness className="mr-1.5 h-3.5 w-3.5" />
-                      {linkedOpportunity
-                        ? t('Aggiorna opportunità', 'Actualizar oportunidad')
-                        : t('Crea opportunità', 'Crear oportunidad')}
+                      {t('Aggiorna opportunità', 'Actualizar oportunidad')}
                     </Button>
                   )}
                 </div>
