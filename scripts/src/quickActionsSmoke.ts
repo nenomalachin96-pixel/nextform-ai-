@@ -550,10 +550,13 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
     await page.setViewportSize({ width: 1440, height: 720 });
     mark("Integration Hub public and unconfigured search providers");
     await page.goto(`${webOrigin}/connections`);
+    await page.locator("details").filter({ hasText: "Stato effettivo delle connessioni." }).locator("summary").click();
+    mark("OpenStreetMap Integration Hub card");
     await visible(page.getByTestId("integration-openstreetmap"));
+    mark("Google Places Integration Hub card");
     await visible(page.getByTestId("integration-google_places"));
-    assert.match(await page.getByTestId("status-integration-openstreetmap").innerText(), /Disponibile/);
-    assert.match(await page.getByTestId("status-integration-google_places").innerText(), /Non collegato/);
+    assert.match(await page.getByTestId("status-integration-openstreetmap").innerText(), /Disponibile/i);
+    assert.match(await page.getByTestId("status-integration-google_places").innerText(), /Non collegato/i);
 
     mark("desktop sidebar navigation");
     const desktopNavigation = page.locator("aside nav").first();
@@ -837,7 +840,8 @@ async function main() {
     }
   } catch (error) {
     const errorName = error instanceof Error ? error.name : "UnknownError";
-    console.error(`FAIL: ${phase} (${errorName}); no test credentials or secret values are displayed.`);
+    const safeMessage = error instanceof Error ? error.message.slice(0, 180) : "test failed";
+    console.error(`FAIL: ${phase} (${errorName}: ${safeMessage}); no test credentials or secret values are displayed.`);
     if (process.env.E2E_DEBUG === "1") {
       const errorMessage = error instanceof Error ? redactLogLine(error.message).slice(0, 500) : "";
       if (errorMessage) console.error(`Sanitized failure detail: ${errorMessage}`);

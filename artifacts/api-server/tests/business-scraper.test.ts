@@ -120,6 +120,12 @@ async function main() {
 
     assert.equal((await request("/business-scraper/quota")).status, 401, "scraper API remains authenticated");
     assert.equal((await request("/business-scraper/providers")).status, 401, "provider registry remains authenticated");
+    assert.equal((await request("/integration-hub")).status, 401, "Integration Hub remains authenticated");
+    const integrationHubResponse = await request("/integration-hub", ownerCookie);
+    assert.equal(integrationHubResponse.status, 200);
+    const integrationHub = await integrationHubResponse.json() as { providers: Array<{ id: string; status: string }> };
+    assert.equal(integrationHub.providers.find((provider) => provider.id === "openstreetmap")?.status, "available");
+    assert.equal(integrationHub.providers.find((provider) => provider.id === "google_places")?.status, "not_connected");
     const providerRegistryResponse = await request("/business-scraper/providers", ownerCookie);
     assert.equal(providerRegistryResponse.status, 200);
     const providerRegistry = await providerRegistryResponse.json() as {
