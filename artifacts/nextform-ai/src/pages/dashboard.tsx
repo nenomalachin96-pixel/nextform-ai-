@@ -102,7 +102,7 @@ export default function Dashboard() {
             { id: 'activity' as const, icon: Activity, label: t('Nuova attività', 'Nueva actividad') },
             { id: 'document' as const, icon: FileUp, label: t('Carica documento', 'Subir documento') },
             { id: 'prompt' as const, icon: Wand2, label: t('Nuovo prompt', 'Nuevo prompt') },
-          ].map(({ id, icon: Icon, label }) => <Button key={id} variant="outline" className="h-auto justify-start gap-2 border-border/90 bg-background/50 px-3 py-3 text-left text-xs" onClick={() => openQuickAction(id)} data-testid={`dashboard-action-${id}`}><Icon className="h-4 w-4 shrink-0 text-primary" />{label}</Button>)}
+          ].map(({ id, icon: Icon, label }) => <Button key={id} variant="outline" title={label} aria-label={label} className="h-auto justify-start gap-2 border-border/90 bg-background/50 px-3 py-3 text-left text-xs focus-visible:ring-2 focus-visible:ring-primary" onClick={() => openQuickAction(id)} data-testid={`dashboard-action-${id}`}><Icon className="h-4 w-4 shrink-0 text-primary" />{label}</Button>)}
         </div>
       </section>
       {q.isError && <ErrorBlock onRetry={() => q.refetch()} message={errMsg(q.error)} />}

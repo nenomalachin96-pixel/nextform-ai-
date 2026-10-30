@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocation } from 'wouter';
 import { Activity, ArrowRight, BriefcaseBusiness, Command, FileUp, Search, UserPlus, Wand2 } from 'lucide-react';
@@ -18,6 +18,7 @@ import { useInternalAuth } from '@/lib/internal-auth';
 import { useSignedIn } from '@/lib/use-auth-query';
 import { dateAfterLocalDays, getStageGuidance, localDateText } from '@/lib/opportunity-automation';
 import { duplicateRecordIdFromError, findDuplicateOpportunity, findDuplicatePrompt } from '@/lib/quick-action-matching';
+import { createSubmissionGate } from '@/lib/quick-action-guard';
 import { toast } from '@/hooks/use-toast';
 
 type Action = 'lead' | 'opportunity' | 'activity' | 'document' | 'prompt';
@@ -29,6 +30,7 @@ type OpportunityDraft = {
 };
 type ActivityDraft = { opportunityId: string; type: ActivityInput['type']; title: string; dueDate: string; description: string };
 type PromptDraft = { title: string; objective: string };
+type DuplicateTarget = { kind: 'opportunity' | 'prompt'; id: string; title?: string };
 
 const emptyLead = (): LeadDraft => ({ name: '', company: '', email: '', phone: '', message: '' });
 const emptyOpportunity = (owner = '', nextAction = ''): OpportunityDraft => ({
@@ -55,8 +57,13 @@ export function QuickActionCenter() {
   const [leadWasDuplicate, setLeadWasDuplicate] = useState(false);
   const [documentContext, setDocumentContext] = useState<{ kind: 'client' | 'opportunity' | 'project'; id: string } | undefined>();
   const [duplicateRecord, setDuplicateRecord] = useState<WorkRecord | null>(null);
+  const [duplicateTarget, setDuplicateTarget] = useState<DuplicateTarget | null>(null);
   const [error, setError] = useState('');
   const [duplicatePrompt, setDuplicatePrompt] = useState<WorkRecord | null>(null);
+  const submissionGate = useRef(createSubmissionGate());
+  const retryCount = useRef(0);
+  const [retryable, setRetryable] = useState(false);
+  const [documentBusy, setDocumentBusy] = useState(false);
   const recordParams = { kind: 'opportunity' as const };
   const clientParams = { kind: 'client' as const };
   const records = useListRecords({}, { query: { enabled: signedIn, queryKey: getListRecordsQueryKey() } });
@@ -67,7 +74,18 @@ export function QuickActionCenter() {
   const receiveLead = useReceiveLeadInbox();
   const createActivity = useCreateOpportunityActivity();
   const convertLead = useConvertLeadInbox();
-  const pending = createRecord.isPending || receiveLead.isPending || createActivity.isPending || convertLead.isPending;
+  const pending = createRecord.isPending || receiveLead.isPending || createActivity.isPending || convertLead.isPending || documentBusy;
+  const finishSubmission = () => submissionGate.current.finish();
+  const completeSubmission = () => {
+    finishSubmission();
+    retryCount.current = 0;
+    setRetryable(false);
+  };
+  const failSubmission = (message: string) => {
+    finishSubmission();
+    setError(message);
+    setRetryable(retryCount.current < 1);
+  };
   const allRecords = useMemo(() => records.data ?? [], [records.data]);
   const term = search.trim().toLocaleLowerCase();
   const matches = allRecords.filter((item) => [item.title, item.contact, item.email, item.source, item.need].some((value) => value?.toLocaleLowerCase().includes(term))).slice(0, 8);
@@ -90,9 +108,12 @@ export function QuickActionCenter() {
   const openAction = (next: Action, context?: Omit<QuickContext, 'action'>) => {
     setAction(next);
     setError('');
+    setRetryable(false);
+    retryCount.current = 0;
     setFollowLead(context?.lead ?? null);
     setLeadWasDuplicate(false);
     setDuplicateRecord(null);
+    setDuplicateTarget(null);
     setDuplicatePrompt(null);
     setOpen(true);
     setDocumentContext(context?.clientId ? { kind: 'client', id: context.clientId }
@@ -122,11 +143,16 @@ export function QuickActionCenter() {
     window.addEventListener('keydown', keyboard);
     return () => { window.removeEventListener('nextform:quick-action', openQuick); window.removeEventListener('keydown', keyboard); };
   }, [auth.user?.email, t]);
+  useEffect(() => {
+    retryCount.current = 0;
+    setRetryable(false);
+  }, [lead, opportunity, activity, prompt]);
 
   const reset = () => {
     setOpen(false); setError(''); setFollowLead(null);
+    setRetryable(false); retryCount.current = 0;
     setLead(emptyLead()); setOpportunity(emptyOpportunity(auth.user?.email ?? '', t(...getStageGuidance('new').nextAction))); setActivity(emptyActivity());
-    setPrompt({ title: '', objective: '' }); setLeadWasDuplicate(false); setDuplicateRecord(null); setDuplicatePrompt(null);
+    setPrompt({ title: '', objective: '' }); setLeadWasDuplicate(false); setDuplicateRecord(null); setDuplicateTarget(null); setDuplicatePrompt(null);
   };
   const invalidateCrm = () => {
     void queryClient.invalidateQueries({ queryKey: getListRecordsQueryKey() });
@@ -137,6 +163,7 @@ export function QuickActionCenter() {
   };
   const makeLead = () => {
     setError('');
+    setRetryable(false);
     if (!lead.name.trim() || !lead.message.trim() || (!lead.email.trim() && !lead.phone.trim())) {
       setError(t('Inserisci nome, messaggio e almeno email o telefono.', 'Introduce nombre, mensaje y al menos email o teléfono.'));
       return;
@@ -145,12 +172,15 @@ export function QuickActionCenter() {
       setError(t('Inserisci un indirizzo email valido.', 'Introduce una dirección de correo válida.'));
       return;
     }
+    if (!submissionGate.current.begin()) return;
+    setRetryable(false);
     receiveLead.mutate({ data: { source: 'manual', name: lead.name.trim(), originalMessage: lead.message.trim(),
       ...(lead.company.trim() ? { companyName: lead.company.trim() } : {}),
       ...(lead.email.trim() ? { email: lead.email.trim() } : {}),
       ...(lead.phone.trim() ? { phone: lead.phone.trim() } : {}),
     } }, {
       onSuccess: (result) => {
+        completeSubmission();
         invalidateCrm();
         setFollowLead(result.lead);
         setLeadWasDuplicate(result.duplicate);
@@ -159,11 +189,12 @@ export function QuickActionCenter() {
         toast({ title: result.duplicate ? t('Lead già esistente aggiornato', 'Lead existente actualizado') : t('Lead creato', 'Lead creado') });
         setLocation(`/lead-inbox?open=${encodeURIComponent(result.lead.id)}`);
       },
-      onError: () => setError(t('Non è stato possibile salvare il lead. Riprova.', 'No se pudo guardar el lead. Inténtalo de nuevo.')),
+      onError: () => failSubmission(t('Non è stato possibile salvare il lead.', 'No se pudo guardar el lead.')),
     });
   };
   const makeOpportunity = () => {
     setError('');
+    setRetryable(false);
     if (!opportunity.title.trim() || !opportunity.need.trim() || !opportunity.nextAction.trim() || !opportunity.nextActionDate) {
       setError(t('Nome, esigenza e prossima azione con data sono obbligatori.', 'El nombre, la necesidad y la próxima acción con fecha son obligatorios.'));
       return;
@@ -183,6 +214,7 @@ export function QuickActionCenter() {
       const duplicate = findDuplicateOpportunity(allRecords, opportunity.title, opportunity.contact);
       if (duplicate) {
         setDuplicateRecord(duplicate);
+        setDuplicateTarget({ kind: 'opportunity', id: duplicate.id, title: duplicate.title });
         setError(t('Esiste già un’opportunità con azienda e contatto uguali.', 'Ya existe una oportunidad con la misma empresa y contacto.'));
         return;
       }
@@ -201,14 +233,17 @@ export function QuickActionCenter() {
         nextActionDate: opportunity.nextActionDate,
         ...(opportunity.notes.trim() ? { notes: opportunity.notes.trim() } : {}),
       };
+      if (!submissionGate.current.begin()) return;
+      setRetryable(false);
       convertLead.mutate({ leadId: followLead.id, data }, { onSuccess: (result) => {
+        completeSubmission();
         invalidateCrm();
         if (result.opportunity?.id) {
           toast({ title: result.alreadyConverted ? t('Opportunità già collegata', 'Oportunidad ya vinculada') : t('Opportunità creata', 'Oportunidad creada') });
           reset();
           setLocation(`/opportunities?open=${encodeURIComponent(result.opportunity.id)}`);
         } else setError(t('La conversione non ha restituito un’opportunità. Nessun dato è stato confermato.', 'La conversión no devolvió una oportunidad. No se confirmó ningún dato.'));
-      }, onError: () => setError(t('Non è stato possibile convertire il lead in opportunità.', 'No se pudo convertir el lead en oportunidad.')) });
+      }, onError: () => failSubmission(t('Non è stato possibile convertire il lead in opportunità.', 'No se pudo convertir el lead en oportunidad.')) });
       return;
     }
     const input: RecordInput = {
@@ -220,7 +255,10 @@ export function QuickActionCenter() {
       ...(opportunity.clientId ? { clientId: opportunity.clientId } : {}),
       ...(opportunity.value.trim() ? { estimatedValue: Number(opportunity.value) } : {}),
     };
+    if (!submissionGate.current.begin()) return;
+    setRetryable(false);
     createRecord.mutate({ data: input }, { onSuccess: (created) => {
+      completeSubmission();
       invalidateCrm();
       toast({ title: t('Opportunità creata', 'Oportunidad creada') });
       reset();
@@ -228,36 +266,50 @@ export function QuickActionCenter() {
     }, onError: async (error) => {
       const existingId = duplicateRecordIdFromError(error);
       if (existingId) {
-        setError(t('Esiste già un’opportunità equivalente. Apro il controllo del record esistente…', 'Ya existe una oportunidad equivalente. Buscando el registro existente…'));
-        const refreshed = await records.refetch();
-        const existing = refreshed.data?.find((record) => record.id === existingId);
-        if (existing) {
-          setDuplicateRecord(existing);
-          setError(t('Esiste già un’opportunità equivalente.', 'Ya existe una oportunidad equivalente.'));
-          return;
+        finishSubmission();
+        setRetryable(false);
+        setDuplicateTarget({ kind: 'opportunity', id: existingId, title: opportunity.title.trim() });
+        setError(t('Esiste già un’opportunità equivalente. Carico il record esistente…', 'Ya existe una oportunidad equivalente. Cargando el registro existente…'));
+        try {
+          const refreshed = await records.refetch();
+          const existing = refreshed.data?.find((record) => record.id === existingId);
+          if (existing) {
+            setDuplicateRecord(existing);
+            setDuplicateTarget({ kind: 'opportunity', id: existing.id, title: existing.title });
+            setError(t('Esiste già un’opportunità equivalente.', 'Ya existe una oportunidad equivalente.'));
+            return;
+          }
+        } catch {
+          // Keep the existing-record link available even if refreshing the list fails.
         }
-        setError(t('Esiste già un’opportunità equivalente. Aggiorna l’elenco prima di riprovare.', 'Ya existe una oportunidad equivalente. Actualiza la lista antes de volver a intentarlo.'));
+        setError(t('Esiste già un’opportunità. Puoi aprirla direttamente.', 'Ya existe una oportunidad. Puedes abrirla directamente.'));
         return;
       }
-      setError(t('Non è stato possibile creare l’opportunità. Riprova.', 'No se pudo crear la oportunidad. Inténtalo de nuevo.'));
+      failSubmission(t('Non è stato possibile creare l’opportunità.', 'No se pudo crear la oportunidad.'));
     } });
   };
   const makeActivity = () => {
     setError('');
+    setRetryable(false);
     if (!activity.opportunityId || !activity.title.trim() || !activity.dueDate) {
       setError(t('Scegli un’opportunità e inserisci titolo e data.', 'Elige una oportunidad e introduce título y fecha.')); return;
     }
+    if (!submissionGate.current.begin()) return;
+    setRetryable(false);
     createActivity.mutate({ opportunityId: activity.opportunityId, data: {
       type: activity.type, title: activity.title.trim(), dueDate: activity.dueDate,
       description: activity.description.trim(), status: 'open', priority: 'normal',
     } }, { onSuccess: (created) => {
+      completeSubmission();
       invalidateCrm();
       toast({ title: t('Attività creata', 'Actividad creada') });
       reset();
       setLocation(`/activities?open=${encodeURIComponent(created.id)}`);
-    }, onError: () => setError(t('Non è stato possibile creare l’attività.', 'No se pudo crear la actividad.')) });
+    }, onError: () => failSubmission(t('Non è stato possibile creare l’attività.', 'No se pudo crear la actividad.')) });
   };
   const makePrompt = () => {
+    setError('');
+    setRetryable(false);
     const title = prompt.title.trim();
     if (!title) {
       setError(t('Il titolo del prompt è obbligatorio.', 'El título del prompt es obligatorio.'));
@@ -270,6 +322,7 @@ export function QuickActionCenter() {
     const duplicate = findDuplicatePrompt(allRecords, title);
     if (duplicate) {
       setDuplicatePrompt(duplicate);
+      setDuplicateTarget({ kind: 'prompt', id: duplicate.id, title: duplicate.title });
       setError(t('Esiste già un prompt con questo titolo.', 'Ya existe un prompt con este título.'));
       return;
     }
@@ -279,8 +332,11 @@ export function QuickActionCenter() {
       objective: prompt.objective.trim(),
       content: '',
     };
+    if (!submissionGate.current.begin()) return;
+    setRetryable(false);
     createRecord.mutate({ data }, {
       onSuccess: (created) => {
+        completeSubmission();
         invalidateCrm();
         toast({ title: t('Prompt creato', 'Prompt creado') });
         reset();
@@ -289,27 +345,48 @@ export function QuickActionCenter() {
       onError: async (error) => {
         const existingId = duplicateRecordIdFromError(error);
         if (existingId) {
-          setError(t('Esiste già un prompt equivalente. Cerco il record esistente…', 'Ya existe un prompt equivalente. Buscando el registro existente…'));
-          const refreshed = await records.refetch();
-          const existing = refreshed.data?.find((record) => record.id === existingId);
-          if (existing) {
-            setDuplicatePrompt(existing);
-            setError(t('Esiste già un prompt con questo titolo.', 'Ya existe un prompt con este título.'));
-            return;
+          finishSubmission();
+          setRetryable(false);
+          setDuplicateTarget({ kind: 'prompt', id: existingId, title });
+          setError(t('Esiste già un prompt equivalente. Carico il record esistente…', 'Ya existe un prompt equivalente. Cargando el registro existente…'));
+          try {
+            const refreshed = await records.refetch();
+            const existing = refreshed.data?.find((record) => record.id === existingId);
+            if (existing) {
+              setDuplicatePrompt(existing);
+              setDuplicateTarget({ kind: 'prompt', id: existing.id, title: existing.title });
+              setError(t('Esiste già un prompt con questo titolo.', 'Ya existe un prompt con este título.'));
+              return;
+            }
+          } catch {
+            // Keep the existing-record link available even if refreshing the list fails.
           }
-          setError(t('Esiste già un prompt equivalente. Aggiorna l’elenco prima di riprovare.', 'Ya existe un prompt equivalente. Actualiza la lista antes de volver a intentarlo.'));
+          setError(t('Esiste già un prompt. Puoi aprirlo direttamente.', 'Ya existe un prompt. Puedes abrirlo directamente.'));
           return;
         }
-        setError(t('Non è stato possibile creare il prompt. Riprova.', 'No se pudo crear el prompt. Inténtalo de nuevo.'));
+        failSubmission(t('Non è stato possibile creare il prompt.', 'No se pudo crear el prompt.'));
       },
     });
+  };
+  const retrySubmission = () => {
+    if (retryCount.current >= 1 || pending) return;
+    retryCount.current += 1;
+    setRetryable(false);
+    setError('');
+    if (action === 'lead') makeLead();
+    else if (action === 'opportunity') makeOpportunity();
+    else if (action === 'activity') makeActivity();
+    else if (action === 'prompt') makePrompt();
   };
   const showLeadConversion = (item: LeadInboxItem) => {
     setOpportunity(leadOpportunityDraft(item));
     setFollowLead(item);
     setLeadWasDuplicate(false);
     setDuplicateRecord(null);
+    setDuplicateTarget(null);
     setError('');
+    setRetryable(false);
+    retryCount.current = 0;
     setAction('opportunity');
   };
   const actions: { id: Action; title: string; hint: string; icon: typeof UserPlus }[] = [
@@ -321,21 +398,21 @@ export function QuickActionCenter() {
   ];
 
   return <>
-    <Dialog open={open} onOpenChange={(value) => !value && reset()}>
+    <Dialog open={open} onOpenChange={(value) => { if (!value && !pending) reset(); }}>
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-xl" data-testid="dialog-quick-action">
         <DialogHeader>
           <DialogTitle>{t('Crea rapidamente', 'Crear rápidamente')}</DialogTitle>
           <DialogDescription>{t('Completa il modulo essenziale e salva.', 'Completa el formulario esencial y guarda.')}</DialogDescription>
         </DialogHeader>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-5" role="group" aria-label={t('Azioni rapide', 'Acciones rápidas')}>
-          {actions.map(({ id, title, icon: Icon }) => <button type="button" aria-pressed={action === id} key={id} onClick={() => openAction(id)}
-            className={`flex min-h-16 flex-col items-start gap-1 rounded-md border px-3 py-2 text-left text-xs transition-colors ${action === id ? 'border-primary/50 bg-primary/10 text-primary' : 'border-border bg-muted/20 text-muted-foreground hover:text-foreground'}`} data-testid={`quick-tab-${id}`}>
+          {actions.map(({ id, title, hint, icon: Icon }) => <button type="button" aria-label={title} title={hint} aria-pressed={action === id} disabled={pending} key={id} onClick={() => openAction(id)}
+            className={`flex min-h-16 w-full min-w-0 flex-col items-start gap-1 rounded-md border px-3 py-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-wait disabled:opacity-60 ${action === id ? 'border-primary/50 bg-primary/10 text-primary' : 'border-border bg-muted/20 text-muted-foreground hover:text-foreground'}`} data-testid={`quick-tab-${id}`}>
             <Icon className="h-4 w-4" />{title}
           </button>)}
         </div>
         {action === 'lead' && <section className="space-y-3" data-testid="quick-form-lead">
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label={t('Nome contatto *', 'Nombre del contacto *')}><Input value={lead.name} onChange={(e) => setLead({ ...lead, name: e.target.value })} data-testid="quick-lead-name" /></Field>
+            <Field label={t('Nome contatto *', 'Nombre del contacto *')}><Input autoFocus value={lead.name} onChange={(e) => setLead({ ...lead, name: e.target.value })} data-testid="quick-lead-name" /></Field>
             <Field label={t('Azienda', 'Empresa')}><Input value={lead.company} onChange={(e) => setLead({ ...lead, company: e.target.value })} data-testid="quick-lead-company" /></Field>
             <Field label="Email"><Input type="email" value={lead.email} onChange={(e) => setLead({ ...lead, email: e.target.value })} data-testid="quick-lead-email" /></Field>
             <Field label={t('Telefono', 'Teléfono')}><Input type="tel" value={lead.phone} onChange={(e) => setLead({ ...lead, phone: e.target.value })} data-testid="quick-lead-phone" /></Field>
@@ -353,14 +430,14 @@ export function QuickActionCenter() {
         </section>}
         {action === 'opportunity' && <section className="space-y-3" data-testid="quick-form-opportunity">
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label={t('Nome opportunità *', 'Nombre de oportunidad *')}><Input value={opportunity.title} onChange={(e) => { setOpportunity({ ...opportunity, title: e.target.value }); setDuplicateRecord(null); setError(''); }} data-testid="quick-opportunity-title" /></Field>
+             <Field label={t('Nome opportunità *', 'Nombre de oportunidad *')}><Input autoFocus value={opportunity.title} onChange={(e) => { setOpportunity({ ...opportunity, title: e.target.value }); setDuplicateRecord(null); setDuplicateTarget(null); setError(''); }} data-testid="quick-opportunity-title" /></Field>
             <div className="sm:col-span-2"><Field label={t('Esigenza *', 'Necesidad *')}><Textarea rows={3} value={opportunity.need} onChange={(e) => setOpportunity({ ...opportunity, need: e.target.value })} data-testid="quick-opportunity-need" /></Field></div>
             <Field label={t('Prossima azione *', 'Próxima acción *')}><Input value={opportunity.nextAction} onChange={(e) => setOpportunity({ ...opportunity, nextAction: e.target.value })} data-testid="quick-opportunity-next-action" /></Field>
             <Field label={t('Data prossima azione *', 'Fecha de próxima acción *')}><Input type="date" value={opportunity.nextActionDate} onChange={(e) => setOpportunity({ ...opportunity, nextActionDate: e.target.value })} data-testid="quick-opportunity-next-date" /></Field>
           </div>
           <details className="text-xs text-muted-foreground"><summary className="cursor-pointer" data-testid="quick-opportunity-details-toggle">{t('Dettagli opzionali', 'Detalles opcionales')}</summary>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              <Field label={t('Referente', 'Contacto')}><Input value={opportunity.contact} onChange={(e) => { setOpportunity({ ...opportunity, contact: e.target.value }); setDuplicateRecord(null); setError(''); }} data-testid="quick-opportunity-contact" /></Field>
+              <Field label={t('Referente', 'Contacto')}><Input value={opportunity.contact} onChange={(e) => { setOpportunity({ ...opportunity, contact: e.target.value }); setDuplicateRecord(null); setDuplicateTarget(null); setError(''); }} data-testid="quick-opportunity-contact" /></Field>
               <Field label={t('Valore stimato (€)', 'Valor estimado (€)')}><Input type="number" min="0" value={opportunity.value} onChange={(e) => setOpportunity({ ...opportunity, value: e.target.value })} data-testid="quick-opportunity-value" /></Field>
               <Field label={t('Cliente collegato', 'Cliente vinculado')}><select className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={opportunity.clientId} onChange={(e) => setOpportunity({ ...opportunity, clientId: e.target.value })} data-testid="quick-opportunity-client"><option value="">{t('Nessun cliente', 'Sin cliente')}</option>{(clients.data ?? []).map((client) => <option value={client.id} key={client.id}>{client.title}</option>)}</select></Field>
               <Field label={t('Servizio interessato', 'Servicio de interés')}><Input value={opportunity.service} onChange={(e) => setOpportunity({ ...opportunity, service: e.target.value })} data-testid="quick-opportunity-service" /></Field>
@@ -375,15 +452,15 @@ export function QuickActionCenter() {
           </details>
           {records.isLoading && <p className="text-xs text-muted-foreground" role="status">{t('Controllo duplicati…', 'Comprobando duplicados…')}</p>}
           {records.isError && <div className="flex items-center justify-between gap-2 text-xs text-destructive" role="alert"><span>{t('Impossibile verificare i duplicati.', 'No se pudieron comprobar duplicados.')}</span><Button size="sm" variant="outline" onClick={() => void records.refetch()} data-testid="quick-retry-record-check">{t('Riprova', 'Reintentar')}</Button></div>}
-          {duplicateRecord && <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 p-3" role="status">
-            <span className="text-sm">{duplicateRecord.title}</span>
-            <Button size="sm" variant="outline" onClick={() => { const id = duplicateRecord.id; reset(); setLocation(`/opportunities?open=${encodeURIComponent(id)}`); }} data-testid="quick-open-duplicate-opportunity">{t('Apri esistente', 'Abrir existente')}</Button>
+          {(duplicateRecord || duplicateTarget?.kind === 'opportunity') && <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 p-3" role="status">
+             <span className="min-w-0 break-words text-sm">{duplicateRecord?.title ?? duplicateTarget?.title ?? t('Opportunità esistente', 'Oportunidad existente')}</span>
+             <Button size="sm" variant="outline" onClick={() => { const id = duplicateTarget?.kind === 'opportunity' ? duplicateTarget.id : duplicateRecord?.id; if (!id) return; reset(); setLocation(`/opportunities?open=${encodeURIComponent(id)}`); }} data-testid="quick-open-duplicate-opportunity">{t('Apri esistente', 'Abrir existente')}</Button>
           </div>}
-          <Button onClick={makeOpportunity} disabled={pending || records.isLoading || records.isError || !!duplicateRecord} data-testid="quick-save-opportunity">{pending ? t('Salvataggio…', 'Guardando…') : t('Salva opportunità', 'Guardar oportunidad')}</Button>
+          <Button onClick={makeOpportunity} disabled={pending || records.isLoading || records.isError || !!duplicateRecord || duplicateTarget?.kind === 'opportunity'} data-testid="quick-save-opportunity">{pending ? t('Salvataggio…', 'Guardando…') : t('Salva opportunità', 'Guardar oportunidad')}</Button>
         </section>}
         {action === 'activity' && <section className="space-y-3" data-testid="quick-form-activity">
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label={t('Opportunità *', 'Oportunidad *')}><select className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={activity.opportunityId} onChange={(e) => setActivity({ ...activity, opportunityId: e.target.value })} data-testid="quick-activity-opportunity"><option value="">{t('Seleziona opportunità', 'Selecciona oportunidad')}</option>{(opportunities.data ?? []).map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select></Field>
+            <Field label={t('Opportunità *', 'Oportunidad *')}><select autoFocus className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={activity.opportunityId} onChange={(e) => setActivity({ ...activity, opportunityId: e.target.value })} data-testid="quick-activity-opportunity"><option value="">{t('Seleziona opportunità', 'Selecciona oportunidad')}</option>{(opportunities.data ?? []).map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select></Field>
             <Field label={t('Tipo', 'Tipo')}><select className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={activity.type} onChange={(e) => setActivity({ ...activity, type: e.target.value as ActivityInput['type'] })} data-testid="quick-activity-type"><option value="follow_up">{t('Promemoria', 'Seguimiento')}</option><option value="call">{t('Chiamata', 'Llamada')}</option><option value="meeting">{t('Riunione', 'Reunión')}</option><option value="email">Email</option><option value="message">{t('Messaggio', 'Mensaje')}</option><option value="note">{t('Nota', 'Nota')}</option></select></Field>
             <Field label={t('Titolo *', 'Título *')}><Input value={activity.title} onChange={(e) => setActivity({ ...activity, title: e.target.value })} data-testid="quick-activity-title" /></Field>
             <Field label={t('Data di scadenza *', 'Fecha de vencimiento *')}><Input type="date" value={activity.dueDate} onChange={(e) => setActivity({ ...activity, dueDate: e.target.value })} data-testid="quick-activity-date" /></Field>
@@ -392,7 +469,7 @@ export function QuickActionCenter() {
           <Button onClick={makeActivity} disabled={pending || !opportunities.data?.length} data-testid="quick-save-activity">{pending ? t('Salvataggio…', 'Guardando…') : t('Salva attività', 'Guardar actividad')}</Button>
           {!opportunities.data?.length && <p className="text-xs text-muted-foreground">{t('Crea prima un’opportunità per collegare un’attività.', 'Crea primero una oportunidad para vincular una actividad.')}</p>}
         </section>}
-        {action === 'document' && <DocumentAttachments mode="global" autoOpen onUploaded={(document) => {
+        {action === 'document' && <DocumentAttachments mode="global" autoOpen onBusyChange={setDocumentBusy} onUploaded={(document) => {
           invalidateCrm();
           toast({ title: t('Documento caricato', 'Documento subido') });
           reset();
@@ -403,19 +480,22 @@ export function QuickActionCenter() {
           project: (allRecords.filter((r) => r.kind === 'project')).map(({ id, title }) => ({ id, title })),
         }} />}
         {action === 'prompt' && <section className="space-y-3" data-testid="quick-form-prompt">
-          <Field label={t('Titolo *', 'Título *')}><Input autoFocus value={prompt.title} onChange={(e) => { setPrompt({ ...prompt, title: e.target.value }); setDuplicatePrompt(null); setError(''); }} data-testid="quick-prompt-title" /></Field>
+          <Field label={t('Titolo *', 'Título *')}><Input autoFocus value={prompt.title} onChange={(e) => { setPrompt({ ...prompt, title: e.target.value }); setDuplicatePrompt(null); setDuplicateTarget(null); setError(''); }} data-testid="quick-prompt-title" /></Field>
           <details><summary className="cursor-pointer text-xs text-muted-foreground" data-testid="quick-prompt-details-toggle">{t('Obiettivo opzionale', 'Objetivo opcional')}</summary>
             <Textarea className="mt-2" rows={3} value={prompt.objective} onChange={(e) => setPrompt({ ...prompt, objective: e.target.value })} data-testid="quick-prompt-objective" />
           </details>
           {records.isLoading && <p className="text-xs text-muted-foreground" role="status">{t('Controllo duplicati…', 'Comprobando duplicados…')}</p>}
           {records.isError && <div className="flex items-center justify-between gap-2 text-xs text-destructive" role="alert"><span>{t('Impossibile verificare i duplicati.', 'No se pudieron comprobar duplicados.')}</span><Button size="sm" variant="outline" onClick={() => void records.refetch()} data-testid="quick-retry-record-check-prompt">{t('Riprova', 'Reintentar')}</Button></div>}
-          {duplicatePrompt && <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 p-3" role="status">
-            <span className="text-sm">{duplicatePrompt.title}</span>
-            <Button size="sm" variant="outline" onClick={() => { const id = duplicatePrompt.id; reset(); setLocation(`/prompts?open=${encodeURIComponent(id)}`); }} data-testid="quick-open-duplicate-prompt">{t('Apri esistente', 'Abrir existente')}</Button>
+          {(duplicatePrompt || duplicateTarget?.kind === 'prompt') && <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 p-3" role="status">
+            <span className="min-w-0 break-words text-sm">{duplicatePrompt?.title ?? duplicateTarget?.title ?? t('Prompt esistente', 'Prompt existente')}</span>
+            <Button size="sm" variant="outline" onClick={() => { const id = duplicateTarget?.kind === 'prompt' ? duplicateTarget.id : duplicatePrompt?.id; if (!id) return; reset(); setLocation(`/prompts?open=${encodeURIComponent(id)}`); }} data-testid="quick-open-duplicate-prompt">{t('Apri esistente', 'Abrir existente')}</Button>
           </div>}
-          <Button onClick={makePrompt} disabled={pending || records.isLoading || records.isError || !!duplicatePrompt} data-testid="quick-save-prompt">{pending ? t('Salvataggio…', 'Guardando…') : t('Salva prompt', 'Guardar prompt')}</Button>
+          <Button onClick={makePrompt} disabled={pending || records.isLoading || records.isError || !!duplicatePrompt || duplicateTarget?.kind === 'prompt'} data-testid="quick-save-prompt">{pending ? t('Salvataggio…', 'Guardando…') : t('Salva prompt', 'Guardar prompt')}</Button>
         </section>}
-        {error && <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive" data-testid="quick-action-error">{error}</p>}
+        {error && <div role="alert" aria-live="assertive" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive" data-testid="quick-action-error">
+          <span>{error}</span>
+          {retryable && <Button type="button" size="sm" variant="outline" onClick={retrySubmission} disabled={pending} aria-label={t('Riprova il salvataggio', 'Reintentar el guardado')} data-testid="quick-action-retry">{t('Riprova', 'Reintentar')}</Button>}
+        </div>}
       </DialogContent>
     </Dialog>
     <Dialog open={searchOpen} onOpenChange={setSearchOpen}>

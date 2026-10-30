@@ -169,6 +169,7 @@ export function DocumentAttachments({
   onRequestUploadHandled,
   autoOpen = false,
   onUploaded,
+  onBusyChange,
 }: {
   entityKind?: DocumentEntityKind;
   entityId?: string;
@@ -182,6 +183,7 @@ export function DocumentAttachments({
   onRequestUploadHandled?: () => void;
   autoOpen?: boolean;
   onUploaded?: (document: { id: string; entityKind: DocumentEntityKind; entityId: string }) => void;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const { t } = useI18n();
   const signedIn = useSignedIn();
@@ -199,6 +201,10 @@ export function DocumentAttachments({
   const [verifying, setVerifying] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState('');
+  useEffect(() => {
+    onBusyChange?.(busy || !!pendingId);
+  }, [busy, pendingId, onBusyChange]);
+  useEffect(() => () => onBusyChange?.(false), [onBusyChange]);
   const globalMode = mode === 'global';
   const activeKind = entityKind ?? selectedKind;
   const activeEntityId = entityId ?? selectedEntityId;
@@ -364,7 +370,7 @@ export function DocumentAttachments({
           </DialogHeader>
           <div className="space-y-4">
             <Field label={t('File', 'Archivo')}>
-              <Input type="file" accept={acceptedFiles} disabled={busy || !!pendingId} onChange={(event) => setFile(event.target.files?.[0] ?? null)} data-testid="input-document-file" />
+              <Input autoFocus={autoOpen} type="file" accept={acceptedFiles} disabled={busy || !!pendingId} onChange={(event) => setFile(event.target.files?.[0] ?? null)} data-testid="input-document-file" />
               {file && <p className="mt-1 text-xs text-muted-foreground">{file.name} · {(file.size / 1024 / 1024).toFixed(2)} MB</p>}
             </Field>
             {globalMode && (
