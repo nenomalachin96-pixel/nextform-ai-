@@ -63,6 +63,16 @@ export default defineConfig({
   build: {
     outDir: path.resolve(import.meta.dirname, 'dist/public'),
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('/node_modules/@tanstack/react-query/') ||
+            id.includes('/node_modules/@tanstack/query-core/')) {
+            return 'query-vendor';
+          }
+        },
+      },
+    },
   },
   server: {
     port,

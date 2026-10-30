@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, type Browser, type Page } from "playwright-core";
+import { runAgentChatCrmSmoke } from "./agentChatCrmSmoke.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const databaseName = "nextform_quick_actions_e2e_test";
@@ -43,7 +44,13 @@ function sanitizedEnvironment() {
   return env;
 }
 
-function runCommand(label: string, command: string, args: string[], env: NodeJS.ProcessEnv) {
+function runCommand(
+  label: string,
+  command: string,
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  allowFailure = false,
+): { status: number; output: string } {
   const result = spawnSync(command, args, {
     cwd: root,
     env,
@@ -51,7 +58,7 @@ function runCommand(label: string, command: string, args: string[], env: NodeJS.
     timeout: 120_000,
     stdio: ["ignore", "pipe", "pipe"],
   });
-  if (result.error || result.status !== 0) {
+  if ((result.error || result.status !== 0) && !allowFailure) {
     const output = `${result.stderr ?? ""}\n${result.stdout ?? ""}`;
     const safeLines = output
       .split(/\r?\n/)
@@ -60,6 +67,7 @@ function runCommand(label: string, command: string, args: string[], env: NodeJS.
       .map(redactLogLine);
     throw new Error(`${label} failed${safeLines.length ? `: ${safeLines.join(" | ")}` : ""}`);
   }
+  return { status: result.status ?? 1, output: result.stdout ?? "" };
 }
 
 function redactLogLine(line: string) {
@@ -606,6 +614,7 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
     assert.ok(linkedOpportunity, "test opportunity remains available in the isolated account");
 
     await testUpload(page, webOrigin, opportunityId, linkedOpportunity.title, mark);
+    await runAgentChatCrmSmoke(page, webOrigin, opportunityId, mark);
     assert.deepEqual(pageErrors, [], "no uncaught browser errors");
   } finally {
     await context.close();
@@ -614,6 +623,7 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
 }
 
 async function main() {
+  const openAIKeyConfigured = Boolean(process.env.OPENAI_API_KEY?.trim());
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), "nextform-quick-actions-e2e-"));
   const pgData = path.join(tempRoot, "postgres");
   const pgSocket = path.join(tempRoot, "socket");
@@ -658,6 +668,7 @@ async function main() {
       SESSION_SECRET: randomBytes(48).toString("hex"),
       PRIVATE_OBJECT_DIR: "nextform-e2e-private-bucket",
       NEXTFORM_TEST_STORAGE_DIR: testStorage,
+      NEXTFORM_ISOLATED_DATABASE: "1",
     };
 
     phase = "isolated schema setup";
@@ -697,15 +708,69 @@ async function main() {
     });
     await waitForHttp(webOrigin, webProcess);
 
-    phase = "authenticated browser smoke suite";
-    await runBrowserSmoke(webOrigin, (step) => { phase = step; });
-    console.log("PASS: isolated owner setup and browser login");
-    console.log("PASS: all five quick-action modals, validation, keyboard focus, and language persistence");
-    console.log("PASS: desktop/mobile sidebar, Settings/Logout access, and responsive Kanban");
-    console.log("PASS: API 409 DUPLICATE handling and open-existing links for opportunities and prompts");
-    console.log("PASS: authenticated activity API returns 409 for retry and concurrent duplicate submissions");
-    console.log("PASS: isolated backend CRM/activity checks, including concurrent duplicate activity submissions");
-    console.log("PASS: authenticated document upload through temporary local storage");
+    if (process.env.NEXTFORM_SKIP_BROWSER_E2E === "1") {
+      console.log("SKIPPED: browser suite intentionally omitted for the isolated live-provider check.");
+    } else {
+      phase = "authenticated browser smoke suite";
+      await runBrowserSmoke(webOrigin, (step) => { phase = step; });
+      console.log("PASS: isolated owner setup and browser login");
+      console.log("PASS: all five quick-action modals, validation, keyboard focus, and language persistence");
+      console.log("PASS: desktop/mobile sidebar, Settings/Logout access, and responsive Kanban");
+      console.log("PASS: API 409 DUPLICATE handling and open-existing links for opportunities and prompts");
+      console.log("PASS: authenticated activity API returns 409 for retry and concurrent duplicate submissions");
+      console.log("PASS: isolated backend CRM/activity checks, including concurrent duplicate activity submissions");
+      console.log("PASS: authenticated document upload through temporary local storage");
+      console.log("PASS: authenticated agent chat CRM previews, retry/duplicate handling, and Italian/Spanish UI (test fixtures; no model call)");
+    }
+
+    if (process.env.NEXTFORM_OPENAI_LIVE_TEST !== "1") {
+      console.log("NOT RUN: live OpenAI check is opt-in via test:openai:live; no provider request was made.");
+    } else if (!openAIKeyConfigured) {
+      console.log("NOT RUN: OPENAI_API_KEY is not configured in this workflow environment; no real provider request was made (not a PASS).");
+    } else {
+      phase = "controlled OpenAI live endpoint test";
+      await stopProcess(apiProcess);
+      apiProcess = undefined;
+      const liveApiPort = await reservePort(allocatedPorts);
+      const liveApiOrigin = `http://127.0.0.1:${liveApiPort}`;
+      const liveApiEnv: NodeJS.ProcessEnv = {
+        ...testEnv,
+        PORT: String(liveApiPort),
+        NEXTFORM_TEST_WEB_ORIGIN: liveApiOrigin,
+      };
+      const secretForServer = process.env.OPENAI_API_KEY;
+      if (secretForServer) liveApiEnv.OPENAI_API_KEY = secretForServer;
+      apiProcess = startProcess("isolated live-provider API", "pnpm", [
+        "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/src/index.ts",
+      ], liveApiEnv);
+      await waitForHttp(`${liveApiOrigin}/api/auth/status`, apiProcess);
+
+      const liveTest = runCommand("controlled OpenAI live request", "pnpm", [
+        "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/openai-live.integration.ts",
+      ], {
+        ...testEnv,
+        NEXTFORM_OPENAI_LIVE_TEST: "1",
+        NEXTFORM_OPENAI_TEST_BASE_URL: liveApiOrigin,
+      }, true);
+      const resultLine = liveTest.output.split(/\r?\n/).reverse().find((line) => line.trim().startsWith("{"));
+      let liveSummary: { status?: string; testedAt?: string; errorCode?: string; reason?: string } = {};
+      try {
+        if (resultLine) liveSummary = JSON.parse(resultLine);
+      } catch {
+        liveSummary = { status: "failed", errorCode: "LIVE_TEST_RESULT_INVALID" };
+      }
+      if (liveTest.status === 0 && liveSummary.status === "success") {
+        console.log(`PASS: isolated authenticated OpenAI endpoint test (${liveSummary.testedAt ?? "timestamp unavailable"}); prompt Reply OK., 128-token maximum, no CRM writes.`);
+      } else if (liveSummary.status === "skipped") {
+        console.log(`NOT RUN: OpenAI endpoint test skipped (${liveSummary.reason ?? "configuration unavailable"}); no live result is reported as PASS.`);
+      } else {
+        const errorCode = /^[A-Z0-9_]{1,80}$/.test(liveSummary.errorCode ?? "")
+          ? liveSummary.errorCode
+          : "LIVE_TEST_FAILED";
+        console.error(`FAIL: isolated authenticated OpenAI endpoint test (${errorCode}); no raw provider response or secret was logged.`);
+        process.exitCode = 1;
+      }
+    }
   } catch (error) {
     const errorName = error instanceof Error ? error.name : "UnknownError";
     console.error(`FAIL: ${phase} (${errorName}); no test credentials or secret values are displayed.`);

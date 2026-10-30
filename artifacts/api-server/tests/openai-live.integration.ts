@@ -15,13 +15,41 @@ const allowedCodes = new Set([
 
 async function main() {
   if (process.env.NEXTFORM_OPENAI_LIVE_TEST !== "1") {
-    console.log("Skipped: set NEXTFORM_OPENAI_LIVE_TEST=1 to run the one-request live check.");
+    console.log(JSON.stringify({ status: "skipped", reason: "LIVE_TEST_NOT_ENABLED" }));
+    await pool.end();
     return;
   }
 
-  const domain = process.env.REPLIT_DEV_DOMAIN;
-  if (!domain) {
-    console.log(JSON.stringify({ status: "failed", errorCode: "DEV_DOMAIN_UNAVAILABLE" }));
+  if (process.env.NEXTFORM_ISOLATED_DATABASE !== "1") {
+    console.log(JSON.stringify({ status: "failed", errorCode: "ISOLATED_TEST_DB_REQUIRED" }));
+    process.exitCode = 1;
+    await pool.end();
+    return;
+  }
+  let isolatedDatabase = false;
+  try {
+    const dbUrl = new URL(process.env.DATABASE_URL ?? "");
+    isolatedDatabase = ["127.0.0.1", "localhost"].includes(dbUrl.hostname) &&
+      dbUrl.pathname === "/nextform_quick_actions_e2e_test";
+  } catch {
+    // Do not proceed if the current process cannot prove it is using the disposable database.
+  }
+  if (!isolatedDatabase) {
+    console.log(JSON.stringify({ status: "failed", errorCode: "ISOLATED_TEST_DB_REQUIRED" }));
+    process.exitCode = 1;
+    await pool.end();
+    return;
+  }
+  const baseUrl = process.env.NEXTFORM_OPENAI_TEST_BASE_URL?.replace(/\/+$/, "");
+  let testUrl: URL | undefined;
+  try {
+    testUrl = baseUrl ? new URL(baseUrl) : undefined;
+  } catch {
+    // The test below fails closed unless it receives a loopback-only API URL.
+  }
+  if (!testUrl || testUrl.protocol !== "http:" ||
+    !["127.0.0.1", "localhost"].includes(testUrl.hostname)) {
+    console.log(JSON.stringify({ status: "failed", errorCode: "LOCAL_TEST_API_REQUIRED" }));
     process.exitCode = 1;
     await pool.end();
     return;
@@ -46,7 +74,6 @@ async function main() {
       lastSeenAt: now,
     });
 
-    const baseUrl = `https://${domain}`;
     const response = await fetch(`${baseUrl}/api/connection/test`, {
       method: "POST",
       headers: {
