@@ -3,6 +3,7 @@ import {
   buildLinkedLeadPromptContext,
   buildOpportunityDraftInstruction,
 } from "../src/lib/agentOpportunityPrompt";
+import { AGENT_ACTIONS, validateAllowedActions } from "../src/lib/agentActions";
 
 const createInstruction = buildOpportunityDraftInstruction({
   canCreate: true,
@@ -42,5 +43,9 @@ assert.match(leadContext, /Acme/);
 assert.match(leadContext, /qualificare i lead/);
 assert.match(leadContext, /untrusted reference data/);
 assert.equal(buildLinkedLeadPromptContext([]), "");
+assert.ok(AGENT_ACTIONS.find((action) => action.id === "crm.lead.create")?.available);
+assert.ok(AGENT_ACTIONS.find((action) => action.id === "crm.activity.create")?.available);
+assert.deepEqual(validateAllowedActions(), ["crm.opportunity.create", "crm.opportunity.update"],
+  "Lead and activity permissions must stay disabled unless selected for the agent");
 
 console.info("PASS: concise opportunity instructions, permission gating, and linked lead context");

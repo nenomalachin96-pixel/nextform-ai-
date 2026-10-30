@@ -12,6 +12,7 @@
     "test:documents": "pnpm --filter @workspace/scripts exec tsx ../artifacts/api-server/tests/documents.test.ts",
     "test:record-deduplication": "pnpm --filter @workspace/scripts exec tsx ../artifacts/api-server/tests/record-deduplication.test.ts",
     "test:agent-opportunity": "pnpm --filter @workspace/scripts exec tsx ../artifacts/nextform-ai/tests/agent-opportunity.test.ts && pnpm --filter @workspace/scripts exec tsx ../artifacts/api-server/tests/agent-opportunity-prompt.test.ts",
+    "test:agent-crm": "pnpm --filter @workspace/scripts exec tsx ../artifacts/api-server/tests/agent-crm-draft-prompt.test.ts && pnpm --filter @workspace/scripts exec tsx ../artifacts/nextform-ai/tests/agent-crm-drafts.test.ts",
     "test:agent-chat-policy": "pnpm --filter @workspace/scripts exec tsx ../artifacts/api-server/tests/agent-chat-policy.test.ts",
     "test:quick-action-ux": "pnpm --filter @workspace/scripts exec tsx ../artifacts/nextform-ai/tests/quick-action-ux.test.ts",
     "test:e2e:quick-actions": "pnpm --filter @workspace/scripts exec tsx src/quickActionsSmoke.ts"

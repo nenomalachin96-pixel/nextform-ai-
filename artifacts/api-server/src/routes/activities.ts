@@ -15,7 +15,7 @@ import {
 } from "@workspace/api-zod";
 import { db, opportunityActivities, opportunityStageHistory, workRecords } from "@workspace/db";
 import { privateAccess, userId } from "../middlewares/privateAccess";
-import { fail, isCalendarDate, normalizeOpportunityStage, record } from "../lib/workspace";
+import { fail, isCalendarDate, normalizeOpportunityStage, record, userLock } from "../lib/workspace";
 import { publishDomainEvent } from "../lib/webhookDelivery";
 
 const router: IRouter = Router();
@@ -76,23 +76,41 @@ router.post("/opportunities/:opportunityId/activities", async (req, res): Promis
   if (!isCalendarDate(input.dueDate)) fail(400, "INVALID_DATE");
 
   const now = new Date();
-  const status = input.status ?? "open";
-  const [row] = await db.insert(opportunityActivities).values({
-    userId: uid,
-    id: randomUUID(),
-    opportunityId,
-    type: input.type,
-    title: input.title.trim(),
-    description: input.description?.trim() ?? "",
-    dueDate: input.dueDate,
-    status,
-    priority: input.priority ?? "normal",
-    createdAt: now,
-    updatedAt: now,
-    completedAt: status === "completed" ? now : null,
-  }).returning();
-  await publishDomainEvent(uid, "activity.created", "activity", row!.id);
-  res.status(201).json(CreateOpportunityActivityResponse.parse(activityResponse(row!)));
+  const recentThreshold = new Date(now.getTime() - 2 * 60_000);
+  const title = input.title.trim().normalize("NFKC").replace(/\s+/g, " ").toLocaleLowerCase();
+  const row = await db.transaction(async (tx) => {
+    await userLock(tx, uid);
+    const recentActivities = await tx.select().from(opportunityActivities).where(and(
+      eq(opportunityActivities.userId, uid),
+      eq(opportunityActivities.opportunityId, opportunityId),
+      eq(opportunityActivities.type, input.type),
+      eq(opportunityActivities.dueDate, input.dueDate),
+      gte(opportunityActivities.createdAt, recentThreshold),
+    )).limit(50);
+    const existing = recentActivities.find((activity) =>
+      activity.title.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase() === title,
+    );
+    if (existing) fail(409, "DUPLICATE", { existingRecordId: existing.id });
+
+    const status = input.status ?? "open";
+    const [created] = await tx.insert(opportunityActivities).values({
+      userId: uid,
+      id: randomUUID(),
+      opportunityId,
+      type: input.type,
+      title: input.title.trim(),
+      description: input.description?.trim() ?? "",
+      dueDate: input.dueDate,
+      status,
+      priority: input.priority ?? "normal",
+      createdAt: now,
+      updatedAt: now,
+      completedAt: status === "completed" ? now : null,
+    }).returning();
+    return created!;
+  });
+  await publishDomainEvent(uid, "activity.created", "activity", row.id);
+  res.status(201).json(CreateOpportunityActivityResponse.parse(activityResponse(row)));
 });
 
 router.put("/activities/:activityId", async (req, res): Promise<void> => {

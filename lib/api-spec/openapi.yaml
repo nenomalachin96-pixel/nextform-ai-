@@ -236,6 +236,16 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Activity" }
+        "409":
+          description: A matching activity was created recently
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error, existingRecordId]
+                properties:
+                  error: { type: string, enum: [DUPLICATE] }
+                  existingRecordId: { type: string }
   /activities:
     get:
       operationId: listActivities

@@ -1338,6 +1338,18 @@ source?: LeadInboxSource;
 search?: string;
 };
 
+export type CreateOpportunityActivity409Error = typeof CreateOpportunityActivity409Error[keyof typeof CreateOpportunityActivity409Error];
+
+
+export const CreateOpportunityActivity409Error = {
+  DUPLICATE: 'DUPLICATE',
+} as const;
+
+export type CreateOpportunityActivity409 = {
+  error: CreateOpportunityActivity409Error;
+  existingRecordId: string;
+};
+
 export type ListActivitiesParams = {
 status?: ActivityStatus;
 priority?: ActivityPriority;

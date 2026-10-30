@@ -15,6 +15,9 @@ import { useSignedIn } from '@/lib/use-auth-query';
 import { AgentOpportunityDialog } from '@/components/agent-opportunity-dialog';
 import { parseAgentOpportunityDraft, visibleAgentMessage, type AgentOpportunityDraft } from '@/lib/agent-opportunity';
 import { AgentOpportunityProposal } from '@/components/agent-opportunity-proposal';
+import { parseAgentActivityDraft, parseAgentLeadDraft } from '@/lib/agent-crm-drafts';
+import { AgentLeadProposal } from '@/components/agent-lead-proposal';
+import { AgentActivityProposal } from '@/components/agent-activity-proposal';
 import type { WorkRecord } from '@workspace/api-client-react';
 
 function chatError(error: unknown, t: (it: string, es: string) => string) {
@@ -110,6 +113,8 @@ export default function AgentChat() {
     : ['crm.opportunity.create', 'crm.opportunity.update'];
   const canCreateOpportunity = allowedAgentActions.includes('crm.opportunity.create');
   const canUpdateOpportunity = allowedAgentActions.includes('crm.opportunity.update');
+  const canCreateLead = allowedAgentActions.includes('crm.lead.create');
+  const canCreateActivity = allowedAgentActions.includes('crm.activity.create');
   const visibleMessages = (chat.data?.messages ?? []).filter((message) =>
     linkedClientId ? message.clientId === linkedClientId : !message.clientId,
   );
@@ -313,7 +318,16 @@ export default function AgentChat() {
               const draft = message.role === 'assistant' && message.status === 'complete'
                 ? parseAgentOpportunityDraft(message.content, linkedClient?.title)
                 : null;
+              const leadDraft = message.role === 'assistant' && message.status === 'complete'
+                ? parseAgentLeadDraft(message.content)
+                : null;
+              const activityDraft = message.role === 'assistant' && message.status === 'complete'
+                ? parseAgentActivityDraft(message.content)
+                : null;
               const draftMode = draft?.mode ?? (linkedOpportunity ? 'update' : 'create');
+              const leadProposal = leadDraft && canCreateLead ? leadDraft : null;
+              const activityProposal = !leadProposal && activityDraft && canCreateActivity ? activityDraft : null;
+              const opportunityProposal = !leadProposal && !activityProposal ? draft : null;
               const displayContent = message.status === 'failed'
                 ? chatError({ data: { error: message.content } }, t)
                 : visibleAgentMessage(message.content);
@@ -329,9 +343,19 @@ export default function AgentChat() {
                     {message.status === 'failed' && <span className="text-destructive">{t('Non riuscito', 'Fallido')}</span>}
                   </div>
                   {displayContent && <p className="whitespace-pre-wrap break-words text-sm leading-relaxed" data-testid={'text-message-content-' + message.id}>{displayContent}</p>}
-                  {draft && draftMode === 'create' && canCreateOpportunity && (!linkedOpportunityId || linkedOpportunity) && (
+                  {leadProposal && (
+                    <AgentLeadProposal draft={leadProposal} />
+                  )}
+                  {activityProposal && (
+                    <AgentActivityProposal
+                      draft={activityProposal}
+                      linkedOpportunity={linkedOpportunity}
+                      clientId={linkedClient?.id}
+                    />
+                  )}
+                  {!leadProposal && !activityProposal && opportunityProposal && draftMode === 'create' && canCreateOpportunity && (!linkedOpportunityId || linkedOpportunity) && (
                     <AgentOpportunityProposal
-                      draft={draft}
+                      draft={opportunityProposal}
                       agentTitle={agent.title}
                       client={linkedClient?.kind === 'client' ? {
                         id: linkedClient.id,
@@ -341,11 +365,11 @@ export default function AgentChat() {
                       } : undefined}
                     />
                   )}
-                  {draft && draftMode === 'update' && canUpdateOpportunity && linkedOpportunity && (
+                  {!leadProposal && !activityProposal && opportunityProposal && draftMode === 'update' && canUpdateOpportunity && linkedOpportunity && (
                     <Button size="sm" variant="outline" className="mt-3" onClick={() => setOpportunityEditor({
                       mode: 'update',
                       opportunity: linkedOpportunity,
-                      draft,
+                      draft: opportunityProposal,
                     })} data-testid={`button-opportunity-from-message-${message.id}`}>
                       {t('Aggiorna opportunità', 'Actualizar oportunidad')}
                     </Button>

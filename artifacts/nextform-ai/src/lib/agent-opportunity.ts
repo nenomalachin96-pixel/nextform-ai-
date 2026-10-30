@@ -50,7 +50,7 @@ export type AgentOpportunityPreviewOptions = {
 };
 
 const markerPattern = /<NEXTFORM_OPPORTUNITY_DRAFT>([\s\S]*?)<\/NEXTFORM_OPPORTUNITY_DRAFT>/i;
-const stripMarkerPattern = /<NEXTFORM_OPPORTUNITY_DRAFT>[\s\S]*?(?:<\/NEXTFORM_OPPORTUNITY_DRAFT>|$)/gi;
+const stripMarkerPattern = /<NEXTFORM_(?:OPPORTUNITY|LEAD|ACTIVITY)_DRAFT>[\s\S]*?(?:<\/NEXTFORM_(?:OPPORTUNITY|LEAD|ACTIVITY)_DRAFT>|$)/gi;
 
 function optionalText(value: unknown, maxLength: number): string | undefined {
   if (typeof value !== 'string') return undefined;

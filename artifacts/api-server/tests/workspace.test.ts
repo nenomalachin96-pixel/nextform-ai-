@@ -22,6 +22,7 @@ import agentChatRouter, {
   clampChatMaxTokens,
   stripOpportunityDraftMetadata,
 } from "../src/routes/agent-chat";
+import { AGENT_CHAT_RESPONSE_POLICY } from "../src/lib/agentChatPolicy";
 import openclawRouter from "../src/routes/openclaw";
 import socialRouter from "../src/routes/social";
 import { decryptInstagramToken } from "../src/lib/metaInstagram";
@@ -204,6 +205,30 @@ async function main() {
     assert.equal(activity.body.status, "open");
     assert.equal(activity.body.priority, "high");
     assert.equal(activity.body.completedAt, null);
+    await assert.rejects(() => invoke(activitiesRouter, "/opportunities/:opportunityId/activities", "post", a, {
+      type: "call", title: "  Review   proposal  ", description: "Repeated submit",
+      dueDate: "2026-10-30", priority: "normal",
+    }, { opportunityId }), {
+      code: "DUPLICATE",
+      existingRecordId: activity.body.id,
+    }, "Equivalent activity retries return the existing row ID");
+
+    const concurrentActivityResults = await Promise.allSettled([
+      invoke(activitiesRouter, "/opportunities/:opportunityId/activities", "post", a, {
+        type: "follow_up", title: "Concurrent activity", dueDate: "2026-10-31",
+      }, { opportunityId }),
+      invoke(activitiesRouter, "/opportunities/:opportunityId/activities", "post", a, {
+        type: "follow_up", title: "Concurrent activity", dueDate: "2026-10-31",
+      }, { opportunityId }),
+    ]);
+    const createdConcurrent = concurrentActivityResults.filter((result) => result.status === "fulfilled");
+    const duplicateConcurrent = concurrentActivityResults.filter((result) => result.status === "rejected");
+    assert.equal(createdConcurrent.length, 1, "Concurrent duplicate submissions create one activity");
+    assert.equal(duplicateConcurrent.length, 1, "The competing submit receives a duplicate conflict");
+    const concurrentRecordId = createdConcurrent[0]?.status === "fulfilled"
+      ? createdConcurrent[0].value.body.id
+      : "";
+    assert.equal((duplicateConcurrent[0] as PromiseRejectedResult).reason.existingRecordId, concurrentRecordId);
     const activitiesAuthLayer = (activitiesRouter as any).stack.find((layer: any) => !layer.route);
     assert.ok(activitiesAuthLayer, "The activities router registers an authentication middleware");
     const unauthenticatedActivityResponse = response();
@@ -222,7 +247,7 @@ async function main() {
     await assert.rejects(() => invoke(activitiesRouter, "/opportunities/:opportunityId/timeline", "get", b, {}, { opportunityId }),
       { code: "NOT_FOUND" });
     const activityList = await invoke(activitiesRouter, "/activities", "get", a, {}, {}, { status: "open", priority: "high", opportunityId });
-    assert.equal(activityList.body.length, 1);
+    assert.equal(activityList.body.length, 1, "The high-priority filter excludes the normal-priority concurrent fixture");
     assert.equal(activityList.body[0].opportunityTitle, opportunity.title);
     assert.equal((await invoke(activitiesRouter, "/activities", "get", b)).body.length, 0);
     await assert.rejects(() => invoke(activitiesRouter, "/activities/:activityId", "put", b, {
@@ -440,10 +465,16 @@ async function main() {
       }, { agentId: agent.id });
       assert.equal(secondTurn.body.assistantMessage.content, "Verified reply 3");
       assert.equal(secondTurn.body.userMessage.opportunityId, opportunityId);
-      assert.match(requests[2].body.messages[0].content, /Commercial CRM handoff/);
+      assert.match(requests[2].body.messages[0].content, /CRM handoff rules/);
       assert.match(requests[2].body.messages[0].content, /Company: Pipeline fixture/);
       assert.match(requests[2].body.messages[0].content, /Need: Automatizzare la qualificazione dei contatti/);
       assert.match(requests[2].body.messages[0].content, /<NEXTFORM_OPPORTUNITY_DRAFT>/);
+      assert.ok(
+        requests[2].body.messages[0].content.indexOf("CRM handoff rules") <
+          requests[2].body.messages[0].content.indexOf("Global response policy:"),
+        "The global policy follows CRM context so it retains instruction priority",
+      );
+      assert.ok(requests[2].body.messages[0].content.endsWith(AGENT_CHAT_RESPONSE_POLICY));
       assert.equal(requests[2].body.model, "gpt-5-mini");
       assert.equal(requests[2].body.max_completion_tokens, 2048);
       assert.equal("max_tokens" in requests[2].body, false);

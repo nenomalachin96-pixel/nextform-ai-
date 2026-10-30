@@ -1,7 +1,8 @@
 export const AGENT_ACTIONS = [
   { id: "crm.opportunity.create", category: "crm", available: true, requiresConfirmation: true, permission: "crm:opportunity:create" },
   { id: "crm.opportunity.update", category: "crm", available: true, requiresConfirmation: true, permission: "crm:opportunity:update" },
-  { id: "crm.activity.create", category: "crm", available: false, requiresConfirmation: true, permission: "crm:activity:create" },
+  { id: "crm.lead.create", category: "crm", available: true, requiresConfirmation: true, permission: "crm:lead:create" },
+  { id: "crm.activity.create", category: "crm", available: true, requiresConfirmation: true, permission: "crm:activity:create" },
   { id: "email.draft.create", category: "email", available: false, requiresConfirmation: true, permission: "email:draft:create" },
   { id: "calendar.event.create", category: "calendar", available: false, requiresConfirmation: true, permission: "calendar:event:create" },
   { id: "email.send", category: "email", available: false, requiresConfirmation: true, permission: "email:send" },

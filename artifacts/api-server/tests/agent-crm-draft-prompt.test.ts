@@ -1,0 +1,41 @@
+import assert from "node:assert/strict";
+import { AGENT_ACTIONS, validateAllowedActions } from "../src/lib/agentActions";
+import { buildAgentCrmDraftInstruction } from "../src/lib/agentCrmDraftPrompt";
+
+const noPermissions = buildAgentCrmDraftInstruction({
+  canCreateLead: false,
+  canCreateActivity: false,
+});
+assert.equal(noPermissions, "");
+
+const leadInstruction = buildAgentCrmDraftInstruction({
+  canCreateLead: true,
+  canCreateActivity: false,
+});
+assert.match(leadInstruction, /explicitly asks to create one/i);
+assert.match(leadInstruction, /at least one real identity channel/i);
+assert.match(leadInstruction, /up to three questions/i);
+assert.match(leadInstruction, /single explicit confirmation/i);
+assert.doesNotMatch(leadInstruction, /NEXTFORM_ACTIVITY_DRAFT/);
+
+const activityInstruction = buildAgentCrmDraftInstruction({
+  canCreateLead: false,
+  canCreateActivity: true,
+});
+assert.match(activityInstruction, /Never invent a title or linked opportunity/i);
+assert.match(activityInstruction, /select one/i);
+assert.match(activityInstruction, /today's date as safe editable defaults/i);
+assert.match(activityInstruction, /single explicit confirmation/i);
+assert.doesNotMatch(activityInstruction, /NEXTFORM_LEAD_DRAFT/);
+
+const enabledActions = AGENT_ACTIONS.filter((action) => action.available);
+assert.ok(enabledActions.every((action) => action.requiresConfirmation));
+assert.deepEqual(validateAllowedActions(), ["crm.opportunity.create", "crm.opportunity.update"],
+  "New permissions are opt-in and are not activated by the legacy default");
+assert.deepEqual(validateAllowedActions(["crm.lead.create", "crm.activity.create"]), [
+  "crm.lead.create",
+  "crm.activity.create",
+]);
+assert.throws(() => validateAllowedActions(["email.send"]), { code: "AGENT_ACTION_UNAVAILABLE" });
+
+console.info("PASS: lead/activity drafts are permission-gated, concise, and confirmation-required");

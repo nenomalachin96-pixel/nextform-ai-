@@ -53,6 +53,7 @@ import type {
   ConfirmSocialPublish,
   ConnectionState,
   ConnectionTestResult,
+  CreateOpportunityActivity409,
   CreateSocialQueueItem,
   CsvInput,
   DeveloperWebhook,
@@ -1300,7 +1301,7 @@ return customFetch<Activity>(getCreateOpportunityActivityUrl(opportunityId),
 
 export const getCreateOpportunityActivityMutationKey = () => ['createOpportunityActivity'] as const;
 
-export const getCreateOpportunityActivityMutationOptions = <TError = ErrorType<unknown>,
+export const getCreateOpportunityActivityMutationOptions = <TError = ErrorType<CreateOpportunityActivity409>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpportunityActivity>>, TError,CreateOpportunityActivityMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof createOpportunityActivity>>, TError,CreateOpportunityActivityMutationVariables, TContext> => {
 
@@ -1329,10 +1330,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CreateOpportunityActivityMutationResult = NonNullable<Awaited<ReturnType<typeof createOpportunityActivity>>>
     export type CreateOpportunityActivityMutationBody = BodyType<ActivityInput>
-    export type CreateOpportunityActivityMutationError = ErrorType<unknown>
+    export type CreateOpportunityActivityMutationError = ErrorType<CreateOpportunityActivity409>
     export type CreateOpportunityActivityMutationVariables = {opportunityId: string;data: BodyType<ActivityInput>}
 
-    export const useCreateOpportunityActivity = <TError = ErrorType<unknown>,
+    export const useCreateOpportunityActivity = <TError = ErrorType<CreateOpportunityActivity409>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpportunityActivity>>, TError,CreateOpportunityActivityMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof createOpportunityActivity>>,

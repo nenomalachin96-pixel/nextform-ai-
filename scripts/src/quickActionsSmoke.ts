@@ -334,6 +334,46 @@ async function assertDuplicateUiResponse(
   return seedRecord.id;
 }
 
+async function assertActivityDedupEndpoint(page: Page, webOrigin: string, opportunityId: string, mark: (step: string) => void) {
+  const headers = { origin: webOrigin, "sec-fetch-site": "same-origin" };
+  const dueDate = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
+  const title = `E2E activity ${randomUUID()}`;
+  const endpoint = `${webOrigin}/api/opportunities/${encodeURIComponent(opportunityId)}/activities`;
+  const body = { type: "follow_up", title, description: "Isolated duplicate test", dueDate, priority: "normal" };
+
+  mark("create activity and verify 409 on equivalent retry");
+  const first = await page.request.post(endpoint, { data: body, headers });
+  assert.equal(first.status(), 201, "the first authenticated activity creation should succeed");
+  const created = await first.json() as { id?: string };
+  assert.ok(created.id);
+  const retry = await page.request.post(endpoint, {
+    data: { ...body, title: ` ${title} ` },
+    headers,
+  });
+  assert.equal(retry.status(), 409, "an equivalent retry should return HTTP 409");
+  const duplicate = await retry.json() as { error?: string; existingRecordId?: string };
+  assert.equal(duplicate.error, "DUPLICATE");
+  assert.equal(duplicate.existingRecordId, created.id);
+
+  mark("verify concurrent activity submissions are idempotent");
+  const concurrentBody = { ...body, title: `E2E concurrent activity ${randomUUID()}` };
+  const concurrent = await Promise.all([
+    page.request.post(endpoint, { data: concurrentBody, headers }),
+    page.request.post(endpoint, { data: concurrentBody, headers }),
+  ]);
+  const statuses = concurrent.map((response) => response.status()).sort((a, b) => a - b);
+  assert.deepEqual(statuses, [201, 409], "only one of two concurrent submissions may create an activity");
+  const responses = await Promise.all(concurrent.map(async (response) => ({
+    status: response.status(),
+    body: await response.json() as { id?: string; error?: string; existingRecordId?: string },
+  })));
+  const createdConcurrent = responses.find((response) => response.status === 201)?.body;
+  const rejectedConcurrent = responses.find((response) => response.status === 409)?.body;
+  assert.ok(createdConcurrent?.id);
+  assert.equal(rejectedConcurrent?.error, "DUPLICATE");
+  assert.equal(rejectedConcurrent?.existingRecordId, createdConcurrent.id);
+}
+
 async function chooseOption(page: Page, testId: string, optionValue: string, optionLabel: string) {
   const control = page.getByTestId(testId);
   const tagName = await control.evaluate((element) => element.tagName.toLowerCase());
@@ -514,6 +554,7 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
       `E2E opportunity ${randomUUID()}`,
       mark,
     );
+    await assertActivityDedupEndpoint(page, webOrigin, opportunityId, mark);
     mark("create and handle duplicate prompt response");
     const promptId = await assertDuplicateUiResponse(
       page,
@@ -624,6 +665,11 @@ async function main() {
       "--filter", "@workspace/db", "run", "push",
     ], testEnv);
 
+    phase = "isolated backend CRM and activity tests";
+    runCommand("isolated backend workspace tests", "pnpm", [
+      "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/workspace.test.ts",
+    ], testEnv);
+
     phase = "API startup";
     const webOrigin = `http://localhost:${webPort}`;
     apiProcess = startProcess("test API", "pnpm", [
@@ -657,6 +703,8 @@ async function main() {
     console.log("PASS: all five quick-action modals, validation, keyboard focus, and language persistence");
     console.log("PASS: desktop/mobile sidebar, Settings/Logout access, and responsive Kanban");
     console.log("PASS: API 409 DUPLICATE handling and open-existing links for opportunities and prompts");
+    console.log("PASS: authenticated activity API returns 409 for retry and concurrent duplicate submissions");
+    console.log("PASS: isolated backend CRM/activity checks, including concurrent duplicate activity submissions");
     console.log("PASS: authenticated document upload through temporary local storage");
   } catch (error) {
     const errorName = error instanceof Error ? error.name : "UnknownError";

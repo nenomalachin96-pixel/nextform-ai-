@@ -58,6 +58,8 @@ export * from './connectionState';
 export * from './connectionStateProviderMode';
 export * from './connectionTestResult';
 export * from './connectionTestResultStatus';
+export * from './createOpportunityActivity409';
+export * from './createOpportunityActivity409Error';
 export * from './createSocialQueueItem';
 export * from './csvInput';
 export * from './developerWebhook';
