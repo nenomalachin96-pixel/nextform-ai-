@@ -51,9 +51,30 @@ function apiErrorCode(error: unknown): string | null {
   const data = value.data && typeof value.data === 'object' ? value.data as Record<string, unknown> : {};
   const response = value.response && typeof value.response === 'object' ? value.response as Record<string, unknown> : {};
   const responseData = response.data && typeof response.data === 'object' ? response.data as Record<string, unknown> : {};
-  const candidates = [value.code, value.error, data.error, responseData.error];
+  const dataError = data.error && typeof data.error === 'object' ? data.error as Record<string, unknown> : {};
+  const responseError = responseData.error && typeof responseData.error === 'object'
+    ? responseData.error as Record<string, unknown>
+    : {};
+  const candidates = [
+    value.code, value.error, data.error, data.code, dataError.code, dataError.error,
+    responseData.error, responseData.code, responseError.code, responseError.error,
+  ];
   const code = candidates.find((candidate) => typeof candidate === 'string' && /^[A-Z0-9_]{2,80}$/.test(candidate));
   return typeof code === 'string' ? code : null;
+}
+
+function apiErrorStatus(error: unknown): number | null {
+  if (!error || typeof error !== 'object') return null;
+  const value = error as Record<string, unknown>;
+  const response = value.response && typeof value.response === 'object' ? value.response as Record<string, unknown> : {};
+  const status = [value.status, response.status].find((candidate) => typeof candidate === 'number');
+  return typeof status === 'number' ? status : null;
+}
+
+function providerAvailabilityError(error: unknown): string | null {
+  const code = apiErrorCode(error);
+  if (['OSM_PROVIDER_UNAVAILABLE', 'OSM_PROVIDER_TIMEOUT', 'OSM_RATE_LIMIT'].includes(code ?? '')) return code;
+  return [502, 503, 504].includes(apiErrorStatus(error) ?? 0) ? 'OSM_PROVIDER_UNAVAILABLE' : null;
 }
 
 export default function BusinessScraper() {
@@ -74,6 +95,7 @@ export default function BusinessScraper() {
   const [maxResults, setMaxResults] = useState('10');
   const [urlsText, setUrlsText] = useState('');
   const [termsConfirmed, setTermsConfirmed] = useState(false);
+  const [providerFailureCode, setProviderFailureCode] = useState<string | null>(null);
   const [draft, setDraft] = useState<ImportDraft>(emptyDraft);
   const [importConfirmed, setImportConfirmed] = useState(false);
   const params = useMemo(() => ({
@@ -107,6 +129,17 @@ export default function BusinessScraper() {
 
   const activeScan = detail.data?.scan;
   const candidates = detail.data?.candidates ?? [];
+  const osmProviderInfo = providerInfo.data?.providers.find((provider) => provider.id === 'openstreetmap');
+  const activeProviderError = detail.data?.targets.find((target) =>
+    target.errorCode === 'OSM_PROVIDER_UNAVAILABLE' ||
+    target.errorCode === 'OSM_PROVIDER_TIMEOUT' ||
+    target.errorCode === 'OSM_RATE_LIMIT',
+  )?.errorCode ?? null;
+  const createProviderError = createScan.isError ? providerAvailabilityError(createScan.error) : null;
+  const providerErrorCode = activeProviderError ?? createProviderError ?? providerFailureCode ??
+    (osmProviderInfo?.availability === 'unavailable' ? osmProviderInfo.errorCode : null);
+  const providerUnavailable = ['OSM_PROVIDER_UNAVAILABLE', 'OSM_PROVIDER_TIMEOUT', 'OSM_RATE_LIMIT'].includes(providerErrorCode ?? '') ||
+    (providerMode === 'openstreetmap' && osmProviderInfo?.availability === 'unavailable');
   const selectedCandidate = candidates.find((candidate) => candidate.id === selectedCandidateId) ?? null;
   const urls = useMemo(() => urlsText.split(/\r?\n/).map((url) => url.trim()).filter(Boolean), [urlsText]);
   const osmCategories = providerInfo.data?.categories ?? [];
@@ -139,7 +172,8 @@ export default function BusinessScraper() {
       OSM_UNSUPPORTED_CATEGORY: ['Scegli una categoria supportata.', 'Elige una categoría compatible.'],
       OSM_LOCATION_NOT_FOUND: ['Località non trovata: specifica una città o zona più precisa.', 'No se encontró la ubicación: indica una ciudad o zona más concreta.'],
       OSM_RATE_LIMIT: ['Il provider pubblico è temporaneamente occupato. Riprova più tardi.', 'El proveedor público está ocupado temporalmente. Inténtalo más tarde.'],
-      OSM_PROVIDER_UNAVAILABLE: ['Il provider cartografico non è raggiungibile. Riprova più tardi.', 'No se puede acceder al proveedor de mapas. Inténtalo más tarde.'],
+      OSM_PROVIDER_UNAVAILABLE: ['Provider non disponibile — riprova.', 'Proveedor no disponible — reintentar.'],
+      OSM_PROVIDER_TIMEOUT: ['Provider non disponibile — riprova.', 'Proveedor no disponible — reintentar.'],
       OSM_RESPONSE_INVALID: ['Il provider ha restituito una risposta non valida.', 'El proveedor devolvió una respuesta no válida.'],
       OSM_RESPONSE_TOO_LARGE: ['La risposta del provider supera il limite sicuro.', 'La respuesta del proveedor supera el límite seguro.'],
       OSM_AREA_TOO_LARGE: ['Riduci il raggio o l’area entro il limite consentito.', 'Reduce el radio o el área al límite permitido.'],
@@ -205,7 +239,8 @@ export default function BusinessScraper() {
       NO_BUSINESS_DATA: ['dati aziendali insufficienti', 'datos empresariales insuficientes'],
       URL_NOT_ALLOWED: ['URL non consentito', 'URL no permitida'],
       OSM_RATE_LIMIT: ['provider temporaneamente occupato', 'proveedor ocupado temporalmente'],
-      OSM_PROVIDER_UNAVAILABLE: ['provider non raggiungibile', 'proveedor no disponible'],
+      OSM_PROVIDER_UNAVAILABLE: ['provider non disponibile', 'proveedor no disponible'],
+      OSM_PROVIDER_TIMEOUT: ['tempo del provider esaurito', 'tiempo del proveedor agotado'],
       OSM_LOCATION_NOT_FOUND: ['località non trovata', 'ubicación no encontrada'],
       OSM_RESPONSE_INVALID: ['risposta provider non valida', 'respuesta del proveedor no válida'],
       OSM_SEARCH_STOPPED: ['ricerca interrotta', 'búsqueda detenida'],
@@ -216,6 +251,9 @@ export default function BusinessScraper() {
     const labels: Record<string, [string, string]> = {
       scan_created: ['Ricerca avviata', 'Investigación iniciada'],
       provider_search_started: ['Ricerca OpenStreetMap avviata', 'Búsqueda de OpenStreetMap iniciada'],
+      provider_availability_check_started: ['Verifica disponibilità provider', 'Comprobación de disponibilidad del proveedor'],
+      provider_availability_check_passed: ['Provider disponibile', 'Proveedor disponible'],
+      provider_availability_check_failed: ['Provider non disponibile', 'Proveedor no disponible'],
       provider_search_completed: ['Risultati OpenStreetMap raccolti', 'Resultados de OpenStreetMap recopilados'],
       provider_cache_hit: ['Risultati riutilizzati dalla cache', 'Resultados reutilizados de la caché'],
       provider_search_failed: ['Ricerca provider non riuscita', 'Búsqueda del proveedor fallida'],
@@ -253,6 +291,19 @@ export default function BusinessScraper() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedCandidateId]);
 
+  useEffect(() => {
+    const status = activeScan?.status;
+    if (!['queued', 'running', 'stopping'].includes(status ?? '')) return;
+    const timer = setInterval(() => { void providerInfo.refetch(); }, 2_500);
+    return () => clearInterval(timer);
+  }, [activeScan?.status]);
+
+  useEffect(() => {
+    if (['completed', 'failed', 'partial', 'stopped', 'interrupted'].includes(activeScan?.status ?? '')) {
+      void providerInfo.refetch();
+    }
+  }, [activeScan?.status]);
+
   const invalidateScanViews = (scanId?: string) => {
     void qc.invalidateQueries({ queryKey: getListBusinessScraperScansQueryKey() });
     void qc.invalidateQueries({ queryKey: getListBusinessScraperScansQueryKey(params) });
@@ -277,20 +328,31 @@ export default function BusinessScraper() {
     }, {
       onSuccess: (result) => {
         invalidateScanViews(result.id);
+        if (providerMode === 'openstreetmap') {
+          void providerInfo.refetch();
+        } else {
+          setSector('');
+          setNiche('');
+          setLocation('');
+          setUrlsText('');
+          setAreaShape('radius');
+          setRadiusMeters('1000');
+          setMaxResults('10');
+          setTermsConfirmed(false);
+        }
         setSelectedScanId(result.id);
         setSelectedCandidateId('');
-        setSector('');
-        setNiche('');
-        setLocation('');
-        setUrlsText('');
-        setProviderMode('openstreetmap');
-        setAreaShape('radius');
-        setRadiusMeters('1000');
-        setMaxResults('10');
-        setTermsConfirmed(false);
+        setProviderFailureCode(null);
         toast({ title: t('Ricerca avviata', 'Investigación iniciada') });
       },
-      onError: (error) => toast({ title: operationError(error), variant: 'destructive' }),
+      onError: (error) => {
+        const code = providerAvailabilityError(error);
+        if (code?.startsWith('OSM_PROVIDER') || code === 'OSM_RATE_LIMIT') {
+          setProviderFailureCode(code);
+          void providerInfo.refetch();
+        }
+        toast({ title: operationError(error), variant: 'destructive' });
+      },
     });
   };
 
@@ -308,6 +370,14 @@ export default function BusinessScraper() {
       onSuccess: () => { invalidateScanViews(activeScan.id); toast({ title: t('Nuovo tentativo avviato', 'Nuevo intento iniciado') }); },
       onError: (error) => toast({ title: operationError(error), variant: 'destructive' }),
     });
+  };
+
+  const retryProviderOrScan = () => {
+    if (activeScan?.provider === 'openstreetmap' && activeScan.status === 'failed' && retryAvailable) {
+      retryFailedTargets();
+      return;
+    }
+    submitScan();
   };
 
   const analyzeCandidate = () => {
@@ -428,9 +498,32 @@ export default function BusinessScraper() {
             <Button type="button" size="sm" variant={providerMode === 'openstreetmap' ? 'default' : 'outline'} aria-pressed={providerMode === 'openstreetmap'} onClick={() => { setProviderMode('openstreetmap'); setTermsConfirmed(false); }}>OpenStreetMap</Button>
             <Button type="button" size="sm" variant={providerMode === 'authorized_urls' ? 'default' : 'outline'} aria-pressed={providerMode === 'authorized_urls'} onClick={() => { setProviderMode('authorized_urls'); setTermsConfirmed(false); }}>{t('URL autorizzati', 'URL autorizadas')}</Button>
           </div>
+          {providerMode === 'openstreetmap' && <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/20 px-3 py-2 text-xs md:col-span-3" data-testid="osm-provider-status" aria-live="polite">
+            <span className={osmProviderInfo?.availability === 'unavailable' ? 'text-destructive' : 'text-muted-foreground'}>
+              {osmProviderInfo?.availability === 'available'
+                ? t('OpenStreetMap disponibile', 'OpenStreetMap disponible')
+                : osmProviderInfo?.availability === 'unavailable'
+                  ? t('Provider non disponibile — riprova', 'Proveedor no disponible — reintentar')
+                  : t('Disponibilità verificata all’avvio della ricerca', 'Disponibilidad comprobada al iniciar la búsqueda')}
+              {osmProviderInfo?.checkedAt && <span className="ml-2">{formatDate(osmProviderInfo.checkedAt)}</span>}
+            </span>
+            {providerUnavailable && <div className="flex flex-wrap items-center gap-2">
+              {providerErrorCode && <details className="text-muted-foreground">
+                <summary className="cursor-pointer">{t('Dettagli tecnici', 'Detalles técnicos')}</summary>
+                <code className="mt-1 block font-mono">{providerErrorCode}</code>
+              </details>}
+              <Button type="button" size="sm" variant="outline" onClick={retryProviderOrScan} disabled={createScan.isPending || retryScan.isPending || (!retryAvailable && (!validSearch || !termsConfirmed))}>
+                {(createScan.isPending || retryScan.isPending) && <LoaderCircle className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
+                {t('Riprova', 'Reintentar')}
+              </Button>
+              <Button type="button" size="sm" variant="ghost" onClick={() => { setProviderMode('authorized_urls'); setTermsConfirmed(false); }}>
+                {t('Passa a URL autorizzati', 'Cambiar a URL autorizadas')}
+              </Button>
+            </div>}
+          </div>}
           <Field label={t('Settore', 'Sector')}><Input aria-label={t('Settore', 'Sector')} value={sector} onChange={(event) => setSector(event.target.value)} maxLength={120} placeholder={t('Es. servizi professionali', 'Ej. servicios profesionales')} /></Field>
           {providerMode === 'openstreetmap'
-            ? <Field label={t('Categoria', 'Categoría')}><Pick value={niche} onChange={setNiche} options={osmCategories.map((category) => ({ value: category.id, label: locale === 'es' ? category.es : category.it }))} placeholder={t('Scegli una categoria', 'Elige una categoría')} disabled={!providerInfo.data?.providers.some((provider) => provider.id === 'openstreetmap' && provider.status === 'available')} /></Field>
+            ? <Field label={t('Categoria', 'Categoría')}><Pick value={niche} onChange={setNiche} options={osmCategories.map((category) => ({ value: category.id, label: locale === 'es' ? category.es : category.it }))} placeholder={t('Scegli una categoria', 'Elige una categoría')} testid="business-scraper-osm-category" disabled={!providerInfo.data?.providers.some((provider) => provider.id === 'openstreetmap' && provider.status === 'available')} /></Field>
             : <Field label={t('Nicchia', 'Nicho')}><Input aria-label={t('Nicchia', 'Nicho')} value={niche} onChange={(event) => setNiche(event.target.value)} maxLength={120} placeholder={t('Es. studi indipendenti', 'Ej. estudios independientes')} /></Field>}
           <Field label={t('Località', 'Ubicación')}><Input aria-label={t('Località', 'Ubicación')} value={location} onChange={(event) => setLocation(event.target.value)} maxLength={120} placeholder={t('Città o area', 'Ciudad o zona')} /></Field>
           {providerMode === 'openstreetmap' ? <>
@@ -595,7 +688,8 @@ export default function BusinessScraper() {
                     <div><h2 className="text-sm font-semibold">{t('Risultati trovati', 'Resultados encontrados')}</h2><p className="mt-1 text-xs text-muted-foreground">{activeScan.provider === 'openstreetmap' ? t('Risultati pubblici OSM da verificare; copertura non esaustiva.', 'Resultados públicos de OSM para verificar; cobertura no exhaustiva.') : t('Dati raccolti dai soli URL indicati.', 'Datos recopilados únicamente de las URL indicadas.')}</p></div>
                     {candidates.length > 0 && <span className="font-mono text-xs text-muted-foreground">{candidates.length}</span>}
                   </div>
-                  {candidates.length ? <div className="divide-y divide-border">
+                   {activeScan.status === 'partial' && <p className="border-b border-border bg-amber-500/[.04] px-4 py-2 text-xs text-muted-foreground">{t('Raccolta parziale: alcuni siti non hanno restituito dati. Controlla gli errori e verifica i risultati disponibili.', 'Recopilación parcial: algunos sitios no devolvieron datos. Revisa los errores y verifica los resultados disponibles.')}</p>}
+                   {candidates.length ? <div className="divide-y divide-border">
                     {candidates.map((candidate) => <button key={candidate.id} type="button" onClick={() => setSelectedCandidateId(candidate.id)} className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${selectedCandidateId === candidate.id ? 'bg-primary/[.045]' : ''}`}>
                       <span className="min-w-0">
                         <span className="flex items-center gap-2 truncate text-sm font-medium">{candidate.businessName}<span className="shrink-0 rounded-sm bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] text-primary">{candidate.leadScore}</span></span>
@@ -606,7 +700,14 @@ export default function BusinessScraper() {
                         {selectedCandidateId === candidate.id && <Check className="ml-auto mt-1 h-3.5 w-3.5 text-primary" />}
                       </span>
                     </button>)}
-                  </div> : <div className="p-3"><EmptyBlock title={t('Nessun risultato ancora', 'Aún no hay resultados')} desc={t('I risultati appariranno man mano che i siti vengono elaborati.', 'Los resultados aparecerán a medida que se procesen los sitios.')} /></div>}
+                   </div> : <div className="p-3"><EmptyBlock
+                     title={activeScan.status === 'completed' ? t('Nessun nuovo risultato', 'Sin resultados nuevos') : providerUnavailable ? t('Provider non disponibile — riprova', 'Proveedor no disponible — reintentar') : t('Nessun risultato ancora', 'Aún no hay resultados')}
+                     desc={activeScan.status === 'completed'
+                       ? t('Non ci sono nuovi risultati da verificare. I risultati già presenti vengono deduplicati; questo non dimostra che non esistano attività nella zona.', 'No hay nuevos resultados que verificar. Los resultados ya existentes se deduplican; esto no demuestra que no haya negocios en la zona.')
+                       : providerUnavailable
+                         ? t('La ricerca non ha restituito risultati perché il provider non ha risposto. Usa Riprova o passa a URL autorizzati.', 'La búsqueda no devolvió resultados porque el proveedor no respondió. Reintenta o cambia a URL autorizadas.')
+                         : t('I risultati appariranno dopo la verifica del provider e l’elaborazione della ricerca.', 'Los resultados aparecerán después de verificar el proveedor y procesar la búsqueda.')}
+                   /></div>}
                 </div>
 
                 {selectedCandidate && <div className="panel overflow-hidden">

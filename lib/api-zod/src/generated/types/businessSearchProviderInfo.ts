@@ -7,6 +7,7 @@
  */
 import type { BusinessSearchProviderId } from './businessSearchProviderId';
 import type { BusinessSearchProviderInfoAuthMethod } from './businessSearchProviderInfoAuthMethod';
+import type { BusinessSearchProviderInfoAvailability } from './businessSearchProviderInfoAvailability';
 import type { BusinessSearchProviderInfoStatus } from './businessSearchProviderInfoStatus';
 
 export interface BusinessSearchProviderInfo {
@@ -16,4 +17,12 @@ export interface BusinessSearchProviderInfo {
   /** @maxLength 120 */
   attribution: string;
   attributionUrl: string;
+  availability: BusinessSearchProviderInfoAvailability;
+  /** @nullable */
+  checkedAt: Date | null;
+  /**
+     * @nullable
+     * @pattern ^[A-Z0-9_]{2,80}$
+     */
+  errorCode: string | null;
 }

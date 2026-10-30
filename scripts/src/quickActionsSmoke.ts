@@ -7,7 +7,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, type Browser, type Page } from "playwright-core";
+import { chromium, type Browser, type Page, type Route } from "playwright-core";
 import { runAgentChatCrmSmoke } from "./agentChatCrmSmoke.js";
 import { runAcquisitionStrategySmoke } from "./acquisitionStrategySmoke.js";
 
@@ -541,6 +541,64 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
     await businessForm.fill("http://example.test");
     await page.getByText("Confermo di avere il diritto di consultare questi siti pubblici", { exact: false }).click();
     assert.ok(await page.getByRole("button", { name: "Avvia ricerca" }).isDisabled(), "invalid HTTP URL cannot start a scan");
+
+    mark("OSM unavailable retry, retained search, URL fallback, and bilingual messages");
+    await page.reload();
+    await visible(page.getByRole("heading", { name: "Business scraper" }));
+    await page.getByLabel("Settore").fill("ristorazione");
+    await page.getByLabel("Località").fill("Madrid");
+    await page.getByTestId("business-scraper-osm-category").click();
+    await page.getByRole("option", { name: "Ristoranti" }).click();
+    const spanishOsmSettings = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/api/settings"
+      && response.request().method() === "PUT"
+      && response.ok(), { timeout: 15_000 });
+    await page.locator("aside").getByTestId("button-lang-es").click();
+    await spanishOsmSettings;
+    await visible(page.getByText("Confirmo la búsqueda solicitada.", { exact: false }));
+    await page.getByText("Confirmo la búsqueda solicitada.", { exact: false }).click();
+    let osmPostAttempts = 0;
+    const failOsmPreflight = async (route: Route) => {
+      if (route.request().method() !== "POST") {
+        await route.continue();
+        return;
+      }
+      osmPostAttempts++;
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "OSM_PROVIDER_UNAVAILABLE" }),
+      });
+    };
+    const osmScansRoute = /\/api\/business-scraper\/scans(?:\?.*)?$/;
+    await page.route(osmScansRoute, failOsmPreflight);
+    await page.getByRole("button", { name: "Iniciar investigación" }).click();
+    assert.equal(osmPostAttempts, 1, "the scan request is intercepted; no live OSM search is sent");
+    await visible(page.getByText("Proveedor no disponible — reintentar", { exact: false }).first());
+    assert.equal(await page.getByLabel("Sector").inputValue(), "ristorazione");
+    assert.equal(await page.getByLabel("Ubicación").inputValue(), "Madrid");
+    await page.getByRole("button", { name: "Reintentar" }).click();
+    await visible(page.getByText("Proveedor no disponible — reintentar", { exact: false }).first());
+    assert.equal(osmPostAttempts, 2, "manual retry makes exactly one additional preflight request");
+    await page.getByRole("button", { name: "Cambiar a URL autorizadas" }).click();
+    await visible(page.getByText("Sitios autorizados", { exact: false }));
+    assert.equal(await page.getByLabel("Sector").inputValue(), "ristorazione", "URL fallback retains sector");
+    assert.equal(await page.getByLabel("Ubicación").inputValue(), "Madrid", "URL fallback retains location");
+
+    const italianOsmSettings = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/api/settings"
+      && response.request().method() === "PUT"
+      && response.ok(), { timeout: 15_000 });
+    await page.locator("aside").getByTestId("button-lang-it").click();
+    await italianOsmSettings;
+    await visible(page.getByRole("button", { name: "URL autorizzati" }));
+    await page.getByRole("button", { name: "OpenStreetMap" }).click();
+    await visible(page.getByText("Confermo la ricerca su richiesta.", { exact: false }));
+    await page.getByText("Confermo la ricerca su richiesta.", { exact: false }).click();
+    await page.getByRole("button", { name: "Avvia ricerca" }).click();
+    assert.equal(osmPostAttempts, 3, "Italian preflight error is also generated without a live OSM call");
+    await visible(page.getByText("Provider non disponibile — riprova", { exact: false }).first());
+    await page.unroute(osmScansRoute, failOsmPreflight);
     await page.setViewportSize({ width: 390, height: 760 });
     const scraperMobileWidth = await page.locator("body").evaluate((element) => ({
       body: element.ownerDocument.documentElement.scrollWidth,
@@ -555,7 +613,7 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
     await visible(page.getByTestId("integration-openstreetmap"));
     mark("Google Places Integration Hub card");
     await visible(page.getByTestId("integration-google_places"));
-    assert.match(await page.getByTestId("status-integration-openstreetmap").innerText(), /Disponibile/i);
+    assert.match(await page.getByTestId("status-integration-openstreetmap").innerText(), /Non verificato/i);
     assert.match(await page.getByTestId("status-integration-google_places").innerText(), /Non collegato/i);
 
     mark("desktop sidebar navigation");
@@ -740,7 +798,7 @@ async function main() {
     runCommand("Business Scraper OSM provider fixtures", "pnpm", [
       "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/business-search-providers.test.ts",
     ], testEnv);
-    console.log("PASS: OpenStreetMap provider fixture parsing, query bounds, User-Agent, public-field normalization, deduplication, rate-limit handling, and manual stop.");
+      console.log("PASS: OpenStreetMap fixtures cover query bounds, User-Agent, normalization, deduplication, rate-limit, timeout, bounded retry, no-results, and stop.");
 
     const webOrigin = `http://localhost:${webPort}`;
     if (!liveOpenAiOnly) {
@@ -787,7 +845,7 @@ async function main() {
       console.log("PASS: authenticated document upload through temporary local storage");
       console.log("PASS: authenticated agent chat CRM previews, retry/duplicate handling, and Italian/Spanish UI (test fixtures; no model call)");
       console.log("PASS: acquisition strategy draft recovery, bilingual UI, no-key AI failure, sourced estimates, prompt/project linking, manual opportunity confirmation, and mobile layout");
-      console.log("PASS: Business Scraper OSM controls, attribution, authorized URL validation, Italian/Spanish switch, and mobile layout; no external search was triggered.");
+      console.log("PASS: Business Scraper OSM controls, unavailable-provider retry, retained inputs, URL fallback, bilingual errors, authorized URL validation, and mobile layout; no live search was triggered.");
     }
 
     if (process.env.NEXTFORM_OPENAI_LIVE_TEST !== "1") {

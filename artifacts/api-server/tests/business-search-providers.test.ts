@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import {
   BusinessProviderError,
   buildOverpassQuery,
+  createOpenStreetMapProvider,
   getBusinessSearchProvider,
+  getBusinessProviderHealth,
   mapBusinessCategory,
   parseOverpassBusinesses,
 } from "../src/lib/businessSearchProviders";
@@ -113,7 +115,69 @@ async function main() {
     }, stopped.signal),
     (error: unknown) => error instanceof BusinessProviderError && error.code === "OSM_SEARCH_STOPPED",
   );
-  console.log("Business search provider fixtures: PASS");
+
+  let timeoutCalls = 0;
+  const timeoutProvider = createOpenStreetMapProvider({
+    timeoutMs: { nominatim: 10, overpass: 10 },
+    retryDelaysMs: [0],
+    providerIntervalsMs: { nominatim: 0, overpass: 0 },
+    fetcher: async (_input, init) => {
+      timeoutCalls++;
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new Error("fixture timeout")), { once: true });
+      });
+    },
+  });
+  await assert.rejects(
+    timeoutProvider.checkAvailability({
+      location: "Madrid", language: "es",
+    }, new AbortController().signal),
+    (error: unknown) => error instanceof BusinessProviderError && error.code === "OSM_PROVIDER_TIMEOUT",
+  );
+  assert.equal(timeoutCalls, 2, "timeout retries are bounded to one retry");
+  assert.equal(getBusinessProviderHealth().errorCode, "OSM_PROVIDER_TIMEOUT");
+
+  let serverErrorCalls = 0;
+  const exhaustedProvider = createOpenStreetMapProvider({
+    retryDelaysMs: [0],
+    providerIntervalsMs: { nominatim: 0, overpass: 0 },
+    fetcher: async () => {
+      serverErrorCalls++;
+      return new Response("unavailable", { status: 503 });
+    },
+  });
+  await assert.rejects(
+    exhaustedProvider.checkAvailability({
+      location: "Madrid", language: "es",
+    }, new AbortController().signal),
+    (error: unknown) => error instanceof BusinessProviderError && error.code === "OSM_PROVIDER_UNAVAILABLE",
+  );
+  assert.equal(serverErrorCalls, 2, "provider errors stop after the bounded retry");
+
+  let emptySearchCalls = 0;
+  const emptyProvider = createOpenStreetMapProvider({
+    providerIntervalsMs: { nominatim: 0, overpass: 0 },
+    retryDelaysMs: [0],
+    fetcher: async (input) => {
+      emptySearchCalls++;
+      return String(input).includes("nominatim.openstreetmap.org")
+        ? new Response(JSON.stringify([{
+          lat: "40.4168", lon: "-3.7038", display_name: "Madrid, Spain", type: "city", addresstype: "city",
+        }]), { status: 200, headers: { "content-type": "application/json" } })
+        : new Response(JSON.stringify({ elements: [] }), { status: 200, headers: { "content-type": "application/json" } });
+    },
+  });
+  await emptyProvider.checkAvailability({ location: "Madrid", language: "es" }, new AbortController().signal);
+  const emptyResult = await emptyProvider.search({
+    sector: "food", niche: "restaurant", location: "Madrid",
+    areaShape: "radius", radiusMeters: 500, maxResults: 5, language: "es",
+  }, new AbortController().signal);
+  assert.equal(emptyResult.results.length, 0, "an empty provider response remains an empty result, not a provider error");
+  assert.equal(emptySearchCalls, 2, "availability check geocoding is reused by the scan");
+  assert.equal(getBusinessProviderHealth().availability, "available");
+  assert.equal(getBusinessSearchProvider("google_places"), null, "unconfigured future providers make no requests");
+
+  console.log("Business search provider fixtures: PASS (timeouts, bounded retries, no results, provider status, and URL-provider fallback remain separate)");
 }
 
 void main().catch((error) => {

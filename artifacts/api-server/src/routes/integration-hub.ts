@@ -5,6 +5,7 @@ import { db, socialAccounts, socialConnectionStates } from "@workspace/db";
 import { privateAccess, userId } from "../middlewares/privateAccess";
 import { openAIProvider } from "../lib/aiProvider";
 import { AI_MODELS } from "../lib/aiModels";
+import { getBusinessProviderHealth } from "../lib/businessSearchProviders";
 import { settings } from "../lib/workspace";
 
 const router: IRouter = Router();
@@ -40,6 +41,7 @@ router.get("/integration-hub", async (req, res): Promise<void> => {
   const instagram = instagramState[0];
   const instagramAccountsForProvider = instagramAccounts.filter((account) => account.platform === "instagram");
   const tiktok = tiktokState[0];
+  const openStreetMapHealth = getBusinessProviderHealth();
   const openAIStatus = !openAIProvider.configured() ? "not_connected"
     : prefs.lastTest.startsWith("ok:") ? "connected"
       : prefs.lastTestError ? "error" : "configured";
@@ -117,11 +119,11 @@ router.get("/integration-hub", async (req, res): Promise<void> => {
     },
     {
       id: "openstreetmap",
-      status: "available",
+      status: openStreetMapHealth.availability === "unavailable" ? "error" : "available",
       authMethod: "public_api",
       scopes: ["Nominatim geocoding", "Overpass public business data", "ODbL attribution required"],
-      lastSync: null,
-      lastError: null,
+      lastSync: openStreetMapHealth.checkedAt,
+      lastError: safeProviderError(openStreetMapHealth.errorCode),
       revocable: false,
     },
     {

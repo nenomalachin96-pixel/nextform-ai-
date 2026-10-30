@@ -1739,6 +1739,7 @@ export const GetBusinessScraperQuotaResponse = zod.object({
 
 export const getBusinessScraperProvidersResponseProvidersItemAttributionMax = 120;
 
+export const getBusinessScraperProvidersResponseProvidersItemErrorCodeRegExp = new RegExp('^[A-Z0-9_]{2,80}$');
 export const getBusinessScraperProvidersResponseCategoriesItemIdMax = 50;
 
 export const getBusinessScraperProvidersResponseCategoriesItemItMax = 100;
@@ -1760,7 +1761,10 @@ export const GetBusinessScraperProvidersResponse = zod.object({
   "status": zod.enum(['available', 'not_connected']),
   "authMethod": zod.enum(['public_api', 'api_key']),
   "attribution": zod.string().max(getBusinessScraperProvidersResponseProvidersItemAttributionMax),
-  "attributionUrl": zod.string().url()
+  "attributionUrl": zod.string().url(),
+  "availability": zod.enum(['unknown', 'available', 'unavailable']),
+  "checkedAt": zod.coerce.date().nullable(),
+  "errorCode": zod.string().regex(getBusinessScraperProvidersResponseProvidersItemErrorCodeRegExp).nullable()
 })),
   "categories": zod.array(zod.object({
   "id": zod.string().max(getBusinessScraperProvidersResponseCategoriesItemIdMax),

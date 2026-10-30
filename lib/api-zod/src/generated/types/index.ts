@@ -95,6 +95,7 @@ export * from './businessSearchLanguage';
 export * from './businessSearchProviderId';
 export * from './businessSearchProviderInfo';
 export * from './businessSearchProviderInfoAuthMethod';
+export * from './businessSearchProviderInfoAvailability';
 export * from './businessSearchProviderInfoStatus';
 export * from './businessSourceProvider';
 export * from './chatMessage';

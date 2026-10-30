@@ -1312,6 +1312,15 @@ export const BusinessSearchProviderInfoAuthMethod = {
   api_key: 'api_key',
 } as const;
 
+export type BusinessSearchProviderInfoAvailability = typeof BusinessSearchProviderInfoAvailability[keyof typeof BusinessSearchProviderInfoAvailability];
+
+
+export const BusinessSearchProviderInfoAvailability = {
+  unknown: 'unknown',
+  available: 'available',
+  unavailable: 'unavailable',
+} as const;
+
 export interface BusinessSearchProviderInfo {
   id: BusinessSearchProviderId;
   status: BusinessSearchProviderInfoStatus;
@@ -1319,6 +1328,14 @@ export interface BusinessSearchProviderInfo {
   /** @maxLength 120 */
   attribution: string;
   attributionUrl: string;
+  availability: BusinessSearchProviderInfoAvailability;
+  /** @nullable */
+  checkedAt: string | null;
+  /**
+     * @nullable
+     * @pattern ^[A-Z0-9_]{2,80}$
+     */
+  errorCode: string | null;
 }
 
 export interface BusinessSearchCategory {

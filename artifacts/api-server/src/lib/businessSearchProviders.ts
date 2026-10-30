@@ -165,7 +165,10 @@ export function getBusinessProviderHealth(): BusinessProviderHealth {
   return { ...openStreetMapHealth };
 }
 
-function recordProviderHealth(availability: BusinessProviderAvailability, errorCode: BusinessProviderErrorCode | null = null) {
+export function recordBusinessProviderHealth(
+  availability: BusinessProviderAvailability,
+  errorCode: BusinessProviderErrorCode | null = null,
+) {
   openStreetMapHealth = {
     availability,
     checkedAt: new Date().toISOString(),
@@ -177,6 +180,7 @@ export type BusinessProviderRuntime = {
   fetcher?: typeof fetch;
   timeoutMs?: { nominatim: number; overpass: number };
   retryDelaysMs?: readonly number[];
+  providerIntervalsMs?: { nominatim: number; overpass: number };
 };
 
 async function wait(ms: number, signal: AbortSignal) {
@@ -221,20 +225,22 @@ async function withProviderRateLimit<T>(
 
 async function getJson<T>(
   url: URL,
-  provider: string,
+  provider: "nominatim" | "overpass",
   intervalMs: number,
   signal: AbortSignal,
   requestInit: { method?: "GET" | "POST"; body?: string } = {},
   runtime: BusinessProviderRuntime = {},
+  reserveProviderSlot?: BusinessSearchInput["reserveProviderSlot"],
 ): Promise<T> {
-  const timeoutMs = runtime.timeoutMs?.[provider === "nominatim" ? "nominatim" : "overpass"] ??
-    (provider === "nominatim" ? 4_000 : 6_000);
+  intervalMs = runtime.providerIntervalsMs?.[provider] ?? intervalMs;
+  const timeoutMs = runtime.timeoutMs?.[provider] ?? (provider === "nominatim" ? 4_000 : 6_000);
   const retryDelays = runtime.retryDelaysMs ?? PROVIDER_RETRY_DELAYS_MS;
   const fetcher = runtime.fetcher ?? fetch;
   let lastCode: BusinessProviderErrorCode = "OSM_PROVIDER_UNAVAILABLE";
 
   for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
     if (signal.aborted) throw new BusinessProviderError("OSM_SEARCH_STOPPED");
+    await reserveProviderSlot?.(provider, signal);
     let timeoutSignal: AbortSignal | undefined;
     let response: Response;
     try {
@@ -254,7 +260,7 @@ async function getJson<T>(
     } catch {
       if (signal.aborted) throw new BusinessProviderError("OSM_SEARCH_STOPPED");
       lastCode = timeoutSignal?.aborted ? "OSM_PROVIDER_TIMEOUT" : "OSM_PROVIDER_UNAVAILABLE";
-      recordProviderHealth("unavailable", lastCode);
+      recordBusinessProviderHealth("unavailable", lastCode);
       if (attempt < retryDelays.length) {
         await wait(retryDelays[attempt]!, signal);
         continue;
@@ -263,12 +269,12 @@ async function getJson<T>(
     }
 
     if (response.status === 429) {
-      recordProviderHealth("unavailable", "OSM_RATE_LIMIT");
+      recordBusinessProviderHealth("unavailable", "OSM_RATE_LIMIT");
       throw new BusinessProviderError("OSM_RATE_LIMIT");
     }
     if (response.status >= 500 || response.status === 408) {
       lastCode = "OSM_PROVIDER_UNAVAILABLE";
-      recordProviderHealth("unavailable", lastCode);
+      recordBusinessProviderHealth("unavailable", lastCode);
       if (attempt < retryDelays.length) {
         await wait(retryDelays[attempt]!, signal);
         continue;
@@ -276,25 +282,25 @@ async function getJson<T>(
       throw new BusinessProviderError(lastCode);
     }
     if (!response.ok) {
-      recordProviderHealth("unavailable", "OSM_PROVIDER_UNAVAILABLE");
+      recordBusinessProviderHealth("unavailable", "OSM_PROVIDER_UNAVAILABLE");
       throw new BusinessProviderError("OSM_PROVIDER_UNAVAILABLE");
     }
 
     const body = await response.text();
     if (Buffer.byteLength(body, "utf8") > MAX_PROVIDER_BODY_BYTES) {
-      recordProviderHealth("unavailable", "OSM_RESPONSE_TOO_LARGE");
+      recordBusinessProviderHealth("unavailable", "OSM_RESPONSE_TOO_LARGE");
       throw new BusinessProviderError("OSM_RESPONSE_TOO_LARGE");
     }
     try {
       const parsed = JSON.parse(body) as T;
-      recordProviderHealth("available");
+      recordBusinessProviderHealth("available");
       return parsed;
     } catch {
-      recordProviderHealth("unavailable", "OSM_RESPONSE_INVALID");
+      recordBusinessProviderHealth("unavailable", "OSM_RESPONSE_INVALID");
       throw new BusinessProviderError("OSM_RESPONSE_INVALID");
     }
   }
-  recordProviderHealth("unavailable", lastCode);
+  recordBusinessProviderHealth("unavailable", lastCode);
   throw new BusinessProviderError(lastCode);
 }
 
@@ -417,8 +423,9 @@ export function createOpenStreetMapProvider(runtime: BusinessProviderRuntime = {
     geocodeUrl.searchParams.set("limit", "1");
     geocodeUrl.searchParams.set("addressdetails", "1");
     geocodeUrl.searchParams.set("accept-language", input.language);
-    await input.reserveProviderSlot?.("nominatim", signal);
-    const geocoded = await getJson<GeocodeResult[]>(geocodeUrl, "nominatim", NOMINATIM_INTERVAL_MS, signal, {}, runtime);
+    const geocoded = await getJson<GeocodeResult[]>(
+      geocodeUrl, "nominatim", NOMINATIM_INTERVAL_MS, signal, {}, runtime, input.reserveProviderSlot,
+    );
     const place = Array.isArray(geocoded) ? geocoded[0] : undefined;
     const latitude = Number(place?.lat);
     const longitude = Number(place?.lon);
@@ -452,7 +459,6 @@ export function createOpenStreetMapProvider(runtime: BusinessProviderRuntime = {
       tags: category.tags,
       });
       const overpassUrl = new URL("https://overpass-api.de/api/interpreter");
-      await input.reserveProviderSlot?.("overpass", signal);
       const overpass = await getJson<{ elements?: OverpassElement[] }>(
         overpassUrl,
         "overpass",
@@ -460,6 +466,7 @@ export function createOpenStreetMapProvider(runtime: BusinessProviderRuntime = {
         signal,
         { method: "POST", body: new URLSearchParams({ data: query }).toString() },
         runtime,
+        input.reserveProviderSlot,
       );
       if (!Array.isArray(overpass?.elements)) throw new BusinessProviderError("OSM_RESPONSE_INVALID");
       const results = parseOverpassBusinesses(overpass.elements, place.resolvedLocation, place.precision, input.maxResults);

@@ -42,6 +42,8 @@ import {
   BUSINESS_SEARCH_PROVIDER_POLICY,
   BusinessProviderError,
   availableOsmCategories,
+  recordBusinessProviderHealth,
+  getBusinessProviderHealth,
   getBusinessSearchProvider,
   mapBusinessCategory,
   type BusinessSearchResult,
@@ -65,7 +67,7 @@ const SAFE_AI_ERRORS = new Set([
   "OPENAI_REFUSAL", "OPENAI_USAGE_MISSING", "AI_TIMEOUT", "AI_INPUT_LIMIT",
   "AI_MONTHLY_TOKEN_LIMIT", "AI_PROVIDER_UNAVAILABLE", "LOCAL_RATE_LIMIT", "AI_OUTPUT_INVALID_JSON",
   "AI_OUTPUT_LANGUAGE_INVALID", "OSM_UNSUPPORTED_CATEGORY", "OSM_LOCATION_NOT_FOUND",
-  "OSM_RATE_LIMIT", "OSM_PROVIDER_UNAVAILABLE", "OSM_RESPONSE_INVALID", "OSM_RESPONSE_TOO_LARGE",
+  "OSM_RATE_LIMIT", "OSM_PROVIDER_UNAVAILABLE", "OSM_PROVIDER_TIMEOUT", "OSM_RESPONSE_INVALID", "OSM_RESPONSE_TOO_LARGE",
   "OSM_AREA_TOO_LARGE", "OSM_SEARCH_STOPPED", "OSM_PROVIDER_NOT_CONFIGURED", "OSM_RESULT_LIMIT",
   "BUSINESS_SCRAPER_PROVIDER_UNAVAILABLE", "BUSINESS_SCRAPER_URLS_NOT_ALLOWED_FOR_PROVIDER",
   "BUSINESS_SCRAPER_TERMS_REQUIRED",
@@ -458,6 +460,15 @@ async function processOpenStreetMapScan(uid: string, scan: BusinessScraperScan, 
   });
 
   try {
+    const provider = getBusinessSearchProvider("openstreetmap");
+    if (!provider) throw new BusinessProviderError("OSM_PROVIDER_NOT_CONFIGURED");
+    await audit(uid, "provider_availability_check_started", scan.id, null, { provider: "openstreetmap" });
+    await provider.checkAvailability({
+      location: scan.location,
+      language: scan.language,
+      reserveProviderSlot: waitForProviderSlot,
+    }, controller.signal);
+    await audit(uid, "provider_availability_check_passed", scan.id, null, { provider: "openstreetmap" });
     const { result, cacheHit } = await getOsmSearchResult(scan, controller.signal);
     const existingIds = result.results.length
       ? await db.select({ externalId: businessScraperCandidates.externalId })
@@ -469,91 +480,100 @@ async function processOpenStreetMapScan(uid: string, scan: BusinessScraperScan, 
       : [];
     const existing = new Set(existingIds.map((row) => row.externalId).filter((id): id is string => !!id));
 
-    for (const business of result.results) {
-      if (controller.signal.aborted) throw new BusinessProviderError("OSM_SEARCH_STOPPED");
-      if (existing.has(business.externalId)) {
-        await audit(uid, "candidate_deduplicated", scan.id, null, {
+    if (controller.signal.aborted) throw new BusinessProviderError("OSM_SEARCH_STOPPED");
+    await db.transaction(async (tx) => {
+      for (const business of result.results) {
+        if (controller.signal.aborted) throw new BusinessProviderError("OSM_SEARCH_STOPPED");
+        if (existing.has(business.externalId)) {
+          await tx.insert(businessScraperAudit).values({
+            userId: uid,
+            id: randomUUID(),
+            scanId: scan.id,
+            action: "candidate_deduplicated",
+            details: { sourceProvider: "openstreetmap", externalId: business.externalId },
+            createdAt: new Date(),
+          });
+          continue;
+        }
+        const [candidate] = await tx.insert(businessScraperCandidates).values({
+          userId: uid,
+          id: randomUUID(),
+          scanId: scan.id,
+          targetId: target.id,
+          businessName: business.businessName,
+          category: business.category,
+          location: business.location,
+          sourceUrl: business.sourceUrl,
           sourceProvider: "openstreetmap",
           externalId: business.externalId,
-        });
-        continue;
-      }
-      const id = randomUUID();
-      const [candidate] = await db.insert(businessScraperCandidates).values({
-        userId: uid,
-        id,
-        scanId: scan.id,
-        targetId: target.id,
-        businessName: business.businessName,
-        category: business.category,
-        location: business.location,
-        sourceUrl: business.sourceUrl,
-        sourceProvider: "openstreetmap",
-        externalId: business.externalId,
-        latitude: business.latitude,
-        longitude: business.longitude,
-        locationPrecision: business.locationPrecision,
-        website: business.website,
-        phone: business.phone,
-        email: business.email,
-        socialUrls: [],
-        siteSignals: {
-          pageTitle: business.businessName,
-          metaDescription: null,
-          hasH1: false,
-          hasViewport: false,
-          hasContactLink: !!business.phone || !!business.email,
-          language: scan.language,
-          https: business.website?.startsWith("https:") ?? false,
-        },
-        rating: null,
-        reviewCount: null,
-        leadScore: business.leadScore,
-        scoreReasons: business.scoreReasons,
-        analysis: null,
-        collectedAt: new Date(),
-      }).onConflictDoNothing().returning();
-      if (candidate) {
-        await audit(uid, "candidate_created", scan.id, candidate.id, {
-          sourceProvider: "openstreetmap",
-          externalId: business.externalId,
+          latitude: business.latitude,
+          longitude: business.longitude,
+          locationPrecision: business.locationPrecision,
+          website: business.website,
+          phone: business.phone,
+          email: business.email,
+          socialUrls: [],
+          siteSignals: {
+            pageTitle: business.businessName,
+            metaDescription: null,
+            hasH1: false,
+            hasViewport: false,
+            hasContactLink: !!business.phone || !!business.email,
+            language: scan.language,
+            https: business.website?.startsWith("https:") ?? false,
+          },
+          rating: null,
+          reviewCount: null,
           leadScore: business.leadScore,
-        });
-      } else {
-        await audit(uid, "candidate_deduplicated", scan.id, null, {
-          sourceProvider: "openstreetmap",
-          externalId: business.externalId,
+          scoreReasons: business.scoreReasons,
+          analysis: null,
+          collectedAt: new Date(),
+        }).onConflictDoNothing().returning();
+        await tx.insert(businessScraperAudit).values({
+          userId: uid,
+          id: randomUUID(),
+          scanId: scan.id,
+          candidateId: candidate?.id ?? null,
+          action: candidate ? "candidate_created" : "candidate_deduplicated",
+          details: candidate
+            ? { sourceProvider: "openstreetmap", externalId: business.externalId, leadScore: business.leadScore }
+            : { sourceProvider: "openstreetmap", externalId: business.externalId },
+          createdAt: new Date(),
         });
       }
-    }
-
-    await db.update(businessScraperTargets).set({
-      status: "completed",
-      errorCode: null,
-      updatedAt: new Date(),
-    }).where(and(
-      eq(businessScraperTargets.userId, uid),
-      eq(businessScraperTargets.id, target.id),
-    ));
-    await db.update(businessScraperScans).set({
-      targetCount: 1,
-      resolvedLocation: result.resolvedLocation,
-      locationPrecision: result.locationPrecision,
-      coverageNote: result.coverageNote,
-      cacheHit: cacheHit ? 1 : 0,
-    }).where(and(
-      eq(businessScraperScans.userId, uid),
-      eq(businessScraperScans.id, scan.id),
-    ));
-    await updateScanStatus(uid, scan.id, controller.signal.aborted ? "stopped" : "completed", new Date());
-    await audit(uid, cacheHit ? "provider_cache_hit" : "provider_search_completed", scan.id, null, {
-      provider: "openstreetmap",
-      resultCount: result.results.length,
-      cacheHit,
+      if (controller.signal.aborted) throw new BusinessProviderError("OSM_SEARCH_STOPPED");
+      await tx.update(businessScraperTargets).set({
+        status: "completed",
+        errorCode: null,
+        updatedAt: new Date(),
+      }).where(and(
+        eq(businessScraperTargets.userId, uid),
+        eq(businessScraperTargets.id, target.id),
+      ));
+      await tx.update(businessScraperScans).set({
+        targetCount: 1,
+        resolvedLocation: result.resolvedLocation,
+        locationPrecision: result.locationPrecision,
+        coverageNote: result.coverageNote,
+        cacheHit: cacheHit ? 1 : 0,
+        status: "completed",
+        completedAt: new Date(),
+      }).where(and(eq(businessScraperScans.userId, uid), eq(businessScraperScans.id, scan.id)));
+      await tx.insert(businessScraperAudit).values({
+        userId: uid,
+        id: randomUUID(),
+        scanId: scan.id,
+        action: cacheHit ? "provider_cache_hit" : "provider_search_completed",
+        details: { provider: "openstreetmap", resultCount: result.results.length, cacheHit },
+        createdAt: new Date(),
+      });
     });
   } catch (error) {
     const code = errorCode(error);
     const stopped = controller.signal.aborted || code === "OSM_SEARCH_STOPPED";
+    if (!stopped && code.startsWith("OSM_") && code !== "OSM_LOCATION_NOT_FOUND" && code !== "OSM_UNSUPPORTED_CATEGORY") {
+      recordBusinessProviderHealth("unavailable", code as import("../lib/businessSearchProviders").BusinessProviderErrorCode);
+    }
     await db.update(businessScraperTargets).set({
       status: stopped ? "stopped" : "failed",
       errorCode: stopped ? null : code,
@@ -728,6 +748,7 @@ router.get("/business-scraper/quota", async (req, res): Promise<void> => {
 });
 
 router.get("/business-scraper/providers", async (_req, res): Promise<void> => {
+  const health = getBusinessProviderHealth();
   res.json(GetBusinessScraperProvidersResponse.parse({
     providers: [
       {
@@ -736,6 +757,9 @@ router.get("/business-scraper/providers", async (_req, res): Promise<void> => {
         authMethod: "public_api",
         attribution: BUSINESS_SEARCH_PROVIDER_POLICY.attribution,
         attributionUrl: BUSINESS_SEARCH_PROVIDER_POLICY.licenseUrl,
+        availability: health.availability,
+        checkedAt: health.checkedAt,
+        errorCode: health.errorCode,
       },
       {
         id: "google_places",
@@ -743,6 +767,9 @@ router.get("/business-scraper/providers", async (_req, res): Promise<void> => {
         authMethod: "api_key",
         attribution: "Google Places",
         attributionUrl: "https://developers.google.com/maps/documentation/places/web-service",
+        availability: "unknown",
+        checkedAt: null,
+        errorCode: null,
       },
     ],
     categories: availableOsmCategories(),
