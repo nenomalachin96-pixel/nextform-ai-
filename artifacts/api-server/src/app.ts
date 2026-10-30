@@ -47,7 +47,10 @@ const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
     return;
   }
   if (typeof err?.status === "number" && err?.code) {
-    res.status(err.status).json({ error: err.code });
+    res.status(err.status).json({
+      error: err.code,
+      ...(typeof err.existingRecordId === "string" ? { existingRecordId: err.existingRecordId } : {}),
+    });
     return;
   }
   req.log.error({ name: err?.name }, "Request failed");

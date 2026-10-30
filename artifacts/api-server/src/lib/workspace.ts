@@ -12,8 +12,8 @@ export type RecordData = z.infer<typeof CreateRecordResponse>;
 export type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export type Store = typeof db | Transaction;
 
-export function fail(status: number, code: string): never {
-  throw Object.assign(new Error(code), { status, code });
+export function fail(status: number, code: string, details?: { existingRecordId?: string }): never {
+  throw Object.assign(new Error(code), { status, code, ...details });
 }
 
 export const opportunityStageValues = [
@@ -124,6 +124,18 @@ export function isDuplicate(a: Input, b: Input) {
     (normalize(a.title) === normalize(b.title) && normalize(a.area ?? "") === normalize(b.area ?? ""));
 }
 
+function equivalentCreateRecord(data: Input, existing: RecordData, updatingId?: string) {
+  if (existing.id === updatingId) return false;
+  if (data.kind === "opportunity" && existing.kind === "opportunity") {
+    const sameQuickCreateIdentity =
+      normalize(data.title) === normalize(existing.title) &&
+      normalize(data.contact ?? "") === normalize(existing.contact ?? "");
+    return sameQuickCreateIdentity || isDuplicate(data, existing);
+  }
+  return !updatingId && data.kind === "prompt" && existing.kind === "prompt" &&
+    normalize(data.title) === normalize(existing.title);
+}
+
 export function validateInput(data: Input, all: RecordData[], options?: { allowLegacyIncompleteAction?: boolean }) {
   if (!data.title.trim()) fail(400, "TITLE_REQUIRED");
   if (data.kind === "agent") {
@@ -169,7 +181,8 @@ export async function saveRecord(userId: string, input: Input, id?: string, stor
     if (id && !old) fail(404, "NOT_FOUND");
     if (old && old.kind !== data.kind) fail(400, "KIND_IMMUTABLE");
     validateInput(data, all);
-    if (all.some(r => r.id !== id && isDuplicate(data, r))) fail(409, "DUPLICATE");
+    const duplicate = all.find((r) => equivalentCreateRecord(data, r, id));
+    if (duplicate) fail(409, "DUPLICATE", { existingRecordId: duplicate.id });
     const now = new Date();
     const content = data.content ?? "";
     const allowedActions = data.kind === "agent" ? validateAllowedActions(data.allowedActions) : undefined;

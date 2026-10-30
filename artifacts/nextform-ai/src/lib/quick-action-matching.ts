@@ -6,7 +6,7 @@ export type QuickRecordCandidate = {
 };
 
 export function normalizeQuickDuplicateKey(value: string | null | undefined) {
-  return (value ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+  return (value ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
 export function findDuplicateOpportunity<T extends QuickRecordCandidate>(
@@ -30,4 +30,14 @@ export function findDuplicatePrompt<T extends QuickRecordCandidate>(records: rea
   return records.find((record) =>
     record.kind === 'prompt' && normalizeQuickDuplicateKey(record.title) === normalizedTitle,
   ) ?? null;
+}
+
+export function duplicateRecordIdFromError(error: unknown) {
+  if (!error || typeof error !== 'object' || !('data' in error)) return null;
+  const data = (error as { data?: unknown }).data;
+  if (!data || typeof data !== 'object') return null;
+  const response = data as { error?: unknown; existingRecordId?: unknown };
+  return response.error === 'DUPLICATE' && typeof response.existingRecordId === 'string'
+    ? response.existingRecordId
+    : null;
 }

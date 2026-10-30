@@ -9,7 +9,8 @@
     "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck",
     "auth:reset-token": "pnpm --filter @workspace/scripts exec tsx ../artifacts/api-server/src/scripts/create-password-reset-token.ts",
     "test:auth": "pnpm --filter @workspace/scripts exec tsx ../artifacts/api-server/tests/auth.test.ts",
-    "test:documents": "pnpm --filter @workspace/scripts exec tsx ../artifacts/api-server/tests/documents.test.ts"
+    "test:documents": "pnpm --filter @workspace/scripts exec tsx ../artifacts/api-server/tests/documents.test.ts",
+    "test:record-deduplication": "pnpm --filter @workspace/scripts exec tsx ../artifacts/api-server/tests/record-deduplication.test.ts"
   },
   "private": true,
   "dependencies": {

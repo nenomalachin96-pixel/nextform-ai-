@@ -26,6 +26,7 @@ import { toast } from '@/hooks/use-toast';
 import { OpportunityActivityTimeline } from '@/components/opportunity-activity-timeline';
 import { dateAfterLocalDays, getStageGuidance } from '@/lib/opportunity-automation';
 import { openQuickAction } from '@/components/quick-action-center';
+import { duplicateRecordIdFromError } from '@/lib/quick-action-matching';
 
 const stages: { value: OpportunityStage; label: [string, string]; tone: string }[] = [
   { value: 'new', label: ['Nuova', 'Nueva'], tone: 'stage-new' },
@@ -265,7 +266,9 @@ export default function Opportunities() {
     } else if (editing === 'new') {
       create.mutate({ data: input }, {
         onSuccess: () => { invalidate(); setEditing(null); toast({ title: t('Opportunità creata', 'Oportunidad creada') }); },
-        onError: (error) => setFormError(errMsg(error)),
+        onError: (error) => setFormError(duplicateRecordIdFromError(error)
+          ? t('Esiste già un’opportunità equivalente. Apri o modifica quella esistente.', 'Ya existe una oportunidad equivalente. Abre o modifica la existente.')
+          : errMsg(error)),
       });
     }
   };

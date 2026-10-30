@@ -13,6 +13,7 @@ import { RecordList } from '@/components/record-list';
 import { ConfirmDialog, copyText, Field, PageHeader } from '@/components/kit';
 import { useI18n } from '@/lib/i18n';
 import { clean, errMsg } from '@/lib/records';
+import { duplicateRecordIdFromError } from '@/lib/quick-action-matching';
 import { useDebounced, useInvalidate, useSignedIn } from '@/lib/use-auth-query';
 import { toast } from '@/hooks/use-toast';
 
@@ -85,7 +86,9 @@ export default function Prompts() {
     if (!f.title.trim()) { setErr(t('Il titolo è obbligatorio.', 'El título es obligatorio.')); return; }
     const body = clean({ ...(current ? { clientId: current.clientId, projectId: current.projectId, status: current.status } : {}), ...f, kind: 'prompt' as const }) as RecordInput;
     const ok = (r: WorkRecord) => { invalidate(); setCurrent(r); setErr(''); toast({ title: t('Prompt salvato', 'Prompt guardado') }); };
-    const bad = (e: unknown) => setErr(errMsg(e));
+    const bad = (e: unknown) => setErr(duplicateRecordIdFromError(e)
+      ? t('Esiste già un prompt con questo titolo. Apri o modifica quello esistente.', 'Ya existe un prompt con este título. Abre o modifica el existente.')
+      : errMsg(e));
     if (current) update.mutate({ id: current.id, data: body }, { onSuccess: ok, onError: bad });
     else create.mutate({ data: body }, { onSuccess: ok, onError: bad });
   };

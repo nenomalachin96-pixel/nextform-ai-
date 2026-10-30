@@ -17,7 +17,7 @@ import { useI18n } from '@/lib/i18n';
 import { useInternalAuth } from '@/lib/internal-auth';
 import { useSignedIn } from '@/lib/use-auth-query';
 import { dateAfterLocalDays, getStageGuidance, localDateText } from '@/lib/opportunity-automation';
-import { findDuplicateOpportunity, findDuplicatePrompt } from '@/lib/quick-action-matching';
+import { duplicateRecordIdFromError, findDuplicateOpportunity, findDuplicatePrompt } from '@/lib/quick-action-matching';
 import { toast } from '@/hooks/use-toast';
 
 type Action = 'lead' | 'opportunity' | 'activity' | 'document' | 'prompt';
@@ -225,7 +225,22 @@ export function QuickActionCenter() {
       toast({ title: t('Opportunità creata', 'Oportunidad creada') });
       reset();
       setLocation(`/opportunities?open=${encodeURIComponent(created.id)}`);
-    }, onError: () => setError(t('Non è stato possibile creare l’opportunità.', 'No se pudo crear la oportunidad.')) });
+    }, onError: async (error) => {
+      const existingId = duplicateRecordIdFromError(error);
+      if (existingId) {
+        setError(t('Esiste già un’opportunità equivalente. Apro il controllo del record esistente…', 'Ya existe una oportunidad equivalente. Buscando el registro existente…'));
+        const refreshed = await records.refetch();
+        const existing = refreshed.data?.find((record) => record.id === existingId);
+        if (existing) {
+          setDuplicateRecord(existing);
+          setError(t('Esiste già un’opportunità equivalente.', 'Ya existe una oportunidad equivalente.'));
+          return;
+        }
+        setError(t('Esiste già un’opportunità equivalente. Aggiorna l’elenco prima di riprovare.', 'Ya existe una oportunidad equivalente. Actualiza la lista antes de volver a intentarlo.'));
+        return;
+      }
+      setError(t('Non è stato possibile creare l’opportunità. Riprova.', 'No se pudo crear la oportunidad. Inténtalo de nuevo.'));
+    } });
   };
   const makeActivity = () => {
     setError('');
@@ -271,7 +286,22 @@ export function QuickActionCenter() {
         reset();
         setLocation(`/prompts?open=${encodeURIComponent(created.id)}`);
       },
-      onError: () => setError(t('Non è stato possibile creare il prompt.', 'No se pudo crear el prompt.')),
+      onError: async (error) => {
+        const existingId = duplicateRecordIdFromError(error);
+        if (existingId) {
+          setError(t('Esiste già un prompt equivalente. Cerco il record esistente…', 'Ya existe un prompt equivalente. Buscando el registro existente…'));
+          const refreshed = await records.refetch();
+          const existing = refreshed.data?.find((record) => record.id === existingId);
+          if (existing) {
+            setDuplicatePrompt(existing);
+            setError(t('Esiste già un prompt con questo titolo.', 'Ya existe un prompt con este título.'));
+            return;
+          }
+          setError(t('Esiste già un prompt equivalente. Aggiorna l’elenco prima di riprovare.', 'Ya existe un prompt equivalente. Actualiza la lista antes de volver a intentarlo.'));
+          return;
+        }
+        setError(t('Non è stato possibile creare il prompt. Riprova.', 'No se pudo crear el prompt. Inténtalo de nuevo.'));
+      },
     });
   };
   const showLeadConversion = (item: LeadInboxItem) => {

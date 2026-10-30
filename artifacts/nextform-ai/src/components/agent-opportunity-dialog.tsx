@@ -24,6 +24,7 @@ import { useInvalidate } from '@/lib/use-auth-query';
 import { toast } from '@/hooks/use-toast';
 import type { AgentOpportunityDraft } from '@/lib/agent-opportunity';
 import { dateAfterLocalDays, getStageGuidance, type OpportunityStage } from '@/lib/opportunity-automation';
+import { duplicateRecordIdFromError } from '@/lib/quick-action-matching';
 
 type FormValues = {
   title: string;
@@ -157,7 +158,9 @@ export function AgentOpportunityDialog({ open, onOpenChange, agentTitle, opportu
         setFollowUpError('');
       }
     };
-    const onError = (error: unknown) => setFormError(errMsg(error));
+    const onError = (error: unknown) => setFormError(duplicateRecordIdFromError(error)
+      ? t('Esiste già un’opportunità equivalente. Apri o modifica quella esistente.', 'Ya existe una oportunidad equivalente. Abre o modifica la existente.')
+      : errMsg(error));
     setFormError('');
     if (opportunity) {
       update.mutate({ id: opportunity.id, data }, { onSuccess, onError });
