@@ -42,16 +42,26 @@ function testStorageDirectory() {
 }
 
 function documentIdFromPath(objectPath: string) {
-  const expectedPrefix = `${privateDirectory()}/documents/`;
-  const id = objectPath.startsWith(expectedPrefix)
+  const expectedPrefix = `${privateDirectory()}/`;
+  const relativePath = objectPath.startsWith(expectedPrefix)
     ? objectPath.slice(expectedPrefix.length)
     : "";
+  const parts = relativePath.split("/");
+  const normalPath = parts.length === 2 && parts[0] === "documents";
+  const testPath = parts.length === 4 && parts[0] === "testdata" &&
+    /^[0-9a-f-]{36}$/i.test(parts[1] ?? "") && parts[2] === "documents";
+  const id = normalPath ? parts[1] : testPath ? parts[3] : "";
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error("INVALID_OBJECT_PATH");
   return id;
 }
 
 export class PrivateObjectStorage {
-  makeObjectPath(id = randomUUID()) {
+  makeObjectPath(id = randomUUID(), testSessionId?: string) {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error("INVALID_OBJECT_PATH");
+    if (testSessionId) {
+      if (!/^[0-9a-f-]{36}$/i.test(testSessionId)) throw new Error("INVALID_OBJECT_PATH");
+      return `${privateDirectory()}/testdata/${testSessionId}/documents/${id}`;
+    }
     return `${privateDirectory()}/documents/${id}`;
   }
 

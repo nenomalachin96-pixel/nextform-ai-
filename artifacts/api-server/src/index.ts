@@ -7,10 +7,14 @@ import { cleanupExpiredTestSessions } from "./lib/testData";
 await recoverInterruptedBusinessScans();
 startWebhookWorker();
 const testDataCleanupTimer = setInterval(() => {
-  void cleanupExpiredTestSessions();
+  void cleanupExpiredTestSessions().catch(() => {
+    logger.warn({ code: "TEST_DATA_CLEANUP_RETRY_DEFERRED" }, "test namespace cleanup will retry");
+  });
 }, 5 * 60 * 1000);
 testDataCleanupTimer.unref();
-void cleanupExpiredTestSessions();
+void cleanupExpiredTestSessions().catch(() => {
+  logger.warn({ code: "TEST_DATA_CLEANUP_RETRY_DEFERRED" }, "test namespace cleanup will retry");
+});
 
 const rawPort = process.env["PORT"];
 

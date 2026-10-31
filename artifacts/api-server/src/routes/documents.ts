@@ -17,7 +17,7 @@ import {
   RequestDocumentUploadResponse,
 } from "@workspace/api-zod";
 import { db, documentAttachments, workRecords } from "@workspace/db";
-import { privateAccess, userId } from "../middlewares/privateAccess";
+import { privateAccess, testScopeSessionId, userId } from "../middlewares/privateAccess";
 import { fail, isCalendarDate, record } from "../lib/workspace";
 import { PrivateObjectStorage } from "../lib/privateObjectStorage";
 import { actualDocumentMime, expectedDocumentMime } from "../lib/documentValidation";
@@ -145,7 +145,7 @@ router.post("/documents", async (req, res): Promise<void> => {
   if (parent.kind !== input.entityKind) fail(404, "NOT_FOUND");
 
   const id = randomUUID();
-  const objectPath = storage.makeObjectPath(id);
+  const objectPath = storage.makeObjectPath(id, testScopeSessionId(req));
   await db.insert(documentAttachments).values({
     userId: uid,
     id,

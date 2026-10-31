@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { and, desc, eq, lt, ne } from "drizzle-orm";
+import { and, desc, eq, ne, sql } from "drizzle-orm";
 import { authUsers, db, pool, testDataAudit, testDataSessions } from "@workspace/db";
 import { PrivateObjectStorage } from "./privateObjectStorage";
 
@@ -62,7 +62,11 @@ function sessionExpiry() {
   return new Date(Date.now() + SESSION_TTL_HOURS * 60 * 60 * 1000);
 }
 function total(counts: Counts) {
-  return Object.values(counts).reduce((sum, count) => sum + count, 0);
+  const nonContentTables = new Set(["nextform_settings", "nextform_usage", "test_files"]);
+  return Object.entries(counts).reduce(
+    (sum, [table, count]) => sum + (nonContentTables.has(table) ? 0 : count),
+    0,
+  );
 }
 
 async function countNamespace(namespaceUserId: string): Promise<Counts> {
@@ -104,6 +108,7 @@ async function audit(input: {
 }
 
 export async function createTestSession(ownerUserId: string) {
+  await cleanupExpiredTestSessions();
   const open = await db.select({ id: testDataSessions.id })
     .from(testDataSessions)
     .where(and(eq(testDataSessions.ownerUserId, ownerUserId), eq(testDataSessions.status, "active")));
@@ -111,15 +116,29 @@ export async function createTestSession(ownerUserId: string) {
 
   const id = randomUUID();
   const scopeToken = newScopeToken();
-  const [session] = await db.insert(testDataSessions).values({
-    id,
-    ownerUserId,
-    namespaceUserId: `testdata:${id}`,
-    scopeTokenHash: tokenHash(scopeToken),
-    status: "active",
-    expiresAt: sessionExpiry(),
-  }).returning();
-  await audit({ ownerUserId, sessionId: id, action: "created", status: "active" });
+  const session = await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(610042, hashtext(${ownerUserId}))`);
+    const open = await tx.select({ id: testDataSessions.id })
+      .from(testDataSessions)
+      .where(and(eq(testDataSessions.ownerUserId, ownerUserId), ne(testDataSessions.status, "cleaned")));
+    if (open.length >= MAX_OPEN_SESSIONS) throw new Error("TEST_SESSION_LIMIT");
+    const [created] = await tx.insert(testDataSessions).values({
+      id,
+      ownerUserId,
+      namespaceUserId: `testdata:${id}`,
+      scopeTokenHash: tokenHash(scopeToken),
+      status: "active",
+      expiresAt: sessionExpiry(),
+    }).returning();
+    await tx.insert(testDataAudit).values({
+      id: randomUUID(),
+      ownerUserId,
+      sessionId: id,
+      action: "created",
+      status: "active",
+    });
+    return created;
+  });
   return { session, scopeToken };
 }
 
@@ -147,8 +166,21 @@ export async function listTestSessions(ownerUserId: string) {
     .where(eq(testDataSessions.ownerUserId, ownerUserId))
     .orderBy(desc(testDataSessions.createdAt))
     .limit(100);
-  return Promise.all(rows.map(async ({ session, userEmail }) => {
-    const counts = await countNamespace(session.namespaceUserId);
+  const namespaceIds = rows.map(({ session }) => session.namespaceUserId);
+  const countsByNamespace = new Map<string, Counts>(
+    namespaceIds.map((namespaceId) => [namespaceId, {}]),
+  );
+  await Promise.all([...USER_DATA_TABLES, "nextform_documents"].map(async (table) => {
+    const result = await pool.query<{ user_id: string; count: string }>(
+      `SELECT user_id, count(*)::text AS count FROM "${table}" WHERE user_id = ANY($1::text[]) GROUP BY user_id`,
+      [namespaceIds],
+    );
+    for (const row of result.rows) {
+      countsByNamespace.get(row.user_id)![table] = Number(row.count);
+    }
+  }));
+  return rows.map(({ session, userEmail }) => {
+    const counts = countsByNamespace.get(session.namespaceUserId) ?? {};
     return {
       id: session.id,
       createdAt: session.createdAt.toISOString(),
@@ -161,7 +193,7 @@ export async function listTestSessions(ownerUserId: string) {
       recordCounts: counts,
       recordCount: total(counts),
     };
-  }));
+  });
 }
 
 export async function cleanupTestSession(input: {
@@ -182,13 +214,21 @@ export async function cleanupTestSession(input: {
   }
   const staleCleaning = session.status === "cleaning" &&
     (!session.cleanupStartedAt || session.cleanupStartedAt.getTime() < Date.now() - 10 * 60 * 1000);
-  if (session.status === "cleaning" && !staleCleaning) {
+  const staleRequestLease = session.lastRequestAt &&
+    session.lastRequestAt.getTime() < Date.now() - 10 * 60 * 1000;
+  if (session.activeRequests > 0 && staleRequestLease) {
+    await db.update(testDataSessions).set({ activeRequests: 0 })
+      .where(eq(testDataSessions.id, session.id));
+    session.activeRequests = 0;
+  }
+  if (session.status === "cleaning" && session.activeRequests > 0 && !staleCleaning) {
     return {
       found: true as const, status: "cleaning" as const,
-      deletedCounts: {} as Counts, remainingCounts: await countNamespace(session.namespaceUserId), errorCode: null,
+      deletedCounts: {} as Counts, remainingCounts: await countNamespace(session.namespaceUserId),
+      errorCode: "TEST_REQUESTS_DRAINING",
     };
   }
-  if (input.action === "ttl" && session.expiresAt.getTime() > Date.now()) {
+  if (input.action === "ttl" && session.status === "active" && session.expiresAt.getTime() > Date.now()) {
     return {
       found: true as const, status: session.status as TestSessionStatus,
       deletedCounts: {} as Counts, remainingCounts: await countNamespace(session.namespaceUserId), errorCode: null,
@@ -203,7 +243,7 @@ export async function cleanupTestSession(input: {
        SET status = 'cleaning', cleanup_attempts = cleanup_attempts + 1,
            cleanup_error_code = NULL, cleanup_started_at = now()
      WHERE id = $1 AND owner_user_id = $2 AND
-       (status = ANY($3::text[]) OR (status = 'cleaning' AND
+       (status = ANY($3::text[]) OR (status = 'cleaning' AND active_requests = 0 AND
         (cleanup_started_at IS NULL OR cleanup_started_at < now() - interval '10 minutes')))
        AND ($4::boolean = false OR expires_at <= now())
      RETURNING id`,
@@ -217,6 +257,36 @@ export async function cleanupTestSession(input: {
       deletedCounts: {} as Counts,
       remainingCounts: current ? await countNamespace(current.namespaceUserId) : {},
       errorCode: null,
+    };
+  }
+
+  let activeRequests = 0;
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const [leaseState] = await db.select({
+      activeRequests: testDataSessions.activeRequests,
+    }).from(testDataSessions).where(eq(testDataSessions.id, session.id)).limit(1);
+    activeRequests = leaseState?.activeRequests ?? 0;
+    if (!activeRequests) break;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  if (activeRequests > 0) {
+    const remainingCounts = await countNamespace(session.namespaceUserId);
+    await db.update(testDataSessions).set({ cleanupStartedAt: null })
+      .where(eq(testDataSessions.id, session.id));
+    await audit({
+      ownerUserId: input.ownerUserId,
+      sessionId: input.sessionId,
+      action: input.action === "ttl" ? "ttl_cleanup" : "delete",
+      status: "cleaning",
+      remainingCounts,
+      errorCode: "TEST_REQUESTS_DRAINING",
+    });
+    return {
+      found: true as const,
+      status: "cleaning" as const,
+      deletedCounts: {} as Counts,
+      remainingCounts,
+      errorCode: "TEST_REQUESTS_DRAINING",
     };
   }
 
@@ -244,6 +314,7 @@ export async function cleanupTestSession(input: {
     // A later retry can then safely repeat the idempotent file deletions first.
     if (!failedDocumentIds.length) {
       const client = await pool.connect();
+      const committedCounts: Counts = {};
       try {
         await client.query("BEGIN");
         if (docs.rows.length) {
@@ -251,16 +322,17 @@ export async function cleanupTestSession(input: {
             'DELETE FROM "nextform_documents" WHERE user_id = $1 AND id = ANY($2::text[])',
             [session.namespaceUserId, docs.rows.map((doc) => doc.id)],
           );
-          deletedCounts.nextform_documents = removed.rowCount ?? 0;
+          committedCounts.nextform_documents = removed.rowCount ?? 0;
         }
         for (const table of USER_DATA_TABLES) {
           const result = await client.query(
             `DELETE FROM "${table}" WHERE user_id = $1`,
             [session.namespaceUserId],
           );
-          deletedCounts[table] = result.rowCount ?? 0;
+          committedCounts[table] = result.rowCount ?? 0;
         }
         await client.query("COMMIT");
+        Object.assign(deletedCounts, committedCounts);
       } catch {
         await client.query("ROLLBACK");
         errors.push("TEST_DATABASE_CLEANUP_FAILED");
@@ -279,8 +351,8 @@ export async function cleanupTestSession(input: {
     errors.push("TEST_DATA_COUNT_FAILED");
   }
   const remainingTotal = total(remainingCounts);
-  const status: TestSessionStatus = errors.length || remainingTotal ? "cleanup_failed" : "cleaned";
-  const errorCode = errors[0] ?? (remainingTotal ? "TEST_DATA_REMAINS" : null);
+  let status: TestSessionStatus = errors.length || remainingTotal ? "cleanup_failed" : "cleaned";
+  let errorCode = errors[0] ?? (remainingTotal ? "TEST_DATA_REMAINS" : null);
   await db.update(testDataSessions).set({
     status,
     cleanedAt: status === "cleaned" ? new Date() : null,
@@ -301,22 +373,33 @@ export async function cleanupTestSession(input: {
   } catch {
     // Audit failures are surfaced in the response without leaking raw errors.
     errors.push("TEST_AUDIT_WRITE_FAILED");
+    status = "cleanup_failed";
+    errorCode = "TEST_AUDIT_WRITE_FAILED";
+    await db.update(testDataSessions).set({
+      status,
+      cleanedAt: null,
+      cleanupErrorCode: errorCode,
+    }).where(eq(testDataSessions.id, session.id));
   }
   return { found: true as const, status, deletedCounts, remainingCounts, errorCode: errors[0] ?? errorCode };
 }
 
 export async function cleanupExpiredTestSessions() {
-  const expired = await db.select({
-    id: testDataSessions.id,
-    ownerUserId: testDataSessions.ownerUserId,
-  }).from(testDataSessions).where(and(
-    lt(testDataSessions.expiresAt, new Date()),
-    ne(testDataSessions.status, "cleaned"),
-  )).limit(20);
-  for (const session of expired) {
+  const due = await pool.query<{ id: string; owner_user_id: string }>(
+    `SELECT id, owner_user_id
+       FROM nextform_test_data_sessions
+      WHERE status <> 'cleaned'
+        AND (expires_at <= now()
+          OR status = 'cleanup_failed'
+          OR (status = 'cleaning' AND
+            (cleanup_started_at IS NULL OR cleanup_started_at < now() - interval '10 minutes')))
+      ORDER BY expires_at ASC
+      LIMIT 20`,
+  );
+  for (const session of due.rows) {
     try {
       await cleanupTestSession({
-        ownerUserId: session.ownerUserId,
+        ownerUserId: session.owner_user_id,
         sessionId: session.id,
         action: "ttl",
       });

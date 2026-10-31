@@ -8,16 +8,24 @@ import {
   cleanupExpiredTestSessions, cleanupTestSession, createTestSession,
   deleteAllTestSessions, listTestSessions,
 } from "../src/lib/testData";
+import { PrivateObjectStorage } from "../src/lib/privateObjectStorage";
 
 async function run() {
   if (process.env.NEXTFORM_ISOLATED_DATABASE !== "1") {
     throw new Error("test-data isolation suite requires NEXTFORM_ISOLATED_DATABASE=1");
   }
   const ownerUserId = randomUUID();
+  const otherOwnerUserId = randomUUID();
   const email = `test-data-${ownerUserId}@example.invalid`;
-  await db.insert(authUsers).values({ id: ownerUserId, email, passwordHash: "test-only", role: "owner" });
+  await db.insert(authUsers).values([
+    { id: ownerUserId, email, passwordHash: "test-only", role: "owner" },
+    { id: otherOwnerUserId, email: `test-data-${otherOwnerUserId}@example.invalid`, passwordHash: "test-only", role: "owner" },
+  ]);
   try {
     const first = await createTestSession(ownerUserId);
+    const testObjectPath = new PrivateObjectStorage().makeObjectPath(randomUUID(), first.session.id);
+    assert.ok(testObjectPath.includes(`/testdata/${first.session.id}/documents/`),
+      "test uploads use a separate private object-storage namespace");
     const promptId = randomUUID();
     await db.insert(workRecords).values({
       userId: first.session.namespaceUserId,
@@ -27,7 +35,24 @@ async function run() {
     });
     assert.equal((await db.select().from(workRecords).where(eq(workRecords.userId, ownerUserId))).length, 0);
     assert.equal((await listTestSessions(ownerUserId))[0]?.recordCount, 1);
+    assert.equal((await listTestSessions(otherOwnerUserId)).length, 0, "test sessions are owner scoped");
+    assert.equal((await cleanupTestSession({
+      ownerUserId: otherOwnerUserId, sessionId: first.session.id, action: "delete",
+    })).found, false, "another owner cannot clean the namespace");
+    assert.equal((await db.select().from(workRecords).where(eq(workRecords.userId, first.session.namespaceUserId))).length, 1);
 
+    await db.update(testDataSessions).set({
+      activeRequests: 1,
+      lastRequestAt: new Date(),
+    }).where(eq(testDataSessions.id, first.session.id));
+    const draining = await cleanupTestSession({
+      ownerUserId, sessionId: first.session.id, action: "delete",
+    });
+    assert.equal(draining.status, "cleaning");
+    assert.equal((await db.select().from(workRecords).where(eq(workRecords.userId, first.session.namespaceUserId))).length, 1,
+      "cleanup must not delete data while a scoped request is in flight");
+    await db.update(testDataSessions).set({ activeRequests: 0 })
+      .where(eq(testDataSessions.id, first.session.id));
     const removed = await cleanupTestSession({
       ownerUserId,
       sessionId: first.session.id,
@@ -123,7 +148,10 @@ async function run() {
     console.log("PASS: isolated test namespace, single/all cleanup, TTL, retry, idempotence, and audit log.");
   } finally {
     await deleteAllTestSessions(ownerUserId).catch(() => []);
+    await db.delete(testDataAudit).where(eq(testDataAudit.ownerUserId, ownerUserId));
+    await db.delete(testDataSessions).where(eq(testDataSessions.ownerUserId, ownerUserId));
     await db.delete(authUsers).where(eq(authUsers.id, ownerUserId));
+    await db.delete(authUsers).where(eq(authUsers.id, otherOwnerUserId));
   }
 }
 

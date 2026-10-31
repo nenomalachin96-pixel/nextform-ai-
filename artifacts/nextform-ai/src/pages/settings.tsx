@@ -55,6 +55,18 @@ function TestDataPanel() {
     'content-type': 'application/json',
     'x-nextform-test-scope': scope,
   });
+  const cleanupSummary = (partial: boolean, deleted: number, remaining: number, files: number) => {
+    const fileNote = files > 0
+      ? t(` File di test rimossi: ${files}.`, ` Archivos de prueba eliminados: ${files}.`)
+      : '';
+    if (partial) {
+      return t(
+        `Pulizia parziale: eliminati ${deleted} record, rimasti ${remaining}. Riprova la pulizia.`,
+        `Limpieza parcial: ${deleted} registros eliminados; ${remaining} pendientes. Reintenta la limpieza.`,
+      ) + fileNote;
+    }
+    return t(`Pulizia completata: ${deleted} record eliminati.`, `Limpieza completada: ${deleted} registros eliminados.`) + fileNote;
+  };
   const startSession = async () => {
     setBusy(true); setMessage(null);
     try {
@@ -94,11 +106,10 @@ function TestDataPanel() {
           body: JSON.stringify({ scope: 'test', confirm: true }),
         });
         setScope(null);
+        const filesRemoved = result.sessions.reduce((sum, session) => sum + (session.deletedCounts?.test_files ?? 0), 0);
         setMessage({
           ok: !result.warning,
-          text: result.warning
-            ? t(`Pulizia parziale: rimangono ${result.remainingTotal} record di test.`, `Limpieza parcial: quedan ${result.remainingTotal} registros de prueba.`)
-            : t(`Pulizia completata: ${result.deletedTotal} record eliminati.`, `Limpieza completada: ${result.deletedTotal} registros eliminados.`),
+          text: cleanupSummary(result.warning, result.deletedTotal, result.remainingTotal, filesRemoved),
         });
       } else {
         const result = await customFetch<TestDataCleanupResult>(`/api/test-data/sessions/${target}`, {
@@ -108,9 +119,7 @@ function TestDataPanel() {
         if (activeScope?.sessionId === target) setScope(null);
         setMessage({
           ok: result.status === 'cleaned',
-          text: result.status === 'cleaned'
-            ? t(`Pulizia completata: ${result.deletedTotal} record eliminati.`, `Limpieza completada: ${result.deletedTotal} registros eliminados.`)
-            : t(`Pulizia parziale: eliminati ${result.deletedTotal}, rimasti ${result.remainingTotal}. Riprova la pulizia.`, `Limpieza parcial: eliminados ${result.deletedTotal}, quedan ${result.remainingTotal}. Reintenta la limpieza.`),
+          text: cleanupSummary(result.status !== 'cleaned', result.deletedTotal, result.remainingTotal, result.deletedCounts?.test_files ?? 0),
         });
       }
       await qc.invalidateQueries({ queryKey: testSessionsKey });
@@ -154,22 +163,23 @@ function TestDataPanel() {
         {sessions.data?.map((session) => <div key={session.id} className="flex flex-wrap items-center justify-between gap-3 py-3" data-testid={'test-session-' + session.id}>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
-              <span>{statusText(session.status)}</span><span className="text-muted-foreground">·</span><span>{session.userEmail}</span>
-              <span className="rounded border border-border px-1.5 py-0.5 text-xs">{session.recordCount} {t('record', 'registros')}</span>
+              <span data-testid={'test-session-status-' + session.id}>{statusText(session.status)}</span><span className="text-muted-foreground">·</span><span>{session.userEmail}</span>
+              <span className="rounded border border-border px-1.5 py-0.5 text-xs" data-testid={'test-session-count-' + session.id}>{session.recordCount} {t('record', 'registros')}</span>
             </div>
             <p className="mt-1 text-xs text-muted-foreground">{t('Creata', 'Creada')} {new Date(session.createdAt).toLocaleString()} · {t('Scade', 'Caduca')} {new Date(session.expiresAt).toLocaleString()}</p>
             {session.cleanupErrorCode && <p className="mt-1 text-xs text-destructive">{t('La pulizia richiede un nuovo tentativo.', 'La limpieza necesita otro intento.')}</p>}
           </div>
           <div className="flex flex-wrap gap-2">
             {session.status === 'active' && activeScope?.sessionId !== session.id && <Button size="sm" variant="outline" onClick={() => void activateSession(session.id)} disabled={busy}><Check className="mr-1 h-3.5 w-3.5" />{t('Attiva', 'Activar')}</Button>}
-            {session.status === 'cleanup_failed' && <Button size="sm" variant="outline" onClick={() => setPendingDelete(session.id)} disabled={busy}><RotateCcw className="mr-1 h-3.5 w-3.5" />{t('Riprova pulizia', 'Reintentar limpieza')}</Button>}
+            {(session.status === 'cleanup_failed' || session.status === 'cleaning') && <Button size="sm" variant="outline" onClick={() => setPendingDelete(session.id)} disabled={busy}><RotateCcw className="mr-1 h-3.5 w-3.5" />{t('Riprova pulizia', 'Reintentar limpieza')}</Button>}
             {session.status !== 'cleaned' && <Button size="sm" variant="destructive" onClick={() => setPendingDelete(session.id)} disabled={busy}><Trash2 className="mr-1 h-3.5 w-3.5" />{t('Elimina', 'Eliminar')}</Button>}
           </div>
         </div>)}
       </div>}
-    {(sessions.data?.some((session) => session.status !== 'cleaned')) && <Button className="mt-3" size="sm" variant="destructive" onClick={() => setPendingDelete('all')} disabled={busy} data-testid="button-delete-all-test-data">
+    <Button className="mt-3" size="sm" variant="destructive" onClick={() => setPendingDelete('all')}
+      disabled={busy || !(sessions.data?.some((session) => session.status !== 'cleaned'))} data-testid="button-delete-all-test-data">
       <Trash2 className="mr-1.5 h-4 w-4" />{t('Elimina tutti i dati di test', 'Eliminar todos los datos de prueba')}
-    </Button>}
+    </Button>
     <ConfirmDialog open={!!pendingDelete} onOpenChange={(open) => !open && setPendingDelete(null)} onConfirm={() => void cleanup()}
       title={pendingDelete === 'all' ? t('Eliminare tutti i dati di test?', '¿Eliminar todos los datos de prueba?') : t('Eliminare questa sessione di test?', '¿Eliminar esta sesión de prueba?')}
       desc={t('Verranno rimossi solo i record nel namespace di test selezionato. I dati reali non sono accessibili a questa operazione.', 'Solo se eliminarán los registros del espacio de pruebas seleccionado. Esta operación no puede acceder a datos reales.')}

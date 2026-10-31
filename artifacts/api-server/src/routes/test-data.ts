@@ -25,7 +25,11 @@ function requireScope(req: Request, res: Response, expected: string) {
 }
 
 function totals(counts: Record<string, number>) {
-  return Object.entries(counts).reduce((sum, [key, count]) => sum + (key === "test_files" ? 0 : count), 0);
+  const nonContentTables = new Set(["nextform_settings", "nextform_usage", "test_files"]);
+  return Object.entries(counts).reduce(
+    (sum, [key, count]) => sum + (nonContentTables.has(key) ? 0 : count),
+    0,
+  );
 }
 
 router.get("/test-data/sessions", privateAccess, async (req, res) => {

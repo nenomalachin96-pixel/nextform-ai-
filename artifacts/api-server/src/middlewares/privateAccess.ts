@@ -1,6 +1,6 @@
 import type { RequestHandler, Request } from "express";
 import { createHash } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import { db, testDataSessions } from "@workspace/db";
 import { getSessionUser, isSessionSecretReady } from "../lib/internalAuth";
 
@@ -8,6 +8,7 @@ type InternalAuthRequest = Request & {
   authUserId?: string;
   authUserEmail?: string;
   testNamespaceUserId?: string;
+  testSessionId?: string;
 };
 
 export function userId(req: Request) {
@@ -25,6 +26,10 @@ export function realUserId(req: Request) {
 
 export function isTestDataScope(req: Request) {
   return Boolean((req as InternalAuthRequest).testNamespaceUserId);
+}
+
+export function testScopeSessionId(req: Request) {
+  return (req as InternalAuthRequest).testSessionId;
 }
 
 function isTestDataManagementPath(path: string) {
@@ -72,7 +77,33 @@ export const privateAccess: RequestHandler = async (req, res, next) => {
         res.status(403).json({ error: "TEST_SESSION_EXPIRED" });
         return;
       }
+      const [lease] = await db.update(testDataSessions).set({
+        activeRequests: sql`${testDataSessions.activeRequests} + 1`,
+        lastRequestAt: new Date(),
+      }).where(and(
+        eq(testDataSessions.id, sessionId),
+        eq(testDataSessions.ownerUserId, user.id),
+        eq(testDataSessions.scopeTokenHash, tokenHash),
+        eq(testDataSessions.status, "active"),
+        gt(testDataSessions.expiresAt, new Date()),
+      )).returning({ id: testDataSessions.id });
+      if (!lease) {
+        res.status(403).json({ error: "TEST_SCOPE_INVALID" });
+        return;
+      }
       (req as InternalAuthRequest).testNamespaceUserId = scope.namespaceUserId;
+      (req as InternalAuthRequest).testSessionId = sessionId;
+      let released = false;
+      const releaseTestLease = () => {
+        if (released) return;
+        released = true;
+        void db.update(testDataSessions).set({
+          activeRequests: sql`GREATEST(${testDataSessions.activeRequests} - 1, 0)`,
+          lastRequestAt: new Date(),
+        }).where(eq(testDataSessions.id, sessionId)).catch(() => undefined);
+      };
+      res.once("finish", releaseTestLease);
+      res.once("close", releaseTestLease);
     }
   }
 

@@ -3,12 +3,8 @@ name: Isolated PostgreSQL tests
 description: Replit's temporary PostgreSQL test server needs an explicit writable Unix socket directory.
 ---
 
-When running PostgreSQL in `/tmp` for isolated tests, create a socket directory inside the temporary cluster directory and pass it to `pg_ctl` with `-k`. The default `/run/postgresql` path may not exist in this environment.
+Automated authenticated browser smoke tests must use a disposable PostgreSQL database and private temporary file storage; never point them at development/production data or shared object storage. For manual QA inside the app, each test session gets a server-generated synthetic tenant ID; scope tokens are generated server-side, only their hash is stored in PostgreSQL, and the browser holds the token only in session storage. Test uploads use a private per-session object prefix. Cleanup must use an explicit table allowlist, wait for scoped requests to drain, and never accept a client-supplied tenant ID.
 
-Authenticated browser smoke tests that exercise persistence or uploads must use a disposable local PostgreSQL database and private temporary file storage. Never point the test browser or API at development/production data or shared object storage.
+**Why:** Browser QA can create files as well as records. A disposable test process prevents automated runs from touching user data, while a distinct server-owned tenant and object prefix isolate manual QA sessions in the app.
 
-**Why:** A temporary server initialized successfully but failed to start because the default socket lock path was missing.
-
-**Why:** Browser flows can create real records and files; a disposable database and storage root prevent test data from reaching user data or shared storage.
-
-**How to apply:** For isolated database tests, start the temporary instance with both a free TCP port and `-k <temp-dir>/socket`, then stop and remove only that test cluster. For upload smoke tests, use a private temporary storage adapter enabled only in test mode and remove it with the database.
+**How to apply:** For local PostgreSQL tests, create a writable socket directory inside the temporary cluster and pass it with `pg_ctl -k <temp-dir>/socket`; the default `/run/postgresql` may not exist here. Stop and remove only that cluster and its temporary storage. For in-app test sessions, validate owner and scope on every protected request, use an allowlisted cleanup, and retain a retryable tombstone if any deletion fails.

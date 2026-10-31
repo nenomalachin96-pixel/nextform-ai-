@@ -466,7 +466,7 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
     assert.ok(await page.getByText("Dati di test", { exact: true }).isVisible());
     await page.getByTestId("button-start-test-session").click();
     await visible(page.getByTestId("banner-active-test-scope"));
-    const testDataSetup = await page.evaluate(async () => {
+    const testData = await page.evaluate(async () => {
       const scope = JSON.parse(sessionStorage.getItem("nextform.test-data.scope.v1") || "null") as {
         sessionId: string; scopeToken: string;
       } | null;
@@ -482,6 +482,7 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
       });
       const scopedRecords = await fetch("/api/records", { credentials: "same-origin", headers: scopeHeaders }).then((r) => r.json());
       const normalRecords = await fetch("/api/records", { credentials: "same-origin" }).then((r) => r.json());
+      const normalSummary = await fetch("/api/summary", { credentials: "same-origin" }).then((r) => r.json());
       const normalBackup = await fetch("/api/backup", { credentials: "same-origin" }).then((r) => r.json());
       const scopedExportStatus = (await fetch("/api/backup", { credentials: "same-origin", headers: scopeHeaders })).status;
       const invalidScopeStatus = (await fetch("/api/records", {
@@ -493,15 +494,17 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
         createStatus: created.status,
         scopedCount: Array.isArray(scopedRecords) ? scopedRecords.length : -1,
         normalCount: Array.isArray(normalRecords) ? normalRecords.length : -1,
+        normalSummaryHasTest: JSON.stringify(normalSummary).includes("isolated smoke prompt"),
         normalExportHasTest: JSON.stringify(normalBackup).includes("isolated smoke prompt"),
         scopedExportStatus,
         invalidScopeStatus,
       };
     });
-    assert.ok(!("missingScope" in testData), "session token exists only in the browser session store");
+    if (!("sessionId" in testData)) throw new Error("test session scope was not created");
     assert.equal(testData.createStatus, 201);
     assert.equal(testData.scopedCount, 1);
     assert.equal(testData.normalCount, 0, "test records are not visible in normal CRM reads");
+    assert.equal(testData.normalSummaryHasTest, false, "test records are not included in normal overview data");
     assert.equal(testData.normalExportHasTest, false, "normal export excludes test namespace records");
     assert.equal(testData.scopedExportStatus, 403, "exports are blocked while a test namespace is active");
     assert.equal(testData.invalidScopeStatus, 403, "test scope cannot be selected with an invalid token");
@@ -509,7 +512,7 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
     await visible(page.getByTestId("section-test-data"));
     const sessionRow = page.getByTestId(`test-session-${testData.sessionId}`);
     await visible(sessionRow);
-    assert.ok((await sessionRow.innerText()).includes("1 record"));
+    assert.match(await page.getByTestId(`test-session-count-${testData.sessionId}`).innerText(), /^1\b/);
     const spanishDataSave = page.waitForResponse((response) =>
       new URL(response.url()).pathname === "/api/settings"
       && response.request().method() === "PUT" && response.ok(), { timeout: 15_000 });
@@ -526,7 +529,8 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
     await page.getByRole("button", { name: "Conferma eliminazione" }).click();
     await visible(page.getByTestId("text-test-data-result"));
     assert.ok((await page.getByTestId("text-test-data-result").innerText()).includes("1 record eliminati"));
-    assert.ok((await page.getByTestId(`test-session-${testData.sessionId}`).innerText()).includes("Pulita"));
+    await page.getByTestId(`test-session-status-${testData.sessionId}`)
+      .getByText(/Pulita|Limpia/).waitFor({ state: "visible" });
 
     await page.getByTestId("button-start-test-session").click();
     await visible(page.getByTestId("banner-active-test-scope"));
@@ -550,6 +554,7 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
     assert.ok((await page.getByTestId("text-test-data-result").innerText()).includes("Pulizia completata"));
     assert.equal(await page.getByTestId("banner-active-test-scope").count(), 0);
     console.log("PASS: test namespace is isolated from CRM/export; single/all cleanup and Italian/Spanish settings work.");
+    if (process.env.NEXTFORM_TEST_DATA_ONLY === "1") return;
 
     const protectedRoutes = [
       "/dashboard",
@@ -950,39 +955,41 @@ async function main() {
       "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/test-data-isolation.test.ts",
     ], testEnv);
 
-    phase = "isolated authentication, document, and concurrent deduplication tests";
-    for (const [label, testPath] of [
-      ["authentication isolation tests", "../artifacts/api-server/tests/auth.test.ts"],
-      ["private document storage tests", "../artifacts/api-server/tests/documents.test.ts"],
-      ["concurrent opportunity/prompt deduplication tests", "../artifacts/api-server/tests/record-deduplication.test.ts"],
-    ] as const) {
-      runCommand(label, "pnpm", ["--filter", "@workspace/scripts", "exec", "tsx", testPath], testEnv);
-    }
+    if (process.env.NEXTFORM_TEST_DATA_ONLY !== "1") {
+      phase = "isolated authentication, document, and concurrent deduplication tests";
+      for (const [label, testPath] of [
+        ["authentication isolation tests", "../artifacts/api-server/tests/auth.test.ts"],
+        ["private document storage tests", "../artifacts/api-server/tests/documents.test.ts"],
+        ["concurrent opportunity/prompt deduplication tests", "../artifacts/api-server/tests/record-deduplication.test.ts"],
+      ] as const) {
+        runCommand(label, "pnpm", ["--filter", "@workspace/scripts", "exec", "tsx", testPath], testEnv);
+      }
 
-    phase = "isolated backend CRM and activity tests";
-    runCommand("isolated backend workspace tests", "pnpm", [
-      "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/workspace.test.ts",
-    ], testEnv);
-    phase = "isolated Business Scraper API tests";
-    runCommand("isolated Business Scraper tests", "pnpm", [
-      "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/business-scraper.test.ts",
-    ], testEnv);
-    console.log("PASS: isolated Business Scraper URL safety, robots, extraction, quota, import deduplication, audit, authentication, and user isolation.");
-    phase = "isolated AI diagnostics, API keys, lead inbox, and Integration Hub adapter tests";
-    for (const [label, testPath] of [
-      ["AI diagnostics tests", "../artifacts/api-server/tests/ai-diagnostics.test.ts"],
-      ["API key and webhook event tests", "../artifacts/api-server/tests/ai-platform.test.ts"],
-      ["lead inbox tests", "../artifacts/api-server/tests/lead-inbox.test.ts"],
-      ["Integration Hub provider adapter tests", "../artifacts/api-server/tests/integration-providers.test.ts"],
-    ] as const) {
-      runCommand(label, "pnpm", ["--filter", "@workspace/scripts", "exec", "tsx", testPath], testEnv);
-    }
-    console.log("PASS: AI diagnostic quota/simulation, API key scopes/revocation, lead inbox dedup/conversion, and mocked Integration Hub adapters.");
-    phase = "Business Scraper public provider adapter fixtures";
-    runCommand("Business Scraper OSM provider fixtures", "pnpm", [
-      "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/business-search-providers.test.ts",
-    ], testEnv);
+      phase = "isolated backend CRM and activity tests";
+      runCommand("isolated backend workspace tests", "pnpm", [
+        "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/workspace.test.ts",
+      ], testEnv);
+      phase = "isolated Business Scraper API tests";
+      runCommand("isolated Business Scraper tests", "pnpm", [
+        "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/business-scraper.test.ts",
+      ], testEnv);
+      console.log("PASS: isolated Business Scraper URL safety, robots, extraction, quota, import deduplication, audit, authentication, and user isolation.");
+      phase = "isolated AI diagnostics, API keys, lead inbox, and Integration Hub adapter tests";
+      for (const [label, testPath] of [
+        ["AI diagnostics tests", "../artifacts/api-server/tests/ai-diagnostics.test.ts"],
+        ["API key and webhook event tests", "../artifacts/api-server/tests/ai-platform.test.ts"],
+        ["lead inbox tests", "../artifacts/api-server/tests/lead-inbox.test.ts"],
+        ["Integration Hub provider adapter tests", "../artifacts/api-server/tests/integration-providers.test.ts"],
+      ] as const) {
+        runCommand(label, "pnpm", ["--filter", "@workspace/scripts", "exec", "tsx", testPath], testEnv);
+      }
+      console.log("PASS: AI diagnostic quota/simulation, API key scopes/revocation, lead inbox dedup/conversion, and mocked Integration Hub adapters.");
+      phase = "Business Scraper public provider adapter fixtures";
+      runCommand("Business Scraper OSM provider fixtures", "pnpm", [
+        "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/business-search-providers.test.ts",
+      ], testEnv);
       console.log("PASS: OpenStreetMap fixtures cover query bounds, User-Agent, normalization, deduplication, rate-limit, timeout, bounded retry, no-results, and stop.");
+    }
 
     const webOrigin = `http://localhost:${webPort}`;
     if (!liveOpenAiOnly) {
@@ -1020,16 +1027,20 @@ async function main() {
     } else {
       phase = "authenticated browser smoke suite";
       await runBrowserSmoke(webOrigin, (step) => { phase = step; });
-      console.log("PASS: isolated owner setup and browser login");
-      console.log("PASS: all five quick-action modals, validation, keyboard focus, and language persistence");
-      console.log("PASS: desktop/mobile sidebar, Settings/Logout access, and responsive Kanban");
-      console.log("PASS: API 409 DUPLICATE handling and open-existing links for opportunities and prompts");
-      console.log("PASS: authenticated activity API returns 409 for retry and concurrent duplicate submissions");
-      console.log("PASS: isolated backend CRM/activity checks, including concurrent duplicate activity submissions");
-      console.log("PASS: authenticated document upload through temporary local storage");
-      console.log("PASS: authenticated agent chat CRM previews, retry/duplicate handling, and Italian/Spanish UI (test fixtures; no model call)");
-      console.log("PASS: acquisition strategy draft recovery, bilingual UI, no-key AI failure, sourced estimates, prompt/project linking, manual opportunity confirmation, and mobile layout");
-      console.log("PASS: Business Scraper OSM controls, unavailable-provider retry, retained inputs, URL fallback, bilingual errors, authorized URL validation, and mobile layout; no live search was triggered.");
+      if (process.env.NEXTFORM_TEST_DATA_ONLY === "1") {
+        console.log("PASS: authenticated test-data UI scope, CRM/export isolation, single/all cleanup, and Italian/Spanish settings.");
+      } else {
+        console.log("PASS: isolated owner setup and browser login");
+        console.log("PASS: all five quick-action modals, validation, keyboard focus, and language persistence");
+        console.log("PASS: desktop/mobile sidebar, Settings/Logout access, and responsive Kanban");
+        console.log("PASS: API 409 DUPLICATE handling and open-existing links for opportunities and prompts");
+        console.log("PASS: authenticated activity API returns 409 for retry and concurrent duplicate submissions");
+        console.log("PASS: isolated backend CRM/activity checks, including concurrent duplicate activity submissions");
+        console.log("PASS: authenticated document upload through temporary local storage");
+        console.log("PASS: authenticated agent chat CRM previews, retry/duplicate handling, and Italian/Spanish UI (test fixtures; no model call)");
+        console.log("PASS: acquisition strategy draft recovery, bilingual UI, no-key AI failure, sourced estimates, prompt/project linking, manual opportunity confirmation, and mobile layout");
+        console.log("PASS: Business Scraper OSM controls, unavailable-provider retry, retained inputs, URL fallback, bilingual errors, authorized URL validation, and mobile layout; no live search was triggered.");
+      }
     }
 
     if (process.env.NEXTFORM_OPENAI_LIVE_TEST !== "1") {
