@@ -5,13 +5,17 @@ import { db, opportunityActivities, opportunityStageHistory, workRecords, workSe
 import {
   ExportBackupResponse, RestoreBackupBody, ImportOpportunitiesBody, RestoreBackupResponse,
 } from "@workspace/api-zod";
-import { privateAccess, userId } from "../middlewares/privateAccess";
+import { isTestDataScope, privateAccess, userId } from "../middlewares/privateAccess";
 import { normalizeInput, normalizeOpportunityStage, records, settings, validateInput, isDuplicate, userLock, fail } from "../lib/workspace";
 import { csvOpportunities } from "../lib/csvImport";
 
 const router: IRouter = Router();
 router.use(privateAccess);
 router.get("/backup", async (req, res) => {
+  if (isTestDataScope(req)) {
+    res.status(403).json({ error: "TEST_EXPORT_DISABLED" });
+    return;
+  }
   const uid = userId(req), prefs = await settings(uid);
   const [history, activities] = await Promise.all([
     db.select().from(opportunityStageHistory).where(eq(opportunityStageHistory.userId, uid)),

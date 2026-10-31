@@ -117,6 +117,12 @@ import type {
   SocialPlatform,
   SocialQueueItem,
   Summary,
+  TestDataCleanupAllResult,
+  TestDataCleanupResult,
+  TestDataDeleteInput,
+  TestDataScopeInput,
+  TestDataSession,
+  TestDataSessionGrant,
   UpdateIntegrationAutomationsInput,
   UpdateSocialQueueItem,
   WorkRecord
@@ -3697,6 +3703,431 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
         TContext
       > => {
       return useMutation(getTestConnectionMutationOptions(options), queryClient);
+    }
+
+export const getListTestDataSessionsUrl = () => {
+
+
+
+
+  return `/api/test-data/sessions`
+}
+
+export const listTestDataSessions = async ( options?: Parameters<typeof customFetch>[1]): Promise<TestDataSession[]> => {
+
+  return customFetch<TestDataSession[]>(getListTestDataSessionsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListTestDataSessionsQueryKey = () => {
+    return [
+    `/api/test-data/sessions`
+    ] as const;
+    }
+
+
+export const getListTestDataSessionsQueryOptions = <TData = Awaited<ReturnType<typeof listTestDataSessions>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTestDataSessions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListTestDataSessionsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listTestDataSessions>>> = ({ signal }) => listTestDataSessions({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listTestDataSessions>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListTestDataSessionsQueryResult = NonNullable<Awaited<ReturnType<typeof listTestDataSessions>>>
+export type ListTestDataSessionsQueryError = ErrorType<unknown>
+
+
+export function useListTestDataSessions<TData = Awaited<ReturnType<typeof listTestDataSessions>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTestDataSessions>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listTestDataSessions>>,
+          TError,
+          Awaited<ReturnType<typeof listTestDataSessions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListTestDataSessions<TData = Awaited<ReturnType<typeof listTestDataSessions>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTestDataSessions>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listTestDataSessions>>,
+          TError,
+          Awaited<ReturnType<typeof listTestDataSessions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListTestDataSessions<TData = Awaited<ReturnType<typeof listTestDataSessions>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTestDataSessions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useListTestDataSessions<TData = Awaited<ReturnType<typeof listTestDataSessions>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTestDataSessions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListTestDataSessionsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateTestDataSessionUrl = () => {
+
+
+
+
+  return `/api/test-data/sessions`
+}
+
+export const createTestDataSession = async (testDataScopeInput: TestDataScopeInput, options?: Parameters<typeof customFetch>[1]): Promise<TestDataSessionGrant> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<TestDataSessionGrant>(getCreateTestDataSessionUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(testDataScopeInput)
+  }
+);}
+
+
+
+
+
+export const getCreateTestDataSessionMutationKey = () => ['createTestDataSession'] as const;
+
+export const getCreateTestDataSessionMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createTestDataSession>>, TError,CreateTestDataSessionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createTestDataSession>>, TError,CreateTestDataSessionMutationVariables, TContext> => {
+
+const mutationKey = getCreateTestDataSessionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createTestDataSession>>, CreateTestDataSessionMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createTestDataSession(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateTestDataSessionMutationResult = NonNullable<Awaited<ReturnType<typeof createTestDataSession>>>
+    export type CreateTestDataSessionMutationBody = BodyType<TestDataScopeInput>
+    export type CreateTestDataSessionMutationError = ErrorType<unknown>
+    export type CreateTestDataSessionMutationVariables = {data: BodyType<TestDataScopeInput>}
+
+    export const useCreateTestDataSession = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createTestDataSession>>, TError,CreateTestDataSessionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createTestDataSession>>,
+        TError,
+        CreateTestDataSessionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateTestDataSessionMutationOptions(options), queryClient);
+    }
+
+export const getDeleteAllTestDataSessionsUrl = () => {
+
+
+
+
+  return `/api/test-data/sessions`
+}
+
+export const deleteAllTestDataSessions = async (testDataDeleteInput: TestDataDeleteInput, options?: Parameters<typeof customFetch>[1]): Promise<TestDataCleanupAllResult> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<TestDataCleanupAllResult>(getDeleteAllTestDataSessionsUrl(),
+  {
+    ...options,
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(testDataDeleteInput)
+  }
+);}
+
+
+
+
+
+export const getDeleteAllTestDataSessionsMutationKey = () => ['deleteAllTestDataSessions'] as const;
+
+export const getDeleteAllTestDataSessionsMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteAllTestDataSessions>>, TError,DeleteAllTestDataSessionsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteAllTestDataSessions>>, TError,DeleteAllTestDataSessionsMutationVariables, TContext> => {
+
+const mutationKey = getDeleteAllTestDataSessionsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteAllTestDataSessions>>, DeleteAllTestDataSessionsMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  deleteAllTestDataSessions(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteAllTestDataSessionsMutationResult = NonNullable<Awaited<ReturnType<typeof deleteAllTestDataSessions>>>
+    export type DeleteAllTestDataSessionsMutationBody = BodyType<TestDataDeleteInput>
+    export type DeleteAllTestDataSessionsMutationError = ErrorType<unknown>
+    export type DeleteAllTestDataSessionsMutationVariables = {data: BodyType<TestDataDeleteInput>}
+
+    export const useDeleteAllTestDataSessions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteAllTestDataSessions>>, TError,DeleteAllTestDataSessionsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteAllTestDataSessions>>,
+        TError,
+        DeleteAllTestDataSessionsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteAllTestDataSessionsMutationOptions(options), queryClient);
+    }
+
+export const getActivateTestDataSessionUrl = (sessionId: string,) => {
+
+
+
+
+  return `/api/test-data/sessions/${sessionId}/activate`
+}
+
+export const activateTestDataSession = async (sessionId: string,
+    testDataScopeInput: TestDataScopeInput, options?: Parameters<typeof customFetch>[1]): Promise<TestDataSessionGrant> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<TestDataSessionGrant>(getActivateTestDataSessionUrl(sessionId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(testDataScopeInput)
+  }
+);}
+
+
+
+
+
+export const getActivateTestDataSessionMutationKey = () => ['activateTestDataSession'] as const;
+
+export const getActivateTestDataSessionMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof activateTestDataSession>>, TError,ActivateTestDataSessionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof activateTestDataSession>>, TError,ActivateTestDataSessionMutationVariables, TContext> => {
+
+const mutationKey = getActivateTestDataSessionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof activateTestDataSession>>, ActivateTestDataSessionMutationVariables> = (props) => {
+          const {sessionId,data} = props ?? {};
+
+          return  activateTestDataSession(sessionId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ActivateTestDataSessionMutationResult = NonNullable<Awaited<ReturnType<typeof activateTestDataSession>>>
+    export type ActivateTestDataSessionMutationBody = BodyType<TestDataScopeInput>
+    export type ActivateTestDataSessionMutationError = ErrorType<unknown>
+    export type ActivateTestDataSessionMutationVariables = {sessionId: string;data: BodyType<TestDataScopeInput>}
+
+    export const useActivateTestDataSession = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof activateTestDataSession>>, TError,ActivateTestDataSessionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof activateTestDataSession>>,
+        TError,
+        ActivateTestDataSessionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getActivateTestDataSessionMutationOptions(options), queryClient);
+    }
+
+export const getDeleteTestDataSessionUrl = (sessionId: string,) => {
+
+
+
+
+  return `/api/test-data/sessions/${sessionId}`
+}
+
+export const deleteTestDataSession = async (sessionId: string,
+    testDataDeleteInput: TestDataDeleteInput, options?: Parameters<typeof customFetch>[1]): Promise<TestDataCleanupResult> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<TestDataCleanupResult>(getDeleteTestDataSessionUrl(sessionId),
+  {
+    ...options,
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(testDataDeleteInput)
+  }
+);}
+
+
+
+
+
+export const getDeleteTestDataSessionMutationKey = () => ['deleteTestDataSession'] as const;
+
+export const getDeleteTestDataSessionMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteTestDataSession>>, TError,DeleteTestDataSessionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteTestDataSession>>, TError,DeleteTestDataSessionMutationVariables, TContext> => {
+
+const mutationKey = getDeleteTestDataSessionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteTestDataSession>>, DeleteTestDataSessionMutationVariables> = (props) => {
+          const {sessionId,data} = props ?? {};
+
+          return  deleteTestDataSession(sessionId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteTestDataSessionMutationResult = NonNullable<Awaited<ReturnType<typeof deleteTestDataSession>>>
+    export type DeleteTestDataSessionMutationBody = BodyType<TestDataDeleteInput>
+    export type DeleteTestDataSessionMutationError = ErrorType<unknown>
+    export type DeleteTestDataSessionMutationVariables = {sessionId: string;data: BodyType<TestDataDeleteInput>}
+
+    export const useDeleteTestDataSession = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteTestDataSession>>, TError,DeleteTestDataSessionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteTestDataSession>>,
+        TError,
+        DeleteTestDataSessionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteTestDataSessionMutationOptions(options), queryClient);
     }
 
 export const getGetAiDiagnosticsUrl = () => {

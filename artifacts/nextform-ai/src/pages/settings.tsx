@@ -1,7 +1,12 @@
-import { useRef, useState } from 'react';
-import { Download, Upload } from 'lucide-react';
-import { useQueryClient } from '@tanstack/react-query';
-import { exportBackup, getGetSettingsQueryKey, useGetSettings, useRestoreBackup, type Backup } from '@workspace/api-client-react';
+import { useEffect, useRef, useState } from 'react';
+import { Check, FlaskConical, Play, RotateCcw, Trash2, Upload, Download } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  customFetch, exportBackup, getActiveTestDataScope, getGetSettingsQueryKey,
+  setActiveTestDataScope, useGetSettings, useRestoreBackup,
+  type Backup, type TestDataCleanupAllResult, type TestDataCleanupResult,
+  type TestDataSession, type TestDataSessionGrant,
+} from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog, ErrorBlock, LoadingRows, PageHeader } from '@/components/kit';
 import { useI18n } from '@/lib/i18n';
@@ -20,6 +25,156 @@ function validate(x: unknown): Backup | string {
   const s = o.settings;
   if (!s || (s.language !== 'it' && s.language !== 'es') || typeof s.model !== 'string' || typeof s.maxTokens !== 'number') return 'settings';
   return o as Backup;
+}
+
+const testSessionsKey = ['test-data-sessions'] as const;
+
+function TestDataPanel() {
+  const { t } = useI18n();
+  const qc = useQueryClient();
+  const [activeScope, setActiveScope] = useState(getActiveTestDataScope);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<string | 'all' | null>(null);
+  const sessions = useQuery({
+    queryKey: testSessionsKey,
+    queryFn: () => customFetch<TestDataSession[]>('/api/test-data/sessions', { skipTestScope: true }),
+    staleTime: 5_000,
+  });
+  useEffect(() => {
+    const sync = () => setActiveScope(getActiveTestDataScope());
+    window.addEventListener('nextform:test-scope-change', sync);
+    return () => window.removeEventListener('nextform:test-scope-change', sync);
+  }, []);
+  const setScope = (scope: typeof activeScope) => {
+    setActiveTestDataScope(scope);
+    setActiveScope(scope);
+    void qc.invalidateQueries();
+  };
+  const managementHeaders = (scope: 'test:manage' | 'test:cleanup') => ({
+    'content-type': 'application/json',
+    'x-nextform-test-scope': scope,
+  });
+  const startSession = async () => {
+    setBusy(true); setMessage(null);
+    try {
+      const grant = await customFetch<TestDataSessionGrant>('/api/test-data/sessions', {
+        method: 'POST', skipTestScope: true, headers: managementHeaders('test:manage'),
+        body: JSON.stringify({ scope: 'test' }),
+      });
+      setScope({ sessionId: grant.session.id, scopeToken: grant.scopeToken, expiresAt: grant.session.expiresAt });
+      setMessage({ ok: true, text: t('Area di test attiva. I dati sono isolati.', 'Área de pruebas activa. Los datos están aislados.') });
+      await qc.invalidateQueries({ queryKey: testSessionsKey });
+    } catch {
+      setMessage({ ok: false, text: t('Non è stato possibile avviare l’area di test.', 'No se pudo iniciar el área de pruebas.') });
+    } finally { setBusy(false); }
+  };
+  const activateSession = async (id: string) => {
+    setBusy(true); setMessage(null);
+    try {
+      const grant = await customFetch<TestDataSessionGrant>(`/api/test-data/sessions/${id}/activate`, {
+        method: 'POST', skipTestScope: true, headers: managementHeaders('test:manage'),
+        body: JSON.stringify({ scope: 'test' }),
+      });
+      setScope({ sessionId: grant.session.id, scopeToken: grant.scopeToken, expiresAt: grant.session.expiresAt });
+      setMessage({ ok: true, text: t('Sessione test attivata.', 'Sesión de prueba activada.') });
+      await qc.invalidateQueries({ queryKey: testSessionsKey });
+    } catch {
+      setMessage({ ok: false, text: t('Sessione non attivabile. Aggiorna l’elenco e riprova.', 'No se pudo activar. Actualiza la lista e inténtalo de nuevo.') });
+    } finally { setBusy(false); }
+  };
+  const cleanup = async () => {
+    if (!pendingDelete) return;
+    const target = pendingDelete;
+    setBusy(true); setMessage(null);
+    try {
+      if (target === 'all') {
+        const result = await customFetch<TestDataCleanupAllResult>('/api/test-data/sessions', {
+          method: 'DELETE', skipTestScope: true, headers: managementHeaders('test:cleanup'),
+          body: JSON.stringify({ scope: 'test', confirm: true }),
+        });
+        setScope(null);
+        setMessage({
+          ok: !result.warning,
+          text: result.warning
+            ? t(`Pulizia parziale: rimangono ${result.remainingTotal} record di test.`, `Limpieza parcial: quedan ${result.remainingTotal} registros de prueba.`)
+            : t(`Pulizia completata: ${result.deletedTotal} record eliminati.`, `Limpieza completada: ${result.deletedTotal} registros eliminados.`),
+        });
+      } else {
+        const result = await customFetch<TestDataCleanupResult>(`/api/test-data/sessions/${target}`, {
+          method: 'DELETE', skipTestScope: true, headers: managementHeaders('test:cleanup'),
+          body: JSON.stringify({ scope: 'test', confirm: true }),
+        });
+        if (activeScope?.sessionId === target) setScope(null);
+        setMessage({
+          ok: result.status === 'cleaned',
+          text: result.status === 'cleaned'
+            ? t(`Pulizia completata: ${result.deletedTotal} record eliminati.`, `Limpieza completada: ${result.deletedTotal} registros eliminados.`)
+            : t(`Pulizia parziale: eliminati ${result.deletedTotal}, rimasti ${result.remainingTotal}. Riprova la pulizia.`, `Limpieza parcial: eliminados ${result.deletedTotal}, quedan ${result.remainingTotal}. Reintenta la limpieza.`),
+        });
+      }
+      await qc.invalidateQueries({ queryKey: testSessionsKey });
+      await qc.invalidateQueries();
+    } catch {
+      setMessage({ ok: false, text: t('Pulizia non completata. I dati rimasti sono ancora isolati; riprova.', 'Limpieza incompleta. Los datos restantes siguen aislados; inténtalo de nuevo.') });
+      await qc.invalidateQueries({ queryKey: testSessionsKey });
+    } finally { setBusy(false); setPendingDelete(null); }
+  };
+  const stopSession = () => {
+    setScope(null);
+    setMessage({ ok: true, text: t('Area di test chiusa. I dati reali sono di nuovo visibili.', 'Área de pruebas cerrada. Los datos reales vuelven a mostrarse.') });
+  };
+  const statusText = (status: string) => status === 'active'
+    ? t('Attiva', 'Activa')
+    : status === 'cleaning' ? t('Pulizia in corso', 'Limpieza en curso')
+    : status === 'cleanup_failed' ? t('Pulizia da riprovare', 'Limpieza pendiente')
+    : t('Pulita', 'Limpia');
+
+  return <section className="panel p-5" data-testid="section-test-data">
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <div className="kicker mb-2">{t('Diagnostica', 'Diagnóstico')}</div>
+        <h2 className="text-base font-semibold">{t('Dati di test', 'Datos de prueba')}</h2>
+        <p className="mt-1 text-sm text-muted-foreground">{t('Le sessioni usano un namespace separato e non compaiono nel CRM o negli export normali.', 'Las sesiones usan un espacio aislado y no aparecen en el CRM ni en las exportaciones normales.')}</p>
+      </div>
+      <Button onClick={() => void startSession()} disabled={busy} data-testid="button-start-test-session">
+        <Play className="mr-1.5 h-4 w-4" />{busy ? t('Attendi…', 'Espera…') : t('Avvia area di test', 'Iniciar área de pruebas')}
+      </Button>
+    </div>
+    {activeScope && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-primary/40 bg-primary/5 p-3" role="status" data-testid="banner-test-mode">
+      <div><div className="flex items-center gap-2 text-sm font-medium"><FlaskConical className="h-4 w-4" />{t('Modalità test attiva', 'Modo de prueba activo')}</div>
+        <p className="mt-1 text-xs text-muted-foreground">{t('Ogni modifica resta isolata da clienti e dati reali.', 'Todos los cambios quedan aislados de clientes y datos reales.')}</p></div>
+      <Button size="sm" variant="outline" onClick={stopSession} disabled={busy}>{t('Esci dall’area test', 'Salir del área de pruebas')}</Button>
+    </div>}
+    {message && <p className={'mt-3 text-sm ' + (message.ok ? 'text-primary' : 'text-destructive')} role="status" data-testid="text-test-data-result">{message.text}</p>}
+    {sessions.isError ? <div className="mt-4"><ErrorBlock message={t('Sessioni non disponibili.', 'Sesiones no disponibles.')} onRetry={() => void sessions.refetch()} /></div>
+      : sessions.isLoading ? <div className="mt-4"><LoadingRows n={2} /></div>
+      : (sessions.data?.length ?? 0) === 0 ? <p className="mt-4 rounded-md border border-dashed border-border p-4 text-sm text-muted-foreground">{t('Nessuna sessione di test.', 'No hay sesiones de prueba.')}</p>
+      : <div className="mt-4 divide-y divide-border" data-testid="list-test-sessions">
+        {sessions.data?.map((session) => <div key={session.id} className="flex flex-wrap items-center justify-between gap-3 py-3" data-testid={'test-session-' + session.id}>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
+              <span>{statusText(session.status)}</span><span className="text-muted-foreground">·</span><span>{session.userEmail}</span>
+              <span className="rounded border border-border px-1.5 py-0.5 text-xs">{session.recordCount} {t('record', 'registros')}</span>
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">{t('Creata', 'Creada')} {new Date(session.createdAt).toLocaleString()} · {t('Scade', 'Caduca')} {new Date(session.expiresAt).toLocaleString()}</p>
+            {session.cleanupErrorCode && <p className="mt-1 text-xs text-destructive">{t('La pulizia richiede un nuovo tentativo.', 'La limpieza necesita otro intento.')}</p>}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {session.status === 'active' && activeScope?.sessionId !== session.id && <Button size="sm" variant="outline" onClick={() => void activateSession(session.id)} disabled={busy}><Check className="mr-1 h-3.5 w-3.5" />{t('Attiva', 'Activar')}</Button>}
+            {session.status === 'cleanup_failed' && <Button size="sm" variant="outline" onClick={() => setPendingDelete(session.id)} disabled={busy}><RotateCcw className="mr-1 h-3.5 w-3.5" />{t('Riprova pulizia', 'Reintentar limpieza')}</Button>}
+            {session.status !== 'cleaned' && <Button size="sm" variant="destructive" onClick={() => setPendingDelete(session.id)} disabled={busy}><Trash2 className="mr-1 h-3.5 w-3.5" />{t('Elimina', 'Eliminar')}</Button>}
+          </div>
+        </div>)}
+      </div>}
+    {(sessions.data?.some((session) => session.status !== 'cleaned')) && <Button className="mt-3" size="sm" variant="destructive" onClick={() => setPendingDelete('all')} disabled={busy} data-testid="button-delete-all-test-data">
+      <Trash2 className="mr-1.5 h-4 w-4" />{t('Elimina tutti i dati di test', 'Eliminar todos los datos de prueba')}
+    </Button>}
+    <ConfirmDialog open={!!pendingDelete} onOpenChange={(open) => !open && setPendingDelete(null)} onConfirm={() => void cleanup()}
+      title={pendingDelete === 'all' ? t('Eliminare tutti i dati di test?', '¿Eliminar todos los datos de prueba?') : t('Eliminare questa sessione di test?', '¿Eliminar esta sesión de prueba?')}
+      desc={t('Verranno rimossi solo i record nel namespace di test selezionato. I dati reali non sono accessibili a questa operazione.', 'Solo se eliminarán los registros del espacio de pruebas seleccionado. Esta operación no puede acceder a datos reales.')}
+      confirmLabel={busy ? t('Pulizia…', 'Limpiando…') : t('Conferma eliminazione', 'Confirmar eliminación')} />
+  </section>;
 }
 
 export default function SettingsPage() {
@@ -80,6 +235,7 @@ export default function SettingsPage() {
           {settings.isLoading && <div className="mt-3"><LoadingRows n={1} /></div>}
           <p className="mt-3 text-xs text-muted-foreground">{t('Salvata nel tuo profilo dopo l\'accesso.', 'Se guarda en tu perfil tras iniciar sesión.')}</p>
         </section>
+        <TestDataPanel />
         <section className="panel p-5">
           <details>
           <summary className="cursor-pointer font-semibold">{t('Backup', 'Copia de seguridad')} <span className="ml-2 text-xs font-normal text-muted-foreground">{t('Esporta o unisci dati', 'Exporta o fusiona datos')}</span></summary>

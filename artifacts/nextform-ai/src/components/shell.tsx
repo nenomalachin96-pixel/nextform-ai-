@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
 import { Activity, Bot, BriefcaseBusiness, FileText, FileUp, Files, FlaskConical, FolderKanban, LayoutDashboard, LogOut, Plug, Settings, Share2, Target, Users, Code2, Inbox, Search, Plus, Menu, X, UserPlus, Wand2, Compass, Radar } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
@@ -7,12 +7,26 @@ import { Wordmark } from '@/components/wordmark';
 import { useInternalAuth } from '@/lib/internal-auth';
 import { toast } from '@/hooks/use-toast';
 import { QuickActionCenter } from '@/components/quick-action-center';
+import { getActiveTestDataScope, setActiveTestDataScope } from '@workspace/api-client-react';
+import { useQueryClient } from '@tanstack/react-query';
 
 export function Shell({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   const [loc, setLocation] = useLocation();
   const { logout, user } = useInternalAuth();
+  const queryClient = useQueryClient();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [testScope, setTestScope] = useState(getActiveTestDataScope);
+  useEffect(() => {
+    const refreshTestScope = () => setTestScope(getActiveTestDataScope());
+    window.addEventListener('nextform:test-scope-change', refreshTestScope);
+    return () => window.removeEventListener('nextform:test-scope-change', refreshTestScope);
+  }, []);
+  const stopTestScope = () => {
+    setActiveTestDataScope(null);
+    setTestScope(null);
+    void queryClient.invalidateQueries();
+  };
   const nav = [
     { href: '/dashboard', icon: LayoutDashboard, label: t('Panoramica', 'Resumen'), id: 'dashboard' },
     { href: '/prompts', icon: FlaskConical, label: t('Laboratorio prompt', 'Laboratorio de prompts'), id: 'prompts' },
@@ -96,6 +110,10 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       </section>
       <main className="min-w-0 px-4 py-6 md:px-8 md:py-8">
+        {testScope && <div className="mx-auto mb-4 flex max-w-6xl flex-wrap items-center justify-between gap-3 rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2" role="status" data-testid="banner-active-test-scope">
+          <span className="text-xs font-medium text-amber-200">{t('Modalità test attiva · dati isolati · scade ', 'Modo de prueba activo · datos aislados · caduca ')}{new Date(testScope.expiresAt).toLocaleString()}</span>
+          <button type="button" className="text-xs font-semibold underline underline-offset-2" onClick={stopTestScope} data-testid="button-exit-test-scope">{t('Esci dalla modalità test', 'Salir del modo de prueba')}</button>
+        </div>}
         <div className="mx-auto mb-5 flex max-w-6xl items-center justify-between gap-3">
           <button type="button" onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))} className="flex min-w-0 flex-1 items-center gap-2 rounded-md border border-border bg-card/70 px-3 py-2 text-left text-xs text-muted-foreground transition-colors hover:border-primary/40 sm:max-w-sm" data-testid="button-shell-search">
             <Search className="h-3.5 w-3.5" /><span className="flex-1 truncate">{t('Cerca nel workspace', 'Buscar en el espacio')}</span><kbd className="hidden rounded border border-border px-1.5 py-0.5 font-mono text-[10px] sm:inline">Ctrl/⌘ K</kbd>

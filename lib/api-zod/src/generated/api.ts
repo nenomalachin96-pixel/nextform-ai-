@@ -3774,6 +3774,172 @@ export const TestConnectionResponse = zod.object({
 })
 
 
+export const listTestDataSessionsResponseCleanupAttemptsMin = 0;
+
+export const listTestDataSessionsResponseRecordCountMin = 0;
+
+export const listTestDataSessionsResponseRecordCountsMinOne = 0;
+
+
+
+export const ListTestDataSessionsResponseItem = zod.object({
+  "id": zod.string().uuid(),
+  "createdAt": zod.coerce.date(),
+  "expiresAt": zod.coerce.date(),
+  "cleanedAt": zod.coerce.date().nullish(),
+  "status": zod.enum(['active', 'cleaning', 'cleanup_failed', 'cleaned']),
+  "cleanupAttempts": zod.number().int().min(listTestDataSessionsResponseCleanupAttemptsMin),
+  "cleanupErrorCode": zod.string().nullish(),
+  "userEmail": zod.string(),
+  "recordCount": zod.number().int().min(listTestDataSessionsResponseRecordCountMin),
+  "recordCounts": zod.record(zod.string(), zod.number().int().min(listTestDataSessionsResponseRecordCountsMinOne))
+})
+export const ListTestDataSessionsResponse = zod.array(ListTestDataSessionsResponseItem)
+
+
+export const CreateTestDataSessionHeader = zod.object({
+  "X-Nextform-Test-Scope": zod.enum(['test:manage'])
+})
+
+export const CreateTestDataSessionBody = zod.object({
+  "scope": zod.enum(['test'])
+})
+
+export const createTestDataSessionResponseSessionCleanupAttemptsMin = 0;
+
+export const createTestDataSessionResponseSessionRecordCountMin = 0;
+
+export const createTestDataSessionResponseSessionRecordCountsMinOne = 0;
+
+
+
+export const CreateTestDataSessionResponse = zod.object({
+  "session": zod.object({
+  "id": zod.string().uuid(),
+  "createdAt": zod.coerce.date(),
+  "expiresAt": zod.coerce.date(),
+  "cleanedAt": zod.coerce.date().nullish(),
+  "status": zod.enum(['active', 'cleaning', 'cleanup_failed', 'cleaned']),
+  "cleanupAttempts": zod.number().int().min(createTestDataSessionResponseSessionCleanupAttemptsMin),
+  "cleanupErrorCode": zod.string().nullish(),
+  "userEmail": zod.string(),
+  "recordCount": zod.number().int().min(createTestDataSessionResponseSessionRecordCountMin),
+  "recordCounts": zod.record(zod.string(), zod.number().int().min(createTestDataSessionResponseSessionRecordCountsMinOne))
+}),
+  "scopeToken": zod.string()
+})
+
+
+export const DeleteAllTestDataSessionsHeader = zod.object({
+  "X-Nextform-Test-Scope": zod.enum(['test:cleanup'])
+})
+
+export const DeleteAllTestDataSessionsBody = zod.object({
+  "scope": zod.enum(['test']),
+  "confirm": zod.literal(true)
+})
+
+export const deleteAllTestDataSessionsResponseSessionsItemDeletedCountsMinOne = 0;
+
+export const deleteAllTestDataSessionsResponseSessionsItemRemainingCountsMinOne = 0;
+
+export const deleteAllTestDataSessionsResponseSessionsItemDeletedTotalMin = 0;
+
+export const deleteAllTestDataSessionsResponseSessionsItemRemainingTotalMin = 0;
+
+export const deleteAllTestDataSessionsResponseDeletedTotalMin = 0;
+
+export const deleteAllTestDataSessionsResponseRemainingTotalMin = 0;
+
+
+
+export const DeleteAllTestDataSessionsResponse = zod.object({
+  "sessions": zod.array(zod.object({
+  "sessionId": zod.string().uuid(),
+  "status": zod.enum(['active', 'cleaning', 'cleanup_failed', 'cleaned']),
+  "deletedCounts": zod.record(zod.string(), zod.number().int().min(deleteAllTestDataSessionsResponseSessionsItemDeletedCountsMinOne)),
+  "remainingCounts": zod.record(zod.string(), zod.number().int().min(deleteAllTestDataSessionsResponseSessionsItemRemainingCountsMinOne)),
+  "deletedTotal": zod.number().int().min(deleteAllTestDataSessionsResponseSessionsItemDeletedTotalMin),
+  "remainingTotal": zod.number().int().min(deleteAllTestDataSessionsResponseSessionsItemRemainingTotalMin),
+  "errorCode": zod.string().nullish()
+})),
+  "deletedTotal": zod.number().int().min(deleteAllTestDataSessionsResponseDeletedTotalMin),
+  "remainingTotal": zod.number().int().min(deleteAllTestDataSessionsResponseRemainingTotalMin),
+  "warning": zod.boolean()
+})
+
+
+export const ActivateTestDataSessionParams = zod.object({
+  "sessionId": zod.coerce.string().uuid()
+})
+
+export const ActivateTestDataSessionHeader = zod.object({
+  "X-Nextform-Test-Scope": zod.enum(['test:manage'])
+})
+
+export const ActivateTestDataSessionBody = zod.object({
+  "scope": zod.enum(['test'])
+})
+
+export const activateTestDataSessionResponseSessionCleanupAttemptsMin = 0;
+
+export const activateTestDataSessionResponseSessionRecordCountMin = 0;
+
+export const activateTestDataSessionResponseSessionRecordCountsMinOne = 0;
+
+
+
+export const ActivateTestDataSessionResponse = zod.object({
+  "session": zod.object({
+  "id": zod.string().uuid(),
+  "createdAt": zod.coerce.date(),
+  "expiresAt": zod.coerce.date(),
+  "cleanedAt": zod.coerce.date().nullish(),
+  "status": zod.enum(['active', 'cleaning', 'cleanup_failed', 'cleaned']),
+  "cleanupAttempts": zod.number().int().min(activateTestDataSessionResponseSessionCleanupAttemptsMin),
+  "cleanupErrorCode": zod.string().nullish(),
+  "userEmail": zod.string(),
+  "recordCount": zod.number().int().min(activateTestDataSessionResponseSessionRecordCountMin),
+  "recordCounts": zod.record(zod.string(), zod.number().int().min(activateTestDataSessionResponseSessionRecordCountsMinOne))
+}),
+  "scopeToken": zod.string()
+})
+
+
+export const DeleteTestDataSessionParams = zod.object({
+  "sessionId": zod.coerce.string().uuid()
+})
+
+export const DeleteTestDataSessionHeader = zod.object({
+  "X-Nextform-Test-Scope": zod.enum(['test:cleanup'])
+})
+
+export const DeleteTestDataSessionBody = zod.object({
+  "scope": zod.enum(['test']),
+  "confirm": zod.literal(true)
+})
+
+export const deleteTestDataSessionResponseDeletedCountsMinOne = 0;
+
+export const deleteTestDataSessionResponseRemainingCountsMinOne = 0;
+
+export const deleteTestDataSessionResponseDeletedTotalMin = 0;
+
+export const deleteTestDataSessionResponseRemainingTotalMin = 0;
+
+
+
+export const DeleteTestDataSessionResponse = zod.object({
+  "sessionId": zod.string().uuid(),
+  "status": zod.enum(['active', 'cleaning', 'cleanup_failed', 'cleaned']),
+  "deletedCounts": zod.record(zod.string(), zod.number().int().min(deleteTestDataSessionResponseDeletedCountsMinOne)),
+  "remainingCounts": zod.record(zod.string(), zod.number().int().min(deleteTestDataSessionResponseRemainingCountsMinOne)),
+  "deletedTotal": zod.number().int().min(deleteTestDataSessionResponseDeletedTotalMin),
+  "remainingTotal": zod.number().int().min(deleteTestDataSessionResponseRemainingTotalMin),
+  "errorCode": zod.string().nullish()
+})
+
+
 export const getAiDiagnosticsResponseRunsItemLatencyMsMin = 0;
 
 export const getAiDiagnosticsResponseRunsMax = 20;

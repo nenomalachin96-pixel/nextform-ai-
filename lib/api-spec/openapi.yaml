@@ -672,6 +672,89 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ConnectionTestResult" }
+  /test-data/sessions:
+    get:
+      operationId: listTestDataSessions
+      responses:
+        "200":
+          description: Test namespaces owned by the authenticated user
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/TestDataSession" }
+    post:
+      operationId: createTestDataSession
+      parameters:
+        - { $ref: "#/components/parameters/TestDataManageScope" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TestDataScopeInput" }
+      responses:
+        "201":
+          description: Isolated test namespace and one-time scope token
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TestDataSessionGrant" }
+    delete:
+      operationId: deleteAllTestDataSessions
+      parameters:
+        - { $ref: "#/components/parameters/TestDataCleanupScope" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TestDataDeleteInput" }
+      responses:
+        "200":
+          description: Cleanup results for all test-only namespaces
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TestDataCleanupAllResult" }
+  /test-data/sessions/{sessionId}/activate:
+    parameters:
+      - in: path
+        name: sessionId
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      operationId: activateTestDataSession
+      parameters:
+        - { $ref: "#/components/parameters/TestDataManageScope" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TestDataScopeInput" }
+      responses:
+        "200":
+          description: Rotated scope token for an existing isolated test namespace
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TestDataSessionGrant" }
+  /test-data/sessions/{sessionId}:
+    parameters:
+      - in: path
+        name: sessionId
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      operationId: deleteTestDataSession
+      parameters:
+        - { $ref: "#/components/parameters/TestDataCleanupScope" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TestDataDeleteInput" }
+      responses:
+        "200":
+          description: Cleanup result including remaining test-only records
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TestDataCleanupResult" }
   /ai/diagnostics:
     get:
       operationId: getAiDiagnostics
@@ -1266,7 +1349,73 @@ components:
     ApiBearerAuth:
       type: http
       scheme: bearer
+  parameters:
+    TestDataManageScope:
+      in: header
+      name: X-Nextform-Test-Scope
+      required: true
+      schema: { type: string, enum: [test:manage] }
+    TestDataCleanupScope:
+      in: header
+      name: X-Nextform-Test-Scope
+      required: true
+      schema: { type: string, enum: [test:cleanup] }
   schemas:
+    TestDataScopeInput:
+      type: object
+      required: [scope]
+      properties:
+        scope: { type: string, enum: [test] }
+    TestDataDeleteInput:
+      type: object
+      required: [scope, confirm]
+      properties:
+        scope: { type: string, enum: [test] }
+        confirm: { type: boolean, enum: [true] }
+    TestDataCounts:
+      type: object
+      additionalProperties: { type: integer, minimum: 0 }
+    TestDataSession:
+      type: object
+      required: [id, createdAt, expiresAt, status, cleanupAttempts, userEmail, recordCount, recordCounts]
+      properties:
+        id: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        cleanedAt: { type: [string, "null"], format: date-time }
+        status: { type: string, enum: [active, cleaning, cleanup_failed, cleaned] }
+        cleanupAttempts: { type: integer, minimum: 0 }
+        cleanupErrorCode: { type: [string, "null"] }
+        userEmail: { type: string }
+        recordCount: { type: integer, minimum: 0 }
+        recordCounts: { $ref: "#/components/schemas/TestDataCounts" }
+    TestDataSessionGrant:
+      type: object
+      required: [session, scopeToken]
+      properties:
+        session: { $ref: "#/components/schemas/TestDataSession" }
+        scopeToken: { type: string }
+    TestDataCleanupResult:
+      type: object
+      required: [sessionId, status, deletedCounts, remainingCounts, deletedTotal, remainingTotal]
+      properties:
+        sessionId: { type: string, format: uuid }
+        status: { type: string, enum: [active, cleaning, cleanup_failed, cleaned] }
+        deletedCounts: { $ref: "#/components/schemas/TestDataCounts" }
+        remainingCounts: { $ref: "#/components/schemas/TestDataCounts" }
+        deletedTotal: { type: integer, minimum: 0 }
+        remainingTotal: { type: integer, minimum: 0 }
+        errorCode: { type: [string, "null"] }
+    TestDataCleanupAllResult:
+      type: object
+      required: [sessions, deletedTotal, remainingTotal, warning]
+      properties:
+        sessions:
+          type: array
+          items: { $ref: "#/components/schemas/TestDataCleanupResult" }
+        deletedTotal: { type: integer, minimum: 0 }
+        remainingTotal: { type: integer, minimum: 0 }
+        warning: { type: boolean }
     DocumentCategory:
       type: string
       enum: [invoice, payment, contract, quote, client_document, image, other]

@@ -1,5 +1,6 @@
 export type CustomFetchOptions = RequestInit & {
   responseType?: "json" | "text" | "blob" | "auto";
+  skipTestScope?: boolean;
 };
 
 export type ErrorType<T = unknown> = ApiError<T>;
@@ -17,6 +18,26 @@ const DEFAULT_JSON_ACCEPT = "application/json, application/problem+json";
 
 let _baseUrl: string | null = null;
 let _authTokenGetter: AuthTokenGetter | null = null;
+const TEST_SCOPE_STORAGE_KEY = "nextform.test-data.scope.v1";
+
+export type ActiveTestDataScope = { sessionId: string; scopeToken: string; expiresAt: string };
+
+export function getActiveTestDataScope(): ActiveTestDataScope | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const scope = JSON.parse(window.sessionStorage.getItem(TEST_SCOPE_STORAGE_KEY) || "null") as ActiveTestDataScope | null;
+    return scope && typeof scope.sessionId === "string" && typeof scope.scopeToken === "string" ? scope : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setActiveTestDataScope(scope: ActiveTestDataScope | null): void {
+  if (typeof window === "undefined") return;
+  if (scope) window.sessionStorage.setItem(TEST_SCOPE_STORAGE_KEY, JSON.stringify(scope));
+  else window.sessionStorage.removeItem(TEST_SCOPE_STORAGE_KEY);
+  window.dispatchEvent(new CustomEvent("nextform:test-scope-change"));
+}
 
 /**
  * Set a base URL that is prepended to every relative request URL
@@ -327,7 +348,7 @@ export async function customFetch<T = unknown>(
   options: CustomFetchOptions = {},
 ): Promise<T> {
   input = applyBaseUrl(input);
-  const { responseType = "auto", headers: headersInit, ...init } = options;
+  const { responseType = "auto", headers: headersInit, skipTestScope = false, ...init } = options;
 
   const method = resolveMethod(input, init.method);
 
@@ -336,6 +357,13 @@ export async function customFetch<T = unknown>(
   }
 
   const headers = mergeHeaders(isRequest(input) ? input.headers : undefined, headersInit);
+  if (!skipTestScope) {
+    const scope = getActiveTestDataScope();
+    if (scope) {
+      headers.set("x-nextform-test-session", scope.sessionId);
+      headers.set("x-nextform-test-scope", scope.scopeToken);
+    }
+  }
 
   if (
     typeof init.body === "string" &&
@@ -369,6 +397,13 @@ export async function customFetch<T = unknown>(
 
   if (!response.ok) {
     const errorData = await parseErrorBody(response, method);
+    if (
+      errorData && typeof errorData === "object" && "error" in errorData &&
+      typeof errorData.error === "string" &&
+      ["TEST_SCOPE_INVALID", "TEST_SESSION_EXPIRED"].includes(errorData.error)
+    ) {
+      setActiveTestDataScope(null);
+    }
     throw new ApiError(response, errorData, requestInfo);
   }
 

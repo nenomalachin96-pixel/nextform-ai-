@@ -5,6 +5,95 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+export type TestDataScopeInputScope = typeof TestDataScopeInputScope[keyof typeof TestDataScopeInputScope];
+
+
+export const TestDataScopeInputScope = {
+  test: 'test',
+} as const;
+
+export interface TestDataScopeInput {
+  scope: TestDataScopeInputScope;
+}
+
+export type TestDataDeleteInputScope = typeof TestDataDeleteInputScope[keyof typeof TestDataDeleteInputScope];
+
+
+export const TestDataDeleteInputScope = {
+  test: 'test',
+} as const;
+
+export interface TestDataDeleteInput {
+  scope: TestDataDeleteInputScope;
+  confirm: true;
+}
+
+export interface TestDataCounts {[key: string]: number}
+
+export type TestDataSessionStatus = typeof TestDataSessionStatus[keyof typeof TestDataSessionStatus];
+
+
+export const TestDataSessionStatus = {
+  active: 'active',
+  cleaning: 'cleaning',
+  cleanup_failed: 'cleanup_failed',
+  cleaned: 'cleaned',
+} as const;
+
+export interface TestDataSession {
+  id: string;
+  createdAt: string;
+  expiresAt: string;
+  /** @nullable */
+  cleanedAt?: string | null;
+  status: TestDataSessionStatus;
+  /** @minimum 0 */
+  cleanupAttempts: number;
+  /** @nullable */
+  cleanupErrorCode?: string | null;
+  userEmail: string;
+  /** @minimum 0 */
+  recordCount: number;
+  recordCounts: TestDataCounts;
+}
+
+export interface TestDataSessionGrant {
+  session: TestDataSession;
+  scopeToken: string;
+}
+
+export type TestDataCleanupResultStatus = typeof TestDataCleanupResultStatus[keyof typeof TestDataCleanupResultStatus];
+
+
+export const TestDataCleanupResultStatus = {
+  active: 'active',
+  cleaning: 'cleaning',
+  cleanup_failed: 'cleanup_failed',
+  cleaned: 'cleaned',
+} as const;
+
+export interface TestDataCleanupResult {
+  sessionId: string;
+  status: TestDataCleanupResultStatus;
+  deletedCounts: TestDataCounts;
+  remainingCounts: TestDataCounts;
+  /** @minimum 0 */
+  deletedTotal: number;
+  /** @minimum 0 */
+  remainingTotal: number;
+  /** @nullable */
+  errorCode?: string | null;
+}
+
+export interface TestDataCleanupAllResult {
+  sessions: TestDataCleanupResult[];
+  /** @minimum 0 */
+  deletedTotal: number;
+  /** @minimum 0 */
+  remainingTotal: number;
+  warning: boolean;
+}
+
 export type DocumentCategory = typeof DocumentCategory[keyof typeof DocumentCategory];
 
 
@@ -2363,6 +2452,20 @@ export interface ApiLeadCreated {
   eventId: string;
   createdAt: string;
 }
+
+export type TestDataManageScopeParameter = typeof TestDataManageScopeParameter[keyof typeof TestDataManageScopeParameter];
+
+
+export const TestDataManageScopeParameter = {
+  'test:manage': 'test:manage',
+} as const;
+
+export type TestDataCleanupScopeParameter = typeof TestDataCleanupScopeParameter[keyof typeof TestDataCleanupScopeParameter];
+
+
+export const TestDataCleanupScopeParameter = {
+  'test:cleanup': 'test:cleanup',
+} as const;
 
 export type ListRecordsParams = {
 kind?: RecordKind;

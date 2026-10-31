@@ -3,3 +3,4 @@
 - [Tenant-scoped foreign keys](tenant-scoped-foreign-keys.md) — PostgreSQL composite foreign keys need a matching unique or primary key on the referenced column pair.
 - [Isolated PostgreSQL tests](isolated-postgres-tests.md) — use a writable test socket and disposable database/private storage for authenticated browser smoke suites.
 - [OpenAI live test isolation](openai-live-tests.md) — keep real provider checks opt-in, low-token, local, and confined to disposable PostgreSQL.
+- [API router auth boundaries](api-router-auth-boundaries.md) — bearer-token endpoints must not be shadowed by earlier session-protected routers; assert composed HTTP 401/403 behavior.

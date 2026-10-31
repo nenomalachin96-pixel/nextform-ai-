@@ -66,6 +66,14 @@ function runCommand(
       .filter((line) => /error|failed|not found|permission|already exists/i.test(line))
       .slice(-4)
       .map(redactLogLine);
+    if (process.env.E2E_DEBUG === "1") {
+      const assertionLines = output
+        .split(/\r?\n/)
+        .filter((line) => /AssertionError|ERR_ASSERTION|Expected|actual:|expected:|operator:|at .*test\.ts/i.test(line))
+        .slice(-12)
+        .map(redactLogLine);
+      safeLines.push(...assertionLines);
+    }
     throw new Error(`${label} failed${safeLines.length ? `: ${safeLines.join(" | ")}` : ""}`);
   }
   return { status: result.status ?? 1, output: result.stdout ?? "" };
@@ -452,6 +460,143 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
     mark("browser launch and owner setup");
     await testAuth(page, webOrigin, mark);
 
+    mark("isolated test-data namespace and bilingual settings");
+    await page.goto(`${webOrigin}/settings`, { waitUntil: "domcontentloaded" });
+    await visible(page.getByTestId("section-test-data"));
+    assert.ok(await page.getByText("Dati di test", { exact: true }).isVisible());
+    await page.getByTestId("button-start-test-session").click();
+    await visible(page.getByTestId("banner-active-test-scope"));
+    const testDataSetup = await page.evaluate(async () => {
+      const scope = JSON.parse(sessionStorage.getItem("nextform.test-data.scope.v1") || "null") as {
+        sessionId: string; scopeToken: string;
+      } | null;
+      if (!scope) return { missingScope: true };
+      const scopeHeaders = {
+        "content-type": "application/json",
+        "x-nextform-test-session": scope.sessionId,
+        "x-nextform-test-scope": scope.scopeToken,
+      };
+      const created = await fetch("/api/records", {
+        method: "POST", credentials: "same-origin", headers: scopeHeaders,
+        body: JSON.stringify({ kind: "prompt", title: "isolated smoke prompt", content: "test only" }),
+      });
+      const scopedRecords = await fetch("/api/records", { credentials: "same-origin", headers: scopeHeaders }).then((r) => r.json());
+      const normalRecords = await fetch("/api/records", { credentials: "same-origin" }).then((r) => r.json());
+      const normalBackup = await fetch("/api/backup", { credentials: "same-origin" }).then((r) => r.json());
+      const scopedExportStatus = (await fetch("/api/backup", { credentials: "same-origin", headers: scopeHeaders })).status;
+      const invalidScopeStatus = (await fetch("/api/records", {
+        credentials: "same-origin",
+        headers: { "x-nextform-test-session": scope.sessionId, "x-nextform-test-scope": "invalid" },
+      })).status;
+      return {
+        sessionId: scope.sessionId,
+        createStatus: created.status,
+        scopedCount: Array.isArray(scopedRecords) ? scopedRecords.length : -1,
+        normalCount: Array.isArray(normalRecords) ? normalRecords.length : -1,
+        normalExportHasTest: JSON.stringify(normalBackup).includes("isolated smoke prompt"),
+        scopedExportStatus,
+        invalidScopeStatus,
+      };
+    });
+    assert.ok(!("missingScope" in testData), "session token exists only in the browser session store");
+    assert.equal(testData.createStatus, 201);
+    assert.equal(testData.scopedCount, 1);
+    assert.equal(testData.normalCount, 0, "test records are not visible in normal CRM reads");
+    assert.equal(testData.normalExportHasTest, false, "normal export excludes test namespace records");
+    assert.equal(testData.scopedExportStatus, 403, "exports are blocked while a test namespace is active");
+    assert.equal(testData.invalidScopeStatus, 403, "test scope cannot be selected with an invalid token");
+    await page.reload();
+    await visible(page.getByTestId("section-test-data"));
+    const sessionRow = page.getByTestId(`test-session-${testData.sessionId}`);
+    await visible(sessionRow);
+    assert.ok((await sessionRow.innerText()).includes("1 record"));
+    const spanishDataSave = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/api/settings"
+      && response.request().method() === "PUT" && response.ok(), { timeout: 15_000 });
+    await page.locator("aside").getByTestId("button-lang-es").click();
+    await spanishDataSave;
+    await visible(page.getByText("Datos de prueba", { exact: true }));
+    const italianDataSave = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/api/settings"
+      && response.request().method() === "PUT" && response.ok(), { timeout: 15_000 });
+    await page.locator("aside").getByTestId("button-lang-it").click();
+    await italianDataSave;
+    await visible(page.getByText("Dati di test", { exact: true }));
+    await sessionRow.getByRole("button", { name: "Elimina" }).click();
+    await page.getByRole("button", { name: "Conferma eliminazione" }).click();
+    await visible(page.getByTestId("text-test-data-result"));
+    assert.ok((await page.getByTestId("text-test-data-result").innerText()).includes("1 record eliminati"));
+    assert.ok((await page.getByTestId(`test-session-${testData.sessionId}`).innerText()).includes("Pulita"));
+
+    await page.getByTestId("button-start-test-session").click();
+    await visible(page.getByTestId("banner-active-test-scope"));
+    await page.evaluate(async () => {
+      const scope = JSON.parse(sessionStorage.getItem("nextform.test-data.scope.v1") || "null") as {
+        sessionId: string; scopeToken: string;
+      };
+      await fetch("/api/records", {
+        method: "POST", credentials: "same-origin",
+        headers: {
+          "content-type": "application/json",
+          "x-nextform-test-session": scope.sessionId,
+          "x-nextform-test-scope": scope.scopeToken,
+        },
+        body: JSON.stringify({ kind: "prompt", title: "bulk cleanup smoke prompt", content: "test only" }),
+      });
+    });
+    await page.getByTestId("button-delete-all-test-data").click();
+    await page.getByRole("button", { name: "Conferma eliminazione" }).click();
+    await visible(page.getByTestId("text-test-data-result"));
+    assert.ok((await page.getByTestId("text-test-data-result").innerText()).includes("Pulizia completata"));
+    assert.equal(await page.getByTestId("banner-active-test-scope").count(), 0);
+    console.log("PASS: test namespace is isolated from CRM/export; single/all cleanup and Italian/Spanish settings work.");
+
+    const protectedRoutes = [
+      "/dashboard",
+      "/prompts",
+      "/agents",
+      "/opportunities",
+      "/activities",
+      "/clients",
+      "/projects",
+      "/documents",
+      "/drafts",
+      "/connections",
+      "/lead-inbox",
+      "/acquisition-strategy",
+      "/business-scraper",
+      "/api-webhooks",
+      "/social",
+      "/settings",
+    ];
+    const routeDurations: number[] = [];
+    for (const viewport of [
+      { name: "desktop", width: 1440, height: 900 },
+      { name: "mobile", width: 390, height: 760 },
+    ] as const) {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      for (const route of protectedRoutes) {
+        mark(`${viewport.name} route ${route}`);
+        const startedAt = Date.now();
+        await page.goto(`${webOrigin}${route}`, { waitUntil: "domcontentloaded" });
+        await page.getByTestId("global-quick-create").waitFor({ state: "visible" });
+        await page.getByTestId("state-route-loading").waitFor({ state: "detached", timeout: 15_000 }).catch(() => {});
+        assert.equal(new URL(page.url()).pathname, route, `${route} stays accessible after authentication`);
+        routeDurations.push(Date.now() - startedAt);
+        if (viewport.name === "mobile") {
+          const dimensions = await page.locator("html").evaluate((element) => {
+            const root = (element as unknown as {
+              ownerDocument: { documentElement: { clientWidth: number; scrollWidth: number } };
+            }).ownerDocument.documentElement;
+            return { viewport: root.clientWidth, content: root.scrollWidth };
+          });
+          assert.ok(dimensions.content <= dimensions.viewport + 1, `${route} does not overflow the mobile viewport`);
+        }
+      }
+    }
+    console.log(`PASS: ${protectedRoutes.length} authenticated routes rendered on desktop/mobile; max route navigation ${Math.max(...routeDurations)} ms.`);
+    await page.setViewportSize({ width: 1440, height: 720 });
+
     for (const action of ["lead", "opportunity", "activity", "document", "prompt"] as const) {
       mark(`open quick-action modal: ${action}`);
       await openQuickAction(page, action);
@@ -608,7 +753,7 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
     await page.setViewportSize({ width: 1440, height: 720 });
     mark("Integration Hub public and unconfigured search providers");
     await page.goto(`${webOrigin}/connections`);
-    await page.locator("details").filter({ hasText: "Stato effettivo delle connessioni." }).locator("summary").click();
+    await page.getByTestId("panel-integration-hub").locator("summary").click();
     mark("OpenStreetMap Integration Hub card");
     await visible(page.getByTestId("integration-openstreetmap"));
     mark("Google Places Integration Hub card");
@@ -800,6 +945,10 @@ async function main() {
     runCommand("schema push to disposable database", "pnpm", [
       "--filter", "@workspace/db", "run", "push",
     ], testEnv);
+    phase = "isolated test-data namespace lifecycle tests";
+    runCommand("isolated test-data cleanup, TTL, retry, and audit tests", "pnpm", [
+      "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/test-data-isolation.test.ts",
+    ], testEnv);
 
     phase = "isolated authentication, document, and concurrent deduplication tests";
     for (const [label, testPath] of [
@@ -819,6 +968,16 @@ async function main() {
       "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/business-scraper.test.ts",
     ], testEnv);
     console.log("PASS: isolated Business Scraper URL safety, robots, extraction, quota, import deduplication, audit, authentication, and user isolation.");
+    phase = "isolated AI diagnostics, API keys, lead inbox, and Integration Hub adapter tests";
+    for (const [label, testPath] of [
+      ["AI diagnostics tests", "../artifacts/api-server/tests/ai-diagnostics.test.ts"],
+      ["API key and webhook event tests", "../artifacts/api-server/tests/ai-platform.test.ts"],
+      ["lead inbox tests", "../artifacts/api-server/tests/lead-inbox.test.ts"],
+      ["Integration Hub provider adapter tests", "../artifacts/api-server/tests/integration-providers.test.ts"],
+    ] as const) {
+      runCommand(label, "pnpm", ["--filter", "@workspace/scripts", "exec", "tsx", testPath], testEnv);
+    }
+    console.log("PASS: AI diagnostic quota/simulation, API key scopes/revocation, lead inbox dedup/conversion, and mocked Integration Hub adapters.");
     phase = "Business Scraper public provider adapter fixtures";
     runCommand("Business Scraper OSM provider fixtures", "pnpm", [
       "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/business-search-providers.test.ts",

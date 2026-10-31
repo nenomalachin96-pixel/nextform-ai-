@@ -1,12 +1,34 @@
 import type { RequestHandler, Request } from "express";
+import { createHash } from "node:crypto";
+import { and, eq } from "drizzle-orm";
+import { db, testDataSessions } from "@workspace/db";
 import { getSessionUser, isSessionSecretReady } from "../lib/internalAuth";
 
-type InternalAuthRequest = Request & { authUserId?: string; authUserEmail?: string };
+type InternalAuthRequest = Request & {
+  authUserId?: string;
+  authUserEmail?: string;
+  testNamespaceUserId?: string;
+};
 
 export function userId(req: Request) {
+  const authReq = req as InternalAuthRequest;
+  const id = authReq.testNamespaceUserId ?? authReq.authUserId;
+  if (!id) throw new Error("Authentication middleware required");
+  return id;
+}
+
+export function realUserId(req: Request) {
   const id = (req as InternalAuthRequest).authUserId;
   if (!id) throw new Error("Authentication middleware required");
   return id;
+}
+
+export function isTestDataScope(req: Request) {
+  return Boolean((req as InternalAuthRequest).testNamespaceUserId);
+}
+
+function isTestDataManagementPath(path: string) {
+  return path === "/test-data/sessions" || path.startsWith("/test-data/sessions/");
 }
 
 export const privateAccess: RequestHandler = async (req, res, next) => {
@@ -21,6 +43,39 @@ export const privateAccess: RequestHandler = async (req, res, next) => {
   }
   (req as InternalAuthRequest).authUserId = user.id;
   (req as InternalAuthRequest).authUserEmail = user.email;
+
+  // Session-management endpoints always operate on the authenticated account.
+  // Test scope headers can only select an isolated namespace on normal app APIs.
+  if (!isTestDataManagementPath(req.path)) {
+    const sessionId = req.get("x-nextform-test-session");
+    const scopeToken = req.get("x-nextform-test-scope");
+    if (sessionId || scopeToken) {
+      if (!sessionId || !scopeToken || sessionId.length > 80 || scopeToken.length > 200) {
+        res.status(403).json({ error: "TEST_SCOPE_INVALID" });
+        return;
+      }
+      const tokenHash = createHash("sha256").update(scopeToken).digest("hex");
+      const [scope] = await db.select({
+        namespaceUserId: testDataSessions.namespaceUserId,
+        status: testDataSessions.status,
+        expiresAt: testDataSessions.expiresAt,
+      }).from(testDataSessions).where(and(
+        eq(testDataSessions.id, sessionId),
+        eq(testDataSessions.ownerUserId, user.id),
+        eq(testDataSessions.scopeTokenHash, tokenHash),
+      )).limit(1);
+      if (!scope || scope.status !== "active") {
+        res.status(403).json({ error: "TEST_SCOPE_INVALID" });
+        return;
+      }
+      if (scope.expiresAt.getTime() <= Date.now()) {
+        res.status(403).json({ error: "TEST_SESSION_EXPIRED" });
+        return;
+      }
+      (req as InternalAuthRequest).testNamespaceUserId = scope.namespaceUserId;
+    }
+  }
+
   if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) {
     const origin = req.get("origin");
     const fetchSite = req.get("sec-fetch-site");

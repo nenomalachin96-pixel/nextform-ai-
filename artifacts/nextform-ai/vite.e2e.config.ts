@@ -9,7 +9,7 @@ if (!apiOrigin) {
 export default mergeConfig(baseConfig, {
   server: {
     proxy: {
-      "/api": {
+      "/api/": {
         target: apiOrigin,
         changeOrigin: false,
       },

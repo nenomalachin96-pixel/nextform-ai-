@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import type { Server } from "node:http";
 import type { NextFunction, Request, Response } from "express";
 import { and, eq, inArray } from "drizzle-orm";
 import { apiKeys, db, domainEvents, pool } from "@workspace/db";
@@ -79,9 +80,12 @@ async function main() {
   const ownerA = `ai-platform-a-${randomUUID()}`;
   const ownerB = `ai-platform-b-${randomUUID()}`;
   const token = `nfa_live_${randomBytes(32).toString("base64url")}`;
+  const limitedToken = `nfa_live_${randomBytes(32).toString("base64url")}`;
   const keyId = randomUUID();
+  const limitedKeyId = randomUUID();
   const eventA = randomUUID();
   const eventB = randomUUID();
+  let apiServer: Server | undefined;
   try {
     await db.insert(apiKeys).values({
       id: keyId,
@@ -90,6 +94,14 @@ async function main() {
       keyHash: createHash("sha256").update(token).digest("hex"),
       keyPrefix: token.slice(0, 16),
       scopes: ["events:read"],
+    });
+    await db.insert(apiKeys).values({
+      id: limitedKeyId,
+      userId: ownerA,
+      name: "isolated limited-scope key",
+      keyHash: createHash("sha256").update(limitedToken).digest("hex"),
+      keyPrefix: limitedToken.slice(0, 16),
+      scopes: ["leads:read"],
     });
     await db.insert(domainEvents).values([
       {
@@ -113,15 +125,45 @@ async function main() {
     assert.equal(responseA.status, 200);
     assert.deepEqual(responseA.body.items.map((event: { id: string }) => event.id), [eventA]);
     assert.ok(!JSON.stringify(responseA.body).includes(token));
+    await assert.rejects(eventRequest(limitedToken), (error: unknown) => {
+      const apiError = error as { status?: number; code?: string };
+      return apiError.status === 403 && apiError.code === "API_SCOPE_REQUIRED";
+    }, "Valid API keys without events:read receive 403");
+
+    process.env.NODE_ENV = "test";
+    const { default: app } = await import("../src/app");
+    apiServer = app.listen(0, "127.0.0.1");
+    await new Promise<void>((resolve, reject) => {
+      apiServer!.once("listening", resolve);
+      apiServer!.once("error", reject);
+    });
+    const address = apiServer.address();
+    assert.ok(address && typeof address !== "string");
+    const apiOrigin = `http://127.0.0.1:${address.port}`;
+    assert.equal((await fetch(`${apiOrigin}/api/v1/events`)).status, 401,
+      "The external events endpoint rejects requests without an API key");
+    const forbidden = await fetch(`${apiOrigin}/api/v1/events`, {
+      headers: { Authorization: `Bearer ${limitedToken}` },
+    });
+    assert.equal(forbidden.status, 403, "A valid API key without events:read receives HTTP 403");
+    assert.equal((await forbidden.json() as { error?: string }).error, "API_SCOPE_REQUIRED");
 
     await db.update(apiKeys).set({ revokedAt: new Date() }).where(eq(apiKeys.id, keyId));
     await assert.rejects(eventRequest(token), { code: "API_KEY_INVALID" });
+    const revoked = await fetch(`${apiOrigin}/api/v1/events`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(revoked.status, 401, "Revoked API keys receive HTTP 401");
   } finally {
+    if (apiServer) {
+      apiServer.closeAllConnections();
+      await new Promise<void>((resolve) => apiServer!.close(() => resolve()));
+    }
     await db.delete(domainEvents).where(inArray(domainEvents.userId, [ownerA, ownerB]));
-    await db.delete(apiKeys).where(and(eq(apiKeys.id, keyId), eq(apiKeys.userId, ownerA)));
+    await db.delete(apiKeys).where(and(inArray(apiKeys.id, [keyId, limitedKeyId]), eq(apiKeys.userId, ownerA)));
     await pool.end();
   }
-  console.log("AI platform safety tests passed");
+  console.log("AI platform safety tests passed, including revoked-key 401 and insufficient-scope 403.");
 }
 
 void main().catch((error) => {

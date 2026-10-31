@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { setActiveTestDataScope } from '@workspace/api-client-react';
 
 type UserSummary = { email: string; role: string };
 type AuthState = {
@@ -86,6 +87,7 @@ export function InternalAuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     await requestJson('/auth/logout', {});
+    setActiveTestDataScope(null);
     queryClient.clear();
     setState({ ...initialState, loaded: true });
   }, [queryClient]);

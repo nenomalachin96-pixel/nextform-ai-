@@ -18,11 +18,16 @@ import integrationAutomationsRouter from "./integration-automations";
 import { developerApiRouter, externalApiRouter } from "./developer-api";
 import acquisitionStrategiesRouter from "./acquisition-strategies";
 import businessScraperRouter from "./business-scraper";
+import testDataRouter from "./test-data";
 
 const router: IRouter = Router();
 
 router.use(healthRouter);
 router.use(authRouter);
+// API-key endpoints authenticate themselves with Bearer tokens and must run
+// before routers whose session middleware rejects unmatched requests.
+router.use(externalApiRouter);
+router.use(testDataRouter);
 router.use(recordsRouter);
 router.use(opportunitiesRouter);
 router.use(activitiesRouter);
@@ -40,6 +45,5 @@ router.use(integrationAutomationsRouter);
 router.use(acquisitionStrategiesRouter);
 router.use(businessScraperRouter);
 router.use(developerApiRouter);
-router.use(externalApiRouter);
 
 export default router;

@@ -2,9 +2,15 @@ import app from "./app";
 import { logger } from "./lib/logger";
 import { startWebhookWorker } from "./lib/webhookDelivery";
 import { recoverInterruptedBusinessScans } from "./routes/business-scraper";
+import { cleanupExpiredTestSessions } from "./lib/testData";
 
 await recoverInterruptedBusinessScans();
 startWebhookWorker();
+const testDataCleanupTimer = setInterval(() => {
+  void cleanupExpiredTestSessions();
+}, 5 * 60 * 1000);
+testDataCleanupTimer.unref();
+void cleanupExpiredTestSessions();
 
 const rawPort = process.env["PORT"];
 

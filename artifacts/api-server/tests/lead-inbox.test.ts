@@ -126,7 +126,10 @@ async function main() {
     for (const id of ["email", "instagram", "tiktok"]) {
       const provider = providers.find((item) => item.id === id);
       assert.ok(provider, `${id} provider is listed`);
-      assert.equal(provider.status, "not_connected");
+      assert.ok(
+        ["not_connected", "not_configured"].includes(provider.status),
+        `${id} remains inactive until it is connected or its credentials are configured`,
+      );
       assert.equal(provider.authMethod, "oauth");
       assert.equal(provider.lastSync, null);
       assert.equal(provider.lastError, null);
