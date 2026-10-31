@@ -391,6 +391,163 @@ async function assertActivityDedupEndpoint(page: Page, webOrigin: string, opport
   assert.equal(rejectedConcurrent?.existingRecordId, createdConcurrent.id);
 }
 
+async function exerciseQuickActionCreateFlows(page: Page, webOrigin: string, mark: (step: string) => void) {
+  const suffix = randomUUID();
+  const leadName = `E2E quick lead ${suffix}`;
+  const companyName = `E2E quick company ${suffix}`;
+  const email = `quick-${suffix}@example.test`;
+  const originalMessage = "Test-only request for an AI workflow.";
+
+  mark("create lead from quick action and guard against double click");
+  await page.goto(`${webOrigin}/dashboard`);
+  await openQuickAction(page, "lead");
+  await page.getByTestId("quick-lead-name").fill(leadName);
+  await page.getByTestId("quick-lead-company").fill(companyName);
+  await page.getByTestId("quick-lead-email").fill(email);
+  await page.getByTestId("quick-lead-message").fill(originalMessage);
+  const leadResponsePromise = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/lead-inbox"
+    && response.request().method() === "POST"
+    && (response.request().postData() ?? "").includes(email));
+  await page.getByTestId("quick-save-lead").evaluate((element) => {
+    const button = element as HTMLButtonElement;
+    button.click();
+    button.click();
+  });
+  const leadResponse = await leadResponsePromise;
+  assert.equal(leadResponse.status(), 201, "quick lead creation should succeed once");
+  const leadResult = await leadResponse.json() as {
+    lead?: { id?: string; name?: string; companyName?: string | null; email?: string | null; originalMessage?: string };
+    duplicate?: boolean;
+  };
+  assert.equal(leadResult.duplicate, false);
+  assert.equal(leadResult.lead?.name, leadName);
+  assert.equal(leadResult.lead?.companyName, companyName);
+  assert.equal(leadResult.lead?.email, email);
+  assert.equal(leadResult.lead?.originalMessage, originalMessage);
+  assert.ok(leadResult.lead?.id);
+  await visible(page.getByTestId("quick-next-lead-opportunity"));
+  const savedLeads = await page.request.get(`${webOrigin}/api/lead-inbox`);
+  assert.equal(savedLeads.status(), 200);
+  const leadRows = await savedLeads.json() as Array<{ id: string; email?: string | null }>;
+  assert.equal(leadRows.filter((row) => row.email === email).length, 1, "double click must leave one lead");
+
+  mark("review prefilled lead conversion and confirm linked opportunity");
+  await page.getByTestId("quick-next-lead-opportunity").click();
+  await waitForInputValue(page.getByTestId("quick-opportunity-title"), companyName);
+  await waitForInputValue(page.getByTestId("quick-opportunity-contact"), leadName);
+  await waitForInputValue(page.getByTestId("quick-opportunity-need"), originalMessage);
+  const conversionResponsePromise = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === `/api/lead-inbox/${leadResult.lead!.id}/convert`
+    && response.request().method() === "POST");
+  await page.getByTestId("quick-save-opportunity").click();
+  const conversionResponse = await conversionResponsePromise;
+  assert.equal(conversionResponse.status(), 200);
+  const conversion = await conversionResponse.json() as {
+    lead?: { clientId?: string | null; opportunityId?: string | null };
+    client?: { id?: string };
+    opportunity?: { id?: string; clientId?: string | null; title?: string };
+  };
+  assert.ok(conversion.client?.id);
+  assert.ok(conversion.opportunity?.id);
+  assert.equal(conversion.opportunity?.title, companyName);
+  assert.equal(conversion.opportunity?.clientId, conversion.client?.id);
+  assert.equal(conversion.lead?.clientId, conversion.client?.id);
+  assert.equal(conversion.lead?.opportunityId, conversion.opportunity?.id);
+  const convertedOpportunityId = conversion.opportunity!.id!;
+  await waitForPathname(page, "/opportunities");
+
+  mark("create opportunity through quick action");
+  const opportunityTitle = `E2E quick opportunity ${suffix}`;
+  const nextActionDate = new Date(Date.now() + 4 * 86_400_000).toISOString().slice(0, 10);
+  await page.goto(`${webOrigin}/dashboard`);
+  await openQuickAction(page, "opportunity");
+  await page.getByTestId("quick-opportunity-title").fill(opportunityTitle);
+  await page.getByTestId("quick-opportunity-need").fill("Test-only qualification");
+  await page.getByTestId("quick-opportunity-next-action").fill("Test-only follow-up");
+  await page.getByTestId("quick-opportunity-next-date").fill(nextActionDate);
+  const opportunityResponsePromise = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/records"
+    && response.request().method() === "POST"
+    && (response.request().postData() ?? "").includes(opportunityTitle));
+  await page.getByTestId("quick-save-opportunity").click();
+  const opportunityResponse = await opportunityResponsePromise;
+  assert.equal(opportunityResponse.status(), 201);
+  const opportunity = await opportunityResponse.json() as { id?: string; kind?: string; title?: string };
+  assert.ok(opportunity.id);
+  assert.equal(opportunity.kind, "opportunity");
+  assert.equal(opportunity.title, opportunityTitle);
+  await waitForPathname(page, "/opportunities");
+
+  mark("create linked activity through quick action");
+  await page.goto(`${webOrigin}/dashboard`);
+  await openQuickAction(page, "activity");
+  const opportunitySelect = page.getByTestId("quick-activity-opportunity");
+  await opportunitySelect.selectOption(convertedOpportunityId);
+  const activityTitle = `E2E quick activity ${suffix}`;
+  await page.getByTestId("quick-activity-title").fill(activityTitle);
+  await page.getByTestId("quick-activity-date").fill(nextActionDate);
+  const activityResponsePromise = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === `/api/opportunities/${convertedOpportunityId}/activities`
+    && response.request().method() === "POST");
+  await page.getByTestId("quick-save-activity").click();
+  const activityResponse = await activityResponsePromise;
+  assert.equal(activityResponse.status(), 201);
+  const activity = await activityResponse.json() as { id?: string; title?: string; opportunityId?: string };
+  assert.ok(activity.id);
+  assert.equal(activity.title, activityTitle);
+  assert.equal(activity.opportunityId, convertedOpportunityId);
+  await waitForPathname(page, "/activities");
+
+  mark("create prompt through quick action with one controlled retry");
+  const promptTitle = `E2E quick prompt ${suffix}`;
+  await page.goto(`${webOrigin}/dashboard`);
+  await openQuickAction(page, "prompt");
+  await page.getByTestId("quick-prompt-title").fill(promptTitle);
+  let transientFailureSent = false;
+  await page.route("**/api/records", async (route) => {
+    const request = route.request();
+    if (!transientFailureSent && request.method() === "POST"
+      && (request.postData() ?? "").includes(promptTitle)) {
+      transientFailureSent = true;
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "TEMPORARY_UNAVAILABLE" }),
+      });
+      return;
+    }
+    await route.continue();
+  });
+  try {
+    const failedSave = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/api/records"
+      && response.request().method() === "POST"
+      && (response.request().postData() ?? "").includes(promptTitle));
+    await page.getByTestId("quick-save-prompt").click();
+    assert.equal((await failedSave).status(), 503);
+    await visible(page.getByTestId("quick-action-retry"));
+    assert.equal(await page.getByTestId("quick-prompt-title").inputValue(), promptTitle);
+    const retriedSave = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/api/records"
+      && response.request().method() === "POST"
+      && (response.request().postData() ?? "").includes(promptTitle));
+    await page.getByTestId("quick-action-retry").click();
+    const promptResponse = await retriedSave;
+    assert.equal(promptResponse.status(), 201);
+    const prompt = await promptResponse.json() as { id?: string; kind?: string; title?: string };
+    assert.ok(prompt.id);
+    assert.equal(prompt.kind, "prompt");
+    assert.equal(prompt.title, promptTitle);
+    assert.equal(transientFailureSent, true);
+    await waitForPathname(page, "/prompts");
+  } finally {
+    await page.unroute("**/api/records");
+  }
+
+  return { convertedOpportunityId, opportunityId: opportunity.id };
+}
+
 async function chooseOption(page: Page, testId: string, optionValue: string, optionLabel: string) {
   const control = page.getByTestId(testId);
   const tagName = await control.evaluate((element) => element.tagName.toLowerCase());
@@ -660,6 +817,9 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
     await page.locator("aside").getByTestId("button-lang-it").click();
     await italianSave;
     assert.equal(await page.getByTestId("global-quick-action-lead").getAttribute("aria-label"), "Nuovo lead");
+
+    mark("complete quick-action lead, opportunity, activity, and prompt create flows");
+    await exerciseQuickActionCreateFlows(page, webOrigin, mark);
 
     mark("Business Scraper bilingual OSM and authorized-URL UI");
     await page.goto(`${webOrigin}/business-scraper`);

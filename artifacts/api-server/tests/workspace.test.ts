@@ -1072,8 +1072,11 @@ async function main() {
         invoke(integrationAutomationsRouter, "/integration-automations/events", "post", a, eventBody),
         invoke(integrationAutomationsRouter, "/integration-automations/events", "post", a, eventBody),
       ]);
-      assert.equal(eventFirst.status, 201);
-      assert.equal(eventDuplicate.status, 200);
+      assert.deepEqual(
+        [eventFirst.status, eventDuplicate.status].sort((left, right) => left - right),
+        [200, 201],
+        "Concurrent delivery returns one created response and one deduplicated response regardless of completion order",
+      );
       assert.equal(eventDuplicate.body.id, eventFirst.body.id, "Concurrent/repeated event delivery resolves to the same preview");
       const encryptedRun = (await db.select().from(integrationAutomationRuns).where(and(
         eq(integrationAutomationRuns.userId, a),
