@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import {
   agentChatMessages, db, opportunityActivities, opportunityStageHistory, pool, socialAccounts, socialConnectionStates, socialOAuthStates,
-  socialQueueItems, workRecords, workSettings, workUsage,
+  socialQueueItems, workRecords, workSettings, workUsage, integrationConnections, integrationOAuthStates,
+  integrationAuditLogs, integrationAutomationRuns, integrationAutomationRules, leadInbox, leadInboxMessages,
 } from "@workspace/db";
 import { saveRecord, records, record, validateInput } from "../src/lib/workspace";
 import { csvOpportunities } from "../src/lib/csvImport";
@@ -25,6 +26,10 @@ import agentChatRouter, {
 import { AGENT_CHAT_RESPONSE_POLICY } from "../src/lib/agentChatPolicy";
 import openclawRouter from "../src/routes/openclaw";
 import socialRouter from "../src/routes/social";
+import integrationHubRouter from "../src/routes/integration-hub";
+import integrationOAuthRouter from "../src/routes/integration-oauth";
+import integrationAutomationsRouter from "../src/routes/integration-automations";
+import { encryptProviderToken } from "../src/lib/integrationProviders";
 import { decryptInstagramToken } from "../src/lib/metaInstagram";
 import type { Request, Response, NextFunction } from "express";
 
@@ -107,6 +112,17 @@ async function main() {
   delete process.env.META_APP_ID;
   delete process.env.META_APP_SECRET;
   delete process.env.META_REDIRECT_URI;
+  delete process.env.GOOGLE_CLIENT_ID;
+  delete process.env.GOOGLE_CLIENT_SECRET;
+  delete process.env.GOOGLE_REDIRECT_URI;
+  delete process.env.MS_CLIENT_ID;
+  delete process.env.MS_CLIENT_SECRET;
+  delete process.env.MS_REDIRECT_URI;
+  delete process.env.WHATSAPP_REDIRECT_URI;
+  delete process.env.INSTAGRAM_GRAPH_REDIRECT_URI;
+  delete process.env.TIKTOK_CLIENT_KEY;
+  delete process.env.TIKTOK_CLIENT_SECRET;
+  delete process.env.TIKTOK_REDIRECT_URI;
   delete process.env.OPENCLAW_GATEWAY_URL;
   delete process.env.OPENCLAW_GATEWAY_TOKEN;
   process.env.SESSION_SECRET = "unit-test-only-session-secret-with-32-bytes";
@@ -913,8 +929,192 @@ async function main() {
     } finally {
       globalThis.fetch = providerFetch;
     }
-    console.log("PASS: workspace/chat, OpenAI/OpenClaw provider selection, no silent fallback, connection state, social queue, and user isolation.");
+    const previousFetch = globalThis.fetch;
+    process.env.GOOGLE_CLIENT_ID = "test-google-client";
+    process.env.GOOGLE_CLIENT_SECRET = "test-google-secret";
+    process.env.GOOGLE_REDIRECT_URI = "https://oauth.test/api/integration-hub/oauth/callback";
+    let failOAuthTokenExchange = false;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "https://oauth2.googleapis.com/token") {
+        if (failOAuthTokenExchange) return new Response(JSON.stringify({ error: "raw-provider-error-secret" }), { status: 401 });
+        assert.equal(String(init?.body).includes("test-google-secret"), true, "OAuth secret is sent only in server-side exchange");
+        return new Response(JSON.stringify({
+          access_token: "unit-test-google-access-token",
+          refresh_token: "unit-test-google-refresh-token",
+          expires_in: 3600,
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url === "https://openidconnect.googleapis.com/v1/userinfo") {
+        assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer unit-test-google-access-token");
+        return new Response(JSON.stringify({ sub: "google-account-fixture", email: "test-owner@example.test" }), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.startsWith("https://graph.microsoft.com/v1.0/me/messages?")) {
+        assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer fixture-outlook-token");
+        return new Response(JSON.stringify({ value: [
+          {
+            id: "fixture-outlook-message-1",
+            subject: "Richiesta preventivo",
+            from: { emailAddress: { name: "Email Lead", address: "email-lead@example.test" } },
+            bodyPreview: "Vorrei discutere una proposta.",
+            receivedDateTime: "2026-10-31T10:00:00Z",
+          },
+          {
+            id: "fixture-outlook-message-2",
+            subject: "Notifica senza indirizzo",
+            from: { emailAddress: { name: "No Address" } },
+            bodyPreview: "Contenuto escluso perché manca il contatto.",
+          },
+        ] }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url === "https://oauth2.googleapis.com/revoke") return new Response(null, { status: 200 });
+      throw new Error("Unexpected provider request in isolated test");
+    }) as typeof fetch;
+    try {
+      const started = await invoke(integrationOAuthRouter, "/integration-hub/:provider/oauth/start", "post", a, {}, { provider: "google_calendar" });
+      const authorizationUrl = new URL(started.body.authorizationUrl);
+      const oauthState = authorizationUrl.searchParams.get("state")!;
+      assert.equal(authorizationUrl.origin, "https://accounts.google.com");
+      assert.ok(authorizationUrl.searchParams.get("code_challenge"), "OAuth uses PKCE");
+      assert.equal(authorizationUrl.searchParams.has("client_secret"), false);
+      const persistedState = (await db.select().from(integrationOAuthStates).where(eq(integrationOAuthStates.userId, a)))[0];
+      assert.notEqual(persistedState.stateHash, oauthState, "OAuth state is stored as a one-way hash");
+      assert.ok(persistedState.verifierCiphertext, "PKCE verifier is encrypted at rest");
+
+      const callback = await invoke(integrationOAuthRouter, "/integration-hub/oauth/callback", "get", a, {}, {}, {
+        provider: "google_calendar", code: "fixture-code", state: oauthState,
+      });
+      assert.equal(callback.status, 303);
+      assert.match(callback.location ?? "", /status=connected/);
+      const savedConnection = (await db.select().from(integrationConnections).where(and(
+        eq(integrationConnections.userId, a),
+        eq(integrationConnections.provider, "google_calendar"),
+      )))[0];
+      assert.equal(savedConnection.status, "connected");
+      assert.ok(savedConnection.accessTokenCiphertext && savedConnection.refreshTokenCiphertext);
+      assert.equal(savedConnection.accessTokenCiphertext.includes("unit-test-google-access-token"), false);
+      const hubForOwner = await invoke(integrationHubRouter, "/integration-hub", "get", a);
+      assert.equal(hubForOwner.body.providers.find((item: { id: string }) => item.id === "google_calendar").status, "connected");
+      assert.equal(JSON.stringify(hubForOwner.body).includes("unit-test-google-access-token"), false);
+      const hubForOther = await invoke(integrationHubRouter, "/integration-hub", "get", b);
+      assert.equal(hubForOther.body.providers.find((item: { id: string }) => item.id === "google_calendar").status, "not_connected");
+
+      const connectionTest = await invoke(integrationOAuthRouter, "/integration-hub/:provider/test", "post", a, {}, { provider: "google_calendar" });
+      assert.equal(connectionTest.body.status, "connected");
+      assert.equal(connectionTest.body.accountName, "test-owner@example.test");
+
+      failOAuthTokenExchange = true;
+      const failedStart = await invoke(integrationOAuthRouter, "/integration-hub/:provider/oauth/start", "post", a, {}, { provider: "google_calendar" });
+      const failedState = new URL(failedStart.body.authorizationUrl).searchParams.get("state")!;
+      const failedCallback = await invoke(integrationOAuthRouter, "/integration-hub/oauth/callback", "get", a, {}, {}, {
+        provider: "google_calendar", code: "invalid-fixture-code", state: failedState,
+      });
+      assert.match(failedCallback.location ?? "", /status=error/);
+      const failedConnection = (await db.select().from(integrationConnections).where(and(
+        eq(integrationConnections.userId, a), eq(integrationConnections.provider, "google_calendar"),
+      )))[0];
+      assert.equal(failedConnection.lastError, "GOOGLE_CALENDAR_OAUTH_FAILED");
+      assert.equal(failedConnection.lastError?.includes("raw-provider-error-secret"), false);
+
+      failOAuthTokenExchange = false;
+      const disconnected = await invoke(integrationHubRouter, "/integration-hub/:provider/revoke", "post", a, {}, { provider: "google_calendar" });
+      assert.equal(disconnected.body.status, "not_connected");
+      const revokedConnection = (await db.select().from(integrationConnections).where(and(
+        eq(integrationConnections.userId, a), eq(integrationConnections.provider, "google_calendar"),
+      )))[0];
+      assert.equal(revokedConnection.accessTokenCiphertext, null);
+      assert.equal(revokedConnection.refreshTokenCiphertext, null);
+
+      await invoke(integrationAutomationsRouter, "/integration-automations", "get", a);
+      const ruleUpdate = await invoke(integrationAutomationsRouter, "/integration-automations", "put", a, {
+        rules: [
+          { id: "social_message_to_lead_inbox", enabled: true, paused: false, retryLimit: 2 },
+          { id: "email_request_to_lead", enabled: true, paused: false, retryLimit: 2 },
+        ],
+      });
+      assert.equal(ruleUpdate.body.rules.find((rule: { id: string }) => rule.id === "social_message_to_lead_inbox").requireConfirmation, true);
+      const outlookToken = encryptProviderToken("fixture-outlook-token", "microsoft_graph");
+      await db.insert(integrationConnections).values({
+        userId: a,
+        provider: "microsoft_graph",
+        status: "connected",
+        accessTokenCiphertext: outlookToken.ciphertext,
+        accessTokenIv: outlookToken.iv,
+        accessTokenTag: outlookToken.tag,
+        tokenExpiresAt: new Date(Date.now() + 60 * 60_000),
+        updatedAt: new Date(),
+      }).onConflictDoUpdate({
+        target: [integrationConnections.userId, integrationConnections.provider],
+        set: { status: "connected", accessTokenCiphertext: outlookToken.ciphertext, accessTokenIv: outlookToken.iv, accessTokenTag: outlookToken.tag },
+      });
+      const emailSync = await invoke(integrationOAuthRouter, "/integration-hub/email/sync", "post", a);
+      assert.deepEqual(emailSync.body.scanned, 2);
+      assert.equal(emailSync.body.previewsCreated, 1, "Only email metadata with a contact becomes a preview");
+      assert.equal(emailSync.body.duplicates, 0);
+      assert.equal((await db.select().from(leadInbox).where(eq(leadInbox.userId, a))).length, 0, "Email sync does not create CRM leads automatically");
+      await db.update(integrationConnections).set({ lastEmailSyncAt: new Date(Date.now() - 61_000) })
+        .where(and(eq(integrationConnections.userId, a), eq(integrationConnections.provider, "microsoft_graph")));
+      const emailSyncAgain = await invoke(integrationOAuthRouter, "/integration-hub/email/sync", "post", a);
+      assert.equal(emailSyncAgain.body.previewsCreated, 0);
+      assert.equal(emailSyncAgain.body.duplicates, 1, "Repeated Outlook sync deduplicates by provider message id");
+      const eventBody = {
+        provider: "api_webhook",
+        eventId: "fixture-social-event-1",
+        eventType: "social.message_received",
+        payload: {
+          source: "instagram", name: "Test Contact", companyName: "Fixture Company",
+          email: "fixture-lead@example.test", originalMessage: "Richiesta di informazioni",
+        },
+      };
+      const [eventFirst, eventDuplicate] = await Promise.all([
+        invoke(integrationAutomationsRouter, "/integration-automations/events", "post", a, eventBody),
+        invoke(integrationAutomationsRouter, "/integration-automations/events", "post", a, eventBody),
+      ]);
+      assert.equal(eventFirst.status, 201);
+      assert.equal(eventDuplicate.status, 200);
+      assert.equal(eventDuplicate.body.id, eventFirst.body.id, "Concurrent/repeated event delivery resolves to the same preview");
+      const encryptedRun = (await db.select().from(integrationAutomationRuns).where(and(
+        eq(integrationAutomationRuns.userId, a),
+        eq(integrationAutomationRuns.id, eventFirst.body.id),
+      )))[0];
+      assert.equal(encryptedRun.payloadCiphertext.includes("Richiesta di informazioni"), false);
+      assert.deepEqual(encryptedRun.preview, {});
+      await assert.rejects(
+        () => invoke(integrationAutomationsRouter, "/integration-automations/runs/:runId/confirm", "post", b, { confirmed: true }, { runId: eventFirst.body.id }),
+        { code: "NOT_FOUND" },
+        "A different user cannot confirm or read another user's automation event",
+      );
+      const confirmedRun = await invoke(integrationAutomationsRouter, "/integration-automations/runs/:runId/confirm", "post", a, { confirmed: true }, { runId: eventFirst.body.id });
+      assert.equal(confirmedRun.body.status, "confirmed");
+      assert.ok(confirmedRun.body.resultRecordId);
+      const importedLead = (await db.select().from(leadInbox).where(and(
+        eq(leadInbox.userId, a), eq(leadInbox.id, confirmedRun.body.resultRecordId),
+      )))[0];
+      assert.equal(importedLead.source, "instagram");
+      assert.equal(importedLead.email, "fixture-lead@example.test");
+      await invoke(integrationAutomationsRouter, "/integration-automations/runs/:runId/confirm", "post", a, { confirmed: true }, { runId: eventFirst.body.id });
+      assert.equal((await db.select().from(leadInbox).where(eq(leadInbox.userId, a))).length, 1, "Repeated confirmation is idempotent");
+
+      const otherUserAutomations = await invoke(integrationAutomationsRouter, "/integration-automations", "get", b);
+      assert.equal(otherUserAutomations.body.runs.length, 0);
+      assert.ok((await db.select().from(integrationAuditLogs).where(eq(integrationAuditLogs.userId, a))).length > 0);
+      const auditForOther = await invoke(integrationOAuthRouter, "/integration-hub/audit", "get", b);
+      assert.equal(auditForOther.body.length, 0);
+    } finally {
+      globalThis.fetch = previousFetch;
+    }
+
+    console.log("PASS: workspace/chat, provider OAuth/PKCE, encrypted tokens, sanitized OAuth errors, revocation, automation preview deduplication, manual CRM confirmation, and tenant isolation.");
   } finally {
+    await db.delete(integrationAutomationRuns).where(inArray(integrationAutomationRuns.userId, [a, b]));
+    await db.delete(integrationAutomationRules).where(inArray(integrationAutomationRules.userId, [a, b]));
+    await db.delete(integrationAuditLogs).where(inArray(integrationAuditLogs.userId, [a, b]));
+    await db.delete(integrationOAuthStates).where(inArray(integrationOAuthStates.userId, [a, b]));
+    await db.delete(integrationConnections).where(inArray(integrationConnections.userId, [a, b]));
+    await db.delete(leadInboxMessages).where(inArray(leadInboxMessages.userId, [a, b]));
+    await db.delete(leadInbox).where(inArray(leadInbox.userId, [a, b]));
     await db.delete(socialOAuthStates).where(inArray(socialOAuthStates.userId, [a, b]));
     await db.delete(socialConnectionStates).where(inArray(socialConnectionStates.userId, [a, b]));
     await db.delete(socialQueueItems).where(inArray(socialQueueItems.userId, [a, b]));
@@ -927,6 +1127,17 @@ async function main() {
     delete process.env.META_APP_ID;
     delete process.env.META_APP_SECRET;
     delete process.env.META_REDIRECT_URI;
+    delete process.env.GOOGLE_CLIENT_ID;
+    delete process.env.GOOGLE_CLIENT_SECRET;
+    delete process.env.GOOGLE_REDIRECT_URI;
+    delete process.env.MS_CLIENT_ID;
+    delete process.env.MS_CLIENT_SECRET;
+    delete process.env.MS_REDIRECT_URI;
+    delete process.env.WHATSAPP_REDIRECT_URI;
+    delete process.env.INSTAGRAM_GRAPH_REDIRECT_URI;
+    delete process.env.TIKTOK_CLIENT_KEY;
+    delete process.env.TIKTOK_CLIENT_SECRET;
+    delete process.env.TIKTOK_REDIRECT_URI;
     delete process.env.OPENCLAW_GATEWAY_URL;
     delete process.env.OPENCLAW_GATEWAY_TOKEN;
     delete process.env.SESSION_SECRET;

@@ -1,0 +1,254 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  getGetIntegrationHubQueryKey,
+  listIntegrationAudit,
+  revokeIntegration,
+  startIntegrationOAuth,
+  syncOutlookInboxPreviews,
+  testIntegrationProvider,
+  type IntegrationProvider,
+  type OAuthIntegrationProviderId,
+} from '@workspace/api-client-react';
+import { Button } from '@/components/ui/button';
+import { useI18n } from '@/lib/i18n';
+import { toast } from '@/hooks/use-toast';
+
+const oauthProviderIds = new Set(['email', 'outlook_calendar', 'google_calendar', 'whatsapp', 'instagram', 'tiktok']);
+
+function providerName(id: string) {
+  return ({
+    email: 'Email',
+    outlook_calendar: 'Outlook Calendar',
+    google_calendar: 'Google Calendar',
+    whatsapp: 'WhatsApp',
+    instagram: 'Instagram',
+    tiktok: 'TikTok',
+    openai: 'OpenAI',
+    openstreetmap: 'OpenStreetMap',
+    google_places: 'Google Places',
+    api_webhook: 'API/Webhook',
+  } as Record<string, string>)[id] ?? id;
+}
+
+export function IntegrationHubControls({
+  providers,
+  onRefresh,
+}: {
+  providers: IntegrationProvider[];
+  onRefresh: () => void;
+}) {
+  const { t, locale } = useI18n();
+  const queryClient = useQueryClient();
+  const start = useMutation({
+    mutationFn: (provider: OAuthIntegrationProviderId) => startIntegrationOAuth(provider),
+    onSuccess: ({ authorizationUrl }) => window.location.assign(authorizationUrl),
+    onError: () => toast({ title: t('Configurazione OAuth incompleta', 'Configuración OAuth incompleta'), description: t('Aggiungi i Secrets richiesti in Replit e riprova.', 'Añade los Secrets necesarios en Replit y vuelve a intentarlo.'), variant: 'destructive' }),
+  });
+  const test = useMutation({
+    mutationFn: (provider: OAuthIntegrationProviderId) => testIntegrationProvider(provider),
+    onSuccess: async (result) => {
+      await onRefresh();
+      toast({
+        title: result.status === 'connected' ? t('Connessione verificata', 'Conexión verificada') : t('Test non riuscito', 'Prueba fallida'),
+        description: result.errorCode ? errorMessage(result.errorCode) : (result.accountName || ''),
+        variant: result.status === 'connected' ? 'default' : 'destructive',
+      });
+    },
+    onError: () => toast({ title: t('Test connessione non riuscito', 'No se pudo probar la conexión'), variant: 'destructive' }),
+  });
+  const syncEmail = useMutation({
+    mutationFn: () => syncOutlookInboxPreviews(),
+    onSuccess: async (result) => {
+      await Promise.all([
+        onRefresh(),
+        queryClient.invalidateQueries({ queryKey: ['integration-automations'] }),
+      ]);
+      toast({
+        title: t('Controllo email completato', 'Revisión de correo completada'),
+        description: t(
+          `${result.scanned} email lette · ${result.previewsCreated} anteprime create · ${result.duplicates} duplicate`,
+          `${result.scanned} correos leídos · ${result.previewsCreated} vistas previas creadas · ${result.duplicates} duplicados`,
+        ),
+      });
+    },
+    onError: () => toast({
+      title: t('Sincronizzazione email non riuscita', 'No se pudo sincronizar el correo'),
+      description: t('Verifica Mail.Read, la connessione Outlook e che la regola sia abilitata.', 'Revisa Mail.Read, la conexión de Outlook y que la regla esté activada.'),
+      variant: 'destructive',
+    }),
+  });
+  const disconnect = useMutation({
+    mutationFn: (provider: IntegrationProvider['id']) => revokeIntegration(provider as OAuthIntegrationProviderId),
+    onSuccess: async (provider) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: getGetIntegrationHubQueryKey() }),
+        queryClient.invalidateQueries({ queryKey: ['integration-audit'] }),
+      ]);
+      toast({
+        title: t('Collegamento rimosso', 'Conexión eliminada'),
+        description: provider.lastError
+          ? t('Il token è stato rimosso localmente. Completa la revoca anche nelle impostazioni del provider.', 'El token se eliminó localmente. Completa la revocación también en los ajustes del proveedor.')
+          : t('Token rimossi e revoca provider richiesta, quando supportata.', 'Tokens eliminados y revocación solicitada al proveedor cuando es compatible.'),
+      });
+      onRefresh();
+    },
+    onError: () => toast({ title: t('Impossibile rimuovere il collegamento', 'No se pudo eliminar la conexión'), variant: 'destructive' }),
+  });
+  const audit = useQuery({
+    queryKey: ['integration-audit'],
+    queryFn: () => listIntegrationAudit(),
+    staleTime: 15_000,
+  });
+
+  const statusLabel = (provider: IntegrationProvider) => provider.id !== 'openstreetmap' && provider.requiredSecrets.length > 0
+    ? t('Da configurare', 'Por configurar')
+    : provider.id === 'openstreetmap' && !provider.lastSync
+    ? t('Non verificato', 'Sin verificar')
+    : provider.id === 'openstreetmap' && provider.status === 'error'
+      ? t('Provider non disponibile', 'Proveedor no disponible')
+      : provider.status === 'connected' ? t('Collegato', 'Conectado')
+    : provider.status === 'configured' ? t('Configurato, non testato', 'Configurado, sin probar')
+      : provider.status === 'connecting' ? t('Collegamento in corso', 'Conectando')
+        : provider.status === 'in_configuration' ? t('Completa configurazione', 'Completa la configuración')
+          : provider.status === 'not_configured' ? t('Da configurare', 'Por configurar')
+            : provider.status === 'error' ? t('Errore', 'Error')
+              : provider.status === 'available' ? t('Disponibile', 'Disponible')
+                : t('Non collegato', 'Sin conectar');
+
+  const detailLabel = (detail: string) => {
+    const details: Record<string, [string, string]> = {
+      'OPENAI_API_KEY': ['Chiave OpenAI conservata solo lato server.', 'Clave de OpenAI almacenada solo en el servidor.'],
+      'Nominatim geocoding': ['Geocodifica Nominatim', 'Geocodificación Nominatim'],
+      'Overpass public business data': ['Dati pubblici Overpass', 'Datos públicos de Overpass'],
+      'ODbL attribution required': ['Attribuzione ODbL richiesta', 'Atribución ODbL obligatoria'],
+      'No provider requests are made': ['Nessuna chiamata al provider.', 'No se realizan solicitudes al proveedor.'],
+      'Requires a configured Google Places API key; no requests are made': ['Chiave Google Places non configurata: nessuna chiamata eseguita.', 'Clave de Google Places sin configurar: no se realizan solicitudes.'],
+      text_generation: ['Generazione testo per chat e agenti.', 'Generación de texto para chat y agentes.'],
+      agent_chat: ['Chat agenti.', 'Chat de agentes.'],
+      no_automatic_sends: ['Nessun invio automatico.', 'No se envían mensajes automáticamente.'],
+      manual_confirmation_required: ['Conferma manuale obbligatoria.', 'Se requiere confirmación manual.'],
+      business_account_setup_required: ['Richiede account e numero WhatsApp Business verificati.', 'Requiere una cuenta y un número de WhatsApp Business verificados.'],
+      business_creator_account_required: ['Richiede profilo Instagram Business o Creator.', 'Requiere un perfil de Instagram Business o Creator.'],
+      business_api_review_required_for_messages: ['I messaggi TikTok richiedono approvazione e permessi Business API.', 'Los mensajes de TikTok requieren aprobación y permisos de Business API.'],
+      profile_connection: ['Collega solo il profilo; non abilita messaggi.', 'Conecta solo el perfil; no habilita mensajes.'],
+      inbound_email_read: ['Lettura email autorizzata; nessun invio.', 'Lectura de correo autorizada; no se envían mensajes.'],
+      manual_lead_preview: ['I lead restano in anteprima fino alla conferma.', 'Los leads quedan en vista previa hasta confirmarlos.'],
+      calendar_slot_proposals: ['Prepara proposte locali; non crea appuntamenti automaticamente.', 'Prepara propuestas locales; no crea citas automáticamente.'],
+      inbound_message_lead_preview: ['I messaggi diventano lead solo dopo conferma.', 'Los mensajes se convierten en leads solo tras confirmarlos.'],
+      profile_metrics: ['Profilo e metriche, senza accesso ai messaggi.', 'Perfil y métricas, sin acceso a mensajes.'],
+      signed_api: ['Endpoint protetti e chiavi revocabili.', 'Endpoints protegidos y claves revocables.'],
+      manual_event_preview: ['Le automazioni richiedono conferma manuale.', 'Las automatizaciones requieren confirmación manual.'],
+      disabled_until_configured: ['Inattivo finché non viene configurato.', 'Inactivo hasta que se configure.'],
+      provider_adapter_reserved: ['Predisposto; nessuna richiesta al provider.', 'Preparado; no se realizan solicitudes al proveedor.'],
+      public_place_search: ['Ricerca luoghi pubblici su richiesta.', 'Búsqueda de lugares públicos bajo petición.'],
+      public_provider_rate_limits: ['Rispetta i limiti del provider pubblico.', 'Respeta los límites del proveedor público.'],
+      not_requested: ['Non attivato.', 'No activado.'],
+    };
+    return details[detail] ? t(...details[detail]) : detail;
+  };
+  const errorMessage = (code: string) => {
+    if (code.includes('NOT_CONFIGURED')) return t('Configurazione mancante. Aggiungi i Secrets indicati e riconnetti.', 'Falta configuración. Añade los Secrets indicados y vuelve a conectar.');
+    if (code.includes('EXPIRED')) return t('Token scaduto. Riconnetti il provider.', 'Token caducado. Vuelve a conectar el proveedor.');
+    if (code.includes('OAUTH_FAILED') || code.includes('AUTHORIZATION_DENIED')) return t('Autorizzazione rifiutata o non completata.', 'Autorización rechazada o incompleta.');
+    if (code.includes('REVOCATION_PENDING') || code.includes('REVOKE_MANUAL')) return t('Token rimosso localmente; completa la revoca nelle impostazioni del provider.', 'Token eliminado localmente; completa la revocación en los ajustes del proveedor.');
+    return t('Provider non raggiungibile o richiesta rifiutata. Riprova o riconnetti.', 'Proveedor no disponible o solicitud rechazada. Reintenta o vuelve a conectar.');
+  };
+
+  return <>
+    <div className="divide-y divide-border rounded-md border border-border">
+      {providers.map((provider) => {
+        const canConnect = oauthProviderIds.has(provider.id);
+        const requiresSecret = provider.requiredSecrets.length > 0;
+        const connected = provider.status === 'connected' || provider.status === 'in_configuration';
+        const oauthId = canConnect ? provider.id as OAuthIntegrationProviderId : null;
+        const busy = start.isPending || test.isPending || syncEmail.isPending || disconnect.isPending;
+        return <article key={provider.id} className="grid gap-3 p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start" data-testid={`integration-${provider.id}`}>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">{providerName(provider.id)}</span>
+              <span className={`rounded-sm border px-2 py-0.5 text-[10px] ${connected ? 'border-primary/40 text-primary' : provider.status === 'error' ? 'border-destructive/40 text-destructive' : 'border-border text-muted-foreground'}`} data-testid={`status-integration-${provider.id}`}>
+                {statusLabel(provider)}
+              </span>
+              {provider.accountName && <span className="truncate text-xs text-muted-foreground">{provider.accountName}</span>}
+            </div>
+            <div className="mt-1 text-xs text-muted-foreground">
+              {t('Autenticazione', 'Autenticación')}: {provider.authMethod === 'oauth' ? 'OAuth'
+                : provider.authMethod === 'public_api' ? t('API pubblica', 'API pública')
+                  : provider.authMethod === 'api_key' ? t('Chiave API', 'Clave API')
+                    : provider.authMethod === 'secret' ? t('Secret server', 'Secret del servidor') : provider.authMethod}
+              {provider.lastSync && <> · {t('Ultimo sync', 'Última sincronización')}: {new Date(provider.lastSync).toLocaleString(locale)}</>}
+            </div>
+            {provider.requiredSecrets.length > 0 && <div className="mt-1 text-xs" data-testid={`missing-secrets-${provider.id}`}>
+              <span className="text-muted-foreground">{t('Secrets mancanti:', 'Secrets pendientes:')} </span>
+              {provider.requiredSecrets.map((secret) => <code className="mr-1 rounded bg-muted px-1" key={secret}>{secret}</code>)}
+              <span className="block text-muted-foreground">{t('Aggiungili nei Secrets di Replit; i valori non sono mostrati in questa pagina.', 'Añádelos en Secrets de Replit; esta página no muestra sus valores.')}</span>
+            </div>}
+            {provider.callbackUri && <details className="mt-2 text-xs">
+              <summary className="cursor-pointer text-muted-foreground">{t('Permessi e configurazione', 'Permisos y configuración')}</summary>
+              <p className="mt-2 text-muted-foreground">{t('URI di callback da registrare nel portale del provider:', 'URI de callback que debes registrar en el portal del proveedor:')} <code className="break-all">{provider.callbackUri}</code></p>
+              <div className="mt-2 flex flex-wrap gap-1">{provider.scopes.map((scope) => <code key={scope} className="rounded border border-border px-1.5 py-1 text-[10px]">{scope}</code>)}</div>
+              {!!provider.features.length && <ul className="mt-2 list-disc pl-4 text-muted-foreground">{provider.features.map((item) => <li key={item}>{detailLabel(item)}</li>)}</ul>}
+              {!!provider.limitations.length && <ul className="mt-2 list-disc pl-4 text-muted-foreground">{provider.limitations.map((item) => <li key={item}>{detailLabel(item)}</li>)}</ul>}
+            </details>}
+            {!provider.callbackUri && (provider.scopes.length > 0 || provider.features.length > 0 || provider.limitations.length > 0) && <details className="mt-2 text-xs">
+              <summary className="cursor-pointer text-muted-foreground">{t('Dettagli', 'Detalles')}</summary>
+              <div className="mt-2 flex flex-wrap gap-1">{provider.scopes.map((scope) => <code key={scope} className="rounded border border-border px-1.5 py-1 text-[10px]">{scope}</code>)}</div>
+              {!!provider.features.length && <ul className="mt-2 list-disc pl-4 text-muted-foreground">{provider.features.map((item) => <li key={item}>{detailLabel(item)}</li>)}</ul>}
+              {!!provider.limitations.length && <ul className="mt-2 list-disc pl-4 text-muted-foreground">{provider.limitations.map((item) => <li key={item}>{detailLabel(item)}</li>)}</ul>}
+            </details>}
+            {provider.lastError && <details className="mt-2 text-xs text-destructive">
+              <summary className="cursor-pointer">{errorMessage(provider.lastError)} · {t('Dettaglio tecnico', 'Detalle técnico')}</summary>
+              <code className="mt-1 block">{provider.lastError}</code>
+            </details>}
+          </div>
+          <div className="flex flex-wrap gap-2 sm:justify-end">
+            {oauthId && !connected && <Button
+              size="sm"
+              variant="outline"
+              disabled={busy || requiresSecret}
+              onClick={() => start.mutate(oauthId)}
+              data-testid={`button-connect-${provider.id}`}
+            >{provider.revocable ? t('Riconnetti', 'Reconectar') : t('Connetti', 'Conectar')}</Button>}
+            {oauthId && connected && <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => test.mutate(oauthId)}
+              data-testid={`button-test-${provider.id}`}
+            >{t('Testa', 'Probar')}</Button>}
+            {provider.id === 'email' && provider.status === 'connected' && <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => syncEmail.mutate()}
+              data-testid="button-sync-outlook-email"
+            >{syncEmail.isPending ? t('Lettura email…', 'Leyendo correo…') : t('Sincronizza email', 'Sincronizar correo')}</Button>}
+            {provider.revocable && canConnect && <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => {
+                if (window.confirm(t('Scollegare questo provider e rimuovere i token salvati? I dati CRM restano invariati.', '¿Desconectar este proveedor y eliminar los tokens guardados? Los datos del CRM no cambian.'))) {
+                  disconnect.mutate(provider.id);
+                }
+              }}
+              data-testid={`button-disconnect-${provider.id}`}
+            >{t('Disconnetti', 'Desconectar')}</Button>}
+          </div>
+        </article>;
+      })}
+    </div>
+    <details className="mt-3 rounded-md border border-border p-3">
+      <summary className="cursor-pointer text-sm font-medium">{t('Registro integrazioni', 'Registro de integraciones')}</summary>
+      {audit.isLoading ? <p className="mt-2 text-xs text-muted-foreground">{t('Caricamento…', 'Cargando…')}</p>
+        : audit.isError ? <p className="mt-2 text-xs text-destructive">{t('Registro non disponibile.', 'Registro no disponible.')}</p>
+          : !audit.data?.length ? <p className="mt-2 text-xs text-muted-foreground">{t('Nessuna attività registrata.', 'Sin actividad registrada.')}</p>
+            : <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto text-xs">
+              {audit.data.map((entry) => <li key={entry.id} className="flex flex-wrap justify-between gap-2 border-b border-border/60 py-1">
+                <span>{providerName(entry.provider)} · {entry.action} · {entry.status}</span>
+                <time className="text-muted-foreground">{new Date(entry.createdAt).toLocaleString(locale)}</time>
+              </li>)}
+            </ul>}
+    </details>
+  </>;
+}

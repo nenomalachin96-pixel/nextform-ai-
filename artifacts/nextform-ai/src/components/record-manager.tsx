@@ -21,6 +21,7 @@ import { DocumentAttachments } from '@/components/document-archive';
 import { ClientWorkspace, type ClientWorkspaceSection } from '@/components/client-workspace';
 import { ActivityEditor } from '@/components/activity-editor';
 import { openQuickAction } from '@/components/quick-action-center';
+import { PaginationControls } from '@/components/pagination-controls';
 
 export type FieldDef = {
   key: keyof RecordInput; label: [string, string]; type?: 'text' | 'textarea' | 'date' | 'url' | 'email' | 'tel';
@@ -42,8 +43,17 @@ export function RecordManager(p: Props) {
   const [, setLocation] = useLocation();
   const [search, setSearch] = useState('');
   const dq = useDebounced(search.trim());
-  const params = dq ? { kind: p.kind, search: dq } : { kind: p.kind };
+  const [page, setPage] = useState(0);
+  const pageSize = 50;
+  const params = {
+    kind: p.kind,
+    limit: pageSize + 1,
+    offset: page * pageSize,
+    ...(dq ? { search: dq } : {}),
+  };
   const list = useListRecords(params, { query: { enabled: signedIn, queryKey: getListRecordsQueryKey(params) } });
+  const pageRows = (list.data ?? []).slice(0, pageSize);
+  const hasNext = (list.data?.length ?? 0) > pageSize;
   const cp = { kind: 'client' as const };
   const clients = useListRecords(cp, { query: { enabled: signedIn && !!p.withClient, queryKey: getListRecordsQueryKey(cp) } });
   const [editing, setEditing] = useState<WorkRecord | 'new' | null>(null);
@@ -190,15 +200,15 @@ export function RecordManager(p: Props) {
       </>} />
       <div className="relative mb-4 max-w-md">
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-        <Input value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" placeholder={t('Cerca...', 'Buscar...')} data-testid={'input-search-' + p.testid} />
+        <Input value={search} onChange={(e) => { setSearch(e.target.value); setPage(0); }} className="pl-9" placeholder={t('Cerca...', 'Buscar...')} data-testid={'input-search-' + p.testid} />
       </div>
       {list.isLoading ? <LoadingRows /> : list.isError ? <ErrorBlock onRetry={() => list.refetch()} message={errMsg(list.error)} /> :
-        !list.data?.length ? (
+        !pageRows.length ? (
           <EmptyBlock title={dq ? t('Nessun risultato', 'Sin resultados') : t(...p.emptyTitle)} desc={dq ? undefined : t(...p.emptyDesc)}
             action={dq ? undefined : <Button variant="outline" onClick={() => open('new')} data-testid={'button-empty-new-' + p.testid}>{t(...p.newLabel)}</Button>} />
         ) : (
           <ul className="panel divide-y divide-border overflow-hidden rise">
-            {list.data.map((r) => {
+           {pageRows.map((r) => {
               const sub = [p.meta?.(r), p.withClient ? clientName(r.clientId) : undefined, r.dueDate ? new Date(r.dueDate).toLocaleDateString(locale) : undefined].filter(Boolean).join('  /  ');
               return (
                 <li key={r.id} className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-accent/40" data-testid={'row-' + p.testid + '-' + r.id}>
@@ -214,6 +224,13 @@ export function RecordManager(p: Props) {
             })}
           </ul>
         )}
+      {(pageRows.length > 0 || page > 0) && <PaginationControls
+        page={page}
+        hasNext={hasNext}
+        onPrevious={() => setPage((current) => Math.max(0, current - 1))}
+        onNext={() => setPage((current) => current + 1)}
+        testid={`pagination-${p.testid}`}
+      />}
       <Dialog open={!!editing} onOpenChange={(o) => !o && setEditing(null)}>
         <DialogContent className={`max-h-[92dvh] overflow-y-auto ${isClientWorkspaceRecord ? 'sm:max-w-5xl' : 'sm:max-w-2xl'}`}>
           <DialogHeader>

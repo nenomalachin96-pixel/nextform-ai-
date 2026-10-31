@@ -9,5 +9,18 @@ import type { RecordKind } from './recordKind';
 
 export type ListRecordsParams = {
 kind?: RecordKind;
+/**
+ * @maxLength 200
+ */
 search?: string;
+/**
+ * @minimum 1
+ * @maximum 100
+ */
+limit?: number;
+/**
+ * @minimum 0
+ * @maximum 1000000
+ */
+offset?: number;
 };

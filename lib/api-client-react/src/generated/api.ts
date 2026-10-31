@@ -66,6 +66,8 @@ import type {
   BusinessScraperScanPage,
   BusinessScraperScanSummary,
   CompleteInstagramOAuthParams,
+  CompleteIntegrationOAuthParams,
+  ConfirmIntegrationAutomationInput,
   ConfirmSocialPublish,
   ConnectionState,
   ConnectionTestResult,
@@ -82,8 +84,15 @@ import type {
   HealthStatus,
   ImportReport,
   InstagramOAuthStartResponse,
+  IntegrationAuditLog,
+  IntegrationAutomationEventInput,
+  IntegrationAutomationRun,
+  IntegrationAutomationSettings,
+  IntegrationEmailSyncResult,
   IntegrationHub,
+  IntegrationOAuthStartResponse,
   IntegrationProvider,
+  IntegrationTestResult,
   LeadInboxConversionInput,
   LeadInboxConversionResult,
   LeadInboxItem,
@@ -96,6 +105,7 @@ import type {
   ListDocumentsParams,
   ListLeadInboxParams,
   ListRecordsParams,
+  OAuthIntegrationProviderId,
   OpenClawHealthState,
   OpportunityConversion,
   OpportunityStageHistory,
@@ -107,6 +117,7 @@ import type {
   SocialPlatform,
   SocialQueueItem,
   Summary,
+  UpdateIntegrationAutomationsInput,
   UpdateSocialQueueItem,
   WorkRecord
 } from './api.schemas';
@@ -5579,7 +5590,408 @@ export function useGetIntegrationHub<TData = Awaited<ReturnType<typeof getIntegr
 
 
 
-export const getRevokeIntegrationUrl = (provider: 'instagram',) => {
+export const getStartIntegrationOAuthUrl = (provider: OAuthIntegrationProviderId,) => {
+
+
+
+
+  return `/api/integration-hub/${provider}/oauth/start`
+}
+
+export const startIntegrationOAuth = async (provider: OAuthIntegrationProviderId, options?: Parameters<typeof customFetch>[1]): Promise<IntegrationOAuthStartResponse> => {
+
+  return customFetch<IntegrationOAuthStartResponse>(getStartIntegrationOAuthUrl(provider),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getStartIntegrationOAuthMutationKey = () => ['startIntegrationOAuth'] as const;
+
+export const getStartIntegrationOAuthMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startIntegrationOAuth>>, TError,StartIntegrationOAuthMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof startIntegrationOAuth>>, TError,StartIntegrationOAuthMutationVariables, TContext> => {
+
+const mutationKey = getStartIntegrationOAuthMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof startIntegrationOAuth>>, StartIntegrationOAuthMutationVariables> = (props) => {
+          const {provider} = props ?? {};
+
+          return  startIntegrationOAuth(provider,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StartIntegrationOAuthMutationResult = NonNullable<Awaited<ReturnType<typeof startIntegrationOAuth>>>
+
+    export type StartIntegrationOAuthMutationError = ErrorType<void>
+    export type StartIntegrationOAuthMutationVariables = {provider: OAuthIntegrationProviderId}
+
+    export const useStartIntegrationOAuth = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startIntegrationOAuth>>, TError,StartIntegrationOAuthMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof startIntegrationOAuth>>,
+        TError,
+        StartIntegrationOAuthMutationVariables,
+        TContext
+      > => {
+      return useMutation(getStartIntegrationOAuthMutationOptions(options), queryClient);
+    }
+
+export const getCompleteIntegrationOAuthUrl = (params?: CompleteIntegrationOAuthParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/integration-hub/oauth/callback?${stringifiedParams}` : `/api/integration-hub/oauth/callback`
+}
+
+export const completeIntegrationOAuth = async (params?: CompleteIntegrationOAuthParams, options?: Parameters<typeof customFetch>[1]): Promise<unknown> => {
+
+  return customFetch<unknown>(getCompleteIntegrationOAuthUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getCompleteIntegrationOAuthQueryKey = (params?: CompleteIntegrationOAuthParams,) => {
+    return [
+    `/api/integration-hub/oauth/callback`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getCompleteIntegrationOAuthQueryOptions = <TData = Awaited<ReturnType<typeof completeIntegrationOAuth>>, TError = ErrorType<void>>(params?: CompleteIntegrationOAuthParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof completeIntegrationOAuth>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getCompleteIntegrationOAuthQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof completeIntegrationOAuth>>> = ({ signal }) => completeIntegrationOAuth(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof completeIntegrationOAuth>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type CompleteIntegrationOAuthQueryResult = NonNullable<Awaited<ReturnType<typeof completeIntegrationOAuth>>>
+export type CompleteIntegrationOAuthQueryError = ErrorType<void>
+
+
+export function useCompleteIntegrationOAuth<TData = Awaited<ReturnType<typeof completeIntegrationOAuth>>, TError = ErrorType<void>>(
+ params: undefined |  CompleteIntegrationOAuthParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof completeIntegrationOAuth>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof completeIntegrationOAuth>>,
+          TError,
+          Awaited<ReturnType<typeof completeIntegrationOAuth>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useCompleteIntegrationOAuth<TData = Awaited<ReturnType<typeof completeIntegrationOAuth>>, TError = ErrorType<void>>(
+ params?: CompleteIntegrationOAuthParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof completeIntegrationOAuth>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof completeIntegrationOAuth>>,
+          TError,
+          Awaited<ReturnType<typeof completeIntegrationOAuth>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useCompleteIntegrationOAuth<TData = Awaited<ReturnType<typeof completeIntegrationOAuth>>, TError = ErrorType<void>>(
+ params?: CompleteIntegrationOAuthParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof completeIntegrationOAuth>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useCompleteIntegrationOAuth<TData = Awaited<ReturnType<typeof completeIntegrationOAuth>>, TError = ErrorType<void>>(
+ params?: CompleteIntegrationOAuthParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof completeIntegrationOAuth>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getCompleteIntegrationOAuthQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getTestIntegrationProviderUrl = (provider: OAuthIntegrationProviderId,) => {
+
+
+
+
+  return `/api/integration-hub/${provider}/test`
+}
+
+export const testIntegrationProvider = async (provider: OAuthIntegrationProviderId, options?: Parameters<typeof customFetch>[1]): Promise<IntegrationTestResult> => {
+
+  return customFetch<IntegrationTestResult>(getTestIntegrationProviderUrl(provider),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getTestIntegrationProviderMutationKey = () => ['testIntegrationProvider'] as const;
+
+export const getTestIntegrationProviderMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof testIntegrationProvider>>, TError,TestIntegrationProviderMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof testIntegrationProvider>>, TError,TestIntegrationProviderMutationVariables, TContext> => {
+
+const mutationKey = getTestIntegrationProviderMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof testIntegrationProvider>>, TestIntegrationProviderMutationVariables> = (props) => {
+          const {provider} = props ?? {};
+
+          return  testIntegrationProvider(provider,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type TestIntegrationProviderMutationResult = NonNullable<Awaited<ReturnType<typeof testIntegrationProvider>>>
+
+    export type TestIntegrationProviderMutationError = ErrorType<unknown>
+    export type TestIntegrationProviderMutationVariables = {provider: OAuthIntegrationProviderId}
+
+    export const useTestIntegrationProvider = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof testIntegrationProvider>>, TError,TestIntegrationProviderMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof testIntegrationProvider>>,
+        TError,
+        TestIntegrationProviderMutationVariables,
+        TContext
+      > => {
+      return useMutation(getTestIntegrationProviderMutationOptions(options), queryClient);
+    }
+
+export const getSyncOutlookInboxPreviewsUrl = () => {
+
+
+
+
+  return `/api/integration-hub/email/sync`
+}
+
+export const syncOutlookInboxPreviews = async ( options?: Parameters<typeof customFetch>[1]): Promise<IntegrationEmailSyncResult> => {
+
+  return customFetch<IntegrationEmailSyncResult>(getSyncOutlookInboxPreviewsUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getSyncOutlookInboxPreviewsMutationKey = () => ['syncOutlookInboxPreviews'] as const;
+
+export const getSyncOutlookInboxPreviewsMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof syncOutlookInboxPreviews>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof syncOutlookInboxPreviews>>, TError,void, TContext> => {
+
+const mutationKey = getSyncOutlookInboxPreviewsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof syncOutlookInboxPreviews>>, void> = () => {
+
+
+          return  syncOutlookInboxPreviews(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SyncOutlookInboxPreviewsMutationResult = NonNullable<Awaited<ReturnType<typeof syncOutlookInboxPreviews>>>
+
+    export type SyncOutlookInboxPreviewsMutationError = ErrorType<unknown>
+
+
+    export const useSyncOutlookInboxPreviews = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof syncOutlookInboxPreviews>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof syncOutlookInboxPreviews>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getSyncOutlookInboxPreviewsMutationOptions(options), queryClient);
+    }
+
+export const getListIntegrationAuditUrl = () => {
+
+
+
+
+  return `/api/integration-hub/audit`
+}
+
+export const listIntegrationAudit = async ( options?: Parameters<typeof customFetch>[1]): Promise<IntegrationAuditLog[]> => {
+
+  return customFetch<IntegrationAuditLog[]>(getListIntegrationAuditUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListIntegrationAuditQueryKey = () => {
+    return [
+    `/api/integration-hub/audit`
+    ] as const;
+    }
+
+
+export const getListIntegrationAuditQueryOptions = <TData = Awaited<ReturnType<typeof listIntegrationAudit>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listIntegrationAudit>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListIntegrationAuditQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listIntegrationAudit>>> = ({ signal }) => listIntegrationAudit({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listIntegrationAudit>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListIntegrationAuditQueryResult = NonNullable<Awaited<ReturnType<typeof listIntegrationAudit>>>
+export type ListIntegrationAuditQueryError = ErrorType<unknown>
+
+
+export function useListIntegrationAudit<TData = Awaited<ReturnType<typeof listIntegrationAudit>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listIntegrationAudit>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listIntegrationAudit>>,
+          TError,
+          Awaited<ReturnType<typeof listIntegrationAudit>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListIntegrationAudit<TData = Awaited<ReturnType<typeof listIntegrationAudit>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listIntegrationAudit>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listIntegrationAudit>>,
+          TError,
+          Awaited<ReturnType<typeof listIntegrationAudit>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListIntegrationAudit<TData = Awaited<ReturnType<typeof listIntegrationAudit>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listIntegrationAudit>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useListIntegrationAudit<TData = Awaited<ReturnType<typeof listIntegrationAudit>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listIntegrationAudit>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListIntegrationAuditQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getRevokeIntegrationUrl = (provider: OAuthIntegrationProviderId,) => {
 
 
 
@@ -5587,7 +5999,7 @@ export const getRevokeIntegrationUrl = (provider: 'instagram',) => {
   return `/api/integration-hub/${provider}/revoke`
 }
 
-export const revokeIntegration = async (provider: 'instagram', options?: Parameters<typeof customFetch>[1]): Promise<IntegrationProvider> => {
+export const revokeIntegration = async (provider: OAuthIntegrationProviderId, options?: Parameters<typeof customFetch>[1]): Promise<IntegrationProvider> => {
 
   return customFetch<IntegrationProvider>(getRevokeIntegrationUrl(provider),
   {
@@ -5634,7 +6046,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RevokeIntegrationMutationResult = NonNullable<Awaited<ReturnType<typeof revokeIntegration>>>
 
     export type RevokeIntegrationMutationError = ErrorType<unknown>
-    export type RevokeIntegrationMutationVariables = {provider: 'instagram'}
+    export type RevokeIntegrationMutationVariables = {provider: OAuthIntegrationProviderId}
 
     export const useRevokeIntegration = <TError = ErrorType<unknown>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revokeIntegration>>, TError,RevokeIntegrationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
@@ -5645,6 +6057,416 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
         TContext
       > => {
       return useMutation(getRevokeIntegrationMutationOptions(options), queryClient);
+    }
+
+export const getGetIntegrationAutomationsUrl = () => {
+
+
+
+
+  return `/api/integration-automations`
+}
+
+export const getIntegrationAutomations = async ( options?: Parameters<typeof customFetch>[1]): Promise<IntegrationAutomationSettings> => {
+
+  return customFetch<IntegrationAutomationSettings>(getGetIntegrationAutomationsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetIntegrationAutomationsQueryKey = () => {
+    return [
+    `/api/integration-automations`
+    ] as const;
+    }
+
+
+export const getGetIntegrationAutomationsQueryOptions = <TData = Awaited<ReturnType<typeof getIntegrationAutomations>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIntegrationAutomations>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetIntegrationAutomationsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getIntegrationAutomations>>> = ({ signal }) => getIntegrationAutomations({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIntegrationAutomations>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetIntegrationAutomationsQueryResult = NonNullable<Awaited<ReturnType<typeof getIntegrationAutomations>>>
+export type GetIntegrationAutomationsQueryError = ErrorType<unknown>
+
+
+export function useGetIntegrationAutomations<TData = Awaited<ReturnType<typeof getIntegrationAutomations>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIntegrationAutomations>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getIntegrationAutomations>>,
+          TError,
+          Awaited<ReturnType<typeof getIntegrationAutomations>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetIntegrationAutomations<TData = Awaited<ReturnType<typeof getIntegrationAutomations>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIntegrationAutomations>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getIntegrationAutomations>>,
+          TError,
+          Awaited<ReturnType<typeof getIntegrationAutomations>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetIntegrationAutomations<TData = Awaited<ReturnType<typeof getIntegrationAutomations>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIntegrationAutomations>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useGetIntegrationAutomations<TData = Awaited<ReturnType<typeof getIntegrationAutomations>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIntegrationAutomations>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetIntegrationAutomationsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUpdateIntegrationAutomationsUrl = () => {
+
+
+
+
+  return `/api/integration-automations`
+}
+
+export const updateIntegrationAutomations = async (updateIntegrationAutomationsInput: UpdateIntegrationAutomationsInput, options?: Parameters<typeof customFetch>[1]): Promise<IntegrationAutomationSettings> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<IntegrationAutomationSettings>(getUpdateIntegrationAutomationsUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(updateIntegrationAutomationsInput)
+  }
+);}
+
+
+
+
+
+export const getUpdateIntegrationAutomationsMutationKey = () => ['updateIntegrationAutomations'] as const;
+
+export const getUpdateIntegrationAutomationsMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateIntegrationAutomations>>, TError,UpdateIntegrationAutomationsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateIntegrationAutomations>>, TError,UpdateIntegrationAutomationsMutationVariables, TContext> => {
+
+const mutationKey = getUpdateIntegrationAutomationsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateIntegrationAutomations>>, UpdateIntegrationAutomationsMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  updateIntegrationAutomations(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateIntegrationAutomationsMutationResult = NonNullable<Awaited<ReturnType<typeof updateIntegrationAutomations>>>
+    export type UpdateIntegrationAutomationsMutationBody = BodyType<UpdateIntegrationAutomationsInput>
+    export type UpdateIntegrationAutomationsMutationError = ErrorType<unknown>
+    export type UpdateIntegrationAutomationsMutationVariables = {data: BodyType<UpdateIntegrationAutomationsInput>}
+
+    export const useUpdateIntegrationAutomations = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateIntegrationAutomations>>, TError,UpdateIntegrationAutomationsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateIntegrationAutomations>>,
+        TError,
+        UpdateIntegrationAutomationsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateIntegrationAutomationsMutationOptions(options), queryClient);
+    }
+
+export const getPreviewIntegrationAutomationEventUrl = () => {
+
+
+
+
+  return `/api/integration-automations/events`
+}
+
+export const previewIntegrationAutomationEvent = async (integrationAutomationEventInput: IntegrationAutomationEventInput, options?: Parameters<typeof customFetch>[1]): Promise<IntegrationAutomationRun> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<IntegrationAutomationRun>(getPreviewIntegrationAutomationEventUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(integrationAutomationEventInput)
+  }
+);}
+
+
+
+
+
+export const getPreviewIntegrationAutomationEventMutationKey = () => ['previewIntegrationAutomationEvent'] as const;
+
+export const getPreviewIntegrationAutomationEventMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewIntegrationAutomationEvent>>, TError,PreviewIntegrationAutomationEventMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof previewIntegrationAutomationEvent>>, TError,PreviewIntegrationAutomationEventMutationVariables, TContext> => {
+
+const mutationKey = getPreviewIntegrationAutomationEventMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof previewIntegrationAutomationEvent>>, PreviewIntegrationAutomationEventMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  previewIntegrationAutomationEvent(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PreviewIntegrationAutomationEventMutationResult = NonNullable<Awaited<ReturnType<typeof previewIntegrationAutomationEvent>>>
+    export type PreviewIntegrationAutomationEventMutationBody = BodyType<IntegrationAutomationEventInput>
+    export type PreviewIntegrationAutomationEventMutationError = ErrorType<unknown>
+    export type PreviewIntegrationAutomationEventMutationVariables = {data: BodyType<IntegrationAutomationEventInput>}
+
+    export const usePreviewIntegrationAutomationEvent = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewIntegrationAutomationEvent>>, TError,PreviewIntegrationAutomationEventMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof previewIntegrationAutomationEvent>>,
+        TError,
+        PreviewIntegrationAutomationEventMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPreviewIntegrationAutomationEventMutationOptions(options), queryClient);
+    }
+
+export const getConfirmIntegrationAutomationRunUrl = (runId: string,) => {
+
+
+
+
+  return `/api/integration-automations/runs/${runId}/confirm`
+}
+
+export const confirmIntegrationAutomationRun = async (runId: string,
+    confirmIntegrationAutomationInput: ConfirmIntegrationAutomationInput, options?: Parameters<typeof customFetch>[1]): Promise<IntegrationAutomationRun> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<IntegrationAutomationRun>(getConfirmIntegrationAutomationRunUrl(runId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(confirmIntegrationAutomationInput)
+  }
+);}
+
+
+
+
+
+export const getConfirmIntegrationAutomationRunMutationKey = () => ['confirmIntegrationAutomationRun'] as const;
+
+export const getConfirmIntegrationAutomationRunMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmIntegrationAutomationRun>>, TError,ConfirmIntegrationAutomationRunMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof confirmIntegrationAutomationRun>>, TError,ConfirmIntegrationAutomationRunMutationVariables, TContext> => {
+
+const mutationKey = getConfirmIntegrationAutomationRunMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof confirmIntegrationAutomationRun>>, ConfirmIntegrationAutomationRunMutationVariables> = (props) => {
+          const {runId,data} = props ?? {};
+
+          return  confirmIntegrationAutomationRun(runId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ConfirmIntegrationAutomationRunMutationResult = NonNullable<Awaited<ReturnType<typeof confirmIntegrationAutomationRun>>>
+    export type ConfirmIntegrationAutomationRunMutationBody = BodyType<ConfirmIntegrationAutomationInput>
+    export type ConfirmIntegrationAutomationRunMutationError = ErrorType<unknown>
+    export type ConfirmIntegrationAutomationRunMutationVariables = {runId: string;data: BodyType<ConfirmIntegrationAutomationInput>}
+
+    export const useConfirmIntegrationAutomationRun = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmIntegrationAutomationRun>>, TError,ConfirmIntegrationAutomationRunMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof confirmIntegrationAutomationRun>>,
+        TError,
+        ConfirmIntegrationAutomationRunMutationVariables,
+        TContext
+      > => {
+      return useMutation(getConfirmIntegrationAutomationRunMutationOptions(options), queryClient);
+    }
+
+export const getRetryIntegrationAutomationRunUrl = (runId: string,) => {
+
+
+
+
+  return `/api/integration-automations/runs/${runId}/retry`
+}
+
+export const retryIntegrationAutomationRun = async (runId: string, options?: Parameters<typeof customFetch>[1]): Promise<IntegrationAutomationRun> => {
+
+  return customFetch<IntegrationAutomationRun>(getRetryIntegrationAutomationRunUrl(runId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getRetryIntegrationAutomationRunMutationKey = () => ['retryIntegrationAutomationRun'] as const;
+
+export const getRetryIntegrationAutomationRunMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof retryIntegrationAutomationRun>>, TError,RetryIntegrationAutomationRunMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof retryIntegrationAutomationRun>>, TError,RetryIntegrationAutomationRunMutationVariables, TContext> => {
+
+const mutationKey = getRetryIntegrationAutomationRunMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof retryIntegrationAutomationRun>>, RetryIntegrationAutomationRunMutationVariables> = (props) => {
+          const {runId} = props ?? {};
+
+          return  retryIntegrationAutomationRun(runId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RetryIntegrationAutomationRunMutationResult = NonNullable<Awaited<ReturnType<typeof retryIntegrationAutomationRun>>>
+
+    export type RetryIntegrationAutomationRunMutationError = ErrorType<unknown>
+    export type RetryIntegrationAutomationRunMutationVariables = {runId: string}
+
+    export const useRetryIntegrationAutomationRun = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof retryIntegrationAutomationRun>>, TError,RetryIntegrationAutomationRunMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof retryIntegrationAutomationRun>>,
+        TError,
+        RetryIntegrationAutomationRunMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRetryIntegrationAutomationRunMutationOptions(options), queryClient);
     }
 
 export const getListAgentInstructionVersionsUrl = (agentId: string,) => {

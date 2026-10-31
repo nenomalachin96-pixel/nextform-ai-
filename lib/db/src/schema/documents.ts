@@ -18,6 +18,7 @@ export const documentAttachments = pgTable("nextform_documents", {
   primaryKey({ columns: [table.userId, table.id] }),
   index("nextform_documents_owner_entity_idx").on(table.userId, table.entityKind, table.entityId),
   index("nextform_documents_owner_category_idx").on(table.userId, table.category),
+  index("nextform_documents_page_idx").on(table.userId, table.status, table.createdAt),
 ]);
 
 export type DocumentAttachment = typeof documentAttachments.$inferSelect;

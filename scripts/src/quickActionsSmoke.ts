@@ -613,8 +613,24 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
     await visible(page.getByTestId("integration-openstreetmap"));
     mark("Google Places Integration Hub card");
     await visible(page.getByTestId("integration-google_places"));
+    await visible(page.getByTestId("integration-automations-panel"));
     assert.match(await page.getByTestId("status-integration-openstreetmap").innerText(), /Non verificato/i);
-    assert.match(await page.getByTestId("status-integration-google_places").innerText(), /Non collegato/i);
+    assert.match(await page.getByTestId("status-integration-google_places").innerText(), /Da configurare/i);
+    assert.match(await page.getByText("Automazioni assistite", { exact: true }).innerText(), /Automazioni assistite/);
+    mark("Integration Hub automation rules bilingual labels");
+    const integrationSpanishSave = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/api/settings"
+      && response.request().method() === "PUT"
+      && response.ok(), { timeout: 15_000 });
+    await page.locator("aside").getByTestId("button-lang-es").click();
+    await integrationSpanishSave;
+    await visible(page.getByText("Automatizaciones asistidas", { exact: true }));
+    const integrationItalianSave = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/api/settings"
+      && response.request().method() === "PUT"
+      && response.ok(), { timeout: 15_000 });
+    await page.locator("aside").getByTestId("button-lang-it").click();
+    await integrationItalianSave;
 
     mark("desktop sidebar navigation");
     const desktopNavigation = page.locator("aside nav").first();
@@ -784,6 +800,15 @@ async function main() {
     runCommand("schema push to disposable database", "pnpm", [
       "--filter", "@workspace/db", "run", "push",
     ], testEnv);
+
+    phase = "isolated authentication, document, and concurrent deduplication tests";
+    for (const [label, testPath] of [
+      ["authentication isolation tests", "../artifacts/api-server/tests/auth.test.ts"],
+      ["private document storage tests", "../artifacts/api-server/tests/documents.test.ts"],
+      ["concurrent opportunity/prompt deduplication tests", "../artifacts/api-server/tests/record-deduplication.test.ts"],
+    ] as const) {
+      runCommand(label, "pnpm", ["--filter", "@workspace/scripts", "exec", "tsx", testPath], testEnv);
+    }
 
     phase = "isolated backend CRM and activity tests";
     runCommand("isolated backend workspace tests", "pnpm", [

@@ -11,7 +11,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { workRecords } from "./workspace";
 
-export type LeadInboxSource = "email" | "instagram" | "tiktok" | "manual" | "business_scraper";
+export type LeadInboxSource = "email" | "instagram" | "tiktok" | "whatsapp" | "website" | "manual" | "business_scraper";
 export type LeadInboxStatus = "new" | "in_review" | "to_verify" | "qualified" | "discarded";
 
 export const leadInbox = pgTable("nextform_lead_inbox", {
@@ -50,6 +50,7 @@ export const leadInbox = pgTable("nextform_lead_inbox", {
   uniqueIndex("nextform_lead_inbox_username_key_idx").on(t.userId, t.usernameKey).where(sql`${t.usernameKey} is not null`),
   uniqueIndex("nextform_lead_inbox_business_dedupe_idx").on(t.userId, t.businessDedupeKey).where(sql`${t.businessDedupeKey} is not null`),
   index("nextform_lead_inbox_status_date_idx").on(t.userId, t.status, t.lastMessageAt),
+  index("nextform_lead_inbox_page_idx").on(t.userId, t.lastMessageAt),
   foreignKey({
     columns: [t.userId, t.clientId],
     foreignColumns: [workRecords.userId, workRecords.id],

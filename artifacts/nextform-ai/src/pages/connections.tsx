@@ -3,10 +3,10 @@ import { CheckCircle2, CircleDashed, LoaderCircle, Plug, RefreshCw, ShieldCheck 
 import {
   getGetSettingsQueryKey, getGetIntegrationHubQueryKey, getGetAiDiagnosticsQueryKey, getListRecordsQueryKey,
   useGetAiDiagnostics, useGetIntegrationHub, useGetOpenClawHealth, useGetSettings, useListRecords,
-  revokeIntegration, useRunAiDiagnosticsTest, useTestConnection, useUpdateSettings,
+  useRunAiDiagnosticsTest, useTestConnection, useUpdateSettings,
   type AiDiagnosticRun, type AiDiagnosticTestType,
 } from '@workspace/api-client-react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ErrorBlock, Field, LoadingRows, PageHeader } from '@/components/kit';
@@ -15,6 +15,8 @@ import { errMsg, errStatus } from '@/lib/records';
 import { useInvalidateSettings, useSignedIn } from '@/lib/use-auth-query';
 import { toast } from '@/hooks/use-toast';
 import { SocialConnectionsPanel } from '@/components/social-connections-panel';
+import { IntegrationHubControls } from '@/components/integration-hub-controls';
+import { IntegrationAutomationsPanel } from '@/components/integration-automations-panel';
 
 const openAiTestErrorCodes = new Set([
   'OPENAI_NOT_CONFIGURED', 'OPENAI_CREDENTIALS', 'OPENAI_ACCESS_DENIED',
@@ -52,45 +54,8 @@ function safeOpenAiTestErrorCode(error: unknown) {
 
 export default function Connections() {
   const { t, locale } = useI18n();
-  const providerName = (id: string) => ({
-    email: 'Email',
-    instagram: 'Instagram',
-    tiktok: 'TikTok',
-    outlook_calendar: 'Outlook Calendar',
-    google_calendar: 'Google Calendar',
-    whatsapp: 'WhatsApp',
-    api_webhook: 'API/Webhook',
-    openai: 'OpenAI',
-    openclaw: 'OpenClaw',
-    openstreetmap: 'OpenStreetMap',
-    google_places: 'Google Places',
-  }[id] ?? id.replaceAll('_', ' '));
-  const authMethodName = (method: string) => method === 'oauth' ? 'OAuth'
-    : method === 'public_api' ? t('API pubblica, senza chiave', 'API pública, sin clave')
-      : method === 'api_key' ? t('Chiave API', 'Clave API')
-        : method;
-  const integrationDetail = (providerId: string, detail: string) => {
-    if (providerId === 'openstreetmap') {
-      if (detail === 'Nominatim geocoding') return t('Geocodifica Nominatim', 'Geocodificación Nominatim');
-      if (detail === 'Overpass public business data') return t('Dati pubblici Overpass', 'Datos públicos de Overpass');
-      if (detail === 'ODbL attribution required') return t('Attribuzione ODbL richiesta', 'Atribución ODbL obligatoria');
-    }
-    if (providerId === 'google_places') {
-      return t('Chiave Google Places non configurata: non vengono eseguite chiamate.', 'Clave de Google Places no configurada: no se realizan llamadas.');
-    }
-    return detail;
-  };
-  const isLeadProvider = (id: string) => ['email', 'instagram', 'tiktok'].includes(id);
   const signedIn = useSignedIn();
   const qc = useQueryClient();
-  const revokeInstagram = useMutation({
-    mutationFn: () => revokeIntegration('instagram'),
-    onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: getGetIntegrationHubQueryKey() });
-      toast({ title: t('Credenziale rimossa da NEXTFORM AI', 'Credencial eliminada de NEXTFORM AI'), description: t('Per revocare anche l’accesso Meta, fallo dalle impostazioni del provider.', 'Para revocar también el acceso de Meta, hazlo desde los ajustes del proveedor.') });
-    },
-    onError: () => toast({ title: t('Impossibile rimuovere il collegamento', 'No se pudo eliminar la conexión'), variant: 'destructive' }),
-  });
   const refresh = useInvalidateSettings();
   const q = useGetSettings({ query: { enabled: signedIn, queryKey: getGetSettingsQueryKey() } });
   const hub = useGetIntegrationHub({ query: { enabled: signedIn, queryKey: getGetIntegrationHubQueryKey() } });
@@ -302,45 +267,8 @@ export default function Connections() {
             <span>{t('Integration Hub non disponibile.', 'Integration Hub no disponible.')}</span><Button size="sm" variant="outline" onClick={() => hub.refetch()}>{t('Riprova', 'Reintentar')}</Button>
           </div>
           : !hub.data?.providers.length ? <p className="mt-4 rounded-md border border-border p-4 text-sm text-muted-foreground">{t('Nessuna integrazione registrata.', 'No hay integraciones registradas.')}</p>
-            : <div className="mt-4 divide-y divide-border rounded-md border border-border">
-              {hub.data.providers.map((provider) => {
-                const statusLabel = provider.id === 'openstreetmap' && provider.status === 'error'
-                  ? t('Provider non disponibile', 'Proveedor no disponible')
-                  : provider.id === 'openstreetmap' && !provider.lastSync
-                    ? t('Non verificato', 'Sin verificar')
-                  : provider.status === 'connected' ? t('Collegato', 'Conectado') : provider.status === 'configured' ? t('Configurato, non testato', 'Configurado, sin probar') : provider.status === 'error' ? t('Errore', 'Error') : provider.status === 'available' ? t('Disponibile', 'Disponible') : t('Non collegato', 'No conectado');
-                const active = provider.status === 'connected';
-                return <article key={provider.id} className="grid gap-2 p-3 sm:grid-cols-[minmax(120px,1fr)_auto] sm:items-start" data-testid={`integration-${provider.id}`}>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium">{providerName(provider.id)}</span>
-                      <span className={`rounded-sm border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider ${active ? 'border-primary/30 text-primary' : provider.status === 'error' ? 'border-destructive/30 text-destructive' : 'border-border text-muted-foreground'}`} data-testid={`status-integration-${provider.id}`}>{statusLabel}</span>
-                    </div>
-                    <div className="mt-1 text-xs text-muted-foreground">{t('Autenticazione', 'Autenticación')}: <span className="font-mono">{authMethodName(provider.authMethod)}</span>{isLeadProvider(provider.id) && provider.status !== 'connected' && <> · {t('OAuth previsto', 'OAuth previsto')}</>}{provider.lastSync ? <> · {provider.id === 'openstreetmap' ? t('Ultimo controllo', 'Última comprobación') : t('Ultimo sync provider', 'Última sincronización del proveedor')}: {new Date(provider.lastSync).toLocaleString(locale)}</> : provider.id === 'openstreetmap' ? <> · {t('Non ancora verificato', 'Aún sin verificar')}</> : isLeadProvider(provider.id) && <> · {t('Nessun sync registrato', 'Sin sincronización registrada')}</>}</div>
-                    {isLeadProvider(provider.id) && <div className="mt-1 text-xs text-muted-foreground">{t('Importazione automatica lead: non attiva', 'Importación automática de leads: inactiva')}</div>}
-                    {provider.id === 'openstreetmap' && <p className="mt-1 text-xs text-muted-foreground">{t('Ricerca pubblica avviata manualmente; raggiungibilità verificata a ogni ricerca, copertura variabile, nessun account o chiave.', 'Búsqueda pública iniciada manualmente; disponibilidad comprobada en cada búsqueda, cobertura variable, sin cuenta ni clave.')}</p>}
-                    {provider.id === 'google_places' && <p className="mt-1 text-xs text-muted-foreground">{t('Predisposto per il futuro; provider non collegato e nessuna chiamata eseguita.', 'Preparado para el futuro; proveedor sin conectar y sin llamadas realizadas.')}</p>}
-                    {!!provider.scopes.length && <details className="mt-2"><summary className="cursor-pointer text-[10px] text-muted-foreground">{t('Dettagli accesso', 'Detalles de acceso')}</summary><div className="mt-2 flex flex-wrap gap-1.5">{provider.scopes.map((scope) => <span key={scope} className="rounded border border-border bg-muted/30 px-2 py-1 text-[10px] text-muted-foreground">{integrationDetail(provider.id, scope)}</span>)}</div></details>}
-                    {provider.lastError && (provider.id === 'openstreetmap'
-                      ? <div className="mt-2 space-y-1 text-xs" role="status">
-                        <p className="text-destructive">{t('Provider non disponibile — riprova dalla schermata Business Scraper.', 'Proveedor no disponible — reintenta desde Business Scraper.')}</p>
-                        <details><summary className="cursor-pointer text-muted-foreground">{t('Dettagli tecnici', 'Detalles técnicos')}</summary><code className="mt-1 block font-mono">{provider.lastError}</code></details>
-                      </div>
-                      : <p className="mt-2 text-xs text-destructive" role="status">{provider.lastError}</p>)}
-                  </div>
-                  {active && provider.revocable && provider.id === 'instagram' ?
-                    <div className="flex flex-col items-start gap-1 sm:items-end">
-                      <Button size="sm" variant="outline" disabled={revokeInstagram.isPending} onClick={() => {
-                        if (window.confirm(t('Rimuovere da NEXTFORM AI la credenziale Instagram? I dati e le metriche restano salvati. Per revocare anche l’accesso Meta, usa le impostazioni del provider.', '¿Eliminar de NEXTFORM AI la credencial de Instagram? Los datos y métricas se conservarán. Para revocar también el acceso de Meta, usa los ajustes del proveedor.'))) revokeInstagram.mutate();
-                      }}>
-                        {revokeInstagram.isPending ? t('Rimozione…', 'Eliminando…') : t('Rimuovi collegamento locale', 'Eliminar vínculo local')}
-                      </Button>
-                      <span className="text-[10px] text-muted-foreground">{t('Non revoca il token su Meta.', 'No revoca el token en Meta.')}</span>
-                    </div>
-                    : <span className="text-[11px] text-muted-foreground">{!active ? t('Nessun accesso attivo', 'Sin acceso activo') : ''}</span>}
-                </article>;
-              })}
-            </div>}
+           : <IntegrationHubControls providers={hub.data.providers} onRefresh={() => { void hub.refetch(); }} />}
+         {!hub.isLoading && !hub.isError && <IntegrationAutomationsPanel />}
         </div>
       </details>
       {q.isLoading ? <LoadingRows /> : q.isError || !s ? <ErrorBlock onRetry={() => q.refetch()} message={errMsg(q.error)} /> : (

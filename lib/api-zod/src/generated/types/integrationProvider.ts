@@ -19,4 +19,11 @@ export interface IntegrationProvider {
   /** @nullable */
   lastError: string | null;
   revocable: boolean;
+  requiredSecrets: string[];
+  /** @nullable */
+  callbackUri: string | null;
+  features: string[];
+  limitations: string[];
+  /** @nullable */
+  accountName: string | null;
 }

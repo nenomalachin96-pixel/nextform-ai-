@@ -1,4 +1,4 @@
-import { pgTable, text, jsonb, timestamp, primaryKey, integer } from "drizzle-orm/pg-core";
+import { pgTable, text, jsonb, timestamp, primaryKey, integer, index } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 
 export const workRecords = pgTable("nextform_records", {
@@ -8,7 +8,10 @@ export const workRecords = pgTable("nextform_records", {
   payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [primaryKey({ columns: [t.userId, t.id] })]);
+}, (t) => [
+  primaryKey({ columns: [t.userId, t.id] }),
+  index("nextform_records_owner_kind_updated_idx").on(t.userId, t.kind, t.updatedAt),
+]);
 
 export const workSettings = pgTable("nextform_settings", {
   userId: text("user_id").primaryKey(),

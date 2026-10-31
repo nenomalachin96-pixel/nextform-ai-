@@ -1,26 +1,46 @@
 import { Router, type IRouter } from "express";
-import { and, eq, or, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
 import { acquisitionStrategies, agentChatMessages, agentChats, db, leadInbox, workRecords } from "@workspace/db";
 import {
   ListRecordsQueryParams, ListRecordsResponse, CreateRecordBody,
   UpdateRecordBody, UpdateRecordParams, DeleteRecordParams, GetSummaryResponse,
 } from "@workspace/api-zod";
 import { privateAccess, userId } from "../middlewares/privateAccess";
-import { records, saveRecord, userLock, fail } from "../lib/workspace";
+import { records, saveRecord, userLock, fail, toRecord } from "../lib/workspace";
 import { publishDomainEvent } from "../lib/webhookDelivery";
 
 const router: IRouter = Router();
 router.use(privateAccess);
 router.get("/records", async (req, res) => {
   const query = ListRecordsQueryParams.parse(req.query);
-  let data = await records(userId(req));
-  if (query.kind) data = data.filter(r => r.kind === query.kind);
-  if (query.search) {
-    const search = query.search.toLocaleLowerCase();
-    data = data.filter(r => [r.title, r.content, r.sector, r.area, r.website, r.email, r.phone, r.source, r.nextStep,
-      r.contact, r.notes, r.owner, r.nextAction].some(s => s?.toLocaleLowerCase().includes(search)));
+  const uid = userId(req);
+  if (query.limit === undefined && query.offset === undefined) {
+    let data = await records(uid);
+    if (query.kind) data = data.filter(r => r.kind === query.kind);
+    if (query.search) {
+      const search = query.search.toLocaleLowerCase();
+      data = data.filter(r => [r.title, r.content, r.sector, r.area, r.website, r.email, r.phone, r.source, r.nextStep,
+        r.contact, r.notes, r.owner, r.nextAction].some(s => s?.toLocaleLowerCase().includes(search)));
+    }
+    res.json(ListRecordsResponse.parse(data));
+    return;
   }
-  res.json(ListRecordsResponse.parse(data));
+
+  const filters = [eq(workRecords.userId, uid)];
+  if (query.kind) filters.push(eq(workRecords.kind, query.kind));
+  if (query.search?.trim()) {
+    const term = `%${query.search.trim()}%`;
+    const fields = ["title", "content", "sector", "area", "website", "email", "phone", "source", "nextStep",
+      "contact", "notes", "owner", "nextAction"] as const;
+    const searchConditions = fields.map((field) =>
+      sql`coalesce(${workRecords.payload}->>${sql.raw(`'${field}'`)}, '') ilike ${term}`,
+    );
+    filters.push(or(...searchConditions)!);
+  }
+  const rows = await db.select().from(workRecords).where(and(...filters))
+    .orderBy(desc(workRecords.updatedAt), desc(workRecords.id))
+    .limit(query.limit ?? 50).offset(query.offset ?? 0);
+  res.json(ListRecordsResponse.parse(rows.map(toRecord)));
 });
 router.post("/records", async (req, res) => {
   const uid = userId(req);

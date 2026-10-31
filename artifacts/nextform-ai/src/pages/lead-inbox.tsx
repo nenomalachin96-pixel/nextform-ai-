@@ -14,11 +14,12 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { EmptyBlock, ErrorBlock, Field, LoadingRows, PageHeader } from '@/components/kit';
 import { useI18n } from '@/lib/i18n';
-import { useSignedIn } from '@/lib/use-auth-query';
+import { useDebounced, useSignedIn } from '@/lib/use-auth-query';
 import { toast } from '@/hooks/use-toast';
+import { PaginationControls } from '@/components/pagination-controls';
 
 const statuses: LeadInboxStatus[] = ['new', 'in_review', 'to_verify', 'qualified', 'discarded'];
-const sources: LeadInboxSource[] = ['email', 'instagram', 'tiktok', 'business_scraper', 'manual'];
+const sources: LeadInboxSource[] = ['email', 'instagram', 'tiktok', 'whatsapp', 'website', 'business_scraper', 'manual'];
 const captureSources: LeadInboxSource[] = ['email', 'instagram', 'tiktok', 'manual'];
 
 export default function LeadInbox() {
@@ -29,6 +30,9 @@ export default function LeadInbox() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [source, setSource] = useState('');
+  const debouncedSearch = useDebounced(search.trim());
+  const [page, setPage] = useState(0);
+  const pageSize = 50;
   const [selectedId, setSelectedId] = useState('');
   const [captureOpen, setCaptureOpen] = useState(false);
   const [conversionOpen, setConversionOpen] = useState(false);
@@ -42,8 +46,10 @@ export default function LeadInbox() {
   const params = useMemo(() => ({
     ...(status ? { status: status as LeadInboxStatus } : {}),
     ...(source ? { source: source as LeadInboxSource } : {}),
-    ...(search.trim() ? { search: search.trim() } : {}),
-  }), [status, source, search]);
+    ...(debouncedSearch ? { search: debouncedSearch } : {}),
+    limit: pageSize + 1,
+    offset: page * pageSize,
+  }), [status, source, debouncedSearch, page]);
   const inbox = useListLeadInbox(params, { query: { enabled: signedIn, queryKey: getListLeadInboxQueryKey(params) } });
   const clientsParams = { kind: 'client' as const };
   const opportunitiesParams = { kind: 'opportunity' as const };
@@ -53,7 +59,9 @@ export default function LeadInbox() {
   const receive = useReceiveLeadInbox();
   const update = useUpdateLeadInbox();
   const convert = useConvertLeadInbox();
-  const leads = inbox.data ?? [];
+  const leads = (inbox.data ?? []).slice(0, pageSize);
+  const hasNext = (inbox.data?.length ?? 0) > pageSize;
+  useEffect(() => { setPage(0); }, [status, source, debouncedSearch]);
   useEffect(() => {
     const requestedLeadId = new URLSearchParams(window.location.search).get('open');
     if (requestedLeadId && inbox.data?.some((lead) => lead.id === requestedLeadId)) setSelectedId(requestedLeadId);
@@ -127,8 +135,10 @@ export default function LeadInbox() {
   const sourceLabel = (value: string) => value === 'email' ? 'Email'
     : value === 'instagram' ? 'Instagram'
       : value === 'tiktok' ? 'TikTok'
-        : value === 'business_scraper' ? t('Business Scraper', 'Business Scraper')
-          : t('Manuale', 'Manual');
+        : value === 'whatsapp' ? 'WhatsApp'
+          : value === 'website' ? t('Sito web', 'Sitio web')
+            : value === 'business_scraper' ? t('Business Scraper', 'Business Scraper')
+              : t('Manuale', 'Manual');
   const providerLabel = (id: string) => id === 'email' ? 'Email' : id === 'instagram' ? 'Instagram' : id === 'tiktok' ? 'TikTok' : id;
   const integrationProviders = ['email', 'instagram', 'tiktok'].map((id) => ({ id, provider: hub.data?.providers.find((p) => p.id === id) }));
   const connectedProviderCount = integrationProviders.filter(({ provider }) => provider?.status === 'connected').length;
@@ -177,9 +187,9 @@ export default function LeadInbox() {
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1.05fr)_minmax(370px,.95fr)]">
       <section className="min-w-0">
         <div className="panel mb-3 grid gap-3 p-3 sm:grid-cols-[minmax(170px,1fr)_160px_160px]" data-testid="filters-lead-inbox">
-          <Field label={t('Cerca contatti', 'Buscar contactos')}><div className="relative"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input className="pl-9" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t('Nome, email, azienda…', 'Nombre, email, empresa…')} data-testid="input-lead-search" /></div></Field>
-          <Field label={t('Stato', 'Estado')}><Select value={status || 'all'} onValueChange={(v) => setStatus(v === 'all' ? '' : v)}><SelectTrigger data-testid="filter-lead-status"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">{t('Tutti gli stati', 'Todos los estados')}</SelectItem>{statuses.map((s) => <SelectItem key={s} value={s}>{statusLabel(s)}</SelectItem>)}</SelectContent></Select></Field>
-          <Field label={t('Fonte', 'Origen')}><Select value={source || 'all'} onValueChange={(v) => setSource(v === 'all' ? '' : v)}><SelectTrigger data-testid="filter-lead-source"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">{t('Tutte le fonti', 'Todos los orígenes')}</SelectItem>{sources.map((s) => <SelectItem key={s} value={s}>{sourceLabel(s)}</SelectItem>)}</SelectContent></Select></Field>
+          <Field label={t('Cerca contatti', 'Buscar contactos')}><div className="relative"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input className="pl-9" value={search} onChange={(e) => { setSearch(e.target.value); setPage(0); }} placeholder={t('Nome, email, azienda…', 'Nombre, email, empresa…')} data-testid="input-lead-search" /></div></Field>
+          <Field label={t('Stato', 'Estado')}><Select value={status || 'all'} onValueChange={(v) => { setStatus(v === 'all' ? '' : v); setPage(0); }}><SelectTrigger data-testid="filter-lead-status"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">{t('Tutti gli stati', 'Todos los estados')}</SelectItem>{statuses.map((s) => <SelectItem key={s} value={s}>{statusLabel(s)}</SelectItem>)}</SelectContent></Select></Field>
+          <Field label={t('Fonte', 'Origen')}><Select value={source || 'all'} onValueChange={(v) => { setSource(v === 'all' ? '' : v); setPage(0); }}><SelectTrigger data-testid="filter-lead-source"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">{t('Tutte le fonti', 'Todos los orígenes')}</SelectItem>{sources.map((s) => <SelectItem key={s} value={s}>{sourceLabel(s)}</SelectItem>)}</SelectContent></Select></Field>
         </div>
         <div className="mb-2 flex items-center justify-between px-1 text-xs text-muted-foreground"><span>{t('Richieste', 'Solicitudes')} <span className="font-mono text-foreground" data-testid="text-lead-count">{leads.length}</span></span><span>{t('Ultima attività prima', 'Actividad más reciente primero')}</span></div>
         {inbox.isLoading ? <LoadingRows n={5} /> : inbox.isError ? <ErrorBlock message={t('Impossibile caricare l’inbox.', 'No se pudo cargar la bandeja.')} onRetry={() => inbox.refetch()} />
@@ -198,6 +208,7 @@ export default function LeadInbox() {
                 </div>
               </button></li>;
             })}</ul>}
+        {(leads.length > 0 || page > 0) && <PaginationControls page={page} hasNext={hasNext} onPrevious={() => setPage((current) => Math.max(0, current - 1))} onNext={() => setPage((current) => current + 1)} testid="pagination-leads" />}
       </section>
       <section className="min-w-0">
         {!activeLead ? <div className="panel flex min-h-64 flex-col items-center justify-center p-8 text-center" data-testid="empty-lead-detail"><div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full border border-primary/20 bg-primary/5 text-primary"><Inbox className="h-5 w-5" /></div><h2 className="font-semibold">{t('Seleziona una richiesta', 'Selecciona una solicitud')}</h2><p className="mt-1 max-w-xs text-sm text-muted-foreground">{t('Esamina il messaggio originale, aggiorna lo stato e decidi se qualificarlo.', 'Revisa el mensaje original, actualiza el estado y decide si cualificarlo.')}</p></div>

@@ -13,6 +13,8 @@ export const LeadInboxSource = {
   email: 'email',
   instagram: 'instagram',
   tiktok: 'tiktok',
+  whatsapp: 'whatsapp',
+  website: 'website',
   manual: 'manual',
   business_scraper: 'business_scraper',
 } as const;

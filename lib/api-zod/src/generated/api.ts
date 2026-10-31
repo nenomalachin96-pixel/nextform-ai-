@@ -17,9 +17,20 @@ export const HealthCheckResponse = zod.object({
 })
 
 
+export const listRecordsQuerySearchMax = 200;
+
+export const listRecordsQueryLimitMax = 100;
+
+export const listRecordsQueryOffsetMin = 0;
+export const listRecordsQueryOffsetMax = 1000000;
+
+
+
 export const ListRecordsQueryParams = zod.object({
   "kind": zod.enum(['prompt', 'agent', 'opportunity', 'client', 'project', 'draft']).optional(),
-  "search": zod.coerce.string().optional()
+  "search": zod.coerce.string().max(listRecordsQuerySearchMax).optional(),
+  "limit": zod.coerce.number().int().min(1).max(listRecordsQueryLimitMax).optional(),
+  "offset": zod.coerce.number().int().min(listRecordsQueryOffsetMin).max(listRecordsQueryOffsetMax).optional()
 })
 
 export const listRecordsResponseOneTitleMax = 200;
@@ -2412,12 +2423,19 @@ export const ImportBusinessScraperCandidateResponse = zod.object({
 
 export const listLeadInboxQuerySearchMax = 200;
 
+export const listLeadInboxQueryLimitMax = 100;
+
+export const listLeadInboxQueryOffsetMin = 0;
+export const listLeadInboxQueryOffsetMax = 1000000;
+
 
 
 export const ListLeadInboxQueryParams = zod.object({
   "status": zod.enum(['new', 'in_review', 'to_verify', 'qualified', 'discarded']).optional(),
-  "source": zod.enum(['email', 'instagram', 'tiktok', 'manual', 'business_scraper']).optional(),
-  "search": zod.coerce.string().max(listLeadInboxQuerySearchMax).optional()
+  "source": zod.enum(['email', 'instagram', 'tiktok', 'whatsapp', 'website', 'manual', 'business_scraper']).optional(),
+  "search": zod.coerce.string().max(listLeadInboxQuerySearchMax).optional(),
+  "limit": zod.coerce.number().int().min(1).max(listLeadInboxQueryLimitMax).optional(),
+  "offset": zod.coerce.number().int().min(listLeadInboxQueryOffsetMin).max(listLeadInboxQueryOffsetMax).optional()
 })
 
 export const listLeadInboxResponseLeadScoreMin = 0;
@@ -2428,7 +2446,7 @@ export const listLeadInboxResponseLeadScoreMax = 100;
 
 export const ListLeadInboxResponseItem = zod.object({
   "id": zod.string(),
-  "source": zod.enum(['email', 'instagram', 'tiktok', 'manual', 'business_scraper']),
+  "source": zod.enum(['email', 'instagram', 'tiktok', 'whatsapp', 'website', 'manual', 'business_scraper']),
   "receivedAt": zod.coerce.date(),
   "name": zod.string(),
   "companyName": zod.string().nullish(),
@@ -2441,7 +2459,7 @@ export const ListLeadInboxResponseItem = zod.object({
   "location": zod.string().nullable(),
   "leadScore": zod.number().int().min(listLeadInboxResponseLeadScoreMin).max(listLeadInboxResponseLeadScoreMax).nullable(),
   "originalMessage": zod.string(),
-  "lastSource": zod.enum(['email', 'instagram', 'tiktok', 'manual', 'business_scraper']),
+  "lastSource": zod.enum(['email', 'instagram', 'tiktok', 'whatsapp', 'website', 'manual', 'business_scraper']),
   "lastMessage": zod.string(),
   "lastMessageAt": zod.coerce.date(),
   "status": zod.enum(['new', 'in_review', 'to_verify', 'qualified', 'discarded']),
@@ -2470,7 +2488,7 @@ export const receiveLeadInboxBodyOriginalMessageMax = 12000;
 
 
 export const ReceiveLeadInboxBody = zod.object({
-  "source": zod.enum(['email', 'instagram', 'tiktok', 'manual', 'business_scraper']),
+  "source": zod.enum(['email', 'instagram', 'tiktok', 'whatsapp', 'website', 'manual', 'business_scraper']),
   "receivedAt": zod.coerce.date().optional(),
   "name": zod.string().min(1).max(receiveLeadInboxBodyNameMax),
   "companyName": zod.string().max(receiveLeadInboxBodyCompanyNameMax).optional(),
@@ -2489,7 +2507,7 @@ export const receiveLeadInboxResponseLeadLeadScoreMax = 100;
 export const ReceiveLeadInboxResponse = zod.object({
   "lead": zod.object({
   "id": zod.string(),
-  "source": zod.enum(['email', 'instagram', 'tiktok', 'manual', 'business_scraper']),
+  "source": zod.enum(['email', 'instagram', 'tiktok', 'whatsapp', 'website', 'manual', 'business_scraper']),
   "receivedAt": zod.coerce.date(),
   "name": zod.string(),
   "companyName": zod.string().nullish(),
@@ -2502,7 +2520,7 @@ export const ReceiveLeadInboxResponse = zod.object({
   "location": zod.string().nullable(),
   "leadScore": zod.number().int().min(receiveLeadInboxResponseLeadLeadScoreMin).max(receiveLeadInboxResponseLeadLeadScoreMax).nullable(),
   "originalMessage": zod.string(),
-  "lastSource": zod.enum(['email', 'instagram', 'tiktok', 'manual', 'business_scraper']),
+  "lastSource": zod.enum(['email', 'instagram', 'tiktok', 'whatsapp', 'website', 'manual', 'business_scraper']),
   "lastMessage": zod.string(),
   "lastMessageAt": zod.coerce.date(),
   "status": zod.enum(['new', 'in_review', 'to_verify', 'qualified', 'discarded']),
@@ -2540,7 +2558,7 @@ export const updateLeadInboxResponseLeadScoreMax = 100;
 
 export const UpdateLeadInboxResponse = zod.object({
   "id": zod.string(),
-  "source": zod.enum(['email', 'instagram', 'tiktok', 'manual', 'business_scraper']),
+  "source": zod.enum(['email', 'instagram', 'tiktok', 'whatsapp', 'website', 'manual', 'business_scraper']),
   "receivedAt": zod.coerce.date(),
   "name": zod.string(),
   "companyName": zod.string().nullish(),
@@ -2553,7 +2571,7 @@ export const UpdateLeadInboxResponse = zod.object({
   "location": zod.string().nullable(),
   "leadScore": zod.number().int().min(updateLeadInboxResponseLeadScoreMin).max(updateLeadInboxResponseLeadScoreMax).nullable(),
   "originalMessage": zod.string(),
-  "lastSource": zod.enum(['email', 'instagram', 'tiktok', 'manual', 'business_scraper']),
+  "lastSource": zod.enum(['email', 'instagram', 'tiktok', 'whatsapp', 'website', 'manual', 'business_scraper']),
   "lastMessage": zod.string(),
   "lastMessageAt": zod.coerce.date(),
   "status": zod.enum(['new', 'in_review', 'to_verify', 'qualified', 'discarded']),
@@ -2573,7 +2591,7 @@ export const ListLeadInboxMessagesParams = zod.object({
 export const ListLeadInboxMessagesResponseItem = zod.object({
   "id": zod.string(),
   "leadId": zod.string(),
-  "source": zod.enum(['email', 'instagram', 'tiktok', 'manual', 'business_scraper']),
+  "source": zod.enum(['email', 'instagram', 'tiktok', 'whatsapp', 'website', 'manual', 'business_scraper']),
   "receivedAt": zod.coerce.date(),
   "originalMessage": zod.string()
 })
@@ -2763,7 +2781,7 @@ export const convertLeadInboxResponseOpportunityOneAllowedActionsMax = 30;
 export const ConvertLeadInboxResponse = zod.object({
   "lead": zod.object({
   "id": zod.string(),
-  "source": zod.enum(['email', 'instagram', 'tiktok', 'manual', 'business_scraper']),
+  "source": zod.enum(['email', 'instagram', 'tiktok', 'whatsapp', 'website', 'manual', 'business_scraper']),
   "receivedAt": zod.coerce.date(),
   "name": zod.string(),
   "companyName": zod.string().nullish(),
@@ -2776,7 +2794,7 @@ export const ConvertLeadInboxResponse = zod.object({
   "location": zod.string().nullable(),
   "leadScore": zod.number().int().min(convertLeadInboxResponseLeadLeadScoreMin).max(convertLeadInboxResponseLeadLeadScoreMax).nullable(),
   "originalMessage": zod.string(),
-  "lastSource": zod.enum(['email', 'instagram', 'tiktok', 'manual', 'business_scraper']),
+  "lastSource": zod.enum(['email', 'instagram', 'tiktok', 'whatsapp', 'website', 'manual', 'business_scraper']),
   "lastMessage": zod.string(),
   "lastMessageAt": zod.coerce.date(),
   "status": zod.enum(['new', 'in_review', 'to_verify', 'qualified', 'discarded']),
@@ -3228,6 +3246,11 @@ export const listActivitiesQueryDueToMax = 10;
 
 export const listActivitiesQueryOpportunityIdMax = 200;
 
+export const listActivitiesQueryLimitMax = 100;
+
+export const listActivitiesQueryOffsetMin = 0;
+export const listActivitiesQueryOffsetMax = 1000000;
+
 
 
 export const ListActivitiesQueryParams = zod.object({
@@ -3235,7 +3258,9 @@ export const ListActivitiesQueryParams = zod.object({
   "priority": zod.enum(['low', 'normal', 'high']).optional(),
   "dueFrom": zod.coerce.string().min(listActivitiesQueryDueFromMin).max(listActivitiesQueryDueFromMax).optional(),
   "dueTo": zod.coerce.string().min(listActivitiesQueryDueToMin).max(listActivitiesQueryDueToMax).optional(),
-  "opportunityId": zod.coerce.string().max(listActivitiesQueryOpportunityIdMax).optional()
+  "opportunityId": zod.coerce.string().max(listActivitiesQueryOpportunityIdMax).optional(),
+  "limit": zod.coerce.number().int().min(1).max(listActivitiesQueryLimitMax).optional(),
+  "offset": zod.coerce.number().int().min(listActivitiesQueryOffsetMin).max(listActivitiesQueryOffsetMax).optional()
 })
 
 export const listActivitiesResponseOneDueDateMin = 10;
@@ -3311,6 +3336,11 @@ export const listDocumentsQueryOpportunityIdMax = 200;
 
 export const listDocumentsQueryProjectIdMax = 200;
 
+export const listDocumentsQueryLimitMax = 100;
+
+export const listDocumentsQueryOffsetMin = 0;
+export const listDocumentsQueryOffsetMax = 1000000;
+
 
 
 export const ListDocumentsQueryParams = zod.object({
@@ -3318,7 +3348,9 @@ export const ListDocumentsQueryParams = zod.object({
   "category": zod.enum(['invoice', 'payment', 'contract', 'quote', 'client_document', 'image', 'other']).optional(),
   "clientId": zod.coerce.string().max(listDocumentsQueryClientIdMax).optional(),
   "opportunityId": zod.coerce.string().max(listDocumentsQueryOpportunityIdMax).optional(),
-  "projectId": zod.coerce.string().max(listDocumentsQueryProjectIdMax).optional()
+  "projectId": zod.coerce.string().max(listDocumentsQueryProjectIdMax).optional(),
+  "limit": zod.coerce.number().int().min(1).max(listDocumentsQueryLimitMax).optional(),
+  "offset": zod.coerce.number().int().min(listDocumentsQueryOffsetMin).max(listDocumentsQueryOffsetMax).optional()
 })
 
 export const listDocumentsResponseDocumentDateMin = 10;
@@ -4526,28 +4558,276 @@ export const ListAiModelsResponse = zod.object({
 export const GetIntegrationHubResponse = zod.object({
   "providers": zod.array(zod.object({
   "id": zod.enum(['openai', 'email', 'outlook_calendar', 'google_calendar', 'whatsapp', 'instagram', 'tiktok', 'api_webhook', 'openstreetmap', 'google_places']),
-  "status": zod.enum(['connected', 'configured', 'not_connected', 'error', 'available']),
+  "status": zod.enum(['connected', 'configured', 'not_connected', 'not_configured', 'connecting', 'in_configuration', 'error', 'available']),
   "authMethod": zod.enum(['secret', 'oauth', 'api_key', 'local_api', 'none', 'public_api']),
   "scopes": zod.array(zod.string()),
   "lastSync": zod.coerce.date().nullable(),
   "lastError": zod.string().nullable(),
-  "revocable": zod.boolean()
+  "revocable": zod.boolean(),
+  "requiredSecrets": zod.array(zod.string()),
+  "callbackUri": zod.string().nullable(),
+  "features": zod.array(zod.string()),
+  "limitations": zod.array(zod.string()),
+  "accountName": zod.string().nullable()
 }))
 })
 
 
+export const StartIntegrationOAuthParams = zod.object({
+  "provider": zod.enum(['email', 'outlook_calendar', 'google_calendar', 'whatsapp', 'instagram', 'tiktok'])
+})
+
+export const StartIntegrationOAuthResponse = zod.object({
+  "authorizationUrl": zod.string().url(),
+  "expiresAt": zod.coerce.date()
+})
+
+
+export const completeIntegrationOAuthQueryCodeMax = 4096;
+
+export const completeIntegrationOAuthQueryStateMax = 256;
+
+export const completeIntegrationOAuthQueryErrorMax = 100;
+
+
+
+export const CompleteIntegrationOAuthQueryParams = zod.object({
+  "provider": zod.enum(['email', 'outlook_calendar', 'google_calendar', 'whatsapp', 'instagram', 'tiktok']).optional(),
+  "code": zod.coerce.string().max(completeIntegrationOAuthQueryCodeMax).optional(),
+  "state": zod.coerce.string().max(completeIntegrationOAuthQueryStateMax).optional(),
+  "error": zod.coerce.string().max(completeIntegrationOAuthQueryErrorMax).optional()
+})
+
+export const CompleteIntegrationOAuthResponse = zod.void()
+
+
+export const TestIntegrationProviderParams = zod.object({
+  "provider": zod.enum(['email', 'outlook_calendar', 'google_calendar', 'whatsapp', 'instagram', 'tiktok'])
+})
+
+export const TestIntegrationProviderResponse = zod.object({
+  "provider": zod.enum(['email', 'outlook_calendar', 'google_calendar', 'whatsapp', 'instagram', 'tiktok']),
+  "status": zod.enum(['connected', 'error']),
+  "testedAt": zod.coerce.date(),
+  "accountName": zod.string().nullable(),
+  "errorCode": zod.string().nullable()
+})
+
+
+export const syncOutlookInboxPreviewsResponseScannedMin = 0;
+export const syncOutlookInboxPreviewsResponseScannedMax = 20;
+
+export const syncOutlookInboxPreviewsResponsePreviewsCreatedMin = 0;
+export const syncOutlookInboxPreviewsResponsePreviewsCreatedMax = 20;
+
+export const syncOutlookInboxPreviewsResponseDuplicatesMin = 0;
+export const syncOutlookInboxPreviewsResponseDuplicatesMax = 20;
+
+
+
+export const SyncOutlookInboxPreviewsResponse = zod.object({
+  "scanned": zod.number().int().min(syncOutlookInboxPreviewsResponseScannedMin).max(syncOutlookInboxPreviewsResponseScannedMax),
+  "previewsCreated": zod.number().int().min(syncOutlookInboxPreviewsResponsePreviewsCreatedMin).max(syncOutlookInboxPreviewsResponsePreviewsCreatedMax),
+  "duplicates": zod.number().int().min(syncOutlookInboxPreviewsResponseDuplicatesMin).max(syncOutlookInboxPreviewsResponseDuplicatesMax),
+  "syncedAt": zod.coerce.date()
+})
+
+
+export const ListIntegrationAuditResponseItem = zod.object({
+  "id": zod.string(),
+  "provider": zod.string(),
+  "action": zod.string(),
+  "status": zod.string(),
+  "errorCode": zod.string().nullable(),
+  "createdAt": zod.coerce.date()
+})
+export const ListIntegrationAuditResponse = zod.array(ListIntegrationAuditResponseItem)
+
+
 export const RevokeIntegrationParams = zod.object({
-  "provider": zod.enum(['instagram'])
+  "provider": zod.enum(['email', 'outlook_calendar', 'google_calendar', 'whatsapp', 'instagram', 'tiktok'])
 })
 
 export const RevokeIntegrationResponse = zod.object({
   "id": zod.enum(['openai', 'email', 'outlook_calendar', 'google_calendar', 'whatsapp', 'instagram', 'tiktok', 'api_webhook', 'openstreetmap', 'google_places']),
-  "status": zod.enum(['connected', 'configured', 'not_connected', 'error', 'available']),
+  "status": zod.enum(['connected', 'configured', 'not_connected', 'not_configured', 'connecting', 'in_configuration', 'error', 'available']),
   "authMethod": zod.enum(['secret', 'oauth', 'api_key', 'local_api', 'none', 'public_api']),
   "scopes": zod.array(zod.string()),
   "lastSync": zod.coerce.date().nullable(),
   "lastError": zod.string().nullable(),
-  "revocable": zod.boolean()
+  "revocable": zod.boolean(),
+  "requiredSecrets": zod.array(zod.string()),
+  "callbackUri": zod.string().nullable(),
+  "features": zod.array(zod.string()),
+  "limitations": zod.array(zod.string()),
+  "accountName": zod.string().nullable()
+})
+
+
+export const getIntegrationAutomationsResponseRulesItemRetryLimitMin = 0;
+export const getIntegrationAutomationsResponseRulesItemRetryLimitMax = 3;
+
+export const getIntegrationAutomationsResponseRunsItemAttemptsMin = 0;
+export const getIntegrationAutomationsResponseRunsItemAttemptsMax = 3;
+
+
+
+export const GetIntegrationAutomationsResponse = zod.object({
+  "rules": zod.array(zod.object({
+  "id": zod.enum(['email_request_to_lead', 'qualified_lead_to_opportunity_proposal', 'won_opportunity_to_onboarding_activity', 'appointment_request_to_calendar_proposal', 'social_message_to_lead_inbox']),
+  "enabled": zod.boolean(),
+  "paused": zod.boolean(),
+  "requireConfirmation": zod.literal(true),
+  "retryLimit": zod.number().int().min(getIntegrationAutomationsResponseRulesItemRetryLimitMin).max(getIntegrationAutomationsResponseRulesItemRetryLimitMax),
+  "sourceProvider": zod.string(),
+  "lastRunAt": zod.coerce.date().nullable()
+})),
+  "runs": zod.array(zod.object({
+  "id": zod.string(),
+  "ruleId": zod.enum(['email_request_to_lead', 'qualified_lead_to_opportunity_proposal', 'won_opportunity_to_onboarding_activity', 'appointment_request_to_calendar_proposal', 'social_message_to_lead_inbox']),
+  "provider": zod.string(),
+  "eventType": zod.string(),
+  "status": zod.enum(['awaiting_confirmation', 'confirmed', 'dismissed', 'paused', 'failed']),
+  "preview": zod.record(zod.string(), zod.unknown()),
+  "attempts": zod.number().int().min(getIntegrationAutomationsResponseRunsItemAttemptsMin).max(getIntegrationAutomationsResponseRunsItemAttemptsMax),
+  "lastError": zod.string().nullable(),
+  "receivedAt": zod.coerce.date(),
+  "confirmedAt": zod.coerce.date().nullable(),
+  "resultRecordId": zod.string().nullable()
+}))
+})
+
+
+export const updateIntegrationAutomationsBodyRulesItemRetryLimitMin = 0;
+export const updateIntegrationAutomationsBodyRulesItemRetryLimitMax = 3;
+
+export const updateIntegrationAutomationsBodyRulesMax = 5;
+
+
+
+export const UpdateIntegrationAutomationsBody = zod.object({
+  "rules": zod.array(zod.object({
+  "id": zod.enum(['email_request_to_lead', 'qualified_lead_to_opportunity_proposal', 'won_opportunity_to_onboarding_activity', 'appointment_request_to_calendar_proposal', 'social_message_to_lead_inbox']),
+  "enabled": zod.boolean(),
+  "paused": zod.boolean(),
+  "retryLimit": zod.number().int().min(updateIntegrationAutomationsBodyRulesItemRetryLimitMin).max(updateIntegrationAutomationsBodyRulesItemRetryLimitMax)
+})).min(1).max(updateIntegrationAutomationsBodyRulesMax)
+})
+
+export const updateIntegrationAutomationsResponseRulesItemRetryLimitMin = 0;
+export const updateIntegrationAutomationsResponseRulesItemRetryLimitMax = 3;
+
+export const updateIntegrationAutomationsResponseRunsItemAttemptsMin = 0;
+export const updateIntegrationAutomationsResponseRunsItemAttemptsMax = 3;
+
+
+
+export const UpdateIntegrationAutomationsResponse = zod.object({
+  "rules": zod.array(zod.object({
+  "id": zod.enum(['email_request_to_lead', 'qualified_lead_to_opportunity_proposal', 'won_opportunity_to_onboarding_activity', 'appointment_request_to_calendar_proposal', 'social_message_to_lead_inbox']),
+  "enabled": zod.boolean(),
+  "paused": zod.boolean(),
+  "requireConfirmation": zod.literal(true),
+  "retryLimit": zod.number().int().min(updateIntegrationAutomationsResponseRulesItemRetryLimitMin).max(updateIntegrationAutomationsResponseRulesItemRetryLimitMax),
+  "sourceProvider": zod.string(),
+  "lastRunAt": zod.coerce.date().nullable()
+})),
+  "runs": zod.array(zod.object({
+  "id": zod.string(),
+  "ruleId": zod.enum(['email_request_to_lead', 'qualified_lead_to_opportunity_proposal', 'won_opportunity_to_onboarding_activity', 'appointment_request_to_calendar_proposal', 'social_message_to_lead_inbox']),
+  "provider": zod.string(),
+  "eventType": zod.string(),
+  "status": zod.enum(['awaiting_confirmation', 'confirmed', 'dismissed', 'paused', 'failed']),
+  "preview": zod.record(zod.string(), zod.unknown()),
+  "attempts": zod.number().int().min(updateIntegrationAutomationsResponseRunsItemAttemptsMin).max(updateIntegrationAutomationsResponseRunsItemAttemptsMax),
+  "lastError": zod.string().nullable(),
+  "receivedAt": zod.coerce.date(),
+  "confirmedAt": zod.coerce.date().nullable(),
+  "resultRecordId": zod.string().nullable()
+}))
+})
+
+
+export const previewIntegrationAutomationEventBodyEventIdMax = 200;
+
+
+
+export const PreviewIntegrationAutomationEventBody = zod.object({
+  "provider": zod.enum(['email', 'instagram', 'tiktok', 'whatsapp', 'website', 'internal', 'api_webhook']),
+  "eventId": zod.string().min(1).max(previewIntegrationAutomationEventBodyEventIdMax),
+  "eventType": zod.enum(['email.received', 'social.message_received', 'lead.qualified', 'opportunity.won', 'appointment.requested']),
+  "payload": zod.record(zod.string(), zod.unknown())
+})
+
+export const previewIntegrationAutomationEventResponseAttemptsMin = 0;
+export const previewIntegrationAutomationEventResponseAttemptsMax = 3;
+
+
+
+export const PreviewIntegrationAutomationEventResponse = zod.object({
+  "id": zod.string(),
+  "ruleId": zod.enum(['email_request_to_lead', 'qualified_lead_to_opportunity_proposal', 'won_opportunity_to_onboarding_activity', 'appointment_request_to_calendar_proposal', 'social_message_to_lead_inbox']),
+  "provider": zod.string(),
+  "eventType": zod.string(),
+  "status": zod.enum(['awaiting_confirmation', 'confirmed', 'dismissed', 'paused', 'failed']),
+  "preview": zod.record(zod.string(), zod.unknown()),
+  "attempts": zod.number().int().min(previewIntegrationAutomationEventResponseAttemptsMin).max(previewIntegrationAutomationEventResponseAttemptsMax),
+  "lastError": zod.string().nullable(),
+  "receivedAt": zod.coerce.date(),
+  "confirmedAt": zod.coerce.date().nullable(),
+  "resultRecordId": zod.string().nullable()
+})
+
+
+export const ConfirmIntegrationAutomationRunParams = zod.object({
+  "runId": zod.coerce.string()
+})
+
+export const ConfirmIntegrationAutomationRunBody = zod.object({
+  "confirmed": zod.literal(true)
+})
+
+export const confirmIntegrationAutomationRunResponseAttemptsMin = 0;
+export const confirmIntegrationAutomationRunResponseAttemptsMax = 3;
+
+
+
+export const ConfirmIntegrationAutomationRunResponse = zod.object({
+  "id": zod.string(),
+  "ruleId": zod.enum(['email_request_to_lead', 'qualified_lead_to_opportunity_proposal', 'won_opportunity_to_onboarding_activity', 'appointment_request_to_calendar_proposal', 'social_message_to_lead_inbox']),
+  "provider": zod.string(),
+  "eventType": zod.string(),
+  "status": zod.enum(['awaiting_confirmation', 'confirmed', 'dismissed', 'paused', 'failed']),
+  "preview": zod.record(zod.string(), zod.unknown()),
+  "attempts": zod.number().int().min(confirmIntegrationAutomationRunResponseAttemptsMin).max(confirmIntegrationAutomationRunResponseAttemptsMax),
+  "lastError": zod.string().nullable(),
+  "receivedAt": zod.coerce.date(),
+  "confirmedAt": zod.coerce.date().nullable(),
+  "resultRecordId": zod.string().nullable()
+})
+
+
+export const RetryIntegrationAutomationRunParams = zod.object({
+  "runId": zod.coerce.string()
+})
+
+export const retryIntegrationAutomationRunResponseAttemptsMin = 0;
+export const retryIntegrationAutomationRunResponseAttemptsMax = 3;
+
+
+
+export const RetryIntegrationAutomationRunResponse = zod.object({
+  "id": zod.string(),
+  "ruleId": zod.enum(['email_request_to_lead', 'qualified_lead_to_opportunity_proposal', 'won_opportunity_to_onboarding_activity', 'appointment_request_to_calendar_proposal', 'social_message_to_lead_inbox']),
+  "provider": zod.string(),
+  "eventType": zod.string(),
+  "status": zod.enum(['awaiting_confirmation', 'confirmed', 'dismissed', 'paused', 'failed']),
+  "preview": zod.record(zod.string(), zod.unknown()),
+  "attempts": zod.number().int().min(retryIntegrationAutomationRunResponseAttemptsMin).max(retryIntegrationAutomationRunResponseAttemptsMax),
+  "lastError": zod.string().nullable(),
+  "receivedAt": zod.coerce.date(),
+  "confirmedAt": zod.coerce.date().nullable(),
+  "resultRecordId": zod.string().nullable()
 })
 
 

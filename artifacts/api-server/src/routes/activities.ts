@@ -60,7 +60,9 @@ router.get("/activities", async (req, res): Promise<void> => {
       eq(opportunityActivities.userId, workRecords.userId),
       eq(opportunityActivities.opportunityId, workRecords.id),
     ),
-  ).where(and(...where)).orderBy(asc(opportunityActivities.dueDate), desc(opportunityActivities.createdAt));
+  ).where(and(...where))
+    .orderBy(asc(opportunityActivities.dueDate), desc(opportunityActivities.createdAt), desc(opportunityActivities.id))
+    .limit(query.limit ?? 500).offset(query.offset ?? 0);
   res.json(ListActivitiesResponse.parse(rows.map(({ activity, opportunityPayload }) => ({
     ...activityResponse(activity),
     opportunityTitle: typeof opportunityPayload.title === "string" ? opportunityPayload.title : "",

@@ -1758,6 +1758,8 @@ export const LeadInboxSource = {
   email: 'email',
   instagram: 'instagram',
   tiktok: 'tiktok',
+  whatsapp: 'whatsapp',
+  website: 'website',
   manual: 'manual',
   business_scraper: 'business_scraper',
 } as const;
@@ -1918,6 +1920,18 @@ export const IntegrationProviderId = {
   google_places: 'google_places',
 } as const;
 
+export type OAuthIntegrationProviderId = typeof OAuthIntegrationProviderId[keyof typeof OAuthIntegrationProviderId];
+
+
+export const OAuthIntegrationProviderId = {
+  email: 'email',
+  outlook_calendar: 'outlook_calendar',
+  google_calendar: 'google_calendar',
+  whatsapp: 'whatsapp',
+  instagram: 'instagram',
+  tiktok: 'tiktok',
+} as const;
+
 export type IntegrationProviderStatus = typeof IntegrationProviderStatus[keyof typeof IntegrationProviderStatus];
 
 
@@ -1925,6 +1939,9 @@ export const IntegrationProviderStatus = {
   connected: 'connected',
   configured: 'configured',
   not_connected: 'not_connected',
+  not_configured: 'not_configured',
+  connecting: 'connecting',
+  in_configuration: 'in_configuration',
   error: 'error',
   available: 'available',
 } as const;
@@ -1951,10 +1968,194 @@ export interface IntegrationProvider {
   /** @nullable */
   lastError: string | null;
   revocable: boolean;
+  requiredSecrets: string[];
+  /** @nullable */
+  callbackUri: string | null;
+  features: string[];
+  limitations: string[];
+  /** @nullable */
+  accountName: string | null;
 }
 
 export interface IntegrationHub {
   providers: IntegrationProvider[];
+}
+
+export interface IntegrationOAuthStartResponse {
+  authorizationUrl: string;
+  expiresAt: string;
+}
+
+export type IntegrationTestResultStatus = typeof IntegrationTestResultStatus[keyof typeof IntegrationTestResultStatus];
+
+
+export const IntegrationTestResultStatus = {
+  connected: 'connected',
+  error: 'error',
+} as const;
+
+export interface IntegrationTestResult {
+  provider: OAuthIntegrationProviderId;
+  status: IntegrationTestResultStatus;
+  testedAt: string;
+  /** @nullable */
+  accountName: string | null;
+  /** @nullable */
+  errorCode: string | null;
+}
+
+export interface IntegrationEmailSyncResult {
+  /**
+     * @minimum 0
+     * @maximum 20
+     */
+  scanned: number;
+  /**
+     * @minimum 0
+     * @maximum 20
+     */
+  previewsCreated: number;
+  /**
+     * @minimum 0
+     * @maximum 20
+     */
+  duplicates: number;
+  syncedAt: string;
+}
+
+export interface IntegrationAuditLog {
+  id: string;
+  provider: string;
+  action: string;
+  status: string;
+  /** @nullable */
+  errorCode: string | null;
+  createdAt: string;
+}
+
+export type IntegrationAutomationRuleKey = typeof IntegrationAutomationRuleKey[keyof typeof IntegrationAutomationRuleKey];
+
+
+export const IntegrationAutomationRuleKey = {
+  email_request_to_lead: 'email_request_to_lead',
+  qualified_lead_to_opportunity_proposal: 'qualified_lead_to_opportunity_proposal',
+  won_opportunity_to_onboarding_activity: 'won_opportunity_to_onboarding_activity',
+  appointment_request_to_calendar_proposal: 'appointment_request_to_calendar_proposal',
+  social_message_to_lead_inbox: 'social_message_to_lead_inbox',
+} as const;
+
+export interface IntegrationAutomationRule {
+  id: IntegrationAutomationRuleKey;
+  enabled: boolean;
+  paused: boolean;
+  requireConfirmation: true;
+  /**
+     * @minimum 0
+     * @maximum 3
+     */
+  retryLimit: number;
+  sourceProvider: string;
+  /** @nullable */
+  lastRunAt: string | null;
+}
+
+export type IntegrationAutomationRunStatus = typeof IntegrationAutomationRunStatus[keyof typeof IntegrationAutomationRunStatus];
+
+
+export const IntegrationAutomationRunStatus = {
+  awaiting_confirmation: 'awaiting_confirmation',
+  confirmed: 'confirmed',
+  dismissed: 'dismissed',
+  paused: 'paused',
+  failed: 'failed',
+} as const;
+
+export type IntegrationAutomationRunPreview = { [key: string]: unknown };
+
+export interface IntegrationAutomationRun {
+  id: string;
+  ruleId: IntegrationAutomationRuleKey;
+  provider: string;
+  eventType: string;
+  status: IntegrationAutomationRunStatus;
+  preview: IntegrationAutomationRunPreview;
+  /**
+     * @minimum 0
+     * @maximum 3
+     */
+  attempts: number;
+  /** @nullable */
+  lastError: string | null;
+  receivedAt: string;
+  /** @nullable */
+  confirmedAt: string | null;
+  /** @nullable */
+  resultRecordId: string | null;
+}
+
+export interface IntegrationAutomationSettings {
+  rules: IntegrationAutomationRule[];
+  runs: IntegrationAutomationRun[];
+}
+
+export type UpdateIntegrationAutomationsInputRulesItem = {
+  id: IntegrationAutomationRuleKey;
+  enabled: boolean;
+  paused: boolean;
+  /**
+     * @minimum 0
+     * @maximum 3
+     */
+  retryLimit: number;
+};
+
+export interface UpdateIntegrationAutomationsInput {
+  /**
+     * @minItems 1
+     * @maxItems 5
+     */
+  rules: UpdateIntegrationAutomationsInputRulesItem[];
+}
+
+export type IntegrationAutomationEventInputProvider = typeof IntegrationAutomationEventInputProvider[keyof typeof IntegrationAutomationEventInputProvider];
+
+
+export const IntegrationAutomationEventInputProvider = {
+  email: 'email',
+  instagram: 'instagram',
+  tiktok: 'tiktok',
+  whatsapp: 'whatsapp',
+  website: 'website',
+  internal: 'internal',
+  api_webhook: 'api_webhook',
+} as const;
+
+export type IntegrationAutomationEventInputEventType = typeof IntegrationAutomationEventInputEventType[keyof typeof IntegrationAutomationEventInputEventType];
+
+
+export const IntegrationAutomationEventInputEventType = {
+  emailreceived: 'email.received',
+  socialmessage_received: 'social.message_received',
+  leadqualified: 'lead.qualified',
+  opportunitywon: 'opportunity.won',
+  appointmentrequested: 'appointment.requested',
+} as const;
+
+export type IntegrationAutomationEventInputPayload = { [key: string]: unknown };
+
+export interface IntegrationAutomationEventInput {
+  provider: IntegrationAutomationEventInputProvider;
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  eventId: string;
+  eventType: IntegrationAutomationEventInputEventType;
+  payload: IntegrationAutomationEventInputPayload;
+}
+
+export interface ConfirmIntegrationAutomationInput {
+  confirmed: true;
 }
 
 /**
@@ -2165,7 +2366,20 @@ export interface ApiLeadCreated {
 
 export type ListRecordsParams = {
 kind?: RecordKind;
+/**
+ * @maxLength 200
+ */
 search?: string;
+/**
+ * @minimum 1
+ * @maximum 100
+ */
+limit?: number;
+/**
+ * @minimum 0
+ * @maximum 1000000
+ */
+offset?: number;
 };
 
 export type ListBusinessScraperScansParams = {
@@ -2191,6 +2405,16 @@ source?: LeadInboxSource;
  * @maxLength 200
  */
 search?: string;
+/**
+ * @minimum 1
+ * @maximum 100
+ */
+limit?: number;
+/**
+ * @minimum 0
+ * @maximum 1000000
+ */
+offset?: number;
 };
 
 export type CreateOpportunityActivity409Error = typeof CreateOpportunityActivity409Error[keyof typeof CreateOpportunityActivity409Error];
@@ -2222,6 +2446,16 @@ dueTo?: string;
  * @maxLength 200
  */
 opportunityId?: string;
+/**
+ * @minimum 1
+ * @maximum 100
+ */
+limit?: number;
+/**
+ * @minimum 0
+ * @maximum 1000000
+ */
+offset?: number;
 };
 
 export type ListDocumentsParams = {
@@ -2242,11 +2476,37 @@ opportunityId?: string;
  * @maxLength 200
  */
 projectId?: string;
+/**
+ * @minimum 1
+ * @maximum 100
+ */
+limit?: number;
+/**
+ * @minimum 0
+ * @maximum 1000000
+ */
+offset?: number;
 };
 
 export type CompleteInstagramOAuthParams = {
 code?: string;
 state?: string;
+error?: string;
+};
+
+export type CompleteIntegrationOAuthParams = {
+provider?: OAuthIntegrationProviderId;
+/**
+ * @maxLength 4096
+ */
+code?: string;
+/**
+ * @maxLength 256
+ */
+state?: string;
+/**
+ * @maxLength 100
+ */
 error?: string;
 };
 

@@ -26,8 +26,18 @@ async function createSession(userId: string, sessionSecret: {
 }
 
 async function main() {
-  if (process.env.NODE_ENV !== "test" || !process.env.DATABASE_URL?.includes("nextform_dedup_test")) {
-    throw new Error("This test must run with NODE_ENV=test and an isolated nextform_dedup_test database.");
+  const databaseUrl = process.env.DATABASE_URL;
+  let isLoopback = false;
+  try {
+    const host = new URL(databaseUrl ?? "").hostname;
+    isLoopback = host === "127.0.0.1" || host === "localhost";
+  } catch {
+    isLoopback = false;
+  }
+  const explicitTestDb = databaseUrl?.includes("nextform_dedup_test") === true;
+  const disposableSmokeDb = process.env.NEXTFORM_ISOLATED_DATABASE === "1" && isLoopback;
+  if (process.env.NODE_ENV !== "test" || (!explicitTestDb && !disposableSmokeDb)) {
+    throw new Error("Use NODE_ENV=test with a dedicated dedup test database or the disposable local smoke database.");
   }
 
   process.env.SESSION_SECRET = "isolated-record-dedup-test-session-secret-32-bytes-minimum";

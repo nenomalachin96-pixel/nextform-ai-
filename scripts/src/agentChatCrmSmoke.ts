@@ -170,20 +170,23 @@ export async function runAgentChatCrmSmoke(
       allowedActions: ["crm.opportunity.create", "crm.lead.create", "crm.activity.create"],
     },
   });
-  assert.equal(agentResponse.status(), 201, "create the isolated conversational agent with explicit CRM permissions");
-  const agent = await agentResponse.json() as { id: string };
-  assert.ok(agent.id);
-  const chatUrl = `${webOrigin}/agents/${encodeURIComponent(agent.id)}/chat`;
+  const responseBody = await agentResponse.json().catch(() => null) as { error?: unknown; code?: unknown; id?: unknown } | null;
+  const responseCode = [responseBody?.code, responseBody?.error]
+    .find((value): value is string => typeof value === "string" && /^[A-Z0-9_:-]{1,80}$/.test(value));
+  assert.equal(agentResponse.status(), 201, `create isolated conversational agent (sanitized code: ${responseCode ?? "UNAVAILABLE"})`);
+  const agentId = typeof responseBody?.id === "string" ? responseBody.id : "";
+  assert.ok(agentId);
+  const chatUrl = `${webOrigin}/agents/${encodeURIComponent(agentId)}/chat`;
   let activeLocale: Locale = "it";
   let active = makeMessages(activeLocale);
 
-  await page.route(`**/api/agents/${agent.id}/chat`, async (route) => {
+  await page.route(`**/api/agents/${agentId}/chat`, async (route) => {
     if (!["GET", "POST"].includes(route.request().method())) return route.continue();
     return route.fulfill({
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({
-        agentId: agent.id,
+        agentId,
         provider: "openai",
         opportunityId: null,
         updatedAt: new Date().toISOString(),
@@ -319,9 +322,14 @@ export async function runAgentChatCrmSmoke(
     await leadCard.getByTestId("button-save-agent-lead").click();
     await page.getByText(labels.leadToast, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
     await visible(leadCard.getByText(locale === "it" ? "Lead salvato" : "Lead guardado"));
+    mark(`agent chat lead list after save in ${locale}`);
     const createdLead = await page.request.get(`${webOrigin}/api/lead-inbox`);
-    assert.equal(createdLead.status(), 200);
-    const leadRows = await createdLead.json() as Array<{ id: string; email?: string | null }>;
+    const leadBody = await createdLead.json().catch(() => null) as { error?: unknown; code?: unknown } | Array<{ id: string; email?: string | null }> | null;
+    const leadCode = leadBody && !Array.isArray(leadBody)
+      ? [leadBody.code, leadBody.error].find((value): value is string => typeof value === "string" && /^[A-Z0-9_:-]{1,80}$/.test(value))
+      : undefined;
+    assert.equal(createdLead.status(), 200, `lead inbox list remains available after creation (sanitized code: ${leadCode ?? "UNAVAILABLE"})`);
+    const leadRows = Array.isArray(leadBody) ? leadBody as Array<{ id: string; email?: string | null }> : [];
     const savedLead = leadRows.find((row) => row.email === active.names.leadCreateEmail);
     assert.ok(savedLead?.id, "the retry creates the lead in the isolated database");
     duplicateLeadTarget = savedLead.id;
@@ -351,11 +359,16 @@ export async function runAgentChatCrmSmoke(
     await activityCard.getByTestId("button-save-agent-activity").click();
     await page.getByText(labels.activityToast, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
     await visible(activityCard.getByText(locale === "it" ? "Attività salvata" : "Actividad guardada"));
+    mark(`agent chat activity list after save in ${locale}`);
     const activityRowsResponse = await page.request.get(
       `${webOrigin}/api/activities?opportunityId=${encodeURIComponent(existingOpportunityId)}`,
     );
-    assert.equal(activityRowsResponse.status(), 200);
-    const activityRows = await activityRowsResponse.json() as Array<{ id: string; title: string }>;
+    const activityBody = await activityRowsResponse.json().catch(() => null) as { error?: unknown; code?: unknown } | Array<{ id: string; title: string }> | null;
+    const activityCode = activityBody && !Array.isArray(activityBody)
+      ? [activityBody.code, activityBody.error].find((value): value is string => typeof value === "string" && /^[A-Z0-9_:-]{1,80}$/.test(value))
+      : undefined;
+    assert.equal(activityRowsResponse.status(), 200, `opportunity activity list remains available after creation (sanitized code: ${activityCode ?? "UNAVAILABLE"})`);
+    const activityRows = Array.isArray(activityBody) ? activityBody as Array<{ id: string; title: string }> : [];
     assert.ok(activityRows.some((row) => row.title === active.names.activityTitle),
       "the retried activity is linked to the selected opportunity");
 

@@ -1,0 +1,344 @@
+import { createHash, randomBytes } from "node:crypto";
+import type { AppIntegrationProvider } from "@workspace/db";
+import { decryptIntegrationValue, encryptIntegrationValue } from "./integrationSecurity";
+
+export const INTEGRATION_PROVIDER_CONFIG = {
+  microsoft_graph: {
+    label: "Microsoft Graph",
+    env: ["MS_CLIENT_ID", "MS_CLIENT_SECRET", "MS_REDIRECT_URI"],
+    redirectPath: "/api/integration-hub/oauth/callback",
+    scopes: ["openid", "profile", "email", "offline_access", "User.Read", "Mail.Read", "Calendars.ReadWrite"],
+    authUrl: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+    tokenUrl: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+    usesPkce: true,
+  },
+  google_calendar: {
+    label: "Google Calendar",
+    env: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URI"],
+    redirectPath: "/api/integration-hub/oauth/callback",
+    scopes: ["openid", "email", "https://www.googleapis.com/auth/calendar.events"],
+    authUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+    tokenUrl: "https://oauth2.googleapis.com/token",
+    usesPkce: true,
+  },
+  whatsapp_cloud: {
+    label: "WhatsApp Cloud API",
+    env: ["META_APP_ID", "META_APP_SECRET", "WHATSAPP_REDIRECT_URI"],
+    redirectPath: "/api/integration-hub/oauth/callback",
+    scopes: ["whatsapp_business_management", "whatsapp_business_messaging"],
+    authUrl: "https://www.facebook.com/v23.0/dialog/oauth",
+    tokenUrl: "https://graph.facebook.com/v23.0/oauth/access_token",
+    usesPkce: false,
+  },
+  instagram_graph: {
+    label: "Instagram Graph API",
+    env: ["META_APP_ID", "META_APP_SECRET", "INSTAGRAM_GRAPH_REDIRECT_URI"],
+    redirectPath: "/api/integration-hub/oauth/callback",
+    scopes: ["instagram_basic", "instagram_manage_messages", "pages_manage_metadata", "pages_show_list"],
+    authUrl: "https://www.facebook.com/v23.0/dialog/oauth",
+    tokenUrl: "https://graph.facebook.com/v23.0/oauth/access_token",
+    usesPkce: false,
+  },
+  tiktok_business: {
+    label: "TikTok Business API",
+    env: ["TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET", "TIKTOK_REDIRECT_URI"],
+    redirectPath: "/api/integration-hub/oauth/callback",
+    scopes: ["user.info.basic"],
+    authUrl: "https://www.tiktok.com/v2/auth/authorize/",
+    tokenUrl: "https://open.tiktokapis.com/v2/oauth/token/",
+    usesPkce: true,
+  },
+} satisfies Record<AppIntegrationProvider, {
+  label: string;
+  env: readonly string[];
+  redirectPath: string;
+  scopes: readonly string[];
+  authUrl: string;
+  tokenUrl: string;
+  usesPkce: boolean;
+}>;
+
+export function integrationConfigMissing(provider: AppIntegrationProvider): string[] {
+  const config = INTEGRATION_PROVIDER_CONFIG[provider];
+  const missing = config.env.filter((name) => !process.env[name]?.trim());
+  const redirectName = config.env.at(-1)!;
+  const redirect = process.env[redirectName]?.trim();
+  if (!redirect) return missing;
+  try {
+    const url = new URL(redirect);
+    const localHttp = process.env.NODE_ENV !== "production" &&
+      url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname);
+    if ((!localHttp && url.protocol !== "https:") || url.pathname !== config.redirectPath || url.search || url.hash) {
+      if (!missing.includes(redirectName)) missing.push(redirectName);
+    }
+  } catch {
+    if (!missing.includes(redirectName)) missing.push(redirectName);
+  }
+  return missing;
+}
+
+export function startIntegrationAuthorization(provider: AppIntegrationProvider, state: string) {
+  const config = INTEGRATION_PROVIDER_CONFIG[provider];
+  const missing = integrationConfigMissing(provider);
+  if (missing.length) throw Object.assign(new Error("INTEGRATION_NOT_CONFIGURED"), {
+    code: "INTEGRATION_NOT_CONFIGURED",
+    missingSecrets: missing,
+  });
+  const clientId = process.env[config.env[0]]!.trim();
+  const redirectUri = process.env[config.env.at(-1)!]!.trim();
+  const verifier = config.usesPkce ? randomBytes(48).toString("base64url") : null;
+  const url = new URL(config.authUrl);
+  url.searchParams.set("client_id", clientId);
+  url.searchParams.set("redirect_uri", redirectUri);
+  url.searchParams.set("response_type", "code");
+  url.searchParams.set("scope", provider === "tiktok_business" ? config.scopes.join(",") : config.scopes.join(" "));
+  url.searchParams.set("state", state);
+  if (provider === "microsoft_graph") url.searchParams.set("response_mode", "query");
+  if (provider === "google_calendar") {
+    url.searchParams.set("access_type", "offline");
+    url.searchParams.set("include_granted_scopes", "true");
+    url.searchParams.set("prompt", "consent");
+  }
+  if (provider === "tiktok_business") {
+    url.searchParams.set("client_key", clientId);
+    url.searchParams.delete("client_id");
+  }
+  if (verifier) {
+    const challenge = Buffer.from(awaitDigest(verifier)).toString("base64url").replace(/=+$/g, "");
+    url.searchParams.set("code_challenge", challenge);
+    url.searchParams.set("code_challenge_method", "S256");
+  }
+  return { authorizationUrl: url.toString(), verifier };
+}
+
+function awaitDigest(value: string): Uint8Array {
+  // SHA-256 from node:crypto is synchronous and keeps the verifier out of browser storage.
+  return createHash("sha256").update(value, "utf8").digest();
+}
+
+export type OAuthTokenResponse = {
+  accessToken: string;
+  refreshToken: string | null;
+  expiresAt: Date | null;
+  externalAccountId: string | null;
+  accountName: string | null;
+};
+
+type Fetcher = typeof fetch;
+
+function safeError(provider: AppIntegrationProvider): Error {
+  return Object.assign(new Error("INTEGRATION_PROVIDER_ERROR"), { code: `${provider.toUpperCase()}_PROVIDER_ERROR` });
+}
+
+async function fetchJson(fetcher: Fetcher, url: string, init: RequestInit, provider: AppIntegrationProvider): Promise<Record<string, unknown>> {
+  let response: Response;
+  try {
+    response = await fetcher(url, { ...init, signal: AbortSignal.timeout(10_000) });
+    const value: unknown = await response.json();
+    if (!response.ok || !value || typeof value !== "object" || Array.isArray(value)) throw safeError(provider);
+    return value as Record<string, unknown>;
+  } catch {
+    throw safeError(provider);
+  }
+}
+
+function tokenError(provider: AppIntegrationProvider): Error {
+  return Object.assign(new Error("INTEGRATION_OAUTH_FAILED"), { code: `${provider.toUpperCase()}_OAUTH_FAILED` });
+}
+
+function parseExpiry(value: unknown): Date | null {
+  const seconds = Number(value);
+  return Number.isFinite(seconds) && seconds > 0 ? new Date(Date.now() + seconds * 1000) : null;
+}
+
+function tokenValue(token: Record<string, unknown>, name: string): unknown {
+  if (token[name] !== undefined) return token[name];
+  return token.data && typeof token.data === "object"
+    ? (token.data as Record<string, unknown>)[name] : undefined;
+}
+
+export async function probeIntegrationConnection(
+  provider: AppIntegrationProvider,
+  accessToken: string,
+  fetcher: Fetcher = fetch,
+): Promise<{ externalAccountId: string; accountName: string | null }> {
+  let profile: Record<string, unknown>;
+  if (provider === "microsoft_graph") {
+    profile = await fetchJson(fetcher, "https://graph.microsoft.com/v1.0/me?$select=id,displayName,mail,userPrincipalName", {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }, provider);
+    const id = typeof profile.id === "string" ? profile.id : "";
+    if (!id) throw safeError(provider);
+    return {
+      externalAccountId: id,
+      accountName: typeof profile.displayName === "string" ? profile.displayName
+        : typeof profile.mail === "string" ? profile.mail
+          : typeof profile.userPrincipalName === "string" ? profile.userPrincipalName : null,
+    };
+  }
+  if (provider === "google_calendar") {
+    profile = await fetchJson(fetcher, "https://openidconnect.googleapis.com/v1/userinfo", {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }, provider);
+    const id = typeof profile.sub === "string" ? profile.sub : "";
+    if (!id) throw safeError(provider);
+    return { externalAccountId: id, accountName: typeof profile.email === "string" ? profile.email : null };
+  }
+  if (provider === "instagram_graph" || provider === "whatsapp_cloud") {
+    profile = await fetchJson(fetcher, "https://graph.facebook.com/v23.0/me?fields=id,name", {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }, provider);
+    const id = typeof profile.id === "string" ? profile.id : "";
+    if (!id) throw safeError(provider);
+    return { externalAccountId: id, accountName: typeof profile.name === "string" ? profile.name : null };
+  }
+  profile = await fetchJson(fetcher, "https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name", {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  }, provider);
+  const userData = profile.data && typeof profile.data === "object"
+    ? (profile.data as Record<string, unknown>).user : undefined;
+  const user = userData && typeof userData === "object" ? userData as Record<string, unknown> : profile;
+  const id = typeof user.open_id === "string" ? user.open_id : "";
+  if (!id) throw safeError(provider);
+  return { externalAccountId: id, accountName: typeof user.display_name === "string" ? user.display_name : null };
+}
+
+export async function exchangeIntegrationCode(
+  provider: AppIntegrationProvider,
+  code: string,
+  verifier: string | null,
+  fetcher: Fetcher = fetch,
+): Promise<OAuthTokenResponse> {
+  if (integrationConfigMissing(provider).length) {
+    throw Object.assign(new Error("INTEGRATION_NOT_CONFIGURED"), { code: "INTEGRATION_NOT_CONFIGURED" });
+  }
+  const config = INTEGRATION_PROVIDER_CONFIG[provider];
+  const [clientIdName, clientSecretName] = config.env;
+  const clientId = process.env[clientIdName]!.trim();
+  const clientSecret = process.env[clientSecretName]!.trim();
+  const redirectUri = process.env[config.env.at(-1)!]!.trim();
+  const fields = new URLSearchParams({
+    client_id: clientId,
+    client_secret: clientSecret,
+    grant_type: provider === "tiktok_business" ? "authorization_code" : "authorization_code",
+    code,
+    redirect_uri: redirectUri,
+  });
+  if (provider === "tiktok_business") {
+    fields.set("client_key", clientId);
+    fields.delete("client_id");
+  }
+  if (verifier && config.usesPkce) fields.set("code_verifier", verifier);
+  const token = await fetchJson(
+    fetcher,
+    config.tokenUrl,
+    { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: fields },
+    provider,
+  ).catch(() => { throw tokenError(provider); });
+  const accessToken = typeof tokenValue(token, "access_token") === "string" ? String(tokenValue(token, "access_token")) : "";
+  if (!accessToken) throw tokenError(provider);
+  const profile = await probeIntegrationConnection(provider, accessToken, fetcher);
+  const refreshValue = tokenValue(token, "refresh_token");
+  const refreshToken = typeof refreshValue === "string" ? refreshValue : null;
+  return {
+    accessToken,
+    refreshToken,
+    expiresAt: parseExpiry(tokenValue(token, "expires_in")),
+    externalAccountId: profile.externalAccountId,
+    accountName: profile.accountName,
+  };
+}
+
+export async function refreshIntegrationAccessToken(
+  provider: AppIntegrationProvider,
+  refreshToken: string,
+  fetcher: Fetcher = fetch,
+): Promise<{ accessToken: string; refreshToken: string | null; expiresAt: Date | null }> {
+  if (integrationConfigMissing(provider).length) {
+    throw Object.assign(new Error("INTEGRATION_NOT_CONFIGURED"), { code: "INTEGRATION_NOT_CONFIGURED" });
+  }
+  const config = INTEGRATION_PROVIDER_CONFIG[provider];
+  const [clientIdName, clientSecretName] = config.env;
+  const clientId = process.env[clientIdName]!.trim();
+  const clientSecret = process.env[clientSecretName]!.trim();
+  const fields = new URLSearchParams({
+    grant_type: "refresh_token",
+    refresh_token: refreshToken,
+  });
+  if (provider === "tiktok_business") {
+    fields.set("client_key", clientId);
+    fields.set("client_secret", clientSecret);
+  } else {
+    fields.set("client_id", clientId);
+    fields.set("client_secret", clientSecret);
+  }
+  const token = await fetchJson(fetcher, config.tokenUrl, {
+    method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: fields,
+  }, provider).catch(() => { throw tokenError(provider); });
+  const accessToken = tokenValue(token, "access_token");
+  if (typeof accessToken !== "string" || !accessToken) throw tokenError(provider);
+  const refreshed = tokenValue(token, "refresh_token");
+  return {
+    accessToken,
+    refreshToken: typeof refreshed === "string" ? refreshed : null,
+    expiresAt: parseExpiry(tokenValue(token, "expires_in")),
+  };
+}
+
+export async function revokeIntegrationProviderToken(
+  provider: AppIntegrationProvider,
+  accessToken: string,
+  fetcher: Fetcher = fetch,
+): Promise<void> {
+  if (provider === "microsoft_graph") {
+    throw Object.assign(new Error("INTEGRATION_REVOKE_MANUAL"), { code: "INTEGRATION_REVOKE_MANUAL" });
+  }
+  let url: string;
+  let body: URLSearchParams | undefined;
+  let headers: Record<string, string> | undefined;
+  if (provider === "google_calendar") {
+    url = "https://oauth2.googleapis.com/revoke";
+    body = new URLSearchParams({ token: accessToken });
+    headers = { "Content-Type": "application/x-www-form-urlencoded" };
+  } else if (provider === "tiktok_business") {
+    url = "https://open.tiktokapis.com/v2/oauth/revoke/";
+    body = new URLSearchParams({ client_key: process.env.TIKTOK_CLIENT_KEY?.trim() ?? "", token: accessToken });
+    headers = { "Content-Type": "application/x-www-form-urlencoded" };
+  } else {
+    url = "https://graph.facebook.com/v23.0/me/permissions";
+    body = new URLSearchParams({ access_token: accessToken });
+    headers = { "Content-Type": "application/x-www-form-urlencoded" };
+  }
+  try {
+    const response = await fetcher(url, { method: provider === "google_calendar" ? "POST" : "DELETE", headers, body, signal: AbortSignal.timeout(8_000) });
+    if (!response.ok) throw safeError(provider);
+  } catch {
+    throw safeError(provider);
+  }
+}
+
+export function encryptProviderToken(token: string, provider: AppIntegrationProvider) {
+  return encryptIntegrationValue(token, `provider-token:${provider}`);
+}
+
+export function decryptProviderToken(
+  ciphertext: string | null,
+  iv: string | null,
+  tag: string | null,
+  provider: AppIntegrationProvider,
+) {
+  return decryptIntegrationValue(ciphertext, iv, tag, `provider-token:${provider}`);
+}
+
+export function encryptOAuthVerifier(verifier: string, provider: AppIntegrationProvider) {
+  return encryptIntegrationValue(verifier, `oauth-verifier:${provider}`);
+}
+
+export function decryptOAuthVerifier(
+  ciphertext: string | null,
+  iv: string | null,
+  tag: string | null,
+  provider: AppIntegrationProvider,
+) {
+  return decryptIntegrationValue(ciphertext, iv, tag, `oauth-verifier:${provider}`);
+}

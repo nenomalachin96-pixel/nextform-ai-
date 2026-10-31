@@ -25,6 +25,7 @@ export const opportunityActivities = pgTable("nextform_opportunity_activities", 
   }).onDelete("cascade"),
   index("nextform_opportunity_activities_due_idx").on(table.userId, table.status, table.dueDate),
   index("nextform_opportunity_activities_opportunity_idx").on(table.userId, table.opportunityId, table.updatedAt),
+  index("nextform_opportunity_activities_page_idx").on(table.userId, table.dueDate, table.createdAt),
 ]);
 
 export const insertOpportunityActivitySchema = createInsertSchema(opportunityActivities)

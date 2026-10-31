@@ -33,7 +33,13 @@ paths:
           schema: { $ref: "#/components/schemas/RecordKind" }
         - in: query
           name: search
-          schema: { type: string }
+          schema: { type: string, maxLength: 200 }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100 }
+        - in: query
+          name: offset
+          schema: { type: integer, minimum: 0, maximum: 1000000 }
       responses:
         "200":
           description: User records
@@ -315,6 +321,12 @@ paths:
         - in: query
           name: search
           schema: { type: string, maxLength: 200 }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100 }
+        - in: query
+          name: offset
+          schema: { type: integer, minimum: 0, maximum: 1000000 }
       responses:
         "200":
           description: Leads received into the authenticated user's inbox
@@ -489,6 +501,12 @@ paths:
         - in: query
           name: opportunityId
           schema: { type: string, maxLength: 200 }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100 }
+        - in: query
+          name: offset
+          schema: { type: integer, minimum: 0, maximum: 1000000 }
       responses:
         "200":
           description: Activities owned by the signed-in user
@@ -535,6 +553,12 @@ paths:
         - in: query
           name: projectId
           schema: { type: string, maxLength: 200 }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100 }
+        - in: query
+          name: offset
+          schema: { type: integer, minimum: 0, maximum: 1000000 }
       responses:
         "200":
           description: Private documents owned by the authenticated user
@@ -929,10 +953,82 @@ paths:
       operationId: getIntegrationHub
       responses:
         "200":
-          description: Real connection states and planned permissions
+          description: User-scoped provider configuration, connection states, and permissions
           content:
             application/json:
               schema: { $ref: "#/components/schemas/IntegrationHub" }
+  /integration-hub/{provider}/oauth/start:
+    post:
+      operationId: startIntegrationOAuth
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/OAuthIntegrationProviderId" }
+      responses:
+        "200":
+          description: OAuth authorization URL; app credentials and PKCE verifier stay server-side
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntegrationOAuthStartResponse" }
+        "503": { description: Provider app credentials are not configured }
+  /integration-hub/oauth/callback:
+    get:
+      operationId: completeIntegrationOAuth
+      parameters:
+        - name: provider
+          in: query
+          required: false
+          schema: { $ref: "#/components/schemas/OAuthIntegrationProviderId" }
+        - name: code
+          in: query
+          required: false
+          schema: { type: string, maxLength: 4096 }
+        - name: state
+          in: query
+          required: false
+          schema: { type: string, maxLength: 256 }
+        - name: error
+          in: query
+          required: false
+          schema: { type: string, maxLength: 100 }
+      responses:
+        "303": { description: Redirect to the app after a sanitized OAuth result }
+        "400": { description: "Invalid, expired, or mismatched OAuth state" }
+  /integration-hub/{provider}/test:
+    post:
+      operationId: testIntegrationProvider
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/OAuthIntegrationProviderId" }
+      responses:
+        "200":
+          description: Explicit user-triggered connection check
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntegrationTestResult" }
+  /integration-hub/email/sync:
+    post:
+      operationId: syncOutlookInboxPreviews
+      responses:
+        "200":
+          description: Explicit metadata-only inbox read; results remain encrypted previews until confirmation
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntegrationEmailSyncResult" }
+  /integration-hub/audit:
+    get:
+      operationId: listIntegrationAudit
+      responses:
+        "200":
+          description: Sanitized, user-scoped integration activity
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/IntegrationAuditLog" }
   /integration-hub/{provider}/revoke:
     post:
       operationId: revokeIntegration
@@ -941,13 +1037,82 @@ paths:
         - name: provider
           in: path
           required: true
-          schema: { type: string, enum: [instagram] }
+          schema: { $ref: "#/components/schemas/OAuthIntegrationProviderId" }
       responses:
         "200":
-          description: Local credentials cleared; provider access must be revoked with the provider.
+          description: Local credentials revoked and provider revocation attempted where supported
           content:
             application/json:
               schema: { $ref: "#/components/schemas/IntegrationProvider" }
+  /integration-automations:
+    get:
+      operationId: getIntegrationAutomations
+      responses:
+        "200":
+          description: User-scoped automation rules and pending confirmation previews
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntegrationAutomationSettings" }
+    put:
+      operationId: updateIntegrationAutomations
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateIntegrationAutomationsInput" }
+      responses:
+        "200":
+          description: Updated rules; every CRM or external action remains confirmation-gated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntegrationAutomationSettings" }
+  /integration-automations/events:
+    post:
+      operationId: previewIntegrationAutomationEvent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/IntegrationAutomationEventInput" }
+      responses:
+        "201":
+          description: Encrypted, deduplicated preview awaiting explicit confirmation
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntegrationAutomationRun" }
+  /integration-automations/runs/{runId}/confirm:
+    post:
+      operationId: confirmIntegrationAutomationRun
+      parameters:
+        - name: runId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConfirmIntegrationAutomationInput" }
+      responses:
+        "200":
+          description: Confirmed local CRM action; external sends and calendar writes are never implicit
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntegrationAutomationRun" }
+  /integration-automations/runs/{runId}/retry:
+    post:
+      operationId: retryIntegrationAutomationRun
+      parameters:
+        - name: runId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Failed preview reprocessed within the configured retry budget
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntegrationAutomationRun" }
   /agents/{agentId}/versions:
     parameters:
       - in: path
@@ -1959,7 +2124,7 @@ components:
         status: { $ref: "#/components/schemas/LeadInboxStatus" }
     LeadInboxSource:
       type: string
-      enum: [email, instagram, tiktok, manual, business_scraper]
+      enum: [email, instagram, tiktok, whatsapp, website, manual, business_scraper]
     LeadInboxStatus:
       type: string
       enum: [new, in_review, to_verify, qualified, discarded]
@@ -2052,22 +2217,133 @@ components:
     IntegrationProviderId:
       type: string
       enum: [openai, email, outlook_calendar, google_calendar, whatsapp, instagram, tiktok, api_webhook, openstreetmap, google_places]
+    OAuthIntegrationProviderId:
+      type: string
+      enum: [email, outlook_calendar, google_calendar, whatsapp, instagram, tiktok]
     IntegrationProvider:
       type: object
-      required: [id, status, authMethod, scopes, lastSync, lastError, revocable]
+      required: [id, status, authMethod, scopes, lastSync, lastError, revocable, requiredSecrets, callbackUri, features, limitations, accountName]
       properties:
         id: { $ref: "#/components/schemas/IntegrationProviderId" }
-        status: { type: string, enum: [connected, configured, not_connected, error, available] }
+        status: { type: string, enum: [connected, configured, not_connected, not_configured, connecting, in_configuration, error, available] }
         authMethod: { type: string, enum: [secret, oauth, api_key, local_api, none, public_api] }
         scopes: { type: array, items: { type: string } }
         lastSync: { type: string, format: date-time, nullable: true }
         lastError: { type: string, nullable: true }
         revocable: { type: boolean }
+        requiredSecrets: { type: array, items: { type: string } }
+        callbackUri: { type: string, nullable: true }
+        features: { type: array, items: { type: string } }
+        limitations: { type: array, items: { type: string } }
+        accountName: { type: string, nullable: true }
     IntegrationHub:
       type: object
       required: [providers]
       properties:
         providers: { type: array, items: { $ref: "#/components/schemas/IntegrationProvider" } }
+    IntegrationOAuthStartResponse:
+      type: object
+      required: [authorizationUrl, expiresAt]
+      properties:
+        authorizationUrl: { type: string, format: uri }
+        expiresAt: { type: string, format: date-time }
+    IntegrationTestResult:
+      type: object
+      required: [provider, status, testedAt, accountName, errorCode]
+      properties:
+        provider: { $ref: "#/components/schemas/OAuthIntegrationProviderId" }
+        status: { type: string, enum: [connected, error] }
+        testedAt: { type: string, format: date-time }
+        accountName: { type: string, nullable: true }
+        errorCode: { type: string, nullable: true }
+    IntegrationEmailSyncResult:
+      type: object
+      required: [scanned, previewsCreated, duplicates, syncedAt]
+      properties:
+        scanned: { type: integer, minimum: 0, maximum: 20 }
+        previewsCreated: { type: integer, minimum: 0, maximum: 20 }
+        duplicates: { type: integer, minimum: 0, maximum: 20 }
+        syncedAt: { type: string, format: date-time }
+    IntegrationAuditLog:
+      type: object
+      required: [id, provider, action, status, errorCode, createdAt]
+      properties:
+        id: { type: string }
+        provider: { type: string }
+        action: { type: string }
+        status: { type: string }
+        errorCode: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+    IntegrationAutomationRuleKey:
+      type: string
+      enum: [email_request_to_lead, qualified_lead_to_opportunity_proposal, won_opportunity_to_onboarding_activity, appointment_request_to_calendar_proposal, social_message_to_lead_inbox]
+    IntegrationAutomationRule:
+      type: object
+      required: [id, enabled, paused, requireConfirmation, retryLimit, sourceProvider, lastRunAt]
+      properties:
+        id: { $ref: "#/components/schemas/IntegrationAutomationRuleKey" }
+        enabled: { type: boolean }
+        paused: { type: boolean }
+        requireConfirmation: { type: boolean, enum: [true] }
+        retryLimit: { type: integer, minimum: 0, maximum: 3 }
+        sourceProvider: { type: string }
+        lastRunAt: { type: string, format: date-time, nullable: true }
+    IntegrationAutomationRun:
+      type: object
+      required: [id, ruleId, provider, eventType, status, preview, attempts, lastError, receivedAt, confirmedAt, resultRecordId]
+      properties:
+        id: { type: string }
+        ruleId: { $ref: "#/components/schemas/IntegrationAutomationRuleKey" }
+        provider: { type: string }
+        eventType: { type: string }
+        status: { type: string, enum: [awaiting_confirmation, confirmed, dismissed, paused, failed] }
+        preview: { type: object, additionalProperties: true }
+        attempts: { type: integer, minimum: 0, maximum: 3 }
+        lastError: { type: string, nullable: true }
+        receivedAt: { type: string, format: date-time }
+        confirmedAt: { type: string, format: date-time, nullable: true }
+        resultRecordId: { type: string, nullable: true }
+    IntegrationAutomationSettings:
+      type: object
+      required: [rules, runs]
+      properties:
+        rules:
+          type: array
+          items: { $ref: "#/components/schemas/IntegrationAutomationRule" }
+        runs:
+          type: array
+          items: { $ref: "#/components/schemas/IntegrationAutomationRun" }
+    UpdateIntegrationAutomationsInput:
+      type: object
+      required: [rules]
+      properties:
+        rules:
+          type: array
+          minItems: 1
+          maxItems: 5
+          items:
+            type: object
+            required: [id, enabled, paused, retryLimit]
+            properties:
+              id: { $ref: "#/components/schemas/IntegrationAutomationRuleKey" }
+              enabled: { type: boolean }
+              paused: { type: boolean }
+              retryLimit: { type: integer, minimum: 0, maximum: 3 }
+    IntegrationAutomationEventInput:
+      type: object
+      required: [provider, eventId, eventType, payload]
+      properties:
+        provider: { type: string, enum: [email, instagram, tiktok, whatsapp, website, internal, api_webhook] }
+        eventId: { type: string, minLength: 1, maxLength: 200 }
+        eventType: { type: string, enum: [email.received, social.message_received, lead.qualified, opportunity.won, appointment.requested] }
+        payload:
+          type: object
+          additionalProperties: true
+    ConfirmIntegrationAutomationInput:
+      type: object
+      required: [confirmed]
+      properties:
+        confirmed: { type: boolean, enum: [true] }
     AgentInstructionVersion:
       type: object
       required: [agentId, version, title, instructions, context, constraints, outputSchema, createdAt]

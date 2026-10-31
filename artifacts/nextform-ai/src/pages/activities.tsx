@@ -14,6 +14,7 @@ import { useI18n } from '@/lib/i18n';
 import { useSignedIn } from '@/lib/use-auth-query';
 import { toast } from '@/hooks/use-toast';
 import { openQuickAction } from '@/components/quick-action-center';
+import { PaginationControls } from '@/components/pagination-controls';
 
 const activityType: Record<string, [string, string]> = {
   call: ['Chiamata', 'Llamada'], email: ['Email', 'Email'], meeting: ['Riunione', 'Reunión'],
@@ -29,6 +30,8 @@ export default function Activities() {
   const [dueFrom, setDueFrom] = useState('');
   const [dueTo, setDueTo] = useState('');
   const [opportunityId, setOpportunityId] = useState('');
+  const [page, setPage] = useState(0);
+  const pageSize = 50;
   const [chosenOpportunity, setChosenOpportunity] = useState('');
   const [editorOpen, setEditorOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -37,8 +40,13 @@ export default function Activities() {
     ...(status ? { status: status as 'open' | 'completed' } : {}),
     ...(priority ? { priority: priority as 'low' | 'normal' | 'high' } : {}),
     ...(dueFrom ? { dueFrom } : {}), ...(dueTo ? { dueTo } : {}), ...(opportunityId ? { opportunityId } : {}),
-  }), [status, priority, dueFrom, dueTo, opportunityId]);
+    limit: pageSize + 1,
+    offset: page * pageSize,
+  }), [status, priority, dueFrom, dueTo, opportunityId, page]);
   const activities = useListActivities(params, { query: { enabled: signedIn, queryKey: getListActivitiesQueryKey(params) } });
+  const pageRows = (activities.data ?? []).slice(0, pageSize);
+  const hasNext = (activities.data?.length ?? 0) > pageSize;
+  useEffect(() => { setPage(0); }, [status, priority, dueFrom, dueTo, opportunityId]);
   const oppParams = { kind: 'opportunity' as const };
   const opportunities = useListRecords(oppParams, { query: { enabled: signedIn, queryKey: getListRecordsQueryKey(oppParams) } });
   const create = useCreateOpportunityActivity();
@@ -102,8 +110,8 @@ export default function Activities() {
       <Field label={t('Opportunità', 'Oportunidad')}><Select value={opportunityId || 'all'} onValueChange={(v) => setOpportunityId(v === 'all' ? '' : v)}><SelectTrigger data-testid="filter-activity-opportunity"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">{t('Tutte le opportunità', 'Todas las oportunidades')}</SelectItem>{(opportunities.data ?? []).map((o) => <SelectItem key={o.id} value={o.id}>{o.title}</SelectItem>)}</SelectContent></Select></Field>
     </section>
     {activities.isLoading ? <LoadingRows n={5} /> : activities.isError ? <ErrorBlock message={t('Impossibile caricare le attività.', 'No se pudieron cargar las actividades.')} onRetry={() => activities.refetch()} /> :
-       !activities.data?.length ? <EmptyBlock title={t('Nessuna attività per questi filtri', 'No hay actividades con estos filtros')} desc={t('Crea un’attività da un’opportunità per iniziare a registrare i prossimi passi.', 'Crea una actividad desde una oportunidad para registrar los próximos pasos.')} action={opportunities.data?.length ? <Button onClick={() => openQuickAction('activity')} data-testid="button-empty-new-activity"><Plus className="mr-1 h-4 w-4" />{t('Crea attività', 'Crear actividad')}</Button> : undefined} /> :
-      <ul className="panel divide-y divide-border overflow-hidden" data-testid="list-activities">{activities.data.map((a) => <li id={`activity-card-${a.id}`} key={a.id} className={`flex flex-col gap-3 p-4 transition-colors sm:flex-row sm:items-center ${tone(a)}`} data-testid={`row-activity-${a.id}`}>
+        !pageRows.length ? <EmptyBlock title={t('Nessuna attività per questi filtri', 'No hay actividades con estos filtros')} desc={t('Crea un’attività da un’opportunità per iniziare a registrare i prossimi passi.', 'Crea una actividad desde una oportunidad para registrar los próximos pasos.')} action={opportunities.data?.length ? <Button onClick={() => openQuickAction('activity')} data-testid="button-empty-new-activity"><Plus className="mr-1 h-4 w-4" />{t('Crea attività', 'Crear actividad')}</Button> : undefined} /> :
+       <ul className="panel divide-y divide-border overflow-hidden" data-testid="list-activities">{pageRows.map((a) => <li id={`activity-card-${a.id}`} key={a.id} className={`flex flex-col gap-3 p-4 transition-colors sm:flex-row sm:items-center ${tone(a)}`} data-testid={`row-activity-${a.id}`}>
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-primary/20 bg-primary/10 text-primary"><CalendarClock className="h-4 w-4" /></div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2"><h2 className="font-semibold" data-testid={`text-activity-title-${a.id}`}>{a.title}</h2><span className="rounded border border-border px-1.5 py-0.5 font-mono text-[10px] uppercase text-muted-foreground">{t(...activityType[a.type])}</span><span className={`text-[11px] ${a.priority === 'high' ? 'text-destructive' : 'text-muted-foreground'}`}>{a.priority === 'high' ? t('Priorità alta', 'Prioridad alta') : a.priority === 'low' ? t('Priorità bassa', 'Prioridad baja') : t('Priorità normale', 'Prioridad normal')}</span></div>
@@ -116,7 +124,14 @@ export default function Activities() {
           {a.status === 'open' && <Button size="icon" variant="ghost" onClick={() => complete(a)} disabled={update.isPending} aria-label={t('Completa', 'Completar')} data-testid={`button-complete-${a.id}`}><Check className="h-4 w-4" /></Button>}
           <Button size="icon" variant="ghost" onClick={() => { setEditing(a); setEditorOpen(true); }} aria-label={t('Modifica', 'Editar')} data-testid={`button-edit-${a.id}`}><Pencil className="h-4 w-4" /></Button>
         </div>
-      </li>)}</ul>}
+       </li>)}</ul>}
+     {(pageRows.length > 0 || page > 0) && <PaginationControls
+       page={page}
+       hasNext={hasNext}
+       onPrevious={() => setPage((current) => Math.max(0, current - 1))}
+       onNext={() => setPage((current) => current + 1)}
+       testid="pagination-activities"
+     />}
     {!opportunities.isLoading && !opportunities.data?.length && <p className="mt-3 text-xs text-muted-foreground" data-testid="text-no-opportunities">{t('Crea prima un’opportunità per poter aggiungere attività.', 'Crea primero una oportunidad para poder añadir actividades.')}</p>}
     <ActivityEditor open={editorOpen} onOpenChange={(v) => { setEditorOpen(v); if (!v) setEditing(null); }} activity={editing} pending={create.isPending || update.isPending} onSave={save} />
     {pickerOpen && <div className="fixed inset-0 z-[60] flex items-center justify-center bg-background/70 p-4" aria-label={t('Seleziona opportunità', 'Seleccionar oportunidad')} data-testid="activity-opportunity-picker">

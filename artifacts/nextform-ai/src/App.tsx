@@ -11,6 +11,7 @@ import { InternalAuthProvider, useInternalAuth } from '@/lib/internal-auth';
 import { AuthAccessPage } from '@/pages/auth-access';
 import NotFound from '@/pages/not-found';
 import { useI18n } from '@/lib/i18n';
+import { Skeleton } from '@/components/ui/skeleton';
 
 const Dashboard = lazy(() => import('@/pages/dashboard'));
 const Prompts = lazy(() => import('@/pages/prompts'));
@@ -32,7 +33,28 @@ const LeadInbox = lazy(() => import('@/pages/lead-inbox'));
 const AcquisitionStrategy = lazy(() => import('@/pages/acquisition-strategy'));
 const BusinessScraper = lazy(() => import('@/pages/business-scraper'));
 
-const queryClient = new QueryClient();
+function retryRead(failureCount: number, error: unknown) {
+  const status = error && typeof error === 'object' && 'status' in error
+    ? Number((error as { status?: unknown }).status)
+    : 0;
+  if (status >= 400 && status < 500 && status !== 408) return false;
+  return failureCount < 1;
+}
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 20_000,
+      gcTime: 5 * 60_000,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: true,
+      retry: retryRead,
+    },
+    mutations: {
+      retry: false,
+    },
+  },
+});
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
 
 function RoutedErrorBoundary({ children }: { children: ReactNode }) {
@@ -58,8 +80,16 @@ function Protected({ children }: { children: ReactNode }) {
 
 function RouteLoading() {
   const { t } = useI18n();
-  return <div className="p-8 text-sm text-muted-foreground" role="status" data-testid="state-route-loading">
-    {t('Caricamento sezione…', 'Cargando sección…')}
+  return <div className="space-y-4 p-5 sm:p-8" role="status" aria-busy="true" data-testid="state-route-loading">
+    <span className="sr-only">{t('Caricamento sezione…', 'Cargando sección…')}</span>
+    <Skeleton className="h-7 w-48" />
+    <Skeleton className="h-4 w-72 max-w-full" />
+    <div className="grid gap-3 sm:grid-cols-3">
+      <Skeleton className="h-24" />
+      <Skeleton className="h-24" />
+      <Skeleton className="h-24" />
+    </div>
+    <Skeleton className="h-64 w-full" />
   </div>;
 }
 

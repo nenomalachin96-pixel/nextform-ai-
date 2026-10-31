@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { writeFile, mkdir } from "node:fs/promises";
 import path from "node:path";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
 import { Router, type IRouter, type Response } from "express";
 import {
   DeleteDocumentParams,
@@ -100,33 +100,33 @@ if (process.env.NODE_ENV === "test" && process.env.NEXTFORM_TEST_STORAGE_DIR) {
 router.get("/documents", async (req, res): Promise<void> => {
   const query = ListDocumentsQueryParams.parse(req.query);
   const uid = userId(req);
-  const [rows, userRecords] = await Promise.all([
-    db.select().from(documentAttachments).where(and(
-      eq(documentAttachments.userId, uid),
-      eq(documentAttachments.status, "ready"),
-    )).orderBy(desc(documentAttachments.createdAt)),
-    db.select({
-      id: workRecords.id,
-      kind: workRecords.kind,
-      payload: workRecords.payload,
-    }).from(workRecords).where(eq(workRecords.userId, uid)),
-  ]);
-  const byId = new Map(userRecords.map((record) => [record.id, record]));
-  const title = (id: string) => {
-    const payload = byId.get(id)?.payload;
-    return typeof payload?.title === "string" ? payload.title : "";
-  };
-  const search = query.search?.trim().toLocaleLowerCase();
-  const filtered = rows.filter((row) => {
-    if (query.category && row.category !== query.category) return false;
-    if (query.clientId && (row.entityKind !== "client" || row.entityId !== query.clientId)) return false;
-    if (query.opportunityId && (row.entityKind !== "opportunity" || row.entityId !== query.opportunityId)) return false;
-    if (query.projectId && (row.entityKind !== "project" || row.entityId !== query.projectId)) return false;
-    if (search && !`${row.fileName} ${row.description} ${title(row.entityId)}`.toLocaleLowerCase().includes(search)) return false;
-    return true;
-  });
-  res.json(ListDocumentsResponse.parse(filtered.map((row) =>
-    itemResponse(row, title(row.entityId)),
+  const filters = [
+    eq(documentAttachments.userId, uid),
+    eq(documentAttachments.status, "ready"),
+  ];
+  if (query.category) filters.push(eq(documentAttachments.category, query.category));
+  if (query.clientId) filters.push(eq(documentAttachments.entityKind, "client"), eq(documentAttachments.entityId, query.clientId));
+  if (query.opportunityId) filters.push(eq(documentAttachments.entityKind, "opportunity"), eq(documentAttachments.entityId, query.opportunityId));
+  if (query.projectId) filters.push(eq(documentAttachments.entityKind, "project"), eq(documentAttachments.entityId, query.projectId));
+  if (query.search?.trim()) {
+    const term = `%${query.search.trim()}%`;
+    filters.push(or(
+      ilike(documentAttachments.fileName, term),
+      ilike(documentAttachments.description, term),
+      sql`coalesce(${workRecords.payload}->>'title', '') ilike ${term}`,
+    )!);
+  }
+  const rows = await db.select({
+    document: documentAttachments,
+    entityTitle: sql<string>`coalesce(${workRecords.payload}->>'title', '')`,
+  }).from(documentAttachments).innerJoin(workRecords, and(
+    eq(documentAttachments.userId, workRecords.userId),
+    eq(documentAttachments.entityId, workRecords.id),
+  )).where(and(...filters))
+    .orderBy(desc(documentAttachments.createdAt), desc(documentAttachments.id))
+    .limit(query.limit ?? 500).offset(query.offset ?? 0);
+  res.json(ListDocumentsResponse.parse(rows.map(({ document, entityTitle }) =>
+    itemResponse(document, entityTitle),
   )));
 });
 

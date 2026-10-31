@@ -1,12 +1,21 @@
 import { and, desc, eq } from "drizzle-orm";
 import { Router, type IRouter } from "express";
 import { GetIntegrationHubResponse } from "@workspace/api-zod";
-import { db, socialAccounts, socialConnectionStates } from "@workspace/db";
+import { db, integrationConnections, socialAccounts, socialConnectionStates, type AppIntegrationProvider } from "@workspace/db";
 import { privateAccess, userId } from "../middlewares/privateAccess";
 import { openAIProvider } from "../lib/aiProvider";
 import { AI_MODELS } from "../lib/aiModels";
 import { getBusinessProviderHealth } from "../lib/businessSearchProviders";
 import { settings } from "../lib/workspace";
+import {
+  decryptProviderToken,
+  INTEGRATION_PROVIDER_CONFIG,
+  integrationConfigMissing,
+  revokeIntegrationProviderToken,
+} from "../lib/integrationProviders";
+import { integrationAuditLogs } from "@workspace/db";
+import { randomUUID } from "node:crypto";
+import { decryptInstagramToken } from "../lib/metaInstagram";
 
 const router: IRouter = Router();
 router.use(privateAccess);
@@ -25,7 +34,7 @@ router.get("/ai/models", async (_req, res): Promise<void> => {
 
 router.get("/integration-hub", async (req, res): Promise<void> => {
   const uid = userId(req);
-  const [prefs, instagramState, instagramAccounts, tiktokState] = await Promise.all([
+  const [prefs, instagramState, instagramAccounts, tiktokState, connections] = await Promise.all([
     settings(uid),
     db.select().from(socialConnectionStates).where(and(
       eq(socialConnectionStates.userId, uid),
@@ -37,6 +46,7 @@ router.get("/integration-hub", async (req, res): Promise<void> => {
       eq(socialConnectionStates.userId, uid),
       eq(socialConnectionStates.platform, "tiktok"),
     )),
+    db.select().from(integrationConnections).where(eq(integrationConnections.userId, uid)),
   ]);
   const instagram = instagramState[0];
   const instagramAccountsForProvider = instagramAccounts.filter((account) => account.platform === "instagram");
@@ -49,73 +59,125 @@ router.get("/integration-hub", async (req, res): Promise<void> => {
     instagramAccountsForProvider.some((account) => account.status === "connected");
   const instagramStatus = connectedInstagram ? "connected"
     : instagram?.status === "error" ? "error" : "not_connected";
-  const integrationStatus = (state?: string): "connected" | "not_connected" | "error" =>
-    state === "connected" ? "connected" : state === "error" ? "error" : "not_connected";
+  const connectionByProvider = new Map(connections.map((item) => [item.provider, item]));
+  const providerStatus = (provider: AppIntegrationProvider) => {
+    const missing = integrationConfigMissing(provider);
+    const connection = connectionByProvider.get(provider);
+    return {
+      status: missing.length ? "not_configured" : connection?.status ?? "not_connected",
+      requiredSecrets: missing,
+      lastSync: connection?.lastSyncedAt?.toISOString() ?? null,
+      lastError: safeProviderError(connection?.lastError),
+      revocable: Boolean(connection?.accessTokenCiphertext),
+      accountName: connection?.accountName ?? null,
+    };
+  };
+  const ms = providerStatus("microsoft_graph");
+  const google = providerStatus("google_calendar");
+  const whatsapp = providerStatus("whatsapp_cloud");
+  const instagramMessages = providerStatus("instagram_graph");
+  const tiktokBusiness = providerStatus("tiktok_business");
 
   const providers = [
     {
       id: "openai",
       status: openAIStatus,
       authMethod: "secret",
-      scopes: ["OPENAI_API_KEY in Replit Secrets"],
+      scopes: ["OPENAI_API_KEY"],
       lastSync: prefs.lastTest.startsWith("ok:") ? prefs.lastTest.slice(3) : null,
       lastError: safeProviderError(prefs.lastTestError),
       revocable: false,
+      requiredSecrets: openAIProvider.configured() ? [] : ["OPENAI_API_KEY"],
+      callbackUri: null,
+      features: ["text_generation", "agent_chat"],
+      limitations: [],
+      accountName: null,
     },
     {
       id: "email",
-      status: "not_connected",
+      status: ms.status,
       authMethod: "oauth",
-      scopes: ["Email draft/read permissions (future connector)"],
-      lastSync: null,
-      lastError: null,
-      revocable: false,
+      scopes: ["Mail.Read", "User.Read"],
+      lastSync: ms.lastSync,
+      lastError: ms.lastError,
+      revocable: ms.revocable,
+      requiredSecrets: ms.requiredSecrets,
+      callbackUri: INTEGRATION_PROVIDER_CONFIG.microsoft_graph.redirectPath,
+      features: ["inbound_email_read", "manual_lead_preview"],
+      limitations: ["no_automatic_sends"],
+      accountName: ms.accountName,
     },
     {
       id: "outlook_calendar",
-      status: "not_connected",
+      status: ms.status,
       authMethod: "oauth",
       scopes: ["Calendars.ReadWrite"],
-      lastSync: null,
-      lastError: null,
-      revocable: false,
+      lastSync: ms.lastSync,
+      lastError: ms.lastError,
+      revocable: ms.revocable,
+      requiredSecrets: ms.requiredSecrets,
+      callbackUri: INTEGRATION_PROVIDER_CONFIG.microsoft_graph.redirectPath,
+      features: ["calendar_slot_proposals"],
+      limitations: ["manual_confirmation_required"],
+      accountName: ms.accountName,
     },
     {
       id: "google_calendar",
-      status: "not_connected",
+      status: google.status,
       authMethod: "oauth",
-      scopes: ["calendar.events"],
-      lastSync: null,
-      lastError: null,
-      revocable: false,
+      scopes: [...INTEGRATION_PROVIDER_CONFIG.google_calendar.scopes],
+      lastSync: google.lastSync,
+      lastError: google.lastError,
+      revocable: google.revocable,
+      requiredSecrets: google.requiredSecrets,
+      callbackUri: INTEGRATION_PROVIDER_CONFIG.google_calendar.redirectPath,
+      features: ["calendar_slot_proposals"],
+      limitations: ["manual_confirmation_required"],
+      accountName: google.accountName,
     },
     {
       id: "whatsapp",
-      status: "not_connected",
+      status: whatsapp.status,
       authMethod: "oauth",
-      scopes: ["WhatsApp Business messaging (future connector)"],
-      lastSync: null,
-      lastError: null,
-      revocable: false,
+      scopes: [...INTEGRATION_PROVIDER_CONFIG.whatsapp_cloud.scopes],
+      lastSync: whatsapp.lastSync,
+      lastError: whatsapp.lastError,
+      revocable: whatsapp.revocable,
+      requiredSecrets: whatsapp.requiredSecrets,
+      callbackUri: INTEGRATION_PROVIDER_CONFIG.whatsapp_cloud.redirectPath,
+      features: ["inbound_message_lead_preview"],
+      limitations: ["no_automatic_sends", "business_account_setup_required"],
+      accountName: whatsapp.accountName,
     },
     {
       id: "instagram",
-      status: instagramStatus,
+      status: instagramMessages.status,
       authMethod: "oauth",
-      scopes: ["instagram_business_basic", "instagram_business_manage_insights"],
-      lastSync: instagram?.lastSyncedAt?.toISOString() ??
-        instagramAccountsForProvider[0]?.lastSyncedAt?.toISOString() ?? null,
-      lastError: safeProviderError(instagram?.lastError),
-      revocable: connectedInstagram,
+      scopes: [...INTEGRATION_PROVIDER_CONFIG.instagram_graph.scopes],
+      lastSync: instagramMessages.lastSync ?? (connectedInstagram
+        ? instagram?.lastSyncedAt?.toISOString() ?? instagramAccountsForProvider[0]?.lastSyncedAt?.toISOString() ?? null
+        : null),
+      lastError: instagramMessages.lastError ?? safeProviderError(instagram?.lastError),
+      revocable: instagramMessages.revocable || connectedInstagram,
+      requiredSecrets: instagramMessages.requiredSecrets,
+      callbackUri: INTEGRATION_PROVIDER_CONFIG.instagram_graph.redirectPath,
+      features: ["inbound_message_lead_preview"],
+      limitations: ["business_creator_account_required", "no_automatic_sends"],
+      accountName: instagramMessages.accountName ?? instagramAccountsForProvider[0]?.accountName ?? null,
     },
     {
       id: "tiktok",
-      status: integrationStatus(tiktok?.status),
+      status: tiktokBusiness.status,
       authMethod: "oauth",
-      scopes: ["user.info.basic", "video.list (future connector)"],
-      lastSync: tiktok?.lastSyncedAt?.toISOString() ?? null,
-      lastError: safeProviderError(tiktok?.lastError),
-      revocable: tiktok?.status === "connected",
+      scopes: [...INTEGRATION_PROVIDER_CONFIG.tiktok_business.scopes],
+      lastSync: tiktokBusiness.lastSync ?? tiktok?.lastSyncedAt?.toISOString() ?? null,
+      lastError: tiktokBusiness.lastError ?? safeProviderError(tiktok?.lastError),
+      revocable: tiktokBusiness.revocable || tiktok?.status === "connected",
+      requiredSecrets: tiktokBusiness.requiredSecrets,
+      callbackUri: INTEGRATION_PROVIDER_CONFIG.tiktok_business.redirectPath,
+      features: ["profile_connection"],
+      limitations: ["business_api_review_required_for_messages", "no_automatic_sends"],
+      accountName: tiktokBusiness.accountName,
     },
     {
       id: "openstreetmap",
@@ -125,15 +187,25 @@ router.get("/integration-hub", async (req, res): Promise<void> => {
       lastSync: openStreetMapHealth.checkedAt,
       lastError: safeProviderError(openStreetMapHealth.errorCode),
       revocable: false,
+      requiredSecrets: [],
+      callbackUri: null,
+      features: ["public_place_search"],
+      limitations: ["public_provider_rate_limits"],
+      accountName: null,
     },
     {
       id: "google_places",
       status: "not_connected",
       authMethod: "api_key",
-      scopes: ["Requires a configured Google Places API key; no requests are made"],
+      scopes: ["No provider requests are made"],
       lastSync: null,
       lastError: null,
       revocable: false,
+      requiredSecrets: ["GOOGLE_PLACES_API_KEY"],
+      callbackUri: null,
+      features: ["provider_adapter_reserved"],
+      limitations: ["not_requested"],
+      accountName: null,
     },
     {
       id: "api_webhook",
@@ -143,19 +215,93 @@ router.get("/integration-hub", async (req, res): Promise<void> => {
       lastSync: null,
       lastError: null,
       revocable: false,
+      requiredSecrets: [],
+      callbackUri: null,
+      features: ["signed_api", "manual_event_preview"],
+      limitations: ["disabled_until_configured"],
+      accountName: null,
     },
   ];
   res.json(GetIntegrationHubResponse.parse({ providers }));
 });
 
 router.post("/integration-hub/:provider/revoke", async (req, res): Promise<void> => {
-  if (req.params.provider !== "instagram") {
+  const providerMap: Record<string, AppIntegrationProvider> = {
+    email: "microsoft_graph",
+    outlook_calendar: "microsoft_graph",
+    google_calendar: "google_calendar",
+    whatsapp: "whatsapp_cloud",
+    instagram: "instagram_graph",
+    tiktok: "tiktok_business",
+  };
+  const providerId = req.params.provider;
+  const internalProvider = providerMap[providerId];
+  if (!internalProvider) {
     res.status(404).json({ error: "NOT_FOUND" });
     return;
   }
   const uid = userId(req);
   const now = new Date();
+  const [connection] = await db.select().from(integrationConnections).where(and(
+    eq(integrationConnections.userId, uid),
+    eq(integrationConnections.provider, internalProvider),
+  )).limit(1);
+  let revocationError: string | null = null;
+  if (connection?.accessTokenCiphertext) {
+    try {
+      const token = decryptProviderToken(
+        connection.accessTokenCiphertext,
+        connection.accessTokenIv,
+        connection.accessTokenTag,
+        internalProvider,
+      );
+      await revokeIntegrationProviderToken(internalProvider, token);
+    } catch {
+      revocationError = "INTEGRATION_PROVIDER_REVOCATION_PENDING";
+    }
+  } else if (providerId === "instagram") {
+    const [legacyAccount] = await db.select().from(socialAccounts).where(and(
+      eq(socialAccounts.userId, uid),
+      eq(socialAccounts.platform, "instagram"),
+      eq(socialAccounts.status, "connected"),
+    )).orderBy(desc(socialAccounts.updatedAt)).limit(1);
+    if (legacyAccount?.accessTokenCiphertext) {
+      try {
+        await revokeIntegrationProviderToken("instagram_graph", decryptInstagramToken(legacyAccount));
+      } catch {
+        revocationError = "INTEGRATION_PROVIDER_REVOCATION_PENDING";
+      }
+    }
+  }
   await db.transaction(async (tx) => {
+    await tx.update(integrationConnections).set({
+      status: "not_connected",
+      externalAccountId: null,
+      accountName: null,
+      accessTokenCiphertext: null,
+      accessTokenIv: null,
+      accessTokenTag: null,
+      refreshTokenCiphertext: null,
+      refreshTokenIv: null,
+      refreshTokenTag: null,
+      tokenExpiresAt: null,
+      connectedAt: null,
+      lastError: revocationError,
+      updatedAt: now,
+    }).where(and(
+      eq(integrationConnections.userId, uid),
+      eq(integrationConnections.provider, internalProvider),
+    ));
+    await tx.insert(integrationAuditLogs).values({
+      id: randomUUID(),
+      userId: uid,
+      provider: internalProvider,
+      action: "disconnect",
+      status: revocationError ? "local_revoked_provider_pending" : "success",
+      errorCode: revocationError,
+      createdAt: now,
+    });
+    if (providerId === "instagram") {
     await tx.update(socialAccounts).set({
       status: "not_connected",
       accessTokenCiphertext: null,
@@ -177,20 +323,21 @@ router.post("/integration-hub/:provider/revoke", async (req, res): Promise<void>
       target: [socialConnectionStates.userId, socialConnectionStates.platform],
       set: { status: "not_connected", lastError: null, tokenExpiresAt: null, updatedAt: now },
     });
+    }
   });
-  const [latest] = await db.select({ lastSyncedAt: socialConnectionStates.lastSyncedAt })
-    .from(socialConnectionStates).where(and(
-      eq(socialConnectionStates.userId, uid),
-      eq(socialConnectionStates.platform, "instagram"),
-    ));
   res.json({
-    id: "instagram",
+    id: providerId,
     status: "not_connected",
     authMethod: "oauth",
-    scopes: ["instagram_business_basic", "instagram_business_manage_insights"],
-    lastSync: latest?.lastSyncedAt?.toISOString() ?? null,
-    lastError: null,
+    scopes: [...INTEGRATION_PROVIDER_CONFIG[internalProvider].scopes],
+    lastSync: connection?.lastSyncedAt?.toISOString() ?? null,
+    lastError: revocationError,
     revocable: false,
+    requiredSecrets: integrationConfigMissing(internalProvider),
+    callbackUri: INTEGRATION_PROVIDER_CONFIG[internalProvider].redirectPath,
+    features: [],
+    limitations: revocationError ? ["provider_revocation_pending"] : [],
+    accountName: null,
   });
 });
 

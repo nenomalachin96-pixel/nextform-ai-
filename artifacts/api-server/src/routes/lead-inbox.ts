@@ -44,12 +44,16 @@ const normalizePhone = (value?: string | null) => {
 const normalizeUsername = (value?: string | null) =>
   value?.normalize("NFKC").trim().replace(/^@+/, "").toLocaleLowerCase() || null;
 
-async function itemResponse(row: typeof leadInbox.$inferSelect, store: Store = db) {
-  const [count] = await store.select({ value: sql<number>`count(*)::int` })
-    .from(leadInboxMessages).where(and(
-      eq(leadInboxMessages.userId, row.userId),
-      eq(leadInboxMessages.leadId, row.id),
-    ));
+async function itemResponse(row: typeof leadInbox.$inferSelect, store: Store = db, messageCount?: number) {
+  let countValue = messageCount;
+  if (countValue === undefined) {
+    const [count] = await store.select({ value: sql<number>`count(*)::int` })
+      .from(leadInboxMessages).where(and(
+        eq(leadInboxMessages.userId, row.userId),
+        eq(leadInboxMessages.leadId, row.id),
+      ));
+    countValue = Number(count?.value ?? 0);
+  }
   return {
     id: row.id,
     source: row.source,
@@ -69,7 +73,7 @@ async function itemResponse(row: typeof leadInbox.$inferSelect, store: Store = d
     lastMessage: row.lastMessage,
     lastMessageAt: row.lastMessageAt.toISOString(),
     status: row.status,
-    messageCount: Number(count?.value ?? 0),
+    messageCount: countValue,
     assignedTo: row.assignedTo,
     clientId: row.clientId,
     opportunityId: row.opportunityId,
@@ -106,8 +110,19 @@ router.get("/lead-inbox", async (req, res): Promise<void> => {
     )!);
   }
   const rows = await db.select().from(leadInbox).where(and(...conditions))
-    .orderBy(desc(leadInbox.lastMessageAt)).limit(500);
-  const items = await Promise.all(rows.map((row) => itemResponse(row)));
+    .orderBy(desc(leadInbox.lastMessageAt), desc(leadInbox.id))
+    .limit(query.limit ?? 500).offset(query.offset ?? 0);
+  const messageCounts = rows.length ? await db.select({
+    leadId: leadInboxMessages.leadId,
+    count: sql<number>`count(*)::int`,
+  }).from(leadInboxMessages).where(and(
+    eq(leadInboxMessages.userId, uid),
+    inArray(leadInboxMessages.leadId, rows.map((row) => row.id)),
+  )).groupBy(leadInboxMessages.leadId) : [];
+  const messageCountByLead = new Map(messageCounts.map((item) => [item.leadId, Number(item.count)]));
+  const items = await Promise.all(rows.map((lead) =>
+    itemResponse(lead, db, messageCountByLead.get(lead.id) ?? 0),
+  ));
   res.json(ListLeadInboxResponse.parse(items));
 });
 

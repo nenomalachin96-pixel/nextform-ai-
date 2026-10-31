@@ -14,6 +14,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { ConfirmDialog, EmptyBlock, ErrorBlock, Field, LoadingRows, PageHeader, Pick } from '@/components/kit';
 import { useI18n } from '@/lib/i18n';
 import { useDebounced, useSignedIn } from '@/lib/use-auth-query';
+import { PaginationControls } from '@/components/pagination-controls';
 
 const categories: { value: DocumentCategory; label: [string, string] }[] = [
   { value: 'invoice', label: ['Fattura', 'Factura'] },
@@ -454,6 +455,8 @@ export function DocumentsPage() {
   const [clientId, setClientId] = useState('');
   const [opportunityId, setOpportunityId] = useState('');
   const [projectId, setProjectId] = useState('');
+  const [page, setPage] = useState(0);
+  const pageSize = 50;
   const clients = useListRecords({ kind: 'client' }, { query: { enabled: signedIn } });
   const opportunities = useListRecords({ kind: 'opportunity' }, { query: { enabled: signedIn } });
   const projects = useListRecords({ kind: 'project' }, { query: { enabled: signedIn } });
@@ -464,13 +467,18 @@ export function DocumentsPage() {
     ...(clientId ? { clientId } : {}),
     ...(opportunityId ? { opportunityId } : {}),
     ...(projectId ? { projectId } : {}),
-  }), [debouncedSearch, category, clientId, opportunityId, projectId]);
+    limit: pageSize + 1,
+    offset: page * pageSize,
+  }), [debouncedSearch, category, clientId, opportunityId, projectId, page]);
   const query = useQuery({
     queryKey: ['documents', 'all', params],
     queryFn: () => listDocuments(params),
     enabled: signedIn,
   });
+  const pageRows = (query.data ?? []).slice(0, pageSize);
+  const hasNext = (query.data?.length ?? 0) > pageSize;
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['documents'] });
+  useEffect(() => { setPage(0); }, [debouncedSearch, category, clientId, opportunityId, projectId]);
   useEffect(() => {
     const requestedId = new URLSearchParams(window.location.search).get('open');
     if (!requestedId || !query.data?.some((document) => document.id === requestedId)) return;
@@ -488,24 +496,25 @@ export function DocumentsPage() {
         }} />} />
       <div className="panel mb-5 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
         <Field label={t('Cerca', 'Buscar')}>
-          <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t('Nome, descrizione o record', 'Nombre, descripción o registro')} data-testid="input-documents-search" />
+          <Input value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} placeholder={t('Nome, descrizione o record', 'Nombre, descripción o registro')} data-testid="input-documents-search" />
         </Field>
         <Field label={t('Categoria', 'Categoría')}>
-          <Pick value={category} onChange={setCategory} allowNone={t('Tutte', 'Todas')} options={categories.map((item) => ({ value: item.value, label: t(...item.label) }))} testid="filter-document-category" />
+          <Pick value={category} onChange={(value) => { setCategory(value); setPage(0); }} allowNone={t('Tutte', 'Todas')} options={categories.map((item) => ({ value: item.value, label: t(...item.label) }))} testid="filter-document-category" />
         </Field>
         <Field label={t('Cliente', 'Cliente')}>
-          <Pick value={clientId} onChange={setClientId} allowNone={t('Tutti i clienti', 'Todos los clientes')} options={(clients.data ?? []).map((item) => ({ value: item.id, label: item.title }))} testid="filter-document-client" />
+          <Pick value={clientId} onChange={(value) => { setClientId(value); setPage(0); }} allowNone={t('Tutti i clienti', 'Todos los clientes')} options={(clients.data ?? []).map((item) => ({ value: item.id, label: item.title }))} testid="filter-document-client" />
         </Field>
         <Field label={t('Opportunità', 'Oportunidad')}>
-          <Pick value={opportunityId} onChange={setOpportunityId} allowNone={t('Tutte le opportunità', 'Todas las oportunidades')} options={(opportunities.data ?? []).map((item) => ({ value: item.id, label: item.title }))} testid="filter-document-opportunity" />
+          <Pick value={opportunityId} onChange={(value) => { setOpportunityId(value); setPage(0); }} allowNone={t('Tutte le opportunità', 'Todas las oportunidades')} options={(opportunities.data ?? []).map((item) => ({ value: item.id, label: item.title }))} testid="filter-document-opportunity" />
         </Field>
         <Field label={t('Progetto', 'Proyecto')}>
-          <Pick value={projectId} onChange={setProjectId} allowNone={t('Tutti i progetti', 'Todos los proyectos')} options={(projects.data ?? []).map((item) => ({ value: item.id, label: item.title }))} testid="filter-document-project" />
+          <Pick value={projectId} onChange={(value) => { setProjectId(value); setPage(0); }} allowNone={t('Tutti i progetti', 'Todos los proyectos')} options={(projects.data ?? []).map((item) => ({ value: item.id, label: item.title }))} testid="filter-document-project" />
         </Field>
       </div>
       {query.isLoading ? <LoadingRows /> : query.isError ? <ErrorBlock message={t('Impossibile caricare i documenti.', 'No se pudieron cargar los documentos.')} onRetry={() => void query.refetch()} /> :
-        query.data?.length ? <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{query.data.map((item) => <DocumentCard key={item.id} document={item} onDeleted={() => void invalidate()} />)}</div> :
+        pageRows.length ? <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{pageRows.map((item) => <DocumentCard key={item.id} document={item} onDeleted={() => void invalidate()} />)}</div> :
           <EmptyBlock title={t('Nessun documento trovato', 'No se encontraron documentos')} desc={t('Usa “Carica documento” per collegarlo a cliente, opportunità o progetto.', 'Usa “Subir documento” para vincularlo a un cliente, oportunidad o proyecto.')} />}
+      {(pageRows.length > 0 || page > 0) && <PaginationControls page={page} hasNext={hasNext} onPrevious={() => setPage((current) => Math.max(0, current - 1))} onNext={() => setPage((current) => current + 1)} testid="pagination-documents" />}
     </div>
   );
 }
