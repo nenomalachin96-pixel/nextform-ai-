@@ -410,7 +410,7 @@ async function exerciseQuickActionCreateFlows(page: Page, webOrigin: string, mar
     && response.request().method() === "POST"
     && (response.request().postData() ?? "").includes(email));
   await page.getByTestId("quick-save-lead").evaluate((element) => {
-    const button = element as HTMLButtonElement;
+    const button = element as unknown as { click: () => void };
     button.click();
     button.click();
   });

@@ -195,7 +195,6 @@ export function QuickActionCenter() {
         setLead(emptyLead());
         setOpportunity(leadOpportunityDraft(result.lead));
         toast({ title: result.duplicate ? t('Lead già esistente aggiornato', 'Lead existente actualizado') : t('Lead creato', 'Lead creado') });
-        setLocation(`/lead-inbox?open=${encodeURIComponent(result.lead.id)}`);
       },
       onError: () => failSubmission(t('Non è stato possibile salvare il lead.', 'No se pudo guardar el lead.')),
     });
