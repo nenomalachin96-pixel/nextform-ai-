@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, Clock3, Pencil, Plus } from 'lucide-react';
+import { Check, Clock3, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
-  getGetOpportunityTimelineQueryKey, getListActivitiesQueryKey,
-  useGetOpportunityTimeline, useListActivities, useUpdateActivity,
+  getGetOpportunityTimelineQueryKey, getGetSummaryQueryKey, getListActivitiesQueryKey,
+  useDeleteActivity, useGetOpportunityTimeline, useListActivities, useUpdateActivity,
   type ActivityInput, type ActivityListItem, type ActivityUpdate, type OpportunityTimelineEntry,
 } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
 import { ActivityEditor } from '@/components/activity-editor';
+import { ActivityDeleteConfirmation } from '@/components/activity-delete-confirmation';
 import { EmptyBlock, ErrorBlock, LoadingRows } from '@/components/kit';
 import { useI18n } from '@/lib/i18n';
 import { useSignedIn } from '@/lib/use-auth-query';
@@ -31,19 +32,50 @@ function dueTone(date: string | null | undefined, status: string | null | undefi
   if (date.slice(0, 10) <= end.toISOString().slice(0, 10)) return 'border-l-2 border-l-amber-400';
   return '';
 }
+
+function apiStatus(error: unknown): number | undefined {
+  if (typeof error !== 'object' || error === null || !('status' in error)) return undefined;
+  return typeof error.status === 'number' ? error.status : undefined;
+}
+
 export function OpportunityActivityTimeline({ opportunityId, opportunityName }: { opportunityId: string; opportunityName: string }) {
   const { t, locale } = useI18n();
   const signedIn = useSignedIn();
   const qc = useQueryClient();
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<ActivityListItem | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ActivityListItem | null>(null);
   const timeline = useGetOpportunityTimeline(opportunityId, { query: { enabled: signedIn && !!opportunityId, queryKey: getGetOpportunityTimelineQueryKey(opportunityId) } });
   const activityList = useListActivities({ opportunityId }, { query: { enabled: signedIn && !!opportunityId, queryKey: getListActivitiesQueryKey({ opportunityId }) } });
   const update = useUpdateActivity();
+  const remove = useDeleteActivity();
   const refresh = () => {
     qc.invalidateQueries({ queryKey: getGetOpportunityTimelineQueryKey(opportunityId) });
     qc.invalidateQueries({ queryKey: getListActivitiesQueryKey() });
     qc.invalidateQueries({ queryKey: getListActivitiesQueryKey({ opportunityId }) });
+    qc.invalidateQueries({ queryKey: getGetSummaryQueryKey() });
+  };
+  const deleteSelected = () => {
+    const target = deleteTarget;
+    if (!target || remove.isPending) return;
+    remove.mutate({ activityId: target.id }, {
+      onSuccess: () => {
+        refresh();
+        setDeleteTarget(null);
+        if (editing?.id === target.id) { setEditorOpen(false); setEditing(null); }
+        toast({ title: t('Attività eliminata', 'Actividad eliminada') });
+      },
+      onError: (error) => {
+        refresh();
+        if (apiStatus(error) === 404) {
+          setDeleteTarget(null);
+          if (editing?.id === target.id) { setEditorOpen(false); setEditing(null); }
+          toast({ title: t('Attività già eliminata o non più disponibile', 'La actividad ya se eliminó o ya no está disponible') });
+          return;
+        }
+        toast({ variant: 'destructive', title: t('Eliminazione non riuscita. Riprova.', 'No se pudo eliminar. Inténtalo de nuevo.') });
+      },
+    });
   };
   const save = (values: ActivityInput | ActivityUpdate) => {
     if (editing) {
@@ -89,15 +121,25 @@ export function OpportunityActivityTimeline({ opportunityId, opportunityName }: 
                   </div>}
                   {entry.description && <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">{entry.description}</p>}
                 </div>
-                {entry.entryType === 'activity' && <div className="flex shrink-0 gap-1">
+                {entry.entryType === 'activity' && <div className="flex shrink-0 flex-wrap justify-end gap-1">
                   {entry.status === 'open' && <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setComplete(entry)} aria-label={t('Completa attività', 'Completar actividad')} data-testid={`button-complete-activity-${entry.id}`}><Check className="h-3.5 w-3.5" /></Button>}
                   <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => edit(entry.id)} aria-label={t('Modifica attività', 'Editar actividad')} data-testid={`button-edit-activity-${entry.id}`}><Pencil className="h-3.5 w-3.5" /></Button>
+                  <Button size="sm" variant="ghost" className="h-7 px-2 text-destructive hover:text-destructive" onClick={() => {
+                    const found = activityList.data?.find((item) => item.id === entry.id);
+                    if (found) setDeleteTarget(found);
+                  }} disabled={remove.isPending} aria-label={t(`Elimina attività ${entry.title ?? ''}`, `Eliminar actividad ${entry.title ?? ''}`)} data-testid={`button-delete-timeline-activity-${entry.id}`}>
+                    <Trash2 className="mr-1 h-3.5 w-3.5" /><span>{t('Elimina', 'Eliminar')}</span>
+                  </Button>
                 </div>}
               </div>
               <p className="mt-2 font-mono text-[10px] text-muted-foreground">{fmt(entry.occurredAt)}</p>
             </article>
           </li>)}
         </ol>}
-    <ActivityEditor open={editorOpen} onOpenChange={(v) => { setEditorOpen(v); if (!v) setEditing(null); }} activity={editing} onSave={save} pending={update.isPending} opportunityName={opportunityName} />
+    <ActivityEditor open={editorOpen} onOpenChange={(v) => { setEditorOpen(v); if (!v) setEditing(null); }} activity={editing}
+      onDelete={() => editing && setDeleteTarget(editing)} onSave={save} pending={update.isPending || remove.isPending} opportunityName={opportunityName} />
+    <ActivityDeleteConfirmation activity={deleteTarget} open={!!deleteTarget} pending={remove.isPending}
+      onOpenChange={(open) => { if (!open && !remove.isPending) setDeleteTarget(null); }}
+      onConfirm={deleteSelected} />
   </section>;
 }

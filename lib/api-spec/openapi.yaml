@@ -587,6 +587,13 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Activity" }
+    delete:
+      operationId: deleteActivity
+      responses:
+        "204":
+          description: Only this user's activity is deleted; linked opportunity and other records remain unchanged
+        "404":
+          description: Activity does not exist in the authenticated user's workspace or was already deleted
   /documents:
     get:
       operationId: listDocuments

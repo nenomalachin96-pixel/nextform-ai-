@@ -3548,6 +3548,13 @@ export const UpdateActivityResponse = zod.object({
 })
 
 
+export const DeleteActivityParams = zod.object({
+  "activityId": zod.coerce.string()
+})
+
+export const DeleteActivityResponse = zod.void()
+
+
 export const listDocumentsQuerySearchMax = 200;
 
 export const listDocumentsQueryClientIdMax = 200;

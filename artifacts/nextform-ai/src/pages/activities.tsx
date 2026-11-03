@@ -1,20 +1,26 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, Check, Pencil, Plus } from 'lucide-react';
+import { CalendarClock, Check, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
-  getGetOpportunityTimelineQueryKey, getListActivitiesQueryKey, getListRecordsQueryKey, useCreateOpportunityActivity,
-  useListActivities, useListRecords, useUpdateActivity, type ActivityInput, type ActivityListItem, type ActivityUpdate,
+  getGetOpportunityTimelineQueryKey, getGetSummaryQueryKey, getListActivitiesQueryKey, getListRecordsQueryKey, useCreateOpportunityActivity,
+  useDeleteActivity, useListActivities, useListRecords, useUpdateActivity, type ActivityInput, type ActivityListItem, type ActivityUpdate,
 } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ActivityEditor } from '@/components/activity-editor';
+import { ActivityDeleteConfirmation } from '@/components/activity-delete-confirmation';
 import { EmptyBlock, ErrorBlock, Field, LoadingRows, PageHeader } from '@/components/kit';
 import { useI18n } from '@/lib/i18n';
 import { useSignedIn } from '@/lib/use-auth-query';
 import { toast } from '@/hooks/use-toast';
 import { openQuickAction } from '@/components/quick-action-center';
 import { PaginationControls } from '@/components/pagination-controls';
+
+function apiStatus(error: unknown): number | undefined {
+  if (typeof error !== 'object' || error === null || !('status' in error)) return undefined;
+  return typeof error.status === 'number' ? error.status : undefined;
+}
 
 const activityType: Record<string, [string, string]> = {
   call: ['Chiamata', 'Llamada'], email: ['Email', 'Email'], meeting: ['Riunione', 'Reunión'],
@@ -36,6 +42,7 @@ export default function Activities() {
   const [editorOpen, setEditorOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [editing, setEditing] = useState<ActivityListItem | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ActivityListItem | null>(null);
   const params = useMemo(() => ({
     ...(status ? { status: status as 'open' | 'completed' } : {}),
     ...(priority ? { priority: priority as 'low' | 'normal' | 'high' } : {}),
@@ -51,11 +58,36 @@ export default function Activities() {
   const opportunities = useListRecords(oppParams, { query: { enabled: signedIn, queryKey: getListRecordsQueryKey(oppParams) } });
   const create = useCreateOpportunityActivity();
   const update = useUpdateActivity();
+  const remove = useDeleteActivity();
   const refresh = (linkedId?: string) => {
     qc.invalidateQueries({ queryKey: getListActivitiesQueryKey() });
     qc.invalidateQueries({ queryKey: getListActivitiesQueryKey(params) });
     qc.invalidateQueries({ queryKey: getListRecordsQueryKey(oppParams) });
+    qc.invalidateQueries({ queryKey: getGetSummaryQueryKey() });
     if (linkedId) qc.invalidateQueries({ queryKey: getGetOpportunityTimelineQueryKey(linkedId) });
+  };
+  const deleteSelected = () => {
+    const target = deleteTarget;
+    if (!target || remove.isPending) return;
+    remove.mutate({ activityId: target.id }, {
+      onSuccess: () => {
+        refresh(target.opportunityId);
+        setDeleteTarget(null);
+        if (editing?.id === target.id) { setEditorOpen(false); setEditing(null); }
+        if (page > 0 && pageRows.length === 1) setPage((current) => Math.max(0, current - 1));
+        toast({ title: t('Attività eliminata', 'Actividad eliminada') });
+      },
+      onError: (error) => {
+        refresh(target.opportunityId);
+        if (apiStatus(error) === 404) {
+          setDeleteTarget(null);
+          if (editing?.id === target.id) { setEditorOpen(false); setEditing(null); }
+          toast({ title: t('Attività già eliminata o non più disponibile', 'La actividad ya se eliminó o ya no está disponible') });
+          return;
+        }
+        toast({ variant: 'destructive', title: t('Eliminazione non riuscita. Riprova.', 'No se pudo eliminar. Inténtalo de nuevo.') });
+      },
+    });
   };
   const save = (values: ActivityInput | ActivityUpdate) => {
     if (editing) {
@@ -120,9 +152,12 @@ export default function Activities() {
           {tone(a).includes('destructive') && <p className="mt-1 text-xs font-medium text-destructive" data-testid={`status-overdue-${a.id}`}>{t('Scaduta', 'Vencida')}</p>}
           {tone(a).includes('amber') && <p className="mt-1 text-xs font-medium text-amber-500" data-testid={`status-due-soon-${a.id}`}>{t('In scadenza entro 7 giorni', 'Vence en los próximos 7 días')}</p>}
         </div>
-        <div className="flex shrink-0 gap-1 self-end sm:self-center">
-          {a.status === 'open' && <Button size="icon" variant="ghost" onClick={() => complete(a)} disabled={update.isPending} aria-label={t('Completa', 'Completar')} data-testid={`button-complete-${a.id}`}><Check className="h-4 w-4" /></Button>}
+         <div className="flex shrink-0 flex-wrap justify-end gap-1 self-end sm:self-center">
+           {a.status === 'open' && <Button size="icon" variant="ghost" onClick={() => complete(a)} disabled={update.isPending} aria-label={t('Completa', 'Completar')} data-testid={`button-complete-${a.id}`}><Check className="h-4 w-4" /></Button>}
           <Button size="icon" variant="ghost" onClick={() => { setEditing(a); setEditorOpen(true); }} aria-label={t('Modifica', 'Editar')} data-testid={`button-edit-${a.id}`}><Pencil className="h-4 w-4" /></Button>
+           <Button size="sm" variant="ghost" className="h-8 px-2 text-destructive hover:text-destructive" onClick={() => setDeleteTarget(a)} disabled={remove.isPending} aria-label={t(`Elimina attività ${a.title}`, `Eliminar actividad ${a.title}`)} data-testid={`button-delete-activity-${a.id}`}>
+             <Trash2 className="mr-1 h-4 w-4" /><span>{t('Elimina', 'Eliminar')}</span>
+           </Button>
         </div>
        </li>)}</ul>}
      {(pageRows.length > 0 || page > 0) && <PaginationControls
@@ -133,7 +168,10 @@ export default function Activities() {
        testid="pagination-activities"
      />}
     {!opportunities.isLoading && !opportunities.data?.length && <p className="mt-3 text-xs text-muted-foreground" data-testid="text-no-opportunities">{t('Crea prima un’opportunità per poter aggiungere attività.', 'Crea primero una oportunidad para poder añadir actividades.')}</p>}
-    <ActivityEditor open={editorOpen} onOpenChange={(v) => { setEditorOpen(v); if (!v) setEditing(null); }} activity={editing} pending={create.isPending || update.isPending} onSave={save} />
+     <ActivityEditor open={editorOpen} onOpenChange={(v) => { setEditorOpen(v); if (!v) setEditing(null); }} activity={editing} onDelete={() => editing && setDeleteTarget(editing)} pending={create.isPending || update.isPending || remove.isPending} onSave={save} />
+     <ActivityDeleteConfirmation activity={deleteTarget} open={!!deleteTarget} pending={remove.isPending}
+       onOpenChange={(open) => { if (!open && !remove.isPending) setDeleteTarget(null); }}
+       onConfirm={deleteSelected} />
     {pickerOpen && <div className="fixed inset-0 z-[60] flex items-center justify-center bg-background/70 p-4" aria-label={t('Seleziona opportunità', 'Seleccionar oportunidad')} data-testid="activity-opportunity-picker">
       <div className="panel w-full max-w-sm space-y-4 p-5">
         <h2 className="font-semibold">{t('Collega a un’opportunità', 'Vincular a una oportunidad')}</h2>

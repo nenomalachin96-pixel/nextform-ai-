@@ -45,6 +45,7 @@ function response() {
   const res = {
     status(code: number) { state.status = code; return res; },
     json(body: unknown) { state.body = body; return res; },
+    end() { return res; },
     sendStatus(code: number) { state.status = code; return res; },
     redirect(code: number, location: string) { state.status = code; state.location = location; return res; },
   } as unknown as Response;
@@ -311,6 +312,60 @@ async function main() {
     assert.equal((await record(b, id)).content, "Version two");
     await saveRecord(b, { kind: "prompt", title: "B independent", content: "B data" }, id);
     assert.equal((await record(a, id)).content, "Version two", "Same backup ids remain user-scoped");
+
+    const openActivityForDeletion = await invoke(activitiesRouter, "/opportunities/:opportunityId/activities", "post", a, {
+      type: "follow_up", title: "Open delete fixture", description: "Disposable isolated QA",
+      dueDate: "2026-11-03", status: "open", priority: "normal",
+    }, { opportunityId });
+    assert.equal(openActivityForDeletion.status, 201);
+    const deniedActivityDelete = invoke(
+      activitiesRouter, "/activities/:activityId", "delete", b, {}, { activityId: openActivityForDeletion.body.id },
+    );
+    await assert.rejects(() => deniedActivityDelete, { code: "NOT_FOUND" });
+    assert.equal((await invoke(activitiesRouter, "/activities", "get", a)).body.some(
+      (entry: { id: string }) => entry.id === openActivityForDeletion.body.id,
+    ), true, "A different workspace cannot delete this user's activity");
+
+    const openDelete = await invoke(
+      activitiesRouter, "/activities/:activityId", "delete", a, {}, { activityId: openActivityForDeletion.body.id },
+    );
+    assert.equal(openDelete.status, 204, "An open activity can be deleted");
+    assert.equal((await db.select().from(opportunityActivities).where(and(
+      eq(opportunityActivities.userId, a), eq(opportunityActivities.id, openActivityForDeletion.body.id),
+    ))).length, 0);
+    assert.equal((await invoke(activitiesRouter, "/activities", "get", b)).body.some(
+      (entry: { id: string }) => entry.id === activity.body.id,
+    ), true, "Deleting a tenant-owned activity does not delete another user's copy");
+    await assert.rejects(
+      () => invoke(activitiesRouter, "/activities/:activityId", "delete", a, {}, { activityId: openActivityForDeletion.body.id }),
+      { code: "NOT_FOUND" },
+      "A repeated delete is reported as already absent",
+    );
+
+    const completedForDelete = await invoke(activitiesRouter, "/opportunities/:opportunityId/activities", "post", a, {
+      type: "follow_up", title: "Completed delete fixture", description: "Disposable isolated QA",
+      dueDate: "2026-11-03", status: "completed", priority: "normal",
+    }, { opportunityId });
+    assert.equal(completedForDelete.status, 201);
+    assert.equal(completedForDelete.body.status, "completed");
+    const completedDelete = await invoke(
+      activitiesRouter, "/activities/:activityId", "delete", a, {}, { activityId: completedForDelete.body.id },
+    );
+    assert.equal(completedDelete.status, 204, "A completed activity can be deleted");
+
+    assert.equal((await record(a, opportunityId)).kind, "opportunity", "Activity deletion preserves the linked opportunity");
+    assert.equal((await record(a, conversion.body.client.id)).kind, "client", "Activity deletion preserves the linked client");
+    const historyAfterActivityDeletes = await invoke(
+      opportunitiesRouter, "/opportunities/:opportunityId/history", "get", a, {}, { opportunityId },
+    );
+    assert.equal(historyAfterActivityDeletes.body.length, 3, "Activity deletion does not alter stage history");
+    const timelineAfterActivityDeletes = await invoke(
+      activitiesRouter, "/opportunities/:opportunityId/timeline", "get", a, {}, { opportunityId },
+    );
+    assert.equal(timelineAfterActivityDeletes.body.filter((entry: { entryType: string }) => entry.entryType === "stage_change").length, 3);
+    assert.equal(timelineAfterActivityDeletes.body.some((entry: { id: string }) =>
+      entry.id === openActivityForDeletion.body.id || entry.id === completedForDelete.body.id,
+    ), false, "Deleted activities disappear from the linked opportunity timeline");
 
     delete process.env.OPENAI_API_KEY;
     delete process.env.AI_PROVIDER;

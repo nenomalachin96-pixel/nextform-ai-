@@ -701,6 +701,171 @@ async function exerciseManualLeadMessageEditing(page: Page, webOrigin: string, m
   console.log("PASS: manual message editing, cancel/empty/conflict handling, draft retry, persistence, IT/ES, and immutable external messages.");
 }
 
+async function exerciseActivityDeletion(page: Page, webOrigin: string, mark: (step: string) => void) {
+  const suffix = randomUUID();
+  const headers = { origin: webOrigin, "sec-fetch-site": "same-origin" };
+  const clientResponse = await page.request.post(`${webOrigin}/api/records`, {
+    headers, data: { kind: "client", title: `Delete activity QA client ${suffix}`, contact: "Isolated contact" },
+  });
+  assert.equal(clientResponse.status(), 201);
+  const client = await clientResponse.json() as { id: string; kind: string };
+  const opportunityResponse = await page.request.post(`${webOrigin}/api/records`, {
+    headers,
+    data: {
+      kind: "opportunity",
+      title: `Delete activity QA opportunity ${suffix}`,
+      clientId: client.id,
+      source: "manual",
+      status: "new",
+      nextAction: "Review test activity",
+      nextActionDate: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10),
+    },
+  });
+  assert.equal(opportunityResponse.status(), 201);
+  const opportunity = await opportunityResponse.json() as { id: string };
+  const activityUrl = `${webOrigin}/api/opportunities/${opportunity.id}/activities`;
+  const createActivity = async (title: string, status: "open" | "completed") => {
+    const response = await page.request.post(activityUrl, {
+      headers,
+      data: {
+        type: "follow_up", title, description: "Disposable isolated QA data",
+        dueDate: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10), status, priority: "normal",
+      },
+    });
+    assert.equal(response.status(), 201);
+    return await response.json() as { id: string; title: string; status: string };
+  };
+  const openActivity = await createActivity(`Open delete ${suffix}`, "open");
+  const completedActivity = await createActivity(`Completed delete ${suffix}`, "completed");
+
+  mark("activity delete cancellation and exact-title warning");
+  await page.goto(`${webOrigin}/activities`);
+  const openRow = page.getByTestId(`row-activity-${openActivity.id}`);
+  const openDeleteButton = page.getByTestId(`button-delete-activity-${openActivity.id}`);
+  await visible(openRow);
+  await visible(openDeleteButton);
+  await openDeleteButton.click();
+  await visible(page.getByTestId("dialog-delete-activity"));
+  assert.equal(
+    await page.getByTestId("text-delete-activity-title").innerText(),
+    `Eliminare “${openActivity.title}”?`,
+  );
+  assert.ok((await page.getByTestId("dialog-delete-activity").innerText()).includes(
+    "Verrà eliminata solo questa attività",
+  ));
+  await page.getByTestId("button-cancel-delete-activity").click();
+  assert.equal(await openRow.count(), 1, "Cancel leaves the activity untouched");
+
+  mark("keyboard confirmation and activity deletion error/retry");
+  const completedDeleteButton = page.getByTestId(`button-delete-activity-${completedActivity.id}`);
+  await completedDeleteButton.focus();
+  await page.keyboard.press("Enter");
+  const completedDeleteDialog = page.getByTestId("dialog-delete-activity");
+  await visible(completedDeleteDialog);
+  await page.keyboard.press("Escape");
+  await completedDeleteDialog.waitFor({ state: "hidden" });
+  await page.waitForFunction((testId) => {
+    const trigger = document.querySelector(`[data-testid="${testId}"]`);
+    return trigger === document.activeElement;
+  }, `button-delete-activity-${completedActivity.id}`);
+
+  const deleteUrl = `${webOrigin}/api/activities/${openActivity.id}`;
+  let deleteAttempts = 0;
+  await page.route(deleteUrl, async (route) => {
+    if (route.request().method() !== "DELETE") return route.continue();
+    deleteAttempts++;
+    await new Promise((resolve) => setTimeout(resolve, 180));
+    if (deleteAttempts === 1) {
+      return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "TEMPORARY_FAILURE" }) });
+    }
+    return route.continue();
+  });
+  await openDeleteButton.click();
+  const confirmDelete = page.getByTestId("button-confirm-delete-activity");
+  const failedDelete = page.waitForResponse((response) =>
+    response.url() === deleteUrl && response.request().method() === "DELETE");
+  await confirmDelete.click();
+  assert.equal(await confirmDelete.isDisabled(), true, "The delete button is disabled while the request is in flight");
+  assert.equal((await failedDelete).status(), 503);
+  await visible(page.getByText("Eliminazione non riuscita. Riprova.", { exact: true }));
+  assert.equal(await openRow.count(), 1, "A failed delete preserves the activity");
+  const retriedDelete = page.waitForResponse((response) =>
+    response.url() === deleteUrl && response.request().method() === "DELETE");
+  await page.getByTestId("button-confirm-delete-activity").click();
+  assert.equal((await retriedDelete).status(), 204);
+  await openRow.waitFor({ state: "detached" });
+  await page.unroute(deleteUrl);
+
+  mark("delete completed activity from edit detail and preserve linked records");
+  await page.getByTestId(`button-edit-${completedActivity.id}`).click();
+  await visible(page.getByTestId("dialog-activity-editor"));
+  await page.getByTestId("button-delete-activity-from-editor").click();
+  await visible(page.getByTestId("dialog-delete-activity"));
+  const completedDeleteResponse = page.waitForResponse((response) =>
+    response.url() === `${webOrigin}/api/activities/${completedActivity.id}`
+    && response.request().method() === "DELETE");
+  await page.getByTestId("button-confirm-delete-activity").click();
+  assert.equal((await completedDeleteResponse).status(), 204);
+  await page.getByTestId(`row-activity-${completedActivity.id}`).waitFor({ state: "detached" });
+
+  mark("Spanish mobile activity delete");
+  const spanishActivity = await createActivity(`Spanish delete ${suffix}`, "open");
+  const languageSave = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/settings" && response.request().method() === "PUT" && response.ok());
+  await page.locator("aside").getByTestId("button-lang-es").click();
+  await languageSave;
+  await page.setViewportSize({ width: 390, height: 760 });
+  await page.reload();
+  const spanishRow = page.getByTestId(`row-activity-${spanishActivity.id}`);
+  const spanishDeleteButton = page.getByTestId(`button-delete-activity-${spanishActivity.id}`);
+  await visible(spanishRow);
+  await visible(spanishDeleteButton);
+  await spanishDeleteButton.click();
+  await visible(page.getByTestId("dialog-delete-activity"));
+  assert.equal(await page.getByTestId("text-delete-activity-title").innerText(), `¿Eliminar “${spanishActivity.title}”?`);
+  assert.ok((await page.getByTestId("dialog-delete-activity").innerText()).includes(
+    "Se eliminará únicamente esta actividad",
+  ));
+  const spanishDeleteResponse = page.waitForResponse((response) =>
+    response.url() === `${webOrigin}/api/activities/${spanishActivity.id}`
+    && response.request().method() === "DELETE");
+  await page.getByTestId("button-confirm-delete-activity").click();
+  assert.equal((await spanishDeleteResponse).status(), 204);
+  await spanishRow.waitFor({ state: "detached" });
+
+  mark("already deleted activity refresh and linked-record integrity");
+  const alreadyDeleted = await createActivity(`Already deleted ${suffix}`, "completed");
+  await page.reload();
+  const staleRow = page.getByTestId(`row-activity-${alreadyDeleted.id}`);
+  await visible(staleRow);
+  const externalDelete = await page.request.delete(`${webOrigin}/api/activities/${alreadyDeleted.id}`, { headers });
+  assert.equal(externalDelete.status(), 204);
+  await staleRow.getByTestId(`button-delete-activity-${alreadyDeleted.id}`).click();
+  const staleDeleteResponse = page.waitForResponse((response) =>
+    response.url() === `${webOrigin}/api/activities/${alreadyDeleted.id}`
+    && response.request().method() === "DELETE");
+  await page.getByTestId("button-confirm-delete-activity").click();
+  assert.equal((await staleDeleteResponse).status(), 404);
+  await visible(page.getByText("La actividad ya se eliminó o ya no está disponible", { exact: true }));
+  await staleRow.waitFor({ state: "detached" });
+
+  const recordsResponse = await page.request.get(`${webOrigin}/api/records`);
+  assert.equal(recordsResponse.status(), 200);
+  const records = await recordsResponse.json() as Array<{ id: string; kind: string }>;
+  assert.ok(records.some((record) => record.id === opportunity.id && record.kind === "opportunity"));
+  assert.ok(records.some((record) => record.id === client.id && record.kind === "client"));
+  const timelineResponse = await page.request.get(`${webOrigin}/api/opportunities/${opportunity.id}/timeline`);
+  assert.equal(timelineResponse.status(), 200);
+  const timeline = await timelineResponse.json() as Array<{ id: string; entryType: string }>;
+  assert.ok(timeline.some((entry) => entry.entryType === "stage_change"));
+  assert.ok(!timeline.some((entry) => entry.entryType === "activity"));
+  await page.reload();
+  assert.equal(await page.getByTestId(`row-activity-${openActivity.id}`).count(), 0);
+  assert.equal(await page.getByTestId(`row-activity-${completedActivity.id}`).count(), 0);
+  assert.equal(await page.getByTestId(`row-activity-${spanishActivity.id}`).count(), 0);
+  console.log("PASS: isolated activity deletion for open/completed records, cancel, retry, 404, keyboard/mobile, bilingual warning, and linked-record preservation.");
+}
+
 async function exerciseQuickActionCreateFlows(page: Page, webOrigin: string, mark: (step: string) => void) {
   const suffix = randomUUID();
   const leadName = `E2E quick lead ${suffix}`;
@@ -930,6 +1095,12 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
       mark("targeted authenticated manual-message edit");
       await exerciseManualLeadMessageEditing(page, webOrigin, mark);
       assert.deepEqual(pageErrors, [], "the manual-message flow should not trigger browser errors");
+      return;
+    }
+    if (process.env.NEXTFORM_ACTIVITY_DELETE_ONLY === "1") {
+      mark("targeted authenticated activity deletion");
+      await exerciseActivityDeletion(page, webOrigin, mark);
+      assert.deepEqual(pageErrors, [], "the activity delete flow should not trigger browser errors");
       return;
     }
 
@@ -1441,6 +1612,8 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
 async function main() {
   const openAIKeyConfigured = Boolean(process.env.OPENAI_API_KEY?.trim());
   const messageEditOnly = process.env.NEXTFORM_MESSAGE_EDIT_ONLY === "1";
+  const activityDeleteOnly = process.env.NEXTFORM_ACTIVITY_DELETE_ONLY === "1";
+  const focusedFlowOnly = messageEditOnly || activityDeleteOnly;
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), "nextform-quick-actions-e2e-"));
   const pgData = path.join(tempRoot, "postgres");
   const pgSocket = path.join(tempRoot, "socket");
@@ -1494,14 +1667,14 @@ async function main() {
     runCommand("schema push to disposable database", "pnpm", [
       "--filter", "@workspace/db", "run", "push",
     ], testEnv);
-    if (!messageEditOnly) {
+    if (!focusedFlowOnly) {
       phase = "isolated test-data namespace lifecycle tests";
       runCommand("isolated test-data cleanup, TTL, retry, and audit tests", "pnpm", [
         "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/test-data-isolation.test.ts",
       ], testEnv);
     }
 
-    if (process.env.NEXTFORM_TEST_DATA_ONLY !== "1" && !messageEditOnly) {
+    if (process.env.NEXTFORM_TEST_DATA_ONLY !== "1" && !focusedFlowOnly) {
       phase = "isolated authentication, document, and concurrent deduplication tests";
       for (const [label, testPath] of [
         ["authentication isolation tests", "../artifacts/api-server/tests/auth.test.ts"],
@@ -1539,6 +1712,11 @@ async function main() {
       phase = "isolated lead inbox message edit tests";
       runCommand("isolated lead inbox message edit tests", "pnpm", [
         "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/lead-inbox.test.ts",
+      ], testEnv);
+    } else if (activityDeleteOnly) {
+      phase = "isolated activity deletion tests";
+      runCommand("isolated workspace activity deletion tests", "pnpm", [
+        "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/workspace.test.ts",
       ], testEnv);
     }
 
@@ -1582,6 +1760,8 @@ async function main() {
         console.log("PASS: authenticated test-data UI scope, CRM/export isolation, single/all cleanup, and Italian/Spanish settings.");
       } else if (messageEditOnly) {
         console.log("PASS: isolated authenticated manual-message edit flow, retry/error handling, and external-message protection.");
+      } else if (activityDeleteOnly) {
+        console.log("PASS: isolated authenticated activity deletion, confirmation, and linked-record preservation.");
       } else {
         console.log("PASS: isolated owner setup and browser login");
         console.log("PASS: all five quick-action modals, validation, keyboard focus, and language persistence");

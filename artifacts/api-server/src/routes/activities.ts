@@ -151,6 +151,17 @@ router.put("/activities/:activityId", async (req, res): Promise<void> => {
   res.json(UpdateActivityResponse.parse(activityResponse(result)));
 });
 
+router.delete("/activities/:activityId", async (req, res): Promise<void> => {
+  const { activityId } = UpdateActivityParams.parse(req.params);
+  const uid = userId(req);
+  const [deleted] = await db.delete(opportunityActivities).where(and(
+    eq(opportunityActivities.userId, uid),
+    eq(opportunityActivities.id, activityId),
+  )).returning({ id: opportunityActivities.id });
+  if (!deleted) fail(404, "NOT_FOUND");
+  res.status(204).end();
+});
+
 router.get("/opportunities/:opportunityId/timeline", async (req, res): Promise<void> => {
   const { opportunityId } = GetOpportunityTimelineParams.parse(req.params);
   const uid = userId(req);
