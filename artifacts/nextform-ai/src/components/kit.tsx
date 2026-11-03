@@ -78,8 +78,10 @@ export function Pick({ value, onChange, options, placeholder, testid, allowNone,
   );
 }
 
-export function ConfirmDialog({ open, onOpenChange, title, desc, confirmLabel, onConfirm }: {
+export function ConfirmDialog({ open, onOpenChange, title, desc, confirmLabel, onConfirm,
+  confirmDisabled = false, cancelDisabled = false, preventCloseOnConfirm = false }: {
   open: boolean; onOpenChange: (o: boolean) => void; title: string; desc: string; confirmLabel: string; onConfirm: () => void;
+  confirmDisabled?: boolean; cancelDisabled?: boolean; preventCloseOnConfirm?: boolean;
 }) {
   const { t } = useI18n();
   return (
@@ -90,8 +92,15 @@ export function ConfirmDialog({ open, onOpenChange, title, desc, confirmLabel, o
           <AlertDialogDescription>{desc}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel data-testid="button-confirm-cancel">{t('Annulla', 'Cancelar')}</AlertDialogCancel>
-          <AlertDialogAction onClick={onConfirm} data-testid="button-confirm-ok">{confirmLabel}</AlertDialogAction>
+          <AlertDialogCancel disabled={cancelDisabled} data-testid="button-confirm-cancel">{t('Annulla', 'Cancelar')}</AlertDialogCancel>
+          <AlertDialogAction
+            disabled={confirmDisabled}
+            onClick={(event) => {
+              if (preventCloseOnConfirm) event.preventDefault();
+              onConfirm();
+            }}
+            data-testid="button-confirm-ok"
+          >{confirmLabel}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

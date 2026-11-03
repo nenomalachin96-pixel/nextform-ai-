@@ -40,6 +40,13 @@ export const TestDataSessionStatus = {
   cleaned: 'cleaned',
 } as const;
 
+export type TestDataSessionSessionType = typeof TestDataSessionSessionType[keyof typeof TestDataSessionSessionType];
+
+
+export const TestDataSessionSessionType = {
+  manual: 'manual',
+} as const;
+
 export interface TestDataSession {
   id: string;
   createdAt: string;
@@ -47,6 +54,7 @@ export interface TestDataSession {
   /** @nullable */
   cleanedAt?: string | null;
   status: TestDataSessionStatus;
+  sessionType: TestDataSessionSessionType;
   /** @minimum 0 */
   cleanupAttempts: number;
   /** @nullable */
@@ -54,6 +62,8 @@ export interface TestDataSession {
   userEmail: string;
   /** @minimum 0 */
   recordCount: number;
+  /** @minimum 0 */
+  generatedRecordCount: number;
   recordCounts: TestDataCounts;
 }
 
@@ -1991,6 +2001,49 @@ export interface LeadInboxConversionResult {
   opportunity: WorkRecord;
   clientCreated: boolean;
   alreadyConverted: boolean;
+}
+
+export interface LeadInboxOpportunityInput {
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  companyName: string;
+  /** @maxLength 500 */
+  contactName?: string;
+  /** @maxLength 200 */
+  owner?: string;
+  /**
+     * @minLength 1
+     * @maxLength 10000
+     */
+  need: string;
+  /** @maxLength 3000 */
+  interestedService?: string;
+  /**
+     * @minimum 0
+     * @maximum 1000000000
+     */
+  estimatedValue?: number;
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  probability?: number;
+  /**
+     * @minLength 1
+     * @maxLength 2000
+     */
+  nextAction: string;
+  nextActionDate: string;
+  /** @maxLength 20000 */
+  notes?: string;
+}
+
+export interface LeadInboxOpportunityResult {
+  lead: LeadInboxItem;
+  opportunity: WorkRecord;
+  alreadyLinked: boolean;
 }
 
 export type IntegrationProviderId = typeof IntegrationProviderId[keyof typeof IntegrationProviderId];

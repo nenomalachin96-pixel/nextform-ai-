@@ -69,7 +69,7 @@ export const privateAccess: RequestHandler = async (req, res, next) => {
         eq(testDataSessions.ownerUserId, user.id),
         eq(testDataSessions.scopeTokenHash, tokenHash),
       )).limit(1);
-      if (!scope || scope.status !== "active") {
+      if (!scope || scope.namespaceUserId !== `testdata:${sessionId}` || scope.status !== "active") {
         res.status(403).json({ error: "TEST_SCOPE_INVALID" });
         return;
       }

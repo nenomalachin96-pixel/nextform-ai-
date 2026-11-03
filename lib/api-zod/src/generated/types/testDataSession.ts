@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { TestDataCounts } from './testDataCounts';
+import type { TestDataSessionSessionType } from './testDataSessionSessionType';
 import type { TestDataSessionStatus } from './testDataSessionStatus';
 
 export interface TestDataSession {
@@ -15,6 +16,7 @@ export interface TestDataSession {
   /** @nullable */
   cleanedAt?: Date | null;
   status: TestDataSessionStatus;
+  sessionType: TestDataSessionSessionType;
   /** @minimum 0 */
   cleanupAttempts: number;
   /** @nullable */
@@ -22,5 +24,7 @@ export interface TestDataSession {
   userEmail: string;
   /** @minimum 0 */
   recordCount: number;
+  /** @minimum 0 */
+  generatedRecordCount: number;
   recordCounts: TestDataCounts;
 }

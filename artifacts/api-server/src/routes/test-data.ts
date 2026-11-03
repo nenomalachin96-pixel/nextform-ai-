@@ -51,11 +51,13 @@ router.post("/test-data/sessions", privateAccess, async (req, res) => {
         expiresAt: result.session.expiresAt.toISOString(),
         cleanedAt: null,
         status: result.session.status,
+        sessionType: "manual",
         cleanupAttempts: 0,
         cleanupErrorCode: null,
         userEmail: (req as typeof req & { authUserEmail?: string }).authUserEmail ?? "",
         recordCounts: {},
         recordCount: 0,
+        generatedRecordCount: 0,
       },
       scopeToken: result.scopeToken,
     });
@@ -86,11 +88,13 @@ router.post("/test-data/sessions/:sessionId/activate", privateAccess, async (req
       expiresAt: result.session.expiresAt.toISOString(),
       cleanedAt: null,
       status: result.session.status,
+      sessionType: "manual",
       cleanupAttempts: result.session.cleanupAttempts,
       cleanupErrorCode: null,
       userEmail: (req as typeof req & { authUserEmail?: string }).authUserEmail ?? "",
       recordCounts: {},
       recordCount: 0,
+      generatedRecordCount: 0,
     },
     scopeToken: result.scopeToken,
   });
@@ -112,15 +116,20 @@ router.delete("/test-data/sessions/:sessionId", privateAccess, async (req, res) 
     res.status(404).json({ error: "TEST_SESSION_NOT_FOUND" });
     return;
   }
-  res.json({
+  const response = {
     sessionId,
     status: result.status,
     deletedCounts: result.deletedCounts,
     remainingCounts: result.remainingCounts,
     deletedTotal: totals(result.deletedCounts ?? {}),
     remainingTotal: totals(result.remainingCounts ?? {}),
-    errorCode: result.errorCode ?? null,
-  });
+    errorCode: result.errorCode ?? (result.status === "cleaning" ? "TEST_CLEANUP_IN_PROGRESS" : null),
+  };
+  if (result.status === "cleaning") {
+    res.status(409).json(response);
+    return;
+  }
+  res.json(response);
 });
 
 router.delete("/test-data/sessions", privateAccess, async (req, res) => {

@@ -65,6 +65,13 @@ export class PrivateObjectStorage {
     return `${privateDirectory()}/documents/${id}`;
   }
 
+  isTestObjectPath(path: string, testSessionId: string) {
+    if (!/^[0-9a-f-]{36}$/i.test(testSessionId)) return false;
+    const prefix = `${privateDirectory()}/testdata/${testSessionId}/documents/`;
+    if (!path.startsWith(prefix)) return false;
+    return /^[0-9a-f-]{36}$/i.test(path.slice(prefix.length));
+  }
+
   fileForPath(path: string): File {
     const id = documentIdFromPath(path);
     const testDirectory = testStorageDirectory();

@@ -2,6 +2,9 @@ import { randomUUID } from "node:crypto";
 import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { Router, type IRouter } from "express";
 import {
+  CreateLeadOpportunityBody,
+  CreateLeadOpportunityParams,
+  CreateLeadOpportunityResponse,
   ConvertLeadInboxBody,
   ConvertLeadInboxParams,
   ConvertLeadInboxResponse,
@@ -286,6 +289,68 @@ router.patch("/lead-inbox/:leadId", async (req, res): Promise<void> => {
   res.json(UpdateLeadInboxResponse.parse(await itemResponse(updated)));
 });
 
+router.post("/lead-inbox/:leadId/opportunity", async (req, res): Promise<void> => {
+  const { leadId } = CreateLeadOpportunityParams.parse(req.params);
+  const input = CreateLeadOpportunityBody.parse(req.body);
+  const uid = userId(req);
+  const result = await db.transaction(async (tx) => {
+    await userLock(tx, uid);
+    const lead = await findLead(uid, leadId, tx);
+    if (lead.status === "discarded") fail(409, "LEAD_DISCARDED");
+    const ownedRecords = await records(uid, tx);
+
+    if (lead.opportunityId) {
+      const opportunity = ownedRecords.find((row) =>
+        row.id === lead.opportunityId && row.kind === "opportunity");
+      if (!opportunity) fail(409, "LEAD_OPPORTUNITY_LINK_INVALID");
+      return {
+        lead: await itemResponse(lead, tx),
+        opportunity,
+        alreadyLinked: true,
+      };
+    }
+
+    const opportunityInput = CreateRecordBody.parse({
+      kind: "opportunity",
+      title: input.companyName.trim(),
+      contact: input.contactName?.trim() || lead.name,
+      email: lead.email ?? undefined,
+      phone: lead.phone ?? undefined,
+      source: lead.source,
+      owner: input.owner?.trim() || lead.assignedTo || undefined,
+      status: "qualified",
+      need: input.need.trim(),
+      interestedService: input.interestedService?.trim() || undefined,
+      estimatedValue: input.estimatedValue ?? 0,
+      probability: input.probability ?? 25,
+      nextAction: input.nextAction.trim(),
+      nextActionDate: input.nextActionDate.toISOString().slice(0, 10),
+      notes: input.notes?.trim() || undefined,
+      content: lead.originalMessage,
+      ...(lead.clientId ? { clientId: lead.clientId } : {}),
+    });
+    const opportunity = await saveRecord(uid, opportunityInput, undefined, tx);
+    const [linkedLead] = await tx.update(leadInbox).set({
+      status: "qualified",
+      opportunityId: opportunity.id,
+      updatedAt: new Date(),
+    }).where(and(
+      eq(leadInbox.userId, uid),
+      eq(leadInbox.id, leadId),
+    )).returning();
+    return {
+      lead: await itemResponse(linkedLead!, tx),
+      opportunity,
+      alreadyLinked: false,
+    };
+  });
+
+  if (!result.alreadyLinked) {
+    await publishDomainEvent(uid, "opportunity.created", "opportunity", result.opportunity.id);
+  }
+  res.status(result.alreadyLinked ? 200 : 201).json(CreateLeadOpportunityResponse.parse(result));
+});
+
 router.post("/lead-inbox/:leadId/convert", async (req, res): Promise<void> => {
   const { leadId } = ConvertLeadInboxParams.parse(req.params);
   const input = ConvertLeadInboxBody.parse(req.body);
@@ -297,16 +362,51 @@ router.post("/lead-inbox/:leadId/convert", async (req, res): Promise<void> => {
     if (lead.status === "discarded") fail(409, "LEAD_DISCARDED");
 
     if (lead.opportunityId) {
-      const opportunity = ownedRecords.find((row) => row.id === lead.opportunityId && row.kind === "opportunity");
-      const clientId = lead.clientId ?? opportunity?.clientId;
-      const client = ownedRecords.find((row) => row.id === clientId && row.kind === "client");
-      if (!opportunity || !client) fail(409, "LEAD_CONVERSION_LINK_INVALID");
+      let opportunity = ownedRecords.find((row) =>
+        row.id === lead.opportunityId && row.kind === "opportunity");
+      if (!opportunity) fail(409, "LEAD_CONVERSION_LINK_INVALID");
+      const existingClientId = lead.clientId ?? opportunity.clientId;
+      if (existingClientId && input.clientId && input.clientId !== existingClientId) {
+        fail(409, "LEAD_LINK_MISMATCH");
+      }
+      let client = input.clientId
+        ? ownedRecords.find((row) => row.id === input.clientId && row.kind === "client")
+        : ownedRecords.find((row) => row.id === existingClientId && row.kind === "client");
+      if (input.clientId && !client) fail(400, "INVALID_CLIENT_REFERENCE");
+      const clientCreated = !client;
+      if (!client) {
+        client = await saveRecord(uid, CreateRecordBody.parse({
+          kind: "client",
+          title: input.companyName.trim(),
+          contact: input.contactName?.trim() || lead.name,
+          email: lead.email ?? undefined,
+          phone: lead.phone ?? undefined,
+          source: lead.source,
+          content: lead.originalMessage,
+          owner: input.owner?.trim() || undefined,
+        }), undefined, tx);
+      }
+      if (opportunity.clientId !== client.id) {
+        opportunity = await saveRecord(uid, CreateRecordBody.parse({
+          ...opportunity,
+          clientId: client.id,
+        }), opportunity.id, tx);
+      }
+      const [linkedLead] = await tx.update(leadInbox).set({
+        status: "qualified",
+        clientId: client.id,
+        opportunityId: opportunity.id,
+        updatedAt: new Date(),
+      }).where(and(
+        eq(leadInbox.userId, uid),
+        eq(leadInbox.id, leadId),
+      )).returning();
       return {
-        lead: await itemResponse(lead, tx),
+        lead: await itemResponse(linkedLead!, tx),
         opportunity,
         client,
-        clientCreated: false,
-        alreadyConverted: true,
+        clientCreated,
+        alreadyConverted: !clientCreated,
       };
     }
 

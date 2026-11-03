@@ -1,26 +1,34 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocation } from 'wouter';
-import { ArrowUpRight, AtSign, Building2, Check, ChevronRight, CircleAlert, Inbox, Mail, MessageSquareText, Plus, RefreshCw, Search, X } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, AtSign, Building2, Check, ChevronRight, CircleAlert, Inbox, Mail, MessageSquareText, Plus, RefreshCw, Search, X } from 'lucide-react';
 import {
   getListLeadInboxQueryKey, getListLeadInboxMessagesQueryKey, getListRecordsQueryKey,
   getGetIntegrationHubQueryKey, useListLeadInbox, useReceiveLeadInbox, useUpdateLeadInbox,
-  useListLeadInboxMessages, useConvertLeadInbox, useListRecords, useGetIntegrationHub,
+  useListLeadInboxMessages, useConvertLeadInbox, useCreateLeadOpportunity, useListRecords, useGetIntegrationHub,
   type LeadInboxItem, type LeadInboxReceive, type LeadInboxStatus, type LeadInboxSource,
-  type LeadInboxConversionInput,
+  type LeadInboxConversionInput, type LeadInboxOpportunityInput,
 } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { EmptyBlock, ErrorBlock, Field, LoadingRows, PageHeader } from '@/components/kit';
 import { useI18n } from '@/lib/i18n';
 import { useDebounced, useSignedIn } from '@/lib/use-auth-query';
 import { toast } from '@/hooks/use-toast';
 import { PaginationControls } from '@/components/pagination-controls';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { duplicateRecordIdFromError } from '@/lib/quick-action-matching';
 
 const statuses: LeadInboxStatus[] = ['new', 'in_review', 'to_verify', 'qualified', 'discarded'];
 const sources: LeadInboxSource[] = ['email', 'instagram', 'tiktok', 'whatsapp', 'website', 'business_scraper', 'manual'];
 const captureSources: LeadInboxSource[] = ['email', 'instagram', 'tiktok', 'manual'];
+
+function localDateToday() {
+  const today = new Date();
+  return new Date(today.getTime() - today.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+}
 
 export default function LeadInbox() {
   const { t, locale } = useI18n();
@@ -37,6 +45,12 @@ export default function LeadInbox() {
   const [captureOpen, setCaptureOpen] = useState(false);
   const [conversionOpen, setConversionOpen] = useState(false);
   const [confirmConversion, setConfirmConversion] = useState(false);
+  const [opportunityOpen, setOpportunityOpen] = useState(false);
+  const [opportunityLeadId, setOpportunityLeadId] = useState('');
+  const [opportunityDraft, setOpportunityDraft] = useState<LeadInboxOpportunityInput | null>(null);
+  const [opportunityError, setOpportunityError] = useState('');
+  const [duplicateOpportunityId, setDuplicateOpportunityId] = useState('');
+  const detailPanelRef = useRef<HTMLDivElement>(null);
   const [capture, setCapture] = useState<LeadInboxReceive>({ source: 'manual', name: '', originalMessage: '' });
   const [assignee, setAssignee] = useState('');
   const [conversion, setConversion] = useState<LeadInboxConversionInput>({
@@ -59,6 +73,7 @@ export default function LeadInbox() {
   const receive = useReceiveLeadInbox();
   const update = useUpdateLeadInbox();
   const convert = useConvertLeadInbox();
+  const createLeadOpportunity = useCreateLeadOpportunity();
   const leads = (inbox.data ?? []).slice(0, pageSize);
   const hasNext = (inbox.data?.length ?? 0) > pageSize;
   useEffect(() => { setPage(0); }, [status, source, debouncedSearch]);
@@ -71,6 +86,89 @@ export default function LeadInbox() {
   const messages = useListLeadInboxMessages(activeLead?.id ?? '', {
     query: { enabled: signedIn && !!activeLead, queryKey: getListLeadInboxMessagesQueryKey(activeLead?.id ?? '') },
   });
+  const openLeadDetails = (lead: LeadInboxItem) => {
+    setSelectedId(lead.id);
+    setAssignee(lead.assignedTo || '');
+    if (window.matchMedia('(max-width: 1279px)').matches) {
+      requestAnimationFrame(() => detailPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    }
+  };
+  const openLinkedOpportunityComposer = (lead: LeadInboxItem) => {
+    if (lead.opportunityId) {
+      setLocation(`/opportunities?open=${encodeURIComponent(lead.opportunityId)}`);
+      return;
+    }
+    setOpportunityLeadId(lead.id);
+    setOpportunityDraft({
+      companyName: lead.companyName || lead.name,
+      contactName: lead.name,
+      need: lead.originalMessage,
+      interestedService: '',
+      probability: 25,
+      nextAction: t('Ricontattare il contatto', 'Contactar de nuevo'),
+      nextActionDate: localDateToday(),
+      notes: '',
+      ...(lead.assignedTo?.trim() ? { owner: lead.assignedTo.trim() } : {}),
+    });
+    setOpportunityError('');
+    setDuplicateOpportunityId('');
+    setOpportunityOpen(true);
+  };
+  const closeLinkedOpportunityComposer = () => {
+    if (createLeadOpportunity.isPending) return;
+    setOpportunityOpen(false);
+    setOpportunityLeadId('');
+    setOpportunityDraft(null);
+    setOpportunityError('');
+    setDuplicateOpportunityId('');
+  };
+  const submitLinkedOpportunity = () => {
+    const leadId = opportunityLeadId;
+    const draft = opportunityDraft;
+    if (!leadId || !draft || !draft.companyName.trim() || !draft.need.trim() ||
+      !draft.nextAction.trim() || !draft.nextActionDate || createLeadOpportunity.isPending) return;
+    setOpportunityError('');
+    setDuplicateOpportunityId('');
+    createLeadOpportunity.mutate({ leadId, data: {
+      ...draft,
+      companyName: draft.companyName.trim(),
+      contactName: draft.contactName?.trim() || undefined,
+      owner: draft.owner?.trim() || undefined,
+      need: draft.need.trim(),
+      interestedService: draft.interestedService?.trim() || undefined,
+      nextAction: draft.nextAction.trim(),
+      notes: draft.notes?.trim() || undefined,
+    } }, {
+      onSuccess: (result) => {
+        void qc.invalidateQueries({ queryKey: getListLeadInboxQueryKey() });
+        void qc.invalidateQueries({ queryKey: getListRecordsQueryKey() });
+        void qc.invalidateQueries({ queryKey: getListRecordsQueryKey(opportunitiesParams) });
+        setOpportunityOpen(false);
+        setOpportunityLeadId('');
+        setOpportunityDraft(null);
+        toast({ title: result.alreadyLinked
+          ? t('Opportunità già collegata', 'Oportunidad ya vinculada')
+          : t('Opportunità creata e collegata', 'Oportunidad creada y vinculada') });
+        setLocation(`/opportunities?open=${encodeURIComponent(result.opportunity.id)}`);
+      },
+      onError: (error) => {
+        const existingId = duplicateRecordIdFromError(error);
+        if (existingId) {
+          setDuplicateOpportunityId(existingId);
+          setOpportunityError(t(
+            'Esiste già un’opportunità equivalente. I dati non sono stati salvati.',
+            'Ya existe una oportunidad equivalente. No se guardaron los datos.',
+          ));
+          void qc.invalidateQueries({ queryKey: getListRecordsQueryKey(opportunitiesParams) });
+          return;
+        }
+        setOpportunityError(t(
+          'Non è stato possibile creare l’opportunità. I dati restano disponibili per riprovare.',
+          'No se pudo crear la oportunidad. Los datos siguen disponibles para reintentarlo.',
+        ));
+      },
+    });
+  };
   const invalidateInbox = () => {
     void qc.invalidateQueries({ queryKey: getListLeadInboxQueryKey() });
     void qc.invalidateQueries({ queryKey: getListLeadInboxQueryKey(params) });
@@ -196,25 +294,62 @@ export default function LeadInbox() {
           : !leads.length ? <EmptyBlock title={t('Inbox vuota', 'Bandeja vacía')} desc={t('Le richieste acquisite appariranno qui. Puoi aggiungerne una manualmente per iniziare.', 'Las solicitudes recibidas aparecerán aquí. Puedes añadir una manualmente para empezar.')} action={<Button onClick={() => setCaptureOpen(true)} data-testid="button-empty-capture"><Plus className="mr-1 h-4 w-4" />{t('Acquisisci contatto', 'Añadir contacto')}</Button>} />
             : <ul className="panel divide-y divide-border overflow-hidden" data-testid="list-lead-inbox">{leads.map((lead) => {
               const isSelected = activeLead?.id === lead.id;
-              return <li key={lead.id} data-testid={`row-lead-${lead.id}`}><button type="button" className={`w-full p-4 text-left transition-colors hover:bg-muted/30 ${isSelected ? 'bg-primary/[.06] shadow-[inset_2px_0_0_hsl(var(--primary))]' : ''}`} onClick={() => { setSelectedId(lead.id); setAssignee(lead.assignedTo || ''); }} data-testid={`button-select-lead-${lead.id}`}>
-                <div className="flex items-start gap-3">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded border border-border bg-muted/50 text-xs font-semibold uppercase text-muted-foreground">{lead.name.trim().split(/\s+/).slice(0, 2).map((x) => x[0]).join('')}</div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2"><h3 className="truncate text-sm font-semibold" data-testid={`text-lead-name-${lead.id}`}>{lead.name}</h3>{lead.messageCount > 1 && <span className="rounded border border-primary/20 bg-primary/5 px-1.5 py-0.5 font-mono text-[10px] text-primary" data-testid={`badge-duplicate-${lead.id}`}>{lead.messageCount} {t('messaggi', 'mensajes')}</span>}<span className={`ml-auto rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide ${lead.status === 'new' ? 'border-primary/30 text-primary' : 'border-border text-muted-foreground'}`}>{statusLabel(lead.status)}</span></div>
-                    <div className="mt-1 flex flex-wrap gap-x-2 text-[11px] text-muted-foreground"><span>{lead.companyName || lead.email || lead.username || sourceLabel(lead.source)}</span><span>·</span><span>{sourceLabel(lead.lastSource)}</span><span>·</span><span>{formatDate(lead.lastMessageAt)}</span></div>
-                    <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-foreground/80">{lead.lastMessage}</p>
-                  </div>
-                  <ChevronRight className={`mt-1 h-4 w-4 shrink-0 ${isSelected ? 'text-primary' : 'text-muted-foreground'}`} />
+              const openLabel = t('Apri lead', 'Abrir lead');
+              return <li key={lead.id} data-testid={`row-lead-${lead.id}`}>
+                <div className={`flex items-stretch gap-2 p-3 transition-colors hover:bg-muted/30 ${isSelected ? 'bg-primary/[.06] shadow-[inset_2px_0_0_hsl(var(--primary))]' : ''}`}>
+                  <button
+                    type="button"
+                    className="flex min-w-0 flex-1 items-start gap-3 rounded p-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    onClick={() => openLeadDetails(lead)}
+                    aria-label={`${t('Apri dettaglio lead', 'Abrir detalle del lead')}: ${lead.name}`}
+                    title={t('Apri il dettaglio del contatto', 'Abrir el detalle del contacto')}
+                    aria-current={isSelected ? 'true' : undefined}
+                    data-testid={`button-select-lead-${lead.id}`}
+                  >
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded border border-border bg-muted/50 text-xs font-semibold uppercase text-muted-foreground">{lead.name.trim().split(/\s+/).slice(0, 2).map((x) => x[0]).join('')}</div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2"><h3 className="truncate text-sm font-semibold" data-testid={`text-lead-name-${lead.id}`}>{lead.name}</h3>{lead.messageCount > 1 && <span className="rounded border border-primary/20 bg-primary/5 px-1.5 py-0.5 font-mono text-[10px] text-primary" data-testid={`badge-duplicate-${lead.id}`}>{lead.messageCount} {t('messaggi', 'mensajes')}</span>}<span className={`ml-auto rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide ${lead.status === 'new' ? 'border-primary/30 text-primary' : 'border-border text-muted-foreground'}`}>{statusLabel(lead.status)}</span></div>
+                      <div className="mt-1 flex flex-wrap gap-x-2 text-[11px] text-muted-foreground"><span>{lead.companyName || lead.email || lead.username || sourceLabel(lead.source)}</span><span>·</span><span>{sourceLabel(lead.lastSource)}</span><span>·</span><span>{formatDate(lead.lastMessageAt)}</span></div>
+                      <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-foreground/80">{lead.lastMessage}</p>
+                    </div>
+                  </button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="my-auto shrink-0"
+                    onClick={() => openLeadDetails(lead)}
+                    aria-label={`${openLabel}: ${lead.name}`}
+                    title={t('Visualizza il dettaglio e le azioni del lead', 'Ver el detalle y las acciones del lead')}
+                    data-testid={`button-open-lead-${lead.id}`}
+                  >{openLabel}</Button>
                 </div>
-              </button></li>;
+              </li>;
             })}</ul>}
         {(leads.length > 0 || page > 0) && <PaginationControls page={page} hasNext={hasNext} onPrevious={() => setPage((current) => Math.max(0, current - 1))} onNext={() => setPage((current) => current + 1)} testid="pagination-leads" />}
       </section>
       <section className="min-w-0">
         {!activeLead ? <div className="panel flex min-h-64 flex-col items-center justify-center p-8 text-center" data-testid="empty-lead-detail"><div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full border border-primary/20 bg-primary/5 text-primary"><Inbox className="h-5 w-5" /></div><h2 className="font-semibold">{t('Seleziona una richiesta', 'Selecciona una solicitud')}</h2><p className="mt-1 max-w-xs text-sm text-muted-foreground">{t('Esamina il messaggio originale, aggiorna lo stato e decidi se qualificarlo.', 'Revisa el mensaje original, actualiza el estado y decide si cualificarlo.')}</p></div>
-          : <div className="panel overflow-hidden" data-testid="panel-lead-detail">
+           : <div ref={detailPanelRef} className="panel overflow-hidden scroll-mt-4" data-testid="panel-lead-detail">
             <div className="border-b border-border p-4 sm:p-5">
-              <div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="kicker mb-1">{sourceLabel(activeLead.source)} · {formatDate(activeLead.receivedAt)}</div><h2 className="break-words text-xl font-semibold tracking-tight" data-testid="text-detail-lead-name">{activeLead.name}</h2><p className="mt-1 text-sm text-muted-foreground">{activeLead.companyName || t('Azienda non indicata', 'Empresa no indicada')}</p></div><span className="rounded-sm border border-border px-2 py-1 font-mono text-[10px] uppercase text-muted-foreground">{statusLabel(activeLead.status)}</span></div>
+               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                 <div className="min-w-0">
+                   <div className="kicker mb-1">{sourceLabel(activeLead.source)} · {formatDate(activeLead.receivedAt)}</div>
+                   <h2 className="break-words text-xl font-semibold tracking-tight" data-testid="text-detail-lead-name">{activeLead.name}</h2>
+                   <p className="mt-1 text-sm text-muted-foreground">{activeLead.companyName || t('Azienda non indicata', 'Empresa no indicada')}</p>
+                 </div>
+                 <div className="flex shrink-0 flex-wrap items-center gap-2">
+                   <span className="rounded-sm border border-border px-2 py-1 font-mono text-[10px] uppercase text-muted-foreground">{statusLabel(activeLead.status)}</span>
+                   <Button
+                     size="sm"
+                     onClick={() => openLinkedOpportunityComposer(activeLead)}
+                     disabled={createLeadOpportunity.isPending}
+                     aria-label={activeLead.opportunityId ? t('Apri opportunità collegata', 'Abrir oportunidad vinculada') : t('Crea opportunità collegata', 'Crear oportunidad vinculada')}
+                     title={activeLead.opportunityId ? t('Questa richiesta ha già un’opportunità collegata', 'Esta solicitud ya tiene una oportunidad vinculada') : t('Crea una nuova opportunità collegata a questo lead', 'Crear una nueva oportunidad vinculada a este lead')}
+                     data-testid="button-create-linked-opportunity-header"
+                   ><ArrowRight className="mr-1.5 h-4 w-4" />{activeLead.opportunityId ? t('Apri opportunità collegata', 'Abrir oportunidad vinculada') : t('Crea opportunità collegata', 'Crear oportunidad vinculada')}</Button>
+                 </div>
+               </div>
               <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground">{activeLead.email && <span className="inline-flex items-center gap-1.5"><Mail className="h-3.5 w-3.5" />{activeLead.email}</span>}{activeLead.phone && <span>{activeLead.phone}</span>}{activeLead.username && <span className="inline-flex items-center gap-1"><AtSign className="h-3.5 w-3.5" />{activeLead.username}</span>}</div>
               {activeLead.source === 'business_scraper' && <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
                 {activeLead.sourceUrl && <a href={activeLead.sourceUrl} target="_blank" rel="noreferrer" className="break-all text-primary underline-offset-2 hover:underline">{t('Apri URL fonte', 'Abrir URL de origen')} ↗</a>}
@@ -234,10 +369,22 @@ export default function LeadInbox() {
                 <Field label={t('Collega cliente', 'Vincular cliente')}><Select value={activeLead.clientId || 'none'} onValueChange={(v) => updateLead(activeLead, { clientId: v === 'none' ? null : v }, t('Cliente collegato', 'Cliente vinculado'))}><SelectTrigger data-testid="select-link-client"><SelectValue placeholder={t('Nessun cliente', 'Sin cliente')} /></SelectTrigger><SelectContent><SelectItem value="none">{t('Nessun cliente', 'Sin cliente')}</SelectItem>{(clients.data ?? []).map((client) => <SelectItem value={client.id} key={client.id}>{client.title}</SelectItem>)}</SelectContent></Select></Field>
                 <Field label={t('Collega opportunità', 'Vincular oportunidad')}><Select value={activeLead.opportunityId || 'none'} onValueChange={(v) => updateLead(activeLead, { opportunityId: v === 'none' ? null : v }, t('Opportunità collegata', 'Oportunidad vinculada'))}><SelectTrigger data-testid="select-link-opportunity"><SelectValue placeholder={t('Nessuna opportunità', 'Sin oportunidad')} /></SelectTrigger><SelectContent><SelectItem value="none">{t('Nessuna opportunità', 'Sin oportunidad')}</SelectItem>{(opportunities.data ?? []).map((opportunity) => <SelectItem value={opportunity.id} key={opportunity.id}>{opportunity.title}</SelectItem>)}</SelectContent></Select></Field>
               </section>
-              <div className="flex flex-wrap gap-2 border-t border-border pt-4">
+               <div className="flex flex-wrap gap-2 border-t border-border pt-4">
                 {activeLead.clientId && <span className="inline-flex items-center gap-1.5 rounded border border-border px-2 py-1 text-[11px] text-muted-foreground"><Building2 className="h-3 w-3" />{clients.data?.find((c) => c.id === activeLead.clientId)?.title || t('Cliente collegato', 'Cliente vinculado')}</span>}
                 {activeLead.opportunityId && <Button size="sm" variant="outline" onClick={() => setLocation(`/opportunities?open=${encodeURIComponent(activeLead.opportunityId!)}`)} data-testid="button-open-linked-opportunity">{t('Apri opportunità', 'Abrir oportunidad')}<ArrowUpRight className="ml-1.5 h-3 w-3" /></Button>}
-                {!activeLead.opportunityId && <Button size="sm" onClick={() => beginConversion(activeLead)} data-testid="button-convert-lead"><Check className="mr-1.5 h-3.5 w-3.5" />{t('Qualifica e converti', 'Cualificar y convertir')}</Button>}
+                 <Button
+                   size="sm"
+                   onClick={() => openLinkedOpportunityComposer(activeLead)}
+                   disabled={createLeadOpportunity.isPending}
+                   aria-label={activeLead.opportunityId ? t('Apri opportunità collegata', 'Abrir oportunidad vinculada') : t('Crea opportunità collegata', 'Crear oportunidad vinculada')}
+                   title={activeLead.opportunityId ? t('Questa richiesta ha già un’opportunità collegata', 'Esta solicitud ya tiene una oportunidad vinculada') : t('Crea una nuova opportunità collegata a questo lead', 'Crear una nueva oportunidad vinculada a este lead')}
+                   data-testid="button-create-linked-opportunity-actions"
+                 ><ArrowRight className="mr-1.5 h-4 w-4" />{activeLead.opportunityId ? t('Apri opportunità collegata', 'Abrir oportunidad vinculada') : t('Crea opportunità collegata', 'Crear oportunidad vinculada')}</Button>
+                 {!activeLead.clientId && <Button size="sm" variant="outline" onClick={() => beginConversion(activeLead)} data-testid="button-convert-lead"><Check className="mr-1.5 h-3.5 w-3.5" />{t('Qualifica e converti', 'Cualificar y convertir')}</Button>}
+                 <p className="basis-full text-xs text-muted-foreground">{t(
+                   'Crea opportunità collegata registra solo l’opportunità. “Qualifica e converti” crea o collega anche la scheda cliente.',
+                   'Crear oportunidad vinculada registra solo la oportunidad. «Cualificar y convertir» también crea o vincula la ficha del cliente.',
+                 )}</p>
               </div>
             </div>
           </div>}
@@ -262,10 +409,78 @@ export default function LeadInbox() {
       </div>
     </div>}
 
+    <Dialog open={opportunityOpen} onOpenChange={(open) => { if (!open) closeLinkedOpportunityComposer(); }}>
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl" data-testid="dialog-create-linked-opportunity">
+        <DialogHeader>
+          <DialogTitle>{t('Crea opportunità collegata', 'Crear oportunidad vinculada')}</DialogTitle>
+          <DialogDescription>{t(
+            'Rivedi e modifica i dati. L’opportunità verrà collegata a questo lead senza creare un cliente.',
+            'Revisa y edita los datos. La oportunidad se vinculará a este lead sin crear un cliente.',
+          )}</DialogDescription>
+        </DialogHeader>
+        {opportunityDraft && <div className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label={t('Azienda *', 'Empresa *')}><Input autoFocus value={opportunityDraft.companyName} onChange={(event) => setOpportunityDraft({ ...opportunityDraft, companyName: event.target.value })} data-testid="input-linked-opportunity-company" /></Field>
+            <Field label={t('Contatto', 'Contacto')}><Input value={opportunityDraft.contactName || ''} onChange={(event) => setOpportunityDraft({ ...opportunityDraft, contactName: event.target.value })} data-testid="input-linked-opportunity-contact" /></Field>
+            <div className="sm:col-span-2"><Field label={t('Esigenza *', 'Necesidad *')}><Textarea rows={3} value={opportunityDraft.need} onChange={(event) => setOpportunityDraft({ ...opportunityDraft, need: event.target.value })} data-testid="input-linked-opportunity-need" /></Field></div>
+            <Field label={t('Prossima azione *', 'Próxima acción *')}><Input value={opportunityDraft.nextAction} onChange={(event) => setOpportunityDraft({ ...opportunityDraft, nextAction: event.target.value })} data-testid="input-linked-opportunity-next-action" /></Field>
+            <Field label={t('Data prossima azione *', 'Fecha de próxima acción *')}><Input type="date" value={opportunityDraft.nextActionDate} onChange={(event) => setOpportunityDraft({ ...opportunityDraft, nextActionDate: event.target.value })} data-testid="input-linked-opportunity-next-date" /></Field>
+          </div>
+          <details className="rounded border border-border px-3 py-2 text-sm">
+            <summary className="cursor-pointer font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" data-testid="details-linked-opportunity">{t('Dettagli facoltativi', 'Detalles opcionales')}</summary>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <Field label={t('Servizio interessato', 'Servicio de interés')}><Input value={opportunityDraft.interestedService || ''} onChange={(event) => setOpportunityDraft({ ...opportunityDraft, interestedService: event.target.value })} data-testid="input-linked-opportunity-service" /></Field>
+              <Field label={t('Valore stimato (€)', 'Valor estimado (€)')}><Input type="number" min="0" value={opportunityDraft.estimatedValue ?? ''} onChange={(event) => setOpportunityDraft({ ...opportunityDraft, estimatedValue: event.target.value === '' ? undefined : Number(event.target.value) })} data-testid="input-linked-opportunity-value" /></Field>
+              <Field label={t('Probabilità (%)', 'Probabilidad (%)')}><Input type="number" min="0" max="100" value={opportunityDraft.probability ?? 25} onChange={(event) => setOpportunityDraft({ ...opportunityDraft, probability: Number(event.target.value) })} data-testid="input-linked-opportunity-probability" /></Field>
+              <div className="sm:col-span-2"><Field label={t('Note', 'Notas')}><Textarea rows={2} value={opportunityDraft.notes || ''} onChange={(event) => setOpportunityDraft({ ...opportunityDraft, notes: event.target.value })} data-testid="input-linked-opportunity-notes" /></Field></div>
+            </div>
+          </details>
+          <section className="rounded-md border border-primary/25 bg-primary/[.04] p-3" aria-label={t('Anteprima opportunità', 'Vista previa de la oportunidad')} data-testid="preview-linked-opportunity">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-primary">{t('Anteprima', 'Vista previa')}</h3>
+            <p className="mt-2 text-sm font-semibold">{opportunityDraft.companyName || t('Azienda da definire', 'Empresa por definir')} · {opportunityDraft.contactName || t('Contatto da definire', 'Contacto por definir')}</p>
+            <p className="mt-1 whitespace-pre-wrap text-xs text-muted-foreground">{opportunityDraft.need || t('Esigenza da definire', 'Necesidad por definir')}</p>
+            <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              <span>{t('Fase: Qualificata', 'Fase: Cualificada')}</span>
+              {opportunityDraft.interestedService?.trim() && <span>{t('Servizio', 'Servicio')}: {opportunityDraft.interestedService}</span>}
+              {opportunityDraft.estimatedValue !== undefined && <span>{t('Valore', 'Valor')}: €{opportunityDraft.estimatedValue}</span>}
+              <span>{t('Prossimo passo', 'Siguiente paso')}: {opportunityDraft.nextAction || '—'} · {opportunityDraft.nextActionDate || '—'}</span>
+            </div>
+          </section>
+          {opportunityError && <div className="rounded border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive" role={duplicateOpportunityId ? 'status' : 'alert'} data-testid="linked-opportunity-error">
+            <p>{opportunityError}</p>
+            {duplicateOpportunityId && <Button
+              size="sm"
+              variant="outline"
+              className="mt-2"
+              onClick={() => {
+                const id = duplicateOpportunityId;
+                setOpportunityOpen(false);
+                setOpportunityDraft(null);
+                setOpportunityLeadId('');
+                setLocation(`/opportunities?open=${encodeURIComponent(id)}`);
+              }}
+              data-testid="button-open-duplicate-linked-opportunity"
+            >{t('Apri opportunità esistente', 'Abrir oportunidad existente')}</Button>}
+          </div>}
+          <DialogFooter>
+            <Button variant="ghost" onClick={closeLinkedOpportunityComposer} disabled={createLeadOpportunity.isPending} data-testid="button-cancel-linked-opportunity">{t('Annulla', 'Cancelar')}</Button>
+            <Button
+              onClick={submitLinkedOpportunity}
+              disabled={createLeadOpportunity.isPending || !opportunityDraft.companyName.trim() || !opportunityDraft.need.trim() || !opportunityDraft.nextAction.trim() || !opportunityDraft.nextActionDate}
+              aria-label={t('Conferma e crea opportunità collegata', 'Confirmar y crear oportunidad vinculada')}
+              data-testid="button-confirm-linked-opportunity"
+            >{createLeadOpportunity.isPending ? t('Creazione…', 'Creando…') : t('Conferma e crea opportunità', 'Confirmar y crear oportunidad')}</Button>
+          </DialogFooter>
+        </div>}
+      </DialogContent>
+    </Dialog>
+
     {conversionOpen && activeLead && <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-background/80 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label={t('Converti richiesta', 'Convertir solicitud')} data-testid="dialog-convert-lead">
       <div className="panel my-auto w-full max-w-2xl p-5 sm:p-6">
         {!confirmConversion ? <>
-          <div className="mb-5 flex items-start justify-between"><div><div className="kicker mb-1">{t('Conversione controllata', 'Conversión controlada')}</div><h2 className="text-lg font-semibold">{t('Qualifica come opportunità', 'Cualificar como oportunidad')}</h2><p className="mt-1 text-xs text-muted-foreground">{t('Rivedi i dati prima di creare il record CRM.', 'Revisa los datos antes de crear el registro CRM.')}</p></div><Button size="icon" variant="ghost" onClick={() => setConversionOpen(false)} aria-label={t('Chiudi', 'Cerrar')} data-testid="button-close-conversion"><X className="h-4 w-4" /></Button></div>
+          <div className="mb-5 flex items-start justify-between"><div><div className="kicker mb-1">{t('Conversione controllata', 'Conversión controlada')}</div><h2 className="text-lg font-semibold">{t('Qualifica e converti', 'Cualificar y convertir')}</h2><p className="mt-1 text-xs text-muted-foreground">{activeLead.opportunityId
+            ? t('Crea o collega la scheda cliente all’opportunità già esistente.', 'Crea o vincula la ficha del cliente a la oportunidad existente.')
+            : t('Crea o collega la scheda cliente insieme all’opportunità.', 'Crea o vincula la ficha del cliente junto con la oportunidad.')}</p></div><Button size="icon" variant="ghost" onClick={() => setConversionOpen(false)} aria-label={t('Chiudi', 'Cerrar')} data-testid="button-close-conversion"><X className="h-4 w-4" /></Button></div>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label={t('Azienda', 'Empresa')}><Input value={conversion.companyName} onChange={(e) => setConversion({ ...conversion, companyName: e.target.value })} data-testid="input-convert-company" /></Field>
             <Field label={t('Referente', 'Contacto')}><Input value={conversion.contactName || ''} onChange={(e) => setConversion({ ...conversion, contactName: e.target.value })} data-testid="input-convert-contact" /></Field>
@@ -281,8 +496,12 @@ export default function LeadInbox() {
           <div className="mt-5 flex justify-end gap-2"><Button variant="ghost" onClick={() => setConversionOpen(false)} data-testid="button-cancel-conversion">{t('Annulla', 'Cancelar')}</Button><Button onClick={() => setConfirmConversion(true)} disabled={!conversion.companyName.trim() || !conversion.need.trim() || !conversion.nextAction.trim() || !conversion.nextActionDate} data-testid="button-review-conversion">{t('Rivedi conversione', 'Revisar conversión')}<ChevronRight className="ml-1 h-4 w-4" /></Button></div>
         </> : <div>
           <div className="mb-4 flex h-10 w-10 items-center justify-center rounded border border-primary/25 bg-primary/10 text-primary"><CircleAlert className="h-5 w-5" /></div>
-          <div className="kicker mb-1">{t('Conferma necessaria', 'Se requiere confirmación')}</div><h2 className="text-lg font-semibold">{t('Creare questa opportunità?', '¿Crear esta oportunidad?')}</h2>
-          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t('Verranno creati o collegati i record cliente e opportunità per', 'Se crearán o vincularán los registros de cliente y oportunidad para')} <strong className="text-foreground">{conversion.companyName}</strong>. {t('L’azione non parte finché non la confermi.', 'La acción no se ejecutará hasta que la confirmes.')}</p>
+          <div className="kicker mb-1">{t('Conferma necessaria', 'Se requiere confirmación')}</div><h2 className="text-lg font-semibold">{activeLead.opportunityId
+            ? t('Collegare la scheda cliente?', '¿Vincular la ficha del cliente?')
+            : t('Creare cliente e opportunità?', '¿Crear cliente y oportunidad?')}</h2>
+          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{activeLead.opportunityId
+            ? t('Verrà creato o collegato solo il cliente e associato all’opportunità già presente per', 'Solo se creará o vinculará el cliente y se asociará a la oportunidad existente para')
+            : t('Verranno creati o collegati i record cliente e opportunità per', 'Se crearán o vincularán los registros de cliente y oportunidad para')} <strong className="text-foreground">{conversion.companyName}</strong>. {t('L’azione non parte finché non la confermi.', 'La acción no se ejecutará hasta que la confirmes.')}</p>
           <div className="mt-4 rounded border border-border bg-muted/20 p-3 text-xs"><div className="font-medium">{conversion.nextAction}</div><div className="mt-1 text-muted-foreground">{t('Data', 'Fecha')}: {conversion.nextActionDate} · {t('Probabilità', 'Probabilidad')}: {conversion.probability ?? 0}%</div></div>
           <div className="mt-5 flex justify-end gap-2"><Button variant="ghost" onClick={() => setConfirmConversion(false)} data-testid="button-back-conversion">{t('Torna ai dati', 'Volver a los datos')}</Button><Button onClick={submitConversion} disabled={convert.isPending} data-testid="button-confirm-conversion">{convert.isPending ? t('Creazione…', 'Creando…') : t('Conferma e crea', 'Confirmar y crear')}</Button></div>
         </div>}

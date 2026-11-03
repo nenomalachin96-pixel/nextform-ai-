@@ -121,6 +121,74 @@ async function main() {
     assert.equal((statusUpdate.body as { status: string }).status, "in_review");
     assert.equal((statusUpdate.body as { assignedTo: string }).assignedTo, "Stefano");
 
+    const linkedOpportunityResponse = await invoke(leadInboxRouter, "/lead-inbox/:leadId/opportunity", "post", uidA, {
+      companyName: "Northwind Example",
+      contactName: "Ada B2B",
+      owner: "owner@example.invalid",
+      need: "Qualificare i contatti commerciali",
+      interestedService: "Consulenza IA",
+      estimatedValue: 2500,
+      probability: 25,
+      nextAction: "Preparare una proposta iniziale",
+      nextActionDate: "2026-10-30",
+      notes: "Valutare una demo.",
+    }, { leadId: lead.id });
+    assert.equal(linkedOpportunityResponse.status, 201);
+    const linkedOpportunityResult = linkedOpportunityResponse.body as {
+      lead: { status: string; clientId: string | null; opportunityId: string };
+      opportunity: { id: string; kind: string; title: string; clientId?: string | null; source?: string };
+      alreadyLinked: boolean;
+    };
+    assert.equal(linkedOpportunityResult.alreadyLinked, false);
+    assert.equal(linkedOpportunityResult.lead.status, "qualified");
+    assert.equal(linkedOpportunityResult.lead.clientId, null, "creating an opportunity does not create a client");
+    assert.equal(linkedOpportunityResult.lead.opportunityId, linkedOpportunityResult.opportunity.id);
+    assert.equal(linkedOpportunityResult.opportunity.kind, "opportunity");
+    assert.equal(linkedOpportunityResult.opportunity.title, "Northwind Example");
+    assert.equal(linkedOpportunityResult.opportunity.source, "email");
+    assert.ok(linkedOpportunityResult.opportunity.clientId == null, "the opportunity stays unlinked to a client when none exists");
+
+    const repeatedLinkedOpportunity = await invoke(
+      leadInboxRouter,
+      "/lead-inbox/:leadId/opportunity",
+      "post",
+      uidA,
+      { companyName: "Ignored duplicate", need: "Ignored", nextAction: "Ignored", nextActionDate: "2026-10-30" },
+      { leadId: lead.id },
+    );
+    assert.equal(repeatedLinkedOpportunity.status, 200);
+    assert.equal((repeatedLinkedOpportunity.body as { alreadyLinked: boolean }).alreadyLinked, true);
+    assert.equal(
+      (repeatedLinkedOpportunity.body as { opportunity: { id: string } }).opportunity.id,
+      linkedOpportunityResult.opportunity.id,
+      "repeated submissions return the same linked opportunity",
+    );
+
+    const duplicateLeadResponse = await invoke(leadInboxRouter, "/lead-inbox", "post", uidA, {
+      source: "manual",
+      name: "Ada B2B",
+      companyName: "Northwind Example",
+      email: "ada.duplicate@example.invalid",
+      originalMessage: "Richiesta duplicata per test.",
+    });
+    const duplicateLead = (duplicateLeadResponse.body as { lead: { id: string } }).lead;
+    await assert.rejects(
+      () => invoke(leadInboxRouter, "/lead-inbox/:leadId/opportunity", "post", uidA, {
+        companyName: "Northwind Example",
+        contactName: "Ada B2B",
+        need: "Un'esigenza equivalente",
+        nextAction: "Ricontattare",
+        nextActionDate: "2026-10-30",
+      }, { leadId: duplicateLead.id }),
+      (error: { code?: string; existingRecordId?: string }) =>
+        error.code === "DUPLICATE" && error.existingRecordId === linkedOpportunityResult.opportunity.id,
+    );
+    const stillUnlinkedDuplicateLead = await db.select().from(leadInbox).where(and(
+      eq(leadInbox.userId, uidA),
+      eq(leadInbox.id, duplicateLead.id),
+    ));
+    assert.equal(stillUnlinkedDuplicateLead[0]?.opportunityId, null, "409 rolls back the lead link");
+
     const integrationHub = await invoke(integrationHubRouter, "/integration-hub", "get", uidA);
     const providers = (integrationHub.body as { providers: Array<{ id: string; status: string; authMethod: string; lastSync: string | null; lastError: string | null }> }).providers;
     for (const id of ["email", "instagram", "tiktok"]) {
@@ -170,6 +238,7 @@ async function main() {
     assert.equal(conversion.opportunity.owner, "owner@example.invalid");
     assert.equal(conversion.client.content, "Cerco aiuto per qualificare i contatti commerciali.");
     assert.equal(conversion.opportunity.content, "Cerco aiuto per qualificare i contatti commerciali.");
+    assert.equal(conversion.opportunity.id, linkedOpportunityResult.opportunity.id, "qualification attaches a client to the existing opportunity");
 
     const repeatedConversion = await invoke(leadInboxRouter, "/lead-inbox/:leadId/convert", "post", uidA, {
       companyName: "Ignored because already linked",

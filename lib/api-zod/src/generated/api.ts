@@ -2910,6 +2910,199 @@ export const ConvertLeadInboxResponse = zod.object({
 })
 
 
+export const CreateLeadOpportunityParams = zod.object({
+  "leadId": zod.coerce.string()
+})
+
+export const createLeadOpportunityBodyCompanyNameMax = 200;
+
+export const createLeadOpportunityBodyContactNameMax = 500;
+
+export const createLeadOpportunityBodyOwnerMax = 200;
+
+export const createLeadOpportunityBodyNeedMax = 10000;
+
+export const createLeadOpportunityBodyInterestedServiceMax = 3000;
+
+export const createLeadOpportunityBodyEstimatedValueMin = 0;
+export const createLeadOpportunityBodyEstimatedValueMax = 1000000000;
+
+export const createLeadOpportunityBodyProbabilityMin = 0;
+export const createLeadOpportunityBodyProbabilityMax = 100;
+
+export const createLeadOpportunityBodyNextActionMax = 2000;
+
+export const createLeadOpportunityBodyNotesMax = 20000;
+
+
+
+export const CreateLeadOpportunityBody = zod.object({
+  "companyName": zod.string().min(1).max(createLeadOpportunityBodyCompanyNameMax),
+  "contactName": zod.string().max(createLeadOpportunityBodyContactNameMax).optional(),
+  "owner": zod.string().max(createLeadOpportunityBodyOwnerMax).optional(),
+  "need": zod.string().min(1).max(createLeadOpportunityBodyNeedMax),
+  "interestedService": zod.string().max(createLeadOpportunityBodyInterestedServiceMax).optional(),
+  "estimatedValue": zod.number().min(createLeadOpportunityBodyEstimatedValueMin).max(createLeadOpportunityBodyEstimatedValueMax).optional(),
+  "probability": zod.number().int().min(createLeadOpportunityBodyProbabilityMin).max(createLeadOpportunityBodyProbabilityMax).optional(),
+  "nextAction": zod.string().min(1).max(createLeadOpportunityBodyNextActionMax),
+  "nextActionDate": zod.coerce.date(),
+  "notes": zod.string().max(createLeadOpportunityBodyNotesMax).optional()
+})
+
+export const createLeadOpportunityResponseLeadLeadScoreMin = 0;
+export const createLeadOpportunityResponseLeadLeadScoreMax = 100;
+
+
+export const createLeadOpportunityResponseOpportunityOneTitleMax = 200;
+
+export const createLeadOpportunityResponseOpportunityOneContentMax = 60000;
+
+export const createLeadOpportunityResponseOpportunityOneStatusMax = 100;
+
+export const createLeadOpportunityResponseOpportunityOneObjectiveMax = 10000;
+
+export const createLeadOpportunityResponseOpportunityOneContextMax = 30000;
+
+export const createLeadOpportunityResponseOpportunityOneAudienceMax = 5000;
+
+export const createLeadOpportunityResponseOpportunityOneToneMax = 2000;
+
+export const createLeadOpportunityResponseOpportunityOneConstraintsMax = 10000;
+
+export const createLeadOpportunityResponseOpportunityOneFormatMax = 2000;
+
+export const createLeadOpportunityResponseOpportunityOneSourceMax = 2000;
+
+export const createLeadOpportunityResponseOpportunityOneWebsiteMax = 2000;
+
+export const createLeadOpportunityResponseOpportunityOneSectorMax = 200;
+
+export const createLeadOpportunityResponseOpportunityOneAreaMax = 200;
+
+export const createLeadOpportunityResponseOpportunityOneNeedMax = 10000;
+
+export const createLeadOpportunityResponseOpportunityOneInterestedServiceMax = 3000;
+
+export const createLeadOpportunityResponseOpportunityOneNextStepMax = 2000;
+
+export const createLeadOpportunityResponseOpportunityOneContactMax = 500;
+
+export const createLeadOpportunityResponseOpportunityOneEmailMax = 254;
+
+export const createLeadOpportunityResponseOpportunityOnePhoneMax = 80;
+
+export const createLeadOpportunityResponseOpportunityOneEstimatedValueMin = 0;
+export const createLeadOpportunityResponseOpportunityOneEstimatedValueMax = 1000000000;
+
+export const createLeadOpportunityResponseOpportunityOneProbabilityMin = 0;
+export const createLeadOpportunityResponseOpportunityOneProbabilityMax = 100;
+
+export const createLeadOpportunityResponseOpportunityOneNotesMax = 20000;
+
+export const createLeadOpportunityResponseOpportunityOneNextActionMax = 2000;
+
+export const createLeadOpportunityResponseOpportunityOneNextActionDateMax = 10;
+
+export const createLeadOpportunityResponseOpportunityOneLastContactDateMax = 10;
+
+export const createLeadOpportunityResponseOpportunityOneOwnerMax = 200;
+
+export const createLeadOpportunityResponseOpportunityOneAiModelMax = 100;
+
+export const createLeadOpportunityResponseOpportunityOneAiFallbackModelMax = 100;
+
+export const createLeadOpportunityResponseOpportunityOneMaxTokensMin = 1024;
+export const createLeadOpportunityResponseOpportunityOneMaxTokensMax = 4096;
+
+export const createLeadOpportunityResponseOpportunityOneOutputSchemaMax = 12000;
+
+export const createLeadOpportunityResponseOpportunityOneAllowedActionsItemMax = 100;
+
+export const createLeadOpportunityResponseOpportunityOneAllowedActionsMax = 30;
+
+
+
+export const CreateLeadOpportunityResponse = zod.object({
+  "lead": zod.object({
+  "id": zod.string(),
+  "source": zod.enum(['email', 'instagram', 'tiktok', 'whatsapp', 'website', 'manual', 'business_scraper']),
+  "receivedAt": zod.coerce.date(),
+  "name": zod.string(),
+  "companyName": zod.string().nullish(),
+  "email": zod.string().nullish(),
+  "phone": zod.string().nullish(),
+  "username": zod.string().nullish(),
+  "sourceUrl": zod.string().url().nullable(),
+  "collectedAt": zod.coerce.date().nullable(),
+  "sector": zod.string().nullable(),
+  "location": zod.string().nullable(),
+  "leadScore": zod.number().int().min(createLeadOpportunityResponseLeadLeadScoreMin).max(createLeadOpportunityResponseLeadLeadScoreMax).nullable(),
+  "originalMessage": zod.string(),
+  "lastSource": zod.enum(['email', 'instagram', 'tiktok', 'whatsapp', 'website', 'manual', 'business_scraper']),
+  "lastMessage": zod.string(),
+  "lastMessageAt": zod.coerce.date(),
+  "status": zod.enum(['new', 'in_review', 'to_verify', 'qualified', 'discarded']),
+  "messageCount": zod.number().int().min(1),
+  "assignedTo": zod.string().nullish(),
+  "clientId": zod.string().nullish(),
+  "opportunityId": zod.string().nullish(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+}),
+  "opportunity": zod.object({
+  "kind": zod.enum(['prompt', 'agent', 'opportunity', 'client', 'project', 'draft']),
+  "title": zod.string().min(1).max(createLeadOpportunityResponseOpportunityOneTitleMax),
+  "content": zod.string().max(createLeadOpportunityResponseOpportunityOneContentMax).optional(),
+  "clientId": zod.string().optional(),
+  "projectId": zod.string().optional(),
+  "status": zod.string().max(createLeadOpportunityResponseOpportunityOneStatusMax).optional(),
+  "dueDate": zod.string().optional(),
+  "objective": zod.string().max(createLeadOpportunityResponseOpportunityOneObjectiveMax).optional(),
+  "context": zod.string().max(createLeadOpportunityResponseOpportunityOneContextMax).optional(),
+  "audience": zod.string().max(createLeadOpportunityResponseOpportunityOneAudienceMax).optional(),
+  "tone": zod.string().max(createLeadOpportunityResponseOpportunityOneToneMax).optional(),
+  "constraints": zod.string().max(createLeadOpportunityResponseOpportunityOneConstraintsMax).optional(),
+  "format": zod.string().max(createLeadOpportunityResponseOpportunityOneFormatMax).optional(),
+  "agentType": zod.enum(['conversational', 'tools']).optional(),
+  "source": zod.string().max(createLeadOpportunityResponseOpportunityOneSourceMax).optional(),
+  "website": zod.string().max(createLeadOpportunityResponseOpportunityOneWebsiteMax).optional(),
+  "sector": zod.string().max(createLeadOpportunityResponseOpportunityOneSectorMax).optional(),
+  "area": zod.string().max(createLeadOpportunityResponseOpportunityOneAreaMax).optional(),
+  "need": zod.string().max(createLeadOpportunityResponseOpportunityOneNeedMax).optional(),
+  "interestedService": zod.string().max(createLeadOpportunityResponseOpportunityOneInterestedServiceMax).optional(),
+  "nextStep": zod.string().max(createLeadOpportunityResponseOpportunityOneNextStepMax).optional(),
+  "contact": zod.string().max(createLeadOpportunityResponseOpportunityOneContactMax).optional(),
+  "email": zod.string().email().max(createLeadOpportunityResponseOpportunityOneEmailMax).optional(),
+  "phone": zod.string().max(createLeadOpportunityResponseOpportunityOnePhoneMax).optional(),
+  "estimatedValue": zod.number().min(createLeadOpportunityResponseOpportunityOneEstimatedValueMin).max(createLeadOpportunityResponseOpportunityOneEstimatedValueMax).optional(),
+  "probability": zod.number().int().min(createLeadOpportunityResponseOpportunityOneProbabilityMin).max(createLeadOpportunityResponseOpportunityOneProbabilityMax).optional(),
+  "notes": zod.string().max(createLeadOpportunityResponseOpportunityOneNotesMax).optional(),
+  "nextAction": zod.string().max(createLeadOpportunityResponseOpportunityOneNextActionMax).optional(),
+  "nextActionDate": zod.string().max(createLeadOpportunityResponseOpportunityOneNextActionDateMax).optional(),
+  "lastContactDate": zod.string().max(createLeadOpportunityResponseOpportunityOneLastContactDateMax).optional(),
+  "owner": zod.string().max(createLeadOpportunityResponseOpportunityOneOwnerMax).optional(),
+  "convertedClientId": zod.string().optional(),
+  "sourceOpportunityId": zod.string().optional(),
+  "draftType": zod.enum(['message', 'offer']).optional(),
+  "aiProvider": zod.enum(['openai']).optional(),
+  "aiModel": zod.string().max(createLeadOpportunityResponseOpportunityOneAiModelMax).optional(),
+  "aiFallbackModel": zod.string().max(createLeadOpportunityResponseOpportunityOneAiFallbackModelMax).optional(),
+  "maxTokens": zod.number().int().min(createLeadOpportunityResponseOpportunityOneMaxTokensMin).max(createLeadOpportunityResponseOpportunityOneMaxTokensMax).optional(),
+  "outputSchema": zod.string().max(createLeadOpportunityResponseOpportunityOneOutputSchemaMax).optional(),
+  "allowedActions": zod.array(zod.string().max(createLeadOpportunityResponseOpportunityOneAllowedActionsItemMax)).max(createLeadOpportunityResponseOpportunityOneAllowedActionsMax).optional()
+}).and(zod.object({
+  "id": zod.string(),
+  "createdAt": zod.string(),
+  "updatedAt": zod.string(),
+  "versions": zod.array(zod.object({
+  "savedAt": zod.string(),
+  "content": zod.string()
+}))
+})),
+  "alreadyLinked": zod.boolean()
+})
+
+
 export const GetOpportunityHistoryParams = zod.object({
   "opportunityId": zod.coerce.string()
 })
@@ -3778,6 +3971,8 @@ export const listTestDataSessionsResponseCleanupAttemptsMin = 0;
 
 export const listTestDataSessionsResponseRecordCountMin = 0;
 
+export const listTestDataSessionsResponseGeneratedRecordCountMin = 0;
+
 export const listTestDataSessionsResponseRecordCountsMinOne = 0;
 
 
@@ -3788,10 +3983,12 @@ export const ListTestDataSessionsResponseItem = zod.object({
   "expiresAt": zod.coerce.date(),
   "cleanedAt": zod.coerce.date().nullish(),
   "status": zod.enum(['active', 'cleaning', 'cleanup_failed', 'cleaned']),
+  "sessionType": zod.enum(['manual']),
   "cleanupAttempts": zod.number().int().min(listTestDataSessionsResponseCleanupAttemptsMin),
   "cleanupErrorCode": zod.string().nullish(),
   "userEmail": zod.string(),
   "recordCount": zod.number().int().min(listTestDataSessionsResponseRecordCountMin),
+  "generatedRecordCount": zod.number().int().min(listTestDataSessionsResponseGeneratedRecordCountMin),
   "recordCounts": zod.record(zod.string(), zod.number().int().min(listTestDataSessionsResponseRecordCountsMinOne))
 })
 export const ListTestDataSessionsResponse = zod.array(ListTestDataSessionsResponseItem)
@@ -3809,6 +4006,8 @@ export const createTestDataSessionResponseSessionCleanupAttemptsMin = 0;
 
 export const createTestDataSessionResponseSessionRecordCountMin = 0;
 
+export const createTestDataSessionResponseSessionGeneratedRecordCountMin = 0;
+
 export const createTestDataSessionResponseSessionRecordCountsMinOne = 0;
 
 
@@ -3820,10 +4019,12 @@ export const CreateTestDataSessionResponse = zod.object({
   "expiresAt": zod.coerce.date(),
   "cleanedAt": zod.coerce.date().nullish(),
   "status": zod.enum(['active', 'cleaning', 'cleanup_failed', 'cleaned']),
+  "sessionType": zod.enum(['manual']),
   "cleanupAttempts": zod.number().int().min(createTestDataSessionResponseSessionCleanupAttemptsMin),
   "cleanupErrorCode": zod.string().nullish(),
   "userEmail": zod.string(),
   "recordCount": zod.number().int().min(createTestDataSessionResponseSessionRecordCountMin),
+  "generatedRecordCount": zod.number().int().min(createTestDataSessionResponseSessionGeneratedRecordCountMin),
   "recordCounts": zod.record(zod.string(), zod.number().int().min(createTestDataSessionResponseSessionRecordCountsMinOne))
 }),
   "scopeToken": zod.string()
@@ -3885,6 +4086,8 @@ export const activateTestDataSessionResponseSessionCleanupAttemptsMin = 0;
 
 export const activateTestDataSessionResponseSessionRecordCountMin = 0;
 
+export const activateTestDataSessionResponseSessionGeneratedRecordCountMin = 0;
+
 export const activateTestDataSessionResponseSessionRecordCountsMinOne = 0;
 
 
@@ -3896,10 +4099,12 @@ export const ActivateTestDataSessionResponse = zod.object({
   "expiresAt": zod.coerce.date(),
   "cleanedAt": zod.coerce.date().nullish(),
   "status": zod.enum(['active', 'cleaning', 'cleanup_failed', 'cleaned']),
+  "sessionType": zod.enum(['manual']),
   "cleanupAttempts": zod.number().int().min(activateTestDataSessionResponseSessionCleanupAttemptsMin),
   "cleanupErrorCode": zod.string().nullish(),
   "userEmail": zod.string(),
   "recordCount": zod.number().int().min(activateTestDataSessionResponseSessionRecordCountMin),
+  "generatedRecordCount": zod.number().int().min(activateTestDataSessionResponseSessionGeneratedRecordCountMin),
   "recordCounts": zod.record(zod.string(), zod.number().int().min(activateTestDataSessionResponseSessionRecordCountsMinOne))
 }),
   "scopeToken": zod.string()

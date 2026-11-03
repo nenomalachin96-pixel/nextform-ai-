@@ -5,7 +5,7 @@ import {
   authUsers, db, documentAttachments, testDataAudit, testDataSessions, workRecords,
 } from "@workspace/db";
 import {
-  cleanupExpiredTestSessions, cleanupTestSession, createTestSession,
+  activateTestSession, cleanupExpiredTestSessions, cleanupTestSession, createTestSession,
   deleteAllTestSessions, listTestSessions,
 } from "../src/lib/testData";
 import { PrivateObjectStorage } from "../src/lib/privateObjectStorage";
@@ -21,11 +21,24 @@ async function run() {
     { id: ownerUserId, email, passwordHash: "test-only", role: "owner" },
     { id: otherOwnerUserId, email: `test-data-${otherOwnerUserId}@example.invalid`, passwordHash: "test-only", role: "owner" },
   ]);
+  const realRecordId = randomUUID();
   try {
+    await db.insert(workRecords).values({
+      userId: ownerUserId,
+      id: realRecordId,
+      kind: "prompt",
+      payload: { id: realRecordId, title: "real owner record" },
+    });
     const first = await createTestSession(ownerUserId);
-    const testObjectPath = new PrivateObjectStorage().makeObjectPath(randomUUID(), first.session.id);
+    const storage = new PrivateObjectStorage();
+    const testObjectPath = storage.makeObjectPath(randomUUID(), first.session.id);
     assert.ok(testObjectPath.includes(`/testdata/${first.session.id}/documents/`),
       "test uploads use a separate private object-storage namespace");
+    assert.equal(storage.isTestObjectPath(testObjectPath, first.session.id), true);
+    assert.equal(storage.isTestObjectPath(storage.makeObjectPath(), first.session.id), false,
+      "a real-user object path is never accepted as a test file");
+    assert.equal(storage.isTestObjectPath(storage.makeObjectPath(randomUUID(), randomUUID()), first.session.id), false,
+      "a different test session cannot delete this session's file");
     const promptId = randomUUID();
     await db.insert(workRecords).values({
       userId: first.session.namespaceUserId,
@@ -33,8 +46,10 @@ async function run() {
       kind: "prompt",
       payload: { id: promptId, title: "isolated test prompt" },
     });
-    assert.equal((await db.select().from(workRecords).where(eq(workRecords.userId, ownerUserId))).length, 0);
+    assert.equal((await db.select().from(workRecords).where(eq(workRecords.userId, ownerUserId))).length, 1,
+      "real owner records remain separate from the test namespace");
     assert.equal((await listTestSessions(ownerUserId))[0]?.recordCount, 1);
+    assert.equal((await listTestSessions(ownerUserId))[0]?.generatedRecordCount, 1);
     assert.equal((await listTestSessions(otherOwnerUserId)).length, 0, "test sessions are owner scoped");
     assert.equal((await cleanupTestSession({
       ownerUserId: otherOwnerUserId, sessionId: first.session.id, action: "delete",
@@ -61,6 +76,8 @@ async function run() {
     assert.equal(removed.status, "cleaned");
     assert.ok((removed.deletedCounts?.nextform_records ?? 0) === 1);
     assert.equal((removed.remainingCounts?.nextform_records ?? 0), 0);
+    assert.equal((await db.select().from(workRecords).where(eq(workRecords.userId, ownerUserId))).length, 1,
+      "single cleanup cannot delete real owner data");
     const repeated = await cleanupTestSession({
       ownerUserId,
       sessionId: first.session.id,
@@ -104,7 +121,7 @@ async function run() {
       description: "",
       mimeType: "image/png",
       fileSize: 1,
-      objectPath: "invalid-test-object-path",
+      objectPath: storage.makeObjectPath(randomUUID()),
       status: "ready",
     });
     const failed = await cleanupTestSession({
@@ -113,12 +130,15 @@ async function run() {
       action: "delete",
     });
     assert.equal(failed.status, "cleanup_failed");
-    assert.equal(failed.errorCode, "TEST_FILE_CLEANUP_FAILED");
+    assert.equal(failed.errorCode, "TEST_FILE_SCOPE_VIOLATION");
     assert.equal(failed.remainingCounts?.nextform_documents, 1);
     assert.equal(failed.remainingCounts?.nextform_records, 1, "failed file cleanup preserves the namespace for retry");
 
+    const [retryDoc] = await db.select({ id: documentAttachments.id }).from(documentAttachments)
+      .where(and(eq(documentAttachments.userId, retry.session.namespaceUserId), eq(documentAttachments.id, documentId)));
+    assert.ok(retryDoc, "a document pointing outside its test file namespace remains untouched");
     await db.update(documentAttachments).set({
-      objectPath: `${process.env.PRIVATE_OBJECT_DIR}/documents/${documentId}`,
+      objectPath: storage.makeObjectPath(documentId, retry.session.id),
     }).where(and(
       eq(documentAttachments.userId, retry.session.namespaceUserId),
       eq(documentAttachments.id, documentId),
@@ -129,6 +149,31 @@ async function run() {
       action: "delete",
     });
     assert.equal(retried.status, "cleaned", "a failed cleanup can be retried safely");
+
+    const guarded = await createTestSession(ownerUserId);
+    await db.update(testDataSessions).set({ namespaceUserId: ownerUserId })
+      .where(eq(testDataSessions.id, guarded.session.id));
+    assert.equal(await activateTestSession(ownerUserId, guarded.session.id), null,
+      "an unsafe namespace cannot be activated for application reads or writes");
+    const blocked = await cleanupTestSession({
+      ownerUserId, sessionId: guarded.session.id, action: "delete",
+    });
+    assert.equal(blocked.status, "cleanup_failed");
+    assert.equal(blocked.errorCode, "TEST_NAMESPACE_INVALID",
+      "cleanup refuses a namespace that points at the real account");
+    assert.equal((await listTestSessions(ownerUserId)).find((row) => row.id === guarded.session.id)?.recordCount, 0,
+      "an unsafe namespace cannot expose a real account's record count");
+    assert.equal((await db.select().from(workRecords).where(eq(workRecords.id, realRecordId))).length, 1,
+      "unsafe namespace cleanup leaves the real record intact");
+    await db.update(testDataSessions).set({
+      namespaceUserId: guarded.session.namespaceUserId,
+      status: "active",
+      cleanupErrorCode: null,
+    }).where(eq(testDataSessions.id, guarded.session.id));
+    const guardedRetry = await cleanupTestSession({
+      ownerUserId, sessionId: guarded.session.id, action: "delete",
+    });
+    assert.equal(guardedRetry.status, "cleaned");
 
     const allA = await createTestSession(ownerUserId);
     const allB = await createTestSession(ownerUserId);
@@ -144,10 +189,16 @@ async function run() {
     const allResults = await deleteAllTestSessions(ownerUserId);
     assert.ok(allResults.length >= 2);
     assert.ok(allResults.every((result) => result.status === "cleaned"));
+    assert.ok(allResults.every((result) => result.remainingCounts && Object.values(result.remainingCounts).every((count) => count === 0)),
+      "all test namespaces are empty after cleanup");
+    assert.equal((await listTestSessions(ownerUserId)).filter((row) => row.status !== "cleaned").length, 0);
+    assert.equal((await db.select().from(workRecords).where(eq(workRecords.userId, ownerUserId))).length, 1,
+      "bulk cleanup cannot delete real owner data");
     assert.ok((await db.select().from(testDataAudit).where(eq(testDataAudit.ownerUserId, ownerUserId))).length >= 8);
-    console.log("PASS: isolated test namespace, single/all cleanup, TTL, retry, idempotence, and audit log.");
+    console.log("PASS: scoped single/all cleanup, real-record and file-path protection, TTL, retry, idempotence, empty namespaces, and audit log.");
   } finally {
     await deleteAllTestSessions(ownerUserId).catch(() => []);
+    await db.delete(workRecords).where(eq(workRecords.userId, ownerUserId));
     await db.delete(testDataAudit).where(eq(testDataAudit.ownerUserId, ownerUserId));
     await db.delete(testDataSessions).where(eq(testDataSessions.ownerUserId, ownerUserId));
     await db.delete(authUsers).where(eq(authUsers.id, ownerUserId));

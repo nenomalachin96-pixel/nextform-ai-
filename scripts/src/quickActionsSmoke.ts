@@ -391,6 +391,138 @@ async function assertActivityDedupEndpoint(page: Page, webOrigin: string, opport
   assert.equal(rejectedConcurrent?.existingRecordId, createdConcurrent.id);
 }
 
+async function exerciseLeadInboxOpportunityFlow(page: Page, webOrigin: string, mark: (step: string) => void) {
+  const suffix = randomUUID();
+  const duplicateCompany = `E2E inbox duplicate company ${suffix}`;
+  const duplicateContact = `E2E inbox duplicate contact ${suffix}`;
+  const duplicateEmail = `inbox-duplicate-${suffix}@example.test`;
+  const successfulCompany = `E2E inbox linked company ${suffix}`;
+  const successfulContact = `E2E inbox linked contact ${suffix}`;
+  const successfulEmail = `inbox-linked-${suffix}@example.test`;
+  const requestHeaders = { origin: webOrigin, "sec-fetch-site": "same-origin" };
+  const nextActionDate = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+
+  const duplicateOpportunityResponse = await page.request.post(`${webOrigin}/api/records`, {
+    headers: requestHeaders,
+    data: {
+      kind: "opportunity",
+      title: duplicateCompany,
+      contact: duplicateContact,
+      status: "qualified",
+      source: "manual",
+      need: "Opportunity fixture for duplicate handling",
+      nextAction: "Review duplicate",
+      nextActionDate,
+    },
+  });
+  assert.equal(duplicateOpportunityResponse.status(), 201);
+  const duplicateOpportunity = await duplicateOpportunityResponse.json() as { id: string };
+
+  const duplicateLeadResponse = await page.request.post(`${webOrigin}/api/lead-inbox`, {
+    headers: requestHeaders,
+    data: {
+      source: "manual",
+      name: duplicateContact,
+      companyName: duplicateCompany,
+      email: duplicateEmail,
+      originalMessage: "Richiesta di test per la gestione dei duplicati.",
+    },
+  });
+  assert.equal(duplicateLeadResponse.status(), 201);
+  const duplicateLead = (await duplicateLeadResponse.json() as { lead: { id: string } }).lead;
+
+  const linkedLeadResponse = await page.request.post(`${webOrigin}/api/lead-inbox`, {
+    headers: requestHeaders,
+    data: {
+      source: "manual",
+      name: successfulContact,
+      companyName: successfulCompany,
+      email: successfulEmail,
+      originalMessage: "Test request to create only a linked opportunity.",
+    },
+  });
+  assert.equal(linkedLeadResponse.status(), 201);
+  const linkedLead = (await linkedLeadResponse.json() as { lead: { id: string } }).lead;
+
+  mark("lead inbox card click opens its detail");
+  await page.goto(`${webOrigin}/lead-inbox`);
+  const duplicateLeadCard = page.getByTestId(`button-select-lead-${duplicateLead.id}`);
+  await visible(duplicateLeadCard);
+  await duplicateLeadCard.click();
+  await visible(page.getByTestId("panel-lead-detail"));
+  assert.equal(await page.getByTestId("text-detail-lead-name").innerText(), duplicateContact);
+  await visible(page.getByTestId("button-create-linked-opportunity-header"));
+  await visible(page.getByTestId("button-convert-lead"));
+
+  mark("visible Apri lead button is keyboard accessible");
+  const openLeadButton = page.getByTestId(`button-open-lead-${linkedLead.id}`);
+  await visible(openLeadButton);
+  assert.match(await openLeadButton.getAttribute("aria-label") ?? "", /Apri lead/i);
+  assert.ok(await openLeadButton.getAttribute("title"));
+  await openLeadButton.focus();
+  await page.keyboard.press("Enter");
+  await visible(page.getByTestId("panel-lead-detail"));
+  assert.equal(await page.getByTestId("text-detail-lead-name").innerText(), successfulContact);
+
+  mark("linked opportunity preview, duplicate 409, and open existing");
+  await page.getByTestId(`button-select-lead-${duplicateLead.id}`).click();
+  assert.equal(await page.getByTestId("text-detail-lead-name").innerText(), duplicateContact);
+  await page.getByTestId("button-create-linked-opportunity-header").click();
+  const duplicateDialog = page.getByTestId("dialog-create-linked-opportunity");
+  await visible(duplicateDialog);
+  await waitForInputValue(page.getByTestId("input-linked-opportunity-company"), duplicateCompany);
+  await waitForInputValue(page.getByTestId("input-linked-opportunity-contact"), duplicateContact);
+  await waitForInputValue(page.getByTestId("input-linked-opportunity-need"), "Richiesta di test per la gestione dei duplicati.");
+  const duplicateResultPromise = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === `/api/lead-inbox/${duplicateLead.id}/opportunity`
+    && response.request().method() === "POST");
+  await page.getByTestId("button-confirm-linked-opportunity").click();
+  const duplicateResult = await duplicateResultPromise;
+  assert.equal(duplicateResult.status(), 409);
+  const duplicateBody = await duplicateResult.json() as { error?: string; existingRecordId?: string };
+  assert.equal(duplicateBody.error, "DUPLICATE");
+  assert.equal(duplicateBody.existingRecordId, duplicateOpportunity.id);
+  await visible(page.getByTestId("button-open-duplicate-linked-opportunity"));
+  await page.getByTestId("button-open-duplicate-linked-opportunity").click();
+  await waitForPathname(page, "/opportunities");
+  assert.equal(new URL(page.url()).searchParams.get("open"), duplicateOpportunity.id);
+
+  mark("create linked opportunity from lead detail and return to result");
+  await page.goto(`${webOrigin}/lead-inbox`);
+  await visible(page.getByTestId(`button-open-lead-${linkedLead.id}`));
+  await page.getByTestId(`button-open-lead-${linkedLead.id}`).click();
+  await visible(page.getByTestId("panel-lead-detail"));
+  await page.getByTestId("button-create-linked-opportunity-actions").click();
+  const createDialog = page.getByTestId("dialog-create-linked-opportunity");
+  await visible(createDialog);
+  await waitForInputValue(page.getByTestId("input-linked-opportunity-company"), successfulCompany);
+  await waitForInputValue(page.getByTestId("input-linked-opportunity-contact"), successfulContact);
+  await waitForInputValue(page.getByTestId("input-linked-opportunity-need"), "Test request to create only a linked opportunity.");
+  await page.getByTestId("details-linked-opportunity").click();
+  await page.getByTestId("input-linked-opportunity-service").fill("Consulenza IA test");
+  const createResultPromise = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === `/api/lead-inbox/${linkedLead.id}/opportunity`
+    && response.request().method() === "POST");
+  await page.getByTestId("button-confirm-linked-opportunity").click();
+  const createResult = await createResultPromise;
+  assert.equal(createResult.status(), 201);
+  const result = await createResult.json() as {
+    alreadyLinked: boolean;
+    lead: { id: string; opportunityId?: string | null; clientId?: string | null };
+    opportunity: { id: string; kind: string; clientId?: string | null; interestedService?: string };
+  };
+  assert.equal(result.alreadyLinked, false);
+  assert.equal(result.lead.id, linkedLead.id);
+  assert.equal(result.lead.opportunityId, result.opportunity.id);
+  assert.equal(result.lead.clientId, null, "direct opportunity creation does not create a client");
+  assert.equal(result.opportunity.kind, "opportunity");
+  assert.ok(result.opportunity.clientId == null);
+  assert.equal(result.opportunity.interestedService, "Consulenza IA test");
+  await waitForPathname(page, "/opportunities");
+  assert.equal(new URL(page.url()).searchParams.get("open"), result.opportunity.id);
+  console.log("PASS: lead card, explicit open action, linked-opportunity preview/confirmation, duplicate 409, and automatic navigation.");
+}
+
 async function exerciseQuickActionCreateFlows(page: Page, webOrigin: string, mark: (step: string) => void) {
   const suffix = randomUUID();
   const leadName = `E2E quick lead ${suffix}`;
@@ -620,7 +752,7 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
     mark("isolated test-data namespace and bilingual settings");
     await page.goto(`${webOrigin}/settings`, { waitUntil: "domcontentloaded" });
     await visible(page.getByTestId("section-test-data"));
-    assert.ok(await page.getByText("Dati di test", { exact: true }).isVisible());
+    assert.ok(await page.getByText("Test e dati di prova", { exact: true }).isVisible());
     await page.getByTestId("button-start-test-session").click();
     await visible(page.getByTestId("banner-active-test-scope"));
     const testData = await page.evaluate(async () => {
@@ -670,24 +802,72 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
     const sessionRow = page.getByTestId(`test-session-${testData.sessionId}`);
     await visible(sessionRow);
     assert.match(await page.getByTestId(`test-session-count-${testData.sessionId}`).innerText(), /^1\b/);
+    assert.equal(await page.getByTestId(`test-session-type-${testData.sessionId}`).innerText(), "Sessione manuale");
+    assert.match(await page.getByTestId(`test-session-status-${testData.sessionId}`).innerText(), /Attiva/);
     const spanishDataSave = page.waitForResponse((response) =>
       new URL(response.url()).pathname === "/api/settings"
       && response.request().method() === "PUT" && response.ok(), { timeout: 15_000 });
     await page.locator("aside").getByTestId("button-lang-es").click();
     await spanishDataSave;
-    await visible(page.getByText("Datos de prueba", { exact: true }));
+    await visible(page.getByText("Pruebas y datos de prueba", { exact: true }));
+    await visible(sessionRow.getByRole("button", { name: "Eliminar prueba" }));
     const italianDataSave = page.waitForResponse((response) =>
       new URL(response.url()).pathname === "/api/settings"
       && response.request().method() === "PUT" && response.ok(), { timeout: 15_000 });
     await page.locator("aside").getByTestId("button-lang-it").click();
     await italianDataSave;
-    await visible(page.getByText("Dati di test", { exact: true }));
-    await sessionRow.getByRole("button", { name: "Elimina" }).click();
-    await page.getByRole("button", { name: "Conferma eliminazione" }).click();
+    await visible(page.getByText("Test e dati di prova", { exact: true }));
+    await sessionRow.getByRole("button", { name: "Elimina test" }).click();
+    const deleteDialog = page.getByRole("alertdialog");
+    await visible(deleteDialog);
+    assert.match(await deleteDialog.innerText(), /1 record/);
+    await page.getByTestId("button-confirm-cancel").click();
+    assert.equal(await page.getByRole("alertdialog").count(), 0, "cancel leaves the confirmation dialog closed");
+    const afterCancel = await page.evaluate(async () => {
+      const scope = JSON.parse(sessionStorage.getItem("nextform.test-data.scope.v1") || "null") as {
+        sessionId: string; scopeToken: string;
+      };
+      const response = await fetch("/api/records", {
+        credentials: "same-origin",
+        headers: { "x-nextform-test-session": scope.sessionId, "x-nextform-test-scope": scope.scopeToken },
+      });
+      return response.json() as Promise<unknown[]>;
+    });
+    assert.equal(afterCancel.length, 1, "cancelling confirmation does not delete test records");
+
+    await page.route(`**/api/test-data/sessions/${testData.sessionId}`, async (route) => {
+      if (route.request().method() !== "DELETE") {
+        await route.continue();
+        return;
+      }
+      await route.fulfill({
+        status: 409,
+        contentType: "application/json",
+        body: JSON.stringify({
+          sessionId: testData.sessionId,
+          status: "cleaning",
+          deletedCounts: {},
+          remainingCounts: { nextform_records: 1 },
+          deletedTotal: 0,
+          remainingTotal: 1,
+          errorCode: "TEST_CLEANUP_IN_PROGRESS",
+        }),
+      });
+    });
+    await sessionRow.getByRole("button", { name: "Elimina test" }).click();
+    await page.getByTestId("button-confirm-ok").click();
+    await visible(page.getByTestId("text-test-data-result"));
+    assert.match(await page.getByTestId("text-test-data-result").innerText(), /Pulizia già in corso/);
+    await page.unroute(`**/api/test-data/sessions/${testData.sessionId}`);
+    assert.match(await page.getByTestId(`test-session-status-${testData.sessionId}`).innerText(), /Attiva/);
+    await sessionRow.getByRole("button", { name: "Elimina test" }).click();
+    await page.getByTestId("button-confirm-ok").click();
     await visible(page.getByTestId("text-test-data-result"));
     assert.ok((await page.getByTestId("text-test-data-result").innerText()).includes("1 record eliminati"));
     await page.getByTestId(`test-session-status-${testData.sessionId}`)
       .getByText(/Pulita|Limpia/).waitFor({ state: "visible" });
+    assert.match(await page.getByTestId(`test-session-count-${testData.sessionId}`).innerText(), /^1\b/,
+      "generated record count remains visible after cleanup");
 
     await page.getByTestId("button-start-test-session").click();
     await visible(page.getByTestId("banner-active-test-scope"));
@@ -706,11 +886,22 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
       });
     });
     await page.getByTestId("button-delete-all-test-data").click();
+    assert.match(await page.getByRole("alertdialog").innerText(), /1 record/);
     await page.getByRole("button", { name: "Conferma eliminazione" }).click();
     await visible(page.getByTestId("text-test-data-result"));
     assert.ok((await page.getByTestId("text-test-data-result").innerText()).includes("Pulizia completata"));
     assert.equal(await page.getByTestId("banner-active-test-scope").count(), 0);
-    console.log("PASS: test namespace is isolated from CRM/export; single/all cleanup and Italian/Spanish settings work.");
+    const cleanupState = await page.evaluate(async () =>
+      fetch("/api/test-data/sessions", { credentials: "same-origin" }).then((response) => response.json()) as Promise<Array<{
+        status: string; recordCount: number; generatedRecordCount: number;
+      }>>,
+    );
+    assert.ok(cleanupState.length >= 2);
+    assert.ok(cleanupState.every((session) => session.status === "cleaned" && session.recordCount === 0),
+      "all test namespaces contain zero live records after cleanup");
+    assert.ok(cleanupState.some((session) => session.generatedRecordCount > 0),
+      "historical generated record counts remain visible after cleanup");
+    console.log("PASS: isolated test-data lifecycle, cancel/409 handling, protected real data, empty namespace, counts, and Italian/Spanish UI.");
     if (process.env.NEXTFORM_TEST_DATA_ONLY === "1") return;
 
     const protectedRoutes = [
@@ -821,6 +1012,9 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
     mark("complete quick-action lead, opportunity, activity, and prompt create flows");
     await exerciseQuickActionCreateFlows(page, webOrigin, mark);
 
+    mark("Inbox lead details and linked opportunity flow");
+    await exerciseLeadInboxOpportunityFlow(page, webOrigin, mark);
+
     mark("Business Scraper bilingual OSM and authorized-URL UI");
     await page.goto(`${webOrigin}/business-scraper`);
     await visible(page.getByRole("heading", { name: "Business scraper" }));
@@ -918,7 +1112,7 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
     await page.setViewportSize({ width: 1440, height: 720 });
     mark("Integration Hub public and unconfigured search providers");
     await page.goto(`${webOrigin}/connections`);
-    await page.getByTestId("panel-integration-hub").locator("summary").click();
+    await page.getByTestId("panel-integration-hub").locator("summary").first().click();
     mark("OpenStreetMap Integration Hub card");
     await visible(page.getByTestId("integration-openstreetmap"));
     mark("Google Places Integration Hub card");

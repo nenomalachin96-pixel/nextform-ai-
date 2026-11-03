@@ -407,6 +407,32 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/LeadInboxConversionResult" }
+  /lead-inbox/{leadId}/opportunity:
+    parameters:
+      - in: path
+        name: leadId
+        required: true
+        schema: { type: string }
+    post:
+      operationId: createLeadOpportunity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LeadInboxOpportunityInput" }
+      responses:
+        "201":
+          description: Opportunity created and linked to the lead without creating a client
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LeadInboxOpportunityResult" }
+        "200":
+          description: Existing linked opportunity returned idempotently
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LeadInboxOpportunityResult" }
+        "409":
+          description: Equivalent opportunity already exists or the lead cannot be linked
   /opportunities/{opportunityId}/history:
     parameters:
       - in: path
@@ -752,6 +778,11 @@ paths:
       responses:
         "200":
           description: Cleanup result including remaining test-only records
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TestDataCleanupResult" }
+        "409":
+          description: Cleanup is already running or scoped requests are still draining
           content:
             application/json:
               schema: { $ref: "#/components/schemas/TestDataCleanupResult" }
@@ -1377,17 +1408,19 @@ components:
       additionalProperties: { type: integer, minimum: 0 }
     TestDataSession:
       type: object
-      required: [id, createdAt, expiresAt, status, cleanupAttempts, userEmail, recordCount, recordCounts]
+      required: [id, createdAt, expiresAt, status, cleanupAttempts, userEmail, recordCount, generatedRecordCount, recordCounts, sessionType]
       properties:
         id: { type: string, format: uuid }
         createdAt: { type: string, format: date-time }
         expiresAt: { type: string, format: date-time }
         cleanedAt: { type: [string, "null"], format: date-time }
         status: { type: string, enum: [active, cleaning, cleanup_failed, cleaned] }
+        sessionType: { type: string, enum: [manual] }
         cleanupAttempts: { type: integer, minimum: 0 }
         cleanupErrorCode: { type: [string, "null"] }
         userEmail: { type: string }
         recordCount: { type: integer, minimum: 0 }
+        generatedRecordCount: { type: integer, minimum: 0 }
         recordCounts: { $ref: "#/components/schemas/TestDataCounts" }
     TestDataSessionGrant:
       type: object
@@ -2363,6 +2396,27 @@ components:
         opportunity: { $ref: "#/components/schemas/WorkRecord" }
         clientCreated: { type: boolean }
         alreadyConverted: { type: boolean }
+    LeadInboxOpportunityInput:
+      type: object
+      required: [companyName, need, nextAction, nextActionDate]
+      properties:
+        companyName: { type: string, minLength: 1, maxLength: 200 }
+        contactName: { type: string, maxLength: 500 }
+        owner: { type: string, maxLength: 200 }
+        need: { type: string, minLength: 1, maxLength: 10000 }
+        interestedService: { type: string, maxLength: 3000 }
+        estimatedValue: { type: number, minimum: 0, maximum: 1000000000 }
+        probability: { type: integer, minimum: 0, maximum: 100 }
+        nextAction: { type: string, minLength: 1, maxLength: 2000 }
+        nextActionDate: { type: string, format: date }
+        notes: { type: string, maxLength: 20000 }
+    LeadInboxOpportunityResult:
+      type: object
+      required: [lead, opportunity, alreadyLinked]
+      properties:
+        lead: { $ref: "#/components/schemas/LeadInboxItem" }
+        opportunity: { $ref: "#/components/schemas/WorkRecord" }
+        alreadyLinked: { type: boolean }
     IntegrationProviderId:
       type: string
       enum: [openai, email, outlook_calendar, google_calendar, whatsapp, instagram, tiktok, api_webhook, openstreetmap, google_places]

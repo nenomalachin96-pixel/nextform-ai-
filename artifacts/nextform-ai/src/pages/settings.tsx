@@ -30,12 +30,13 @@ function validate(x: unknown): Backup | string {
 const testSessionsKey = ['test-data-sessions'] as const;
 
 function TestDataPanel() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const qc = useQueryClient();
   const [activeScope, setActiveScope] = useState(getActiveTestDataScope);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [pendingDelete, setPendingDelete] = useState<string | 'all' | null>(null);
+  const cleanupInFlight = useRef(false);
   const sessions = useQuery({
     queryKey: testSessionsKey,
     queryFn: () => customFetch<TestDataSession[]>('/api/test-data/sessions', { skipTestScope: true }),
@@ -96,7 +97,8 @@ function TestDataPanel() {
     } finally { setBusy(false); }
   };
   const cleanup = async () => {
-    if (!pendingDelete) return;
+    if (!pendingDelete || cleanupInFlight.current) return;
+    cleanupInFlight.current = true;
     const target = pendingDelete;
     setBusy(true); setMessage(null);
     try {
@@ -124,10 +126,29 @@ function TestDataPanel() {
       }
       await qc.invalidateQueries({ queryKey: testSessionsKey });
       await qc.invalidateQueries();
-    } catch {
-      setMessage({ ok: false, text: t('Pulizia non completata. I dati rimasti sono ancora isolati; riprova.', 'Limpieza incompleta. Los datos restantes siguen aislados; inténtalo de nuevo.') });
+    } catch (error) {
+      const status = error && typeof error === 'object' && 'status' in error
+        ? Number((error as { status?: unknown }).status)
+        : 0;
+      if (status === 409) {
+        if (target === 'all' || activeScope?.sessionId === target) setScope(null);
+        setMessage({
+          ok: false,
+          text: t(
+            'Pulizia già in corso o sessione ancora in uso. Ho aggiornato lo stato; riprova quando possibile.',
+            'La limpieza ya está en curso o la sesión sigue activa. Actualicé el estado; inténtalo de nuevo cuando sea posible.',
+          ),
+        });
+      } else {
+        setMessage({ ok: false, text: t('Pulizia non completata. I dati rimasti sono ancora isolati; riprova.', 'Limpieza incompleta. Los datos restantes siguen aislados; inténtalo de nuevo.') });
+      }
       await qc.invalidateQueries({ queryKey: testSessionsKey });
-    } finally { setBusy(false); setPendingDelete(null); }
+      await qc.invalidateQueries();
+    } finally {
+      cleanupInFlight.current = false;
+      setBusy(false);
+      setPendingDelete(null);
+    }
   };
   const stopSession = () => {
     setScope(null);
@@ -139,11 +160,32 @@ function TestDataPanel() {
     : status === 'cleanup_failed' ? t('Pulizia da riprovare', 'Limpieza pendiente')
     : t('Pulita', 'Limpia');
 
+  const activeSessions = sessions.data?.filter((session) => session.status !== 'cleaned') ?? [];
+  const pendingSession = pendingDelete && pendingDelete !== 'all'
+    ? sessions.data?.find((session) => session.id === pendingDelete)
+    : undefined;
+  const confirmationCount = pendingDelete === 'all'
+    ? activeSessions.reduce((sum, session) => sum + session.recordCount, 0)
+    : pendingSession?.recordCount ?? 0;
+  const confirmationSessionCount = pendingDelete === 'all' ? activeSessions.length : pendingSession ? 1 : 0;
+  const recordCountLabel = confirmationCount === 1
+    ? t('1 record', '1 registro')
+    : t(`${confirmationCount} record`, `${confirmationCount} registros`);
+  const confirmationDescription = pendingDelete === 'all'
+    ? t(
+      `Verranno eliminati ${recordCountLabel} e i relativi allegati da ${confirmationSessionCount} sessioni. Sono inclusi solo dati del namespace test; i dati reali restano intatti.`,
+      `Se eliminarán ${recordCountLabel} y sus archivos adjuntos de ${confirmationSessionCount} sesiones. Solo se incluyen datos del espacio de pruebas; los datos reales quedan intactos.`,
+    )
+    : t(
+      `Verranno eliminati ${recordCountLabel} e i relativi allegati. Sono inclusi solo dati del namespace test; i dati reali restano intatti.`,
+      `Se eliminarán ${recordCountLabel} y sus archivos adjuntos. Solo se incluyen datos del espacio de pruebas; los datos reales quedan intactos.`,
+    );
+
   return <section className="panel p-5" data-testid="section-test-data">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
-        <div className="kicker mb-2">{t('Diagnostica', 'Diagnóstico')}</div>
-        <h2 className="text-base font-semibold">{t('Dati di test', 'Datos de prueba')}</h2>
+        <div className="kicker mb-2">{t('Amministrazione', 'Administración')}</div>
+        <h2 className="text-base font-semibold">{t('Test e dati di prova', 'Pruebas y datos de prueba')}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{t('Le sessioni usano un namespace separato e non compaiono nel CRM o negli export normali.', 'Las sesiones usan un espacio aislado y no aparecen en el CRM ni en las exportaciones normales.')}</p>
       </div>
       <Button onClick={() => void startSession()} disabled={busy} data-testid="button-start-test-session">
@@ -163,27 +205,40 @@ function TestDataPanel() {
         {sessions.data?.map((session) => <div key={session.id} className="flex flex-wrap items-center justify-between gap-3 py-3" data-testid={'test-session-' + session.id}>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
-              <span data-testid={'test-session-status-' + session.id}>{statusText(session.status)}</span><span className="text-muted-foreground">·</span><span>{session.userEmail}</span>
-              <span className="rounded border border-border px-1.5 py-0.5 text-xs" data-testid={'test-session-count-' + session.id}>{session.recordCount} {t('record', 'registros')}</span>
+              <span data-testid={'test-session-status-' + session.id}>{statusText(session.status)}</span>
+              <span className="text-muted-foreground">·</span>
+              <span data-testid={'test-session-type-' + session.id}>{session.sessionType === 'manual' ? t('Sessione manuale', 'Sesión manual') : t('Sessione test', 'Sesión de prueba')}</span>
+              <span className="text-muted-foreground">·</span><span>{session.userEmail}</span>
+              <span className="rounded border border-border px-1.5 py-0.5 text-xs" data-testid={'test-session-count-' + session.id}>
+                {session.generatedRecordCount === 1
+                  ? t('1 record generato', '1 registro generado')
+                  : t(`${session.generatedRecordCount} record generati`, `${session.generatedRecordCount} registros generados`)}
+              </span>
+              {session.recordCount > 0 && <span className="text-xs text-muted-foreground" data-testid={'test-session-pending-count-' + session.id}>
+                {session.recordCount === 1
+                  ? t('1 record da eliminare', '1 registro por eliminar')
+                  : t(`${session.recordCount} record da eliminare`, `${session.recordCount} registros por eliminar`)}
+              </span>}
             </div>
-            <p className="mt-1 text-xs text-muted-foreground">{t('Creata', 'Creada')} {new Date(session.createdAt).toLocaleString()} · {t('Scade', 'Caduca')} {new Date(session.expiresAt).toLocaleString()}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{t('Creata', 'Creada')} {new Date(session.createdAt).toLocaleString(lang === 'it' ? 'it-IT' : 'es-ES')} · {t('Scade', 'Caduca')} {new Date(session.expiresAt).toLocaleString(lang === 'it' ? 'it-IT' : 'es-ES')}</p>
             {session.cleanupErrorCode && <p className="mt-1 text-xs text-destructive">{t('La pulizia richiede un nuovo tentativo.', 'La limpieza necesita otro intento.')}</p>}
           </div>
           <div className="flex flex-wrap gap-2">
             {session.status === 'active' && activeScope?.sessionId !== session.id && <Button size="sm" variant="outline" onClick={() => void activateSession(session.id)} disabled={busy}><Check className="mr-1 h-3.5 w-3.5" />{t('Attiva', 'Activar')}</Button>}
             {(session.status === 'cleanup_failed' || session.status === 'cleaning') && <Button size="sm" variant="outline" onClick={() => setPendingDelete(session.id)} disabled={busy}><RotateCcw className="mr-1 h-3.5 w-3.5" />{t('Riprova pulizia', 'Reintentar limpieza')}</Button>}
-            {session.status !== 'cleaned' && <Button size="sm" variant="destructive" onClick={() => setPendingDelete(session.id)} disabled={busy}><Trash2 className="mr-1 h-3.5 w-3.5" />{t('Elimina', 'Eliminar')}</Button>}
+            {session.status !== 'cleaned' && <Button size="sm" variant="destructive" onClick={() => setPendingDelete(session.id)} disabled={busy}><Trash2 className="mr-1 h-3.5 w-3.5" />{t('Elimina test', 'Eliminar prueba')}</Button>}
           </div>
         </div>)}
       </div>}
     <Button className="mt-3" size="sm" variant="destructive" onClick={() => setPendingDelete('all')}
-      disabled={busy || !(sessions.data?.some((session) => session.status !== 'cleaned'))} data-testid="button-delete-all-test-data">
-      <Trash2 className="mr-1.5 h-4 w-4" />{t('Elimina tutti i dati di test', 'Eliminar todos los datos de prueba')}
+      disabled={busy || activeSessions.length === 0} data-testid="button-delete-all-test-data">
+      <Trash2 className="mr-1.5 h-4 w-4" />{t('Elimina tutti i test', 'Eliminar todas las pruebas')}
     </Button>
-    <ConfirmDialog open={!!pendingDelete} onOpenChange={(open) => !open && setPendingDelete(null)} onConfirm={() => void cleanup()}
-      title={pendingDelete === 'all' ? t('Eliminare tutti i dati di test?', '¿Eliminar todos los datos de prueba?') : t('Eliminare questa sessione di test?', '¿Eliminar esta sesión de prueba?')}
-      desc={t('Verranno rimossi solo i record nel namespace di test selezionato. I dati reali non sono accessibili a questa operazione.', 'Solo se eliminarán los registros del espacio de pruebas seleccionado. Esta operación no puede acceder a datos reales.')}
-      confirmLabel={busy ? t('Pulizia…', 'Limpiando…') : t('Conferma eliminazione', 'Confirmar eliminación')} />
+    <ConfirmDialog open={!!pendingDelete} onOpenChange={(open) => !open && !busy && setPendingDelete(null)} onConfirm={() => void cleanup()}
+      title={pendingDelete === 'all' ? t('Eliminare tutti i test?', '¿Eliminar todas las pruebas?') : t('Eliminare questo test?', '¿Eliminar esta prueba?')}
+      desc={confirmationDescription}
+      confirmLabel={busy ? t('Pulizia…', 'Limpiando…') : t('Conferma eliminazione', 'Confirmar eliminación')}
+      confirmDisabled={busy} cancelDisabled={busy} preventCloseOnConfirm />
   </section>;
 }
 

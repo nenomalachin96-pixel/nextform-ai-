@@ -150,6 +150,7 @@ export async function activateTestSession(ownerUserId: string, sessionId: string
   }).where(and(
     eq(testDataSessions.id, sessionId),
     eq(testDataSessions.ownerUserId, ownerUserId),
+    eq(testDataSessions.namespaceUserId, `testdata:${sessionId}`),
     eq(testDataSessions.status, "active"),
   )).returning();
   if (!session) return null;
@@ -164,11 +165,12 @@ export async function listTestSessions(ownerUserId: string) {
   }).from(testDataSessions)
     .innerJoin(authUsers, eq(testDataSessions.ownerUserId, authUsers.id))
     .where(eq(testDataSessions.ownerUserId, ownerUserId))
-    .orderBy(desc(testDataSessions.createdAt))
-    .limit(100);
-  const namespaceIds = rows.map(({ session }) => session.namespaceUserId);
+    .orderBy(desc(testDataSessions.createdAt));
+  const namespaceIds = rows
+    .filter(({ session }) => session.namespaceUserId === `testdata:${session.id}`)
+    .map(({ session }) => session.namespaceUserId);
   const countsByNamespace = new Map<string, Counts>(
-    namespaceIds.map((namespaceId) => [namespaceId, {}]),
+    rows.map(({ session }) => [session.namespaceUserId, {}]),
   );
   await Promise.all([...USER_DATA_TABLES, "nextform_documents"].map(async (table) => {
     const result = await pool.query<{ user_id: string; count: string }>(
@@ -180,18 +182,25 @@ export async function listTestSessions(ownerUserId: string) {
     }
   }));
   return rows.map(({ session, userEmail }) => {
-    const counts = countsByNamespace.get(session.namespaceUserId) ?? {};
+    const safeNamespace = session.namespaceUserId === `testdata:${session.id}`;
+    const counts = safeNamespace ? countsByNamespace.get(session.namespaceUserId) ?? {} : {};
+    const generatedCounts = { ...counts };
+    for (const [table, count] of Object.entries(session.lastDeletedCounts ?? {})) {
+      generatedCounts[table] = (generatedCounts[table] ?? 0) + count;
+    }
     return {
       id: session.id,
       createdAt: session.createdAt.toISOString(),
       expiresAt: session.expiresAt.toISOString(),
       cleanedAt: session.cleanedAt?.toISOString() ?? null,
       status: session.status as TestSessionStatus,
+      sessionType: "manual" as const,
       cleanupAttempts: session.cleanupAttempts,
-      cleanupErrorCode: session.cleanupErrorCode,
+      cleanupErrorCode: safeNamespace ? session.cleanupErrorCode : "TEST_NAMESPACE_INVALID",
       userEmail,
       recordCounts: counts,
       recordCount: total(counts),
+      generatedRecordCount: safeNamespace ? total(generatedCounts) : 0,
     };
   });
 }
@@ -210,6 +219,30 @@ export async function cleanupTestSession(input: {
     return {
       found: true as const, status: "cleaned" as const,
       deletedCounts: {} as Counts, remainingCounts: {} as Counts, errorCode: null,
+    };
+  }
+  const [namespaceOwner] = await db.select({ id: authUsers.id })
+    .from(authUsers).where(eq(authUsers.id, session.namespaceUserId)).limit(1);
+  if (session.namespaceUserId !== `testdata:${session.id}` || namespaceOwner) {
+    const errorCode = "TEST_NAMESPACE_INVALID";
+    await db.update(testDataSessions).set({
+      status: "cleanup_failed",
+      cleanupStartedAt: null,
+      cleanupErrorCode: errorCode,
+    }).where(eq(testDataSessions.id, session.id));
+    await audit({
+      ownerUserId: input.ownerUserId,
+      sessionId: input.sessionId,
+      action: input.action === "ttl" ? "ttl_cleanup" : "delete",
+      status: "cleanup_failed",
+      errorCode,
+    }).catch(() => undefined);
+    return {
+      found: true as const,
+      status: "cleanup_failed" as const,
+      deletedCounts: {} as Counts,
+      remainingCounts: {} as Counts,
+      errorCode,
     };
   }
   const staleCleaning = session.status === "cleaning" &&
@@ -300,6 +333,11 @@ export async function cleanupTestSession(input: {
     const failedDocumentIds: string[] = [];
     let removedFiles = 0;
     for (const doc of docs.rows) {
+      if (!storage.isTestObjectPath(doc.object_path, session.id)) {
+        failedDocumentIds.push(doc.id);
+        errors.push("TEST_FILE_SCOPE_VIOLATION");
+        continue;
+      }
       try {
         await storage.delete(doc.object_path);
         removedFiles++;
