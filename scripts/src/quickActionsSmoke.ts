@@ -765,8 +765,11 @@ async function exerciseActivityDeletion(page: Page, webOrigin: string, mark: (st
   await page.keyboard.press("Escape");
   await completedDeleteDialog.waitFor({ state: "hidden" });
   await page.waitForFunction((testId) => {
-    const trigger = document.querySelector(`[data-testid="${testId}"]`);
-    return trigger === document.activeElement;
+    const browserDocument = (globalThis as unknown as {
+      document: { querySelector: (selector: string) => unknown; activeElement: unknown };
+    }).document;
+    const trigger = browserDocument.querySelector(`[data-testid="${testId}"]`);
+    return trigger === browserDocument.activeElement;
   }, `button-delete-activity-${completedActivity.id}`);
 
   const deleteUrl = `${webOrigin}/api/activities/${openActivity.id}`;
