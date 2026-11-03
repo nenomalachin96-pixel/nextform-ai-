@@ -5,9 +5,9 @@ import { ArrowRight, ArrowUpRight, AtSign, Building2, Check, ChevronRight, Circl
 import {
   getListLeadInboxQueryKey, getListLeadInboxMessagesQueryKey, getListRecordsQueryKey,
   getGetIntegrationHubQueryKey, useListLeadInbox, useReceiveLeadInbox, useUpdateLeadInbox,
-  useListLeadInboxMessages, useConvertLeadInbox, useCreateLeadOpportunity, useListRecords, useGetIntegrationHub,
+  useListLeadInboxMessages, useUpdateLeadInboxMessage, useConvertLeadInbox, useCreateLeadOpportunity, useListRecords, useGetIntegrationHub,
   type LeadInboxItem, type LeadInboxReceive, type LeadInboxStatus, type LeadInboxSource,
-  type LeadInboxConversionInput, type LeadInboxOpportunityInput,
+  type LeadInboxConversionInput, type LeadInboxMessage, type LeadInboxOpportunityInput,
 } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -51,6 +51,10 @@ export default function LeadInbox() {
   const [opportunityError, setOpportunityError] = useState('');
   const [duplicateOpportunityId, setDuplicateOpportunityId] = useState('');
   const detailPanelRef = useRef<HTMLDivElement>(null);
+  const messageEditLock = useRef(false);
+  const [editingMessageId, setEditingMessageId] = useState('');
+  const [messageDraft, setMessageDraft] = useState('');
+  const [messageEditErrorCode, setMessageEditErrorCode] = useState('');
   const [capture, setCapture] = useState<LeadInboxReceive>({ source: 'manual', name: '', originalMessage: '' });
   const [assignee, setAssignee] = useState('');
   const [conversion, setConversion] = useState<LeadInboxConversionInput>({
@@ -72,6 +76,7 @@ export default function LeadInbox() {
   const hub = useGetIntegrationHub({ query: { enabled: signedIn, queryKey: getGetIntegrationHubQueryKey() } });
   const receive = useReceiveLeadInbox();
   const update = useUpdateLeadInbox();
+  const updateMessage = useUpdateLeadInboxMessage();
   const convert = useConvertLeadInbox();
   const createLeadOpportunity = useCreateLeadOpportunity();
   const leads = (inbox.data ?? []).slice(0, pageSize);
@@ -87,6 +92,9 @@ export default function LeadInbox() {
     query: { enabled: signedIn && !!activeLead, queryKey: getListLeadInboxMessagesQueryKey(activeLead?.id ?? '') },
   });
   const openLeadDetails = (lead: LeadInboxItem) => {
+    setEditingMessageId('');
+    setMessageDraft('');
+    setMessageEditErrorCode('');
     setSelectedId(lead.id);
     setAssignee(lead.assignedTo || '');
     if (window.matchMedia('(max-width: 1279px)').matches) {
@@ -251,6 +259,67 @@ export default function LeadInbox() {
     const code = (data as { error?: unknown }).error;
     return typeof code === 'string' ? code : '';
   };
+  const messageEditErrorText = (code: string) => code === 'MESSAGE_EDIT_CONFLICT'
+    ? t(
+      'Il messaggio è cambiato altrove. Il tuo testo è conservato: annulla e riapri per ripartire dalla versione aggiornata.',
+      'El mensaje cambió en otra sesión. Tu texto se conserva: cancela y vuelve a editar para partir de la versión actualizada.',
+    )
+    : code === 'MESSAGE_NOT_EDITABLE'
+      ? t('I messaggi ricevuti da canali esterni non si possono modificare.', 'Los mensajes recibidos por canales externos no se pueden editar.')
+      : code === 'MESSAGE_REQUIRED'
+        ? t('Inserisci un testo non vuoto.', 'Escribe un texto que no esté vacío.')
+        : t('Salvataggio non riuscito. Il testo digitato è conservato; riprova.', 'No se pudo guardar. El texto escrito se conserva; inténtalo de nuevo.');
+  const beginMessageEdit = (message: LeadInboxMessage) => {
+    if (updateMessage.isPending) return;
+    setEditingMessageId(message.id);
+    setMessageDraft(message.originalMessage);
+    setMessageEditErrorCode('');
+  };
+  const cancelMessageEdit = () => {
+    if (updateMessage.isPending) return;
+    setEditingMessageId('');
+    setMessageDraft('');
+    setMessageEditErrorCode('');
+  };
+  const saveMessageEdit = (message: LeadInboxMessage) => {
+    if (
+      !activeLead
+      || !messageDraft.trim()
+      || messageDraft === message.originalMessage
+      || updateMessage.isPending
+      || messageEditLock.current
+    ) return;
+    messageEditLock.current = true;
+    setMessageEditErrorCode('');
+    updateMessage.mutate({
+      leadId: activeLead.id,
+      messageId: message.id,
+      data: { originalMessage: messageDraft, expectedOriginalMessage: message.originalMessage },
+    }, {
+      onSuccess: (saved) => {
+        qc.setQueryData<LeadInboxMessage[]>(
+          getListLeadInboxMessagesQueryKey(activeLead.id),
+          (current) => {
+            const existing = current ?? [];
+            return existing.some((entry) => entry.id === saved.id)
+              ? existing.map((entry) => entry.id === saved.id ? saved : entry)
+              : [...existing, saved];
+          },
+        );
+        void qc.invalidateQueries({ queryKey: getListLeadInboxQueryKey() });
+        setEditingMessageId('');
+        setMessageDraft('');
+        setMessageEditErrorCode('');
+        toast({ title: t('Messaggio aggiornato', 'Mensaje actualizado') });
+      },
+      onError: (error) => {
+        setMessageEditErrorCode(leadErrorCode(error) || 'MESSAGE_EDIT_SAVE_FAILED');
+      },
+      onSettled: () => {
+        messageEditLock.current = false;
+      },
+    });
+  };
   const formatDate = (date: string) => new Date(date).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' });
 
   return <div className="rise">
@@ -310,7 +379,7 @@ export default function LeadInbox() {
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2"><h3 className="truncate text-sm font-semibold" data-testid={`text-lead-name-${lead.id}`}>{lead.name}</h3>{lead.messageCount > 1 && <span className="rounded border border-primary/20 bg-primary/5 px-1.5 py-0.5 font-mono text-[10px] text-primary" data-testid={`badge-duplicate-${lead.id}`}>{lead.messageCount} {t('messaggi', 'mensajes')}</span>}<span className={`ml-auto rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide ${lead.status === 'new' ? 'border-primary/30 text-primary' : 'border-border text-muted-foreground'}`}>{statusLabel(lead.status)}</span></div>
                       <div className="mt-1 flex flex-wrap gap-x-2 text-[11px] text-muted-foreground"><span>{lead.companyName || lead.email || lead.username || sourceLabel(lead.source)}</span><span>·</span><span>{sourceLabel(lead.lastSource)}</span><span>·</span><span>{formatDate(lead.lastMessageAt)}</span></div>
-                      <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-foreground/80">{lead.lastMessage}</p>
+                      <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-foreground/80" data-testid={`text-lead-preview-${lead.id}`}>{lead.lastMessage}</p>
                     </div>
                   </button>
                   <Button
@@ -361,7 +430,74 @@ export default function LeadInbox() {
               <section><div className="mb-2 flex items-center gap-2"><MessageSquareText className="h-4 w-4 text-primary" /><h3 className="text-xs font-semibold uppercase tracking-wider">{t('Messaggi', 'Mensajes')}</h3><span className="ml-auto font-mono text-[10px] text-muted-foreground">{activeLead.messageCount}</span></div>
                 {messages.isLoading ? <div className="space-y-2"><div className="h-16 animate-pulse rounded bg-muted/50" /><div className="h-10 animate-pulse rounded bg-muted/30" /></div>
                   : messages.isError ? <div className="rounded border border-destructive/30 p-3 text-xs text-destructive" role="alert"><p>{t('Cronologia non disponibile.', 'Historial no disponible.')}</p><Button size="sm" variant="outline" className="mt-2" onClick={() => messages.refetch()}>{t('Riprova', 'Reintentar')}</Button></div>
-                    : <div className="space-y-2">{(messages.data?.length ? messages.data : [{ id: activeLead.id, leadId: activeLead.id, source: activeLead.source, receivedAt: activeLead.receivedAt, originalMessage: activeLead.originalMessage }]).map((message) => <article key={message.id} className="rounded border border-border bg-muted/20 p-3" data-testid={`message-lead-${message.id}`}><div className="mb-2 flex items-center justify-between gap-2 text-[10px] text-muted-foreground"><span className="font-mono uppercase">{sourceLabel(message.source)}</span><span>{formatDate(message.receivedAt)}</span></div><p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{message.originalMessage}</p></article>)}</div>}
+                    : <div className="space-y-2">{(messages.data?.length ? messages.data : [{
+                      id: activeLead.id,
+                      leadId: activeLead.id,
+                      source: activeLead.source,
+                      receivedAt: activeLead.receivedAt,
+                      originalMessage: activeLead.originalMessage,
+                      editedAt: null,
+                    }]).map((message) => {
+                      const editing = editingMessageId === message.id;
+                      return <article key={message.id} className="rounded border border-border bg-muted/20 p-3" data-testid={`message-lead-${message.id}`}>
+                        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted-foreground">
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                            <span className="font-mono uppercase">{sourceLabel(message.source)}</span>
+                            <span data-testid={`message-date-${message.id}`}>{formatDate(message.receivedAt)}</span>
+                            {message.editedAt && <span
+                              className="rounded border border-border px-1.5 py-0.5"
+                              title={t(`Modificato il ${formatDate(message.editedAt)}`, `Editado el ${formatDate(message.editedAt)}`)}
+                              data-testid={`message-edited-${message.id}`}
+                              aria-label={t(`Modificato il ${formatDate(message.editedAt)}`, `Editado el ${formatDate(message.editedAt)}`)}
+                            >{t('Modificato', 'Editado')}</span>}
+                          </div>
+                          {message.source === 'manual' && !editing && <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 px-2 text-xs"
+                            disabled={!!editingMessageId || updateMessage.isPending}
+                            onClick={() => beginMessageEdit(message)}
+                            aria-label={t('Modifica messaggio manuale', 'Editar mensaje manual')}
+                            title={t('Modifica il testo inserito manualmente', 'Editar el texto introducido manualmente')}
+                            data-testid={`button-edit-message-${message.id}`}
+                          >{t('Modifica', 'Editar')}</Button>}
+                        </div>
+                        {editing ? <div className="space-y-2">
+                          <label className="sr-only" htmlFor={`textarea-message-${message.id}`}>{t('Testo del messaggio', 'Texto del mensaje')}</label>
+                          <Textarea
+                            id={`textarea-message-${message.id}`}
+                            autoFocus
+                            rows={4}
+                            maxLength={12000}
+                            value={messageDraft}
+                            onChange={(event) => {
+                              setMessageDraft(event.target.value);
+                              setMessageEditErrorCode('');
+                            }}
+                            aria-describedby={messageEditErrorCode ? `message-edit-error-${message.id}` : undefined}
+                            data-testid={`textarea-edit-message-${message.id}`}
+                          />
+                          {messageEditErrorCode && <p
+                            id={`message-edit-error-${message.id}`}
+                            className="text-xs text-destructive"
+                            role="alert"
+                            data-testid={`message-edit-error-${message.id}`}
+                          >{messageEditErrorText(messageEditErrorCode)}</p>}
+                          <div className="flex flex-wrap justify-end gap-2">
+                            <Button type="button" size="sm" variant="outline" disabled={updateMessage.isPending} onClick={cancelMessageEdit} data-testid={`button-cancel-message-${message.id}`}>{t('Annulla', 'Cancelar')}</Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={updateMessage.isPending || !messageDraft.trim() || messageDraft === message.originalMessage}
+                              aria-busy={updateMessage.isPending}
+                              onClick={() => saveMessageEdit(message)}
+                              data-testid={`button-save-message-${message.id}`}
+                            ><Check className="mr-1.5 h-3.5 w-3.5" />{t('Salva', 'Guardar')}</Button>
+                          </div>
+                        </div> : <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{message.originalMessage}</p>}
+                      </article>;
+                    })}</div>}
               </section>
               <section className="grid gap-3 border-t border-border pt-4 sm:grid-cols-2">
                 <Field label={t('Stato richiesta', 'Estado de solicitud')}><Select value={activeLead.status} onValueChange={(v) => updateLead(activeLead, { status: v as LeadInboxStatus }, t('Stato aggiornato', 'Estado actualizado'))}><SelectTrigger data-testid="select-detail-status"><SelectValue /></SelectTrigger><SelectContent>{statuses.map((s) => <SelectItem key={s} value={s}>{statusLabel(s)}</SelectItem>)}</SelectContent></Select></Field>

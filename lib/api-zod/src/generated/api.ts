@@ -2593,9 +2593,36 @@ export const ListLeadInboxMessagesResponseItem = zod.object({
   "leadId": zod.string(),
   "source": zod.enum(['email', 'instagram', 'tiktok', 'whatsapp', 'website', 'manual', 'business_scraper']),
   "receivedAt": zod.coerce.date(),
-  "originalMessage": zod.string()
+  "originalMessage": zod.string(),
+  "editedAt": zod.coerce.date().nullable()
 })
 export const ListLeadInboxMessagesResponse = zod.array(ListLeadInboxMessagesResponseItem)
+
+
+export const UpdateLeadInboxMessageParams = zod.object({
+  "leadId": zod.coerce.string(),
+  "messageId": zod.coerce.string()
+})
+
+export const updateLeadInboxMessageBodyOriginalMessageMax = 12000;
+
+export const updateLeadInboxMessageBodyExpectedOriginalMessageMax = 12000;
+
+
+
+export const UpdateLeadInboxMessageBody = zod.object({
+  "originalMessage": zod.string().min(1).max(updateLeadInboxMessageBodyOriginalMessageMax),
+  "expectedOriginalMessage": zod.string().max(updateLeadInboxMessageBodyExpectedOriginalMessageMax)
+})
+
+export const UpdateLeadInboxMessageResponse = zod.object({
+  "id": zod.string(),
+  "leadId": zod.string(),
+  "source": zod.enum(['email', 'instagram', 'tiktok', 'whatsapp', 'website', 'manual', 'business_scraper']),
+  "receivedAt": zod.coerce.date(),
+  "originalMessage": zod.string(),
+  "editedAt": zod.coerce.date().nullable()
+})
 
 
 export const ConvertLeadInboxParams = zod.object({

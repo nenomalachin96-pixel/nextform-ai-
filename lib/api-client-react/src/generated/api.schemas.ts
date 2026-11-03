@@ -1913,6 +1913,18 @@ export interface LeadInboxMessage {
   source: LeadInboxSource;
   receivedAt: string;
   originalMessage: string;
+  /** @nullable */
+  editedAt: string | null;
+}
+
+export interface LeadInboxMessageUpdate {
+  /**
+     * @minLength 1
+     * @maxLength 12000
+     */
+  originalMessage: string;
+  /** @maxLength 12000 */
+  expectedOriginalMessage: string;
 }
 
 export interface LeadInboxReceive {

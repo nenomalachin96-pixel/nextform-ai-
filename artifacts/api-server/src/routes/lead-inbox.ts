@@ -11,6 +11,9 @@ import {
   CreateRecordBody,
   ListLeadInboxMessagesParams,
   ListLeadInboxMessagesResponse,
+  UpdateLeadInboxMessageBody,
+  UpdateLeadInboxMessageParams,
+  UpdateLeadInboxMessageResponse,
   ListLeadInboxQueryParams,
   ListLeadInboxResponse,
   ReceiveLeadInboxBody,
@@ -250,7 +253,122 @@ router.get("/lead-inbox/:leadId/messages", async (req, res): Promise<void> => {
     source: message.source,
     receivedAt: message.receivedAt.toISOString(),
     originalMessage: message.originalMessage,
+    editedAt: message.editedAt?.toISOString() ?? null,
   }))));
+});
+
+router.patch("/lead-inbox/:leadId/messages/:messageId", async (req, res): Promise<void> => {
+  const { leadId, messageId } = UpdateLeadInboxMessageParams.parse(req.params);
+  const input = UpdateLeadInboxMessageBody.parse(req.body);
+  if (!input.originalMessage.trim()) fail(400, "MESSAGE_REQUIRED");
+  const uid = userId(req);
+  const now = new Date();
+  const updated = await db.transaction(async (tx) => {
+    const [lead] = await tx.select().from(leadInbox).where(and(
+      eq(leadInbox.userId, uid),
+      eq(leadInbox.id, leadId),
+    )).for("update");
+    if (!lead) fail(404, "NOT_FOUND");
+
+    const [message] = await tx.select().from(leadInboxMessages).where(and(
+      eq(leadInboxMessages.userId, uid),
+      eq(leadInboxMessages.leadId, leadId),
+      eq(leadInboxMessages.id, messageId),
+    )).for("update");
+
+    if (!message) {
+      // Older manual leads may render a virtual first-message row from the lead
+      // record. Materialize that row on first edit without changing its source/date.
+      if (messageId !== leadId) fail(404, "NOT_FOUND");
+      if (lead.source !== "manual") fail(403, "MESSAGE_NOT_EDITABLE");
+      const existingRows = await tx.select().from(leadInboxMessages).where(and(
+        eq(leadInboxMessages.userId, uid),
+        eq(leadInboxMessages.leadId, leadId),
+      )).orderBy(leadInboxMessages.receivedAt).limit(1).for("update");
+      const priorEdit = existingRows.find((row) =>
+        row.source === "manual"
+        && row.receivedAt.getTime() === lead.receivedAt.getTime()
+        && row.editedAt !== null,
+      );
+      if (priorEdit) {
+        if (priorEdit.originalMessage === input.originalMessage) return priorEdit;
+        fail(409, "MESSAGE_EDIT_CONFLICT");
+      }
+      if (existingRows.length) fail(409, "MESSAGE_EDIT_CONFLICT");
+      if (lead.originalMessage !== input.expectedOriginalMessage) fail(409, "MESSAGE_EDIT_CONFLICT");
+
+      const [materialized] = await tx.insert(leadInboxMessages).values({
+        userId: uid,
+        id: randomUUID(),
+        leadId,
+        source: "manual",
+        receivedAt: lead.receivedAt,
+        originalMessage: input.originalMessage,
+        createdAt: now,
+        editedAt: now,
+      }).returning();
+      await tx.update(leadInbox).set({
+        originalMessage: input.originalMessage,
+        ...(lead.lastSource === "manual"
+          && lead.lastMessageAt.getTime() === lead.receivedAt.getTime()
+          && lead.lastMessage === input.expectedOriginalMessage
+          ? { lastMessage: input.originalMessage }
+          : {}),
+        updatedAt: now,
+      }).where(and(eq(leadInbox.userId, uid), eq(leadInbox.id, leadId)));
+      return materialized;
+    }
+
+    if (message.source !== "manual") fail(403, "MESSAGE_NOT_EDITABLE");
+    if (message.originalMessage === input.originalMessage) return message;
+    if (message.originalMessage !== input.expectedOriginalMessage) fail(409, "MESSAGE_EDIT_CONFLICT");
+
+    const [saved] = await tx.update(leadInboxMessages).set({
+      originalMessage: input.originalMessage,
+      editedAt: now,
+    }).where(and(
+      eq(leadInboxMessages.userId, uid),
+      eq(leadInboxMessages.leadId, leadId),
+      eq(leadInboxMessages.id, messageId),
+      eq(leadInboxMessages.source, "manual"),
+      eq(leadInboxMessages.originalMessage, input.expectedOriginalMessage),
+    )).returning();
+    if (!saved) fail(409, "MESSAGE_EDIT_CONFLICT");
+
+    const changes: Partial<typeof leadInbox.$inferInsert> = { updatedAt: now };
+    let updateLeadSummary = false;
+    if (
+      lead.source === "manual"
+      && lead.receivedAt.getTime() === message.receivedAt.getTime()
+      && lead.originalMessage === input.expectedOriginalMessage
+    ) {
+      changes.originalMessage = input.originalMessage;
+      updateLeadSummary = true;
+    }
+    if (
+      lead.lastSource === message.source
+      && lead.lastMessageAt.getTime() === message.receivedAt.getTime()
+      && lead.lastMessage === input.expectedOriginalMessage
+    ) {
+      changes.lastMessage = input.originalMessage;
+      updateLeadSummary = true;
+    }
+    if (updateLeadSummary) {
+      await tx.update(leadInbox).set(changes).where(and(
+        eq(leadInbox.userId, uid),
+        eq(leadInbox.id, leadId),
+      ));
+    }
+    return saved;
+  });
+  res.json(UpdateLeadInboxMessageResponse.parse({
+    id: updated.id,
+    leadId: updated.leadId,
+    source: updated.source,
+    receivedAt: updated.receivedAt.toISOString(),
+    originalMessage: updated.originalMessage,
+    editedAt: updated.editedAt?.toISOString() ?? null,
+  }));
 });
 
 router.patch("/lead-inbox/:leadId", async (req, res): Promise<void> => {

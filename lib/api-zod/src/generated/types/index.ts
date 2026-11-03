@@ -148,6 +148,7 @@ export * from './leadInboxConversionInput';
 export * from './leadInboxConversionResult';
 export * from './leadInboxItem';
 export * from './leadInboxMessage';
+export * from './leadInboxMessageUpdate';
 export * from './leadInboxOpportunityInput';
 export * from './leadInboxOpportunityResult';
 export * from './leadInboxReceive';

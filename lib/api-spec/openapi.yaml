@@ -388,6 +388,33 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/LeadInboxMessage" }
+  /lead-inbox/{leadId}/messages/{messageId}:
+    parameters:
+      - in: path
+        name: leadId
+        required: true
+        schema: { type: string }
+      - in: path
+        name: messageId
+        required: true
+        schema: { type: string }
+    patch:
+      operationId: updateLeadInboxMessage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LeadInboxMessageUpdate" }
+      responses:
+        "200":
+          description: Manual message updated without changing its source or received date
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LeadInboxMessage" }
+        "400": { description: Message text is empty or invalid }
+        "403": { description: Only manually entered messages can be edited }
+        "404": { description: Lead or message not found for this user }
+        "409": { description: Message changed since it was opened }
   /lead-inbox/{leadId}/convert:
     parameters:
       - in: path
@@ -2340,13 +2367,20 @@ components:
         updatedAt: { type: string, format: date-time }
     LeadInboxMessage:
       type: object
-      required: [id, leadId, source, receivedAt, originalMessage]
+      required: [id, leadId, source, receivedAt, originalMessage, editedAt]
       properties:
         id: { type: string }
         leadId: { type: string }
         source: { $ref: "#/components/schemas/LeadInboxSource" }
         receivedAt: { type: string, format: date-time }
         originalMessage: { type: string }
+        editedAt: { type: ["string", "null"], format: date-time }
+    LeadInboxMessageUpdate:
+      type: object
+      required: [originalMessage, expectedOriginalMessage]
+      properties:
+        originalMessage: { type: string, minLength: 1, maxLength: 12000 }
+        expectedOriginalMessage: { type: string, maxLength: 12000 }
     LeadInboxReceive:
       type: object
       required: [source, name, originalMessage]

@@ -71,6 +71,7 @@ export const leadInboxMessages = pgTable("nextform_lead_inbox_messages", {
   receivedAt: timestamp("received_at", { withTimezone: true }).notNull(),
   originalMessage: text("original_message").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  editedAt: timestamp("edited_at", { withTimezone: true }),
 }, (t) => [
   primaryKey({ columns: [t.userId, t.id] }),
   foreignKey({

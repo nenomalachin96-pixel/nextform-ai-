@@ -102,6 +102,165 @@ async function main() {
 
     const messages = await invoke(leadInboxRouter, "/lead-inbox/:leadId/messages", "get", uidA, {}, { leadId: lead.id });
     assert.equal((messages.body as Array<unknown>).length, 4);
+    const listedMessages = messages.body as Array<{
+      id: string;
+      source: string;
+      receivedAt: string | Date;
+      originalMessage: string;
+      editedAt: string | Date | null;
+    }>;
+    const manualMessage = listedMessages.find((message) => message.source === "manual");
+    const externalMessage = listedMessages.find((message) => message.source === "email");
+    assert.ok(manualMessage);
+    assert.ok(externalMessage);
+    assert.equal(manualMessage.editedAt, null);
+    const originalManualDate = new Date(manualMessage.receivedAt).toISOString();
+    const manualEdit = await invoke(
+      leadInboxRouter,
+      "/lead-inbox/:leadId/messages/:messageId",
+      "patch",
+      uidA,
+      {
+        originalMessage: "Testo manuale corretto.",
+        expectedOriginalMessage: manualMessage.originalMessage,
+      },
+      { leadId: lead.id, messageId: manualMessage.id },
+    );
+    assert.equal(manualEdit.status, 200);
+    const savedManualMessage = manualEdit.body as typeof manualMessage;
+    assert.equal(savedManualMessage.source, "manual");
+    assert.equal(savedManualMessage.originalMessage, "Testo manuale corretto.");
+    assert.ok(savedManualMessage.editedAt);
+    assert.equal(new Date(savedManualMessage.receivedAt).toISOString(), originalManualDate);
+
+    const repeatedEdit = await invoke(
+      leadInboxRouter,
+      "/lead-inbox/:leadId/messages/:messageId",
+      "patch",
+      uidA,
+      {
+        originalMessage: "Testo manuale corretto.",
+        expectedOriginalMessage: manualMessage.originalMessage,
+      },
+      { leadId: lead.id, messageId: manualMessage.id },
+    );
+    assert.equal((repeatedEdit.body as typeof manualMessage).originalMessage, "Testo manuale corretto.");
+    await assert.rejects(
+      () => invoke(
+        leadInboxRouter,
+        "/lead-inbox/:leadId/messages/:messageId",
+        "patch",
+        uidA,
+        { originalMessage: "   ", expectedOriginalMessage: "Testo manuale corretto." },
+        { leadId: lead.id, messageId: manualMessage.id },
+      ),
+      { code: "MESSAGE_REQUIRED" },
+    );
+    await assert.rejects(
+      () => invoke(
+        leadInboxRouter,
+        "/lead-inbox/:leadId/messages/:messageId",
+        "patch",
+        uidA,
+        { originalMessage: "Testo concorrente.", expectedOriginalMessage: manualMessage.originalMessage },
+        { leadId: lead.id, messageId: manualMessage.id },
+      ),
+      { code: "MESSAGE_EDIT_CONFLICT" },
+    );
+    await assert.rejects(
+      () => invoke(
+        leadInboxRouter,
+        "/lead-inbox/:leadId/messages/:messageId",
+        "patch",
+        uidB,
+        { originalMessage: "Cross-owner edit.", expectedOriginalMessage: manualMessage.originalMessage },
+        { leadId: lead.id, messageId: manualMessage.id },
+      ),
+      { code: "NOT_FOUND" },
+    );
+    await assert.rejects(
+      () => invoke(
+        leadInboxRouter,
+        "/lead-inbox/:leadId/messages/:messageId",
+        "patch",
+        uidA,
+        { originalMessage: "External message modified.", expectedOriginalMessage: externalMessage.originalMessage },
+        { leadId: lead.id, messageId: externalMessage.id },
+      ),
+      { code: "MESSAGE_NOT_EDITABLE" },
+    );
+
+    const concurrentEditBase = (await invoke(
+      leadInboxRouter,
+      "/lead-inbox/:leadId/messages",
+      "get",
+      uidA,
+      {},
+      { leadId: lead.id },
+    )).body as typeof listedMessages;
+    const latestManualMessage = concurrentEditBase.find((message) => message.id === manualMessage.id);
+    assert.ok(latestManualMessage);
+    const concurrentEdits = await Promise.allSettled(["Concurrent edit A.", "Concurrent edit B."].map((text) =>
+      invoke(
+        leadInboxRouter,
+        "/lead-inbox/:leadId/messages/:messageId",
+        "patch",
+        uidA,
+        { originalMessage: text, expectedOriginalMessage: latestManualMessage.originalMessage },
+        { leadId: lead.id, messageId: manualMessage.id },
+      ),
+    ));
+    assert.equal(concurrentEdits.filter((result) => result.status === "fulfilled").length, 1);
+    assert.equal(concurrentEdits.filter((result) => result.status === "rejected").length, 1);
+    const rejectedConcurrentEdit = concurrentEdits.find((result) => result.status === "rejected");
+    assert.equal(
+      (rejectedConcurrentEdit as PromiseRejectedResult).reason.code,
+      "MESSAGE_EDIT_CONFLICT",
+    );
+
+    const afterEdits = (await invoke(
+      leadInboxRouter,
+      "/lead-inbox/:leadId/messages",
+      "get",
+      uidA,
+      {},
+      { leadId: lead.id },
+    )).body as typeof listedMessages;
+    assert.equal(afterEdits.find((message) => message.id === externalMessage.id)?.originalMessage, externalMessage.originalMessage);
+    assert.ok(afterEdits.find((message) => message.id === manualMessage.id)?.editedAt);
+
+    const legacyLeadResponse = await invoke(leadInboxRouter, "/lead-inbox", "post", uidA, {
+      source: "manual",
+      name: "Legacy manual contact",
+      email: `legacy-${randomUUID()}@example.invalid`,
+      originalMessage: "Legacy text before editing.",
+    });
+    const legacyLead = (legacyLeadResponse.body as { lead: { id: string; receivedAt: string | Date } }).lead;
+    await db.delete(leadInboxMessages).where(and(
+      eq(leadInboxMessages.userId, uidA),
+      eq(leadInboxMessages.leadId, legacyLead.id),
+    ));
+    const legacyReceivedAt = new Date(legacyLead.receivedAt).toISOString();
+    const legacyEdit = await invoke(
+      leadInboxRouter,
+      "/lead-inbox/:leadId/messages/:messageId",
+      "patch",
+      uidA,
+      { originalMessage: "Legacy text after editing.", expectedOriginalMessage: "Legacy text before editing." },
+      { leadId: legacyLead.id, messageId: legacyLead.id },
+    );
+    const materializedLegacyMessage = legacyEdit.body as {
+      id: string;
+      source: string;
+      receivedAt: string | Date;
+      originalMessage: string;
+      editedAt: string | Date | null;
+    };
+    assert.equal(materializedLegacyMessage.source, "manual");
+    assert.equal(materializedLegacyMessage.originalMessage, "Legacy text after editing.");
+    assert.equal(new Date(materializedLegacyMessage.receivedAt).toISOString(), legacyReceivedAt);
+    assert.ok(materializedLegacyMessage.editedAt);
+
     await assert.rejects(
       () => invoke(leadInboxRouter, "/lead-inbox/:leadId/messages", "get", uidB, {}, { leadId: lead.id }),
       { code: "NOT_FOUND" },
@@ -261,6 +420,15 @@ async function main() {
     try {
       const unauthenticated = await fetch(`http://127.0.0.1:${address.port}/api/lead-inbox`);
       assert.equal(unauthenticated.status, 401, "Lead inbox remains protected by the application session");
+      const unauthenticatedEdit = await fetch(
+        `http://127.0.0.1:${address.port}/api/lead-inbox/${lead.id}/messages/${manualMessage.id}`,
+        {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ originalMessage: "Unauthenticated edit", expectedOriginalMessage: manualMessage.originalMessage }),
+        },
+      );
+      assert.equal(unauthenticatedEdit.status, 401, "Manual message edits remain protected by the application session");
     } finally {
       await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     }

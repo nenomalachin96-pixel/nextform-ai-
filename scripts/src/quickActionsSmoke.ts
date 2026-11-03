@@ -523,6 +523,184 @@ async function exerciseLeadInboxOpportunityFlow(page: Page, webOrigin: string, m
   console.log("PASS: lead card, explicit open action, linked-opportunity preview/confirmation, duplicate 409, and automatic navigation.");
 }
 
+async function exerciseManualLeadMessageEditing(page: Page, webOrigin: string, mark: (step: string) => void) {
+  const suffix = randomUUID();
+  const originalText = "wyuroiqe";
+  const updatedText = "Automatizzare richieste e appuntamenti della clinica.";
+  const manualResponse = await page.request.post(`${webOrigin}/api/lead-inbox`, {
+    headers: { origin: webOrigin, "sec-fetch-site": "same-origin" },
+    data: {
+      source: "manual",
+      name: "Mario Test",
+      companyName: "Clinica Demo Test",
+      email: `manual-edit-${suffix}@example.test`,
+      originalMessage: originalText,
+    },
+  });
+  assert.equal(manualResponse.status(), 201);
+  const manualLead = (await manualResponse.json() as { lead: { id: string } }).lead;
+  const manualMessagesResponse = await page.request.get(`${webOrigin}/api/lead-inbox/${manualLead.id}/messages`);
+  assert.equal(manualMessagesResponse.status(), 200);
+  const manualMessages = await manualMessagesResponse.json() as Array<{
+    id: string; source: string; receivedAt: string; originalMessage: string; editedAt: string | null;
+  }>;
+  assert.equal(manualMessages.length, 1);
+  const message = manualMessages[0]!;
+  assert.equal(message.source, "manual");
+  assert.equal(message.originalMessage, originalText);
+  assert.equal(message.editedAt, null);
+
+  const externalText = "Messaggio esterno originale del test.";
+  const externalResponse = await page.request.post(`${webOrigin}/api/lead-inbox`, {
+    headers: { origin: webOrigin, "sec-fetch-site": "same-origin" },
+    data: {
+      source: "email",
+      name: `Contatto esterno ${suffix}`,
+      companyName: `Azienda esterna ${suffix}`,
+      email: `external-edit-${suffix}@example.test`,
+      originalMessage: externalText,
+    },
+  });
+  assert.equal(externalResponse.status(), 201);
+  const externalLead = (await externalResponse.json() as { lead: { id: string } }).lead;
+  const externalMessagesResponse = await page.request.get(`${webOrigin}/api/lead-inbox/${externalLead.id}/messages`);
+  const externalMessages = await externalMessagesResponse.json() as Array<{
+    id: string; source: string; originalMessage: string;
+  }>;
+  const externalMessage = externalMessages[0]!;
+  assert.equal(externalMessage.source, "email");
+
+  mark("edit manual lead message, cancel, blank validation, conflict and retry");
+  await page.goto(`${webOrigin}/lead-inbox`);
+  await visible(page.getByTestId(`button-open-lead-${manualLead.id}`));
+  await page.getByTestId(`button-open-lead-${manualLead.id}`).click();
+  const article = page.getByTestId(`message-lead-${message.id}`);
+  await visible(article);
+  const receivedDateBefore = await page.getByTestId(`message-date-${message.id}`).innerText();
+  await visible(article.getByText("Manuale", { exact: true }));
+  assert.equal(await article.getByText(originalText, { exact: true }).count(), 1);
+
+  const editButton = page.getByTestId(`button-edit-message-${message.id}`);
+  await visible(editButton);
+  await editButton.focus();
+  await page.keyboard.press("Enter");
+  const editor = page.getByTestId(`textarea-edit-message-${message.id}`);
+  await visible(editor);
+  await editor.fill("Testo da annullare.");
+  await page.getByTestId(`button-cancel-message-${message.id}`).click();
+  await visible(article.getByText(originalText, { exact: true }));
+  assert.equal(await page.getByTestId(`message-edited-${message.id}`).count(), 0);
+
+  await page.getByTestId(`button-edit-message-${message.id}`).click();
+  await editor.fill("   ");
+  assert.equal(await page.getByTestId(`button-save-message-${message.id}`).isDisabled(), true,
+    "blank/whitespace text cannot be submitted");
+  await page.getByTestId(`button-cancel-message-${message.id}`).click();
+
+  await page.getByTestId(`button-edit-message-${message.id}`).click();
+  await editor.fill(updatedText);
+  const editUrl = `${webOrigin}/api/lead-inbox/${manualLead.id}/messages/${message.id}`;
+  const editRoutePattern = `**/api/lead-inbox/${manualLead.id}/messages/${message.id}`;
+  await page.route(editRoutePattern, async (route) => {
+    if (route.request().method() === "PATCH") {
+      await route.fulfill({
+        status: 409,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "MESSAGE_EDIT_CONFLICT" }),
+      });
+    } else {
+      await route.continue();
+    }
+  });
+  const conflictPromise = page.waitForResponse((response) =>
+    response.url() === editUrl && response.request().method() === "PATCH");
+  await page.getByTestId(`button-save-message-${message.id}`).click();
+  const conflict = await conflictPromise;
+  assert.equal(conflict.status(), 409);
+  await visible(page.getByTestId(`message-edit-error-${message.id}`));
+  assert.match(await page.getByTestId(`message-edit-error-${message.id}`).innerText(), /Il messaggio è cambiato altrove/);
+  assert.equal(await editor.inputValue(), updatedText, "the draft remains available after an error");
+  await page.unroute(editRoutePattern);
+
+  const savePromise = page.waitForResponse((response) =>
+    response.url() === editUrl && response.request().method() === "PATCH");
+  await page.getByTestId(`button-save-message-${message.id}`).click();
+  const saved = await savePromise;
+  if (saved.status() !== 200) {
+    let errorCode = "NO_ERROR_CODE";
+    try {
+      const responseBody = await saved.json() as { error?: unknown };
+      if (typeof responseBody.error === "string") errorCode = responseBody.error;
+    } catch {
+      // Keep the diagnostic limited to status/code and never log response bodies.
+    }
+    throw new Error(`Manual message update returned ${saved.status()} (${errorCode})`);
+  }
+  const savedMessage = await saved.json() as { source: string; receivedAt: string; originalMessage: string; editedAt: string | null };
+  assert.equal(savedMessage.source, "manual");
+  assert.equal(savedMessage.originalMessage, updatedText);
+  assert.ok(savedMessage.editedAt);
+  assert.equal(savedMessage.receivedAt, message.receivedAt);
+  await visible(page.getByTestId(`message-edited-${message.id}`));
+  assert.equal(await page.getByTestId(`message-date-${message.id}`).innerText(), receivedDateBefore,
+    "editing does not change the original received date");
+  await visible(article.getByText(updatedText, { exact: true }));
+  assert.equal(await article.getByText("Manuale", { exact: true }).count(), 1,
+    "editing does not change message provenance");
+  await visible(page.getByTestId(`text-lead-preview-${manualLead.id}`));
+  await page.getByTestId(`text-lead-preview-${manualLead.id}`).getByText(updatedText, { exact: true }).waitFor({ state: "visible" });
+  assert.equal(await page.getByTestId("text-detail-lead-name").innerText(), "Mario Test");
+
+  mark("manual message edit persists after reload and is fully translated");
+  await page.reload();
+  await visible(page.getByTestId(`button-open-lead-${manualLead.id}`));
+  await page.getByTestId(`button-open-lead-${manualLead.id}`).click();
+  const reloadedArticle = page.getByTestId(`message-lead-${message.id}`);
+  await visible(reloadedArticle.getByText(updatedText, { exact: true }));
+  await visible(reloadedArticle.getByTestId(`message-edited-${message.id}`));
+  assert.equal(await page.getByTestId(`message-date-${message.id}`).innerText(), receivedDateBefore);
+  assert.equal(await page.getByTestId(`text-lead-preview-${manualLead.id}`).innerText(), updatedText);
+
+  const spanishSave = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/settings"
+    && response.request().method() === "PUT"
+    && response.ok());
+  await page.locator("aside").getByTestId("button-lang-es").click();
+  await spanishSave;
+  await visible(reloadedArticle.getByTestId(`button-edit-message-${message.id}`));
+  await visible(reloadedArticle.getByText("Editado", { exact: true }));
+  await reloadedArticle.getByTestId(`button-edit-message-${message.id}`).click();
+  await visible(reloadedArticle.getByTestId(`button-save-message-${message.id}`));
+  assert.equal(await reloadedArticle.getByTestId(`button-save-message-${message.id}`).innerText(), "Guardar");
+  assert.equal(await reloadedArticle.getByTestId(`button-cancel-message-${message.id}`).innerText(), "Cancelar");
+  await reloadedArticle.getByTestId(`button-cancel-message-${message.id}`).click();
+  const italianSave = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/settings"
+    && response.request().method() === "PUT"
+    && response.ok());
+  await page.locator("aside").getByTestId("button-lang-it").click();
+  await italianSave;
+  await visible(reloadedArticle.getByTestId(`button-edit-message-${message.id}`));
+
+  mark("external lead messages stay immutable in UI and API");
+  await page.goto(`${webOrigin}/lead-inbox`);
+  await visible(page.getByTestId(`button-open-lead-${externalLead.id}`));
+  await page.getByTestId(`button-open-lead-${externalLead.id}`).click();
+  const externalArticle = page.getByTestId(`message-lead-${externalMessage.id}`);
+  await visible(externalArticle.getByText(externalText, { exact: true }));
+  assert.equal(await externalArticle.getByTestId(`button-edit-message-${externalMessage.id}`).count(), 0);
+  const externalEditAttempt = await page.request.patch(
+    `${webOrigin}/api/lead-inbox/${externalLead.id}/messages/${externalMessage.id}`,
+    {
+      headers: { origin: webOrigin, "sec-fetch-site": "same-origin" },
+      data: { originalMessage: "Tentativo di modifica.", expectedOriginalMessage: externalText },
+    },
+  );
+  assert.equal(externalEditAttempt.status(), 403);
+  assert.equal(await externalArticle.getByText(externalText, { exact: true }).count(), 1);
+  console.log("PASS: manual message editing, cancel/empty/conflict handling, draft retry, persistence, IT/ES, and immutable external messages.");
+}
+
 async function exerciseQuickActionCreateFlows(page: Page, webOrigin: string, mark: (step: string) => void) {
   const suffix = randomUUID();
   const leadName = `E2E quick lead ${suffix}`;
@@ -748,6 +926,12 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
   try {
     mark("browser launch and owner setup");
     await testAuth(page, webOrigin, mark);
+    if (process.env.NEXTFORM_MESSAGE_EDIT_ONLY === "1") {
+      mark("targeted authenticated manual-message edit");
+      await exerciseManualLeadMessageEditing(page, webOrigin, mark);
+      assert.deepEqual(pageErrors, [], "the manual-message flow should not trigger browser errors");
+      return;
+    }
 
     mark("isolated test-data namespace and bilingual settings");
     await page.goto(`${webOrigin}/settings`, { waitUntil: "domcontentloaded" });
@@ -1017,6 +1201,9 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
     mark("Inbox lead details and linked opportunity flow");
     await exerciseLeadInboxOpportunityFlow(page, webOrigin, mark);
 
+    mark("manual lead message edit, persistence, and external-source protection");
+    await exerciseManualLeadMessageEditing(page, webOrigin, mark);
+
     mark("Business Scraper bilingual OSM and authorized-URL UI");
     await page.goto(`${webOrigin}/business-scraper`);
     await visible(page.getByRole("heading", { name: "Business scraper" }));
@@ -1253,6 +1440,7 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
 
 async function main() {
   const openAIKeyConfigured = Boolean(process.env.OPENAI_API_KEY?.trim());
+  const messageEditOnly = process.env.NEXTFORM_MESSAGE_EDIT_ONLY === "1";
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), "nextform-quick-actions-e2e-"));
   const pgData = path.join(tempRoot, "postgres");
   const pgSocket = path.join(tempRoot, "socket");
@@ -1306,12 +1494,14 @@ async function main() {
     runCommand("schema push to disposable database", "pnpm", [
       "--filter", "@workspace/db", "run", "push",
     ], testEnv);
-    phase = "isolated test-data namespace lifecycle tests";
-    runCommand("isolated test-data cleanup, TTL, retry, and audit tests", "pnpm", [
-      "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/test-data-isolation.test.ts",
-    ], testEnv);
+    if (!messageEditOnly) {
+      phase = "isolated test-data namespace lifecycle tests";
+      runCommand("isolated test-data cleanup, TTL, retry, and audit tests", "pnpm", [
+        "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/test-data-isolation.test.ts",
+      ], testEnv);
+    }
 
-    if (process.env.NEXTFORM_TEST_DATA_ONLY !== "1") {
+    if (process.env.NEXTFORM_TEST_DATA_ONLY !== "1" && !messageEditOnly) {
       phase = "isolated authentication, document, and concurrent deduplication tests";
       for (const [label, testPath] of [
         ["authentication isolation tests", "../artifacts/api-server/tests/auth.test.ts"],
@@ -1345,6 +1535,11 @@ async function main() {
         "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/business-search-providers.test.ts",
       ], testEnv);
       console.log("PASS: OpenStreetMap fixtures cover query bounds, User-Agent, normalization, deduplication, rate-limit, timeout, bounded retry, no-results, and stop.");
+    } else if (messageEditOnly) {
+      phase = "isolated lead inbox message edit tests";
+      runCommand("isolated lead inbox message edit tests", "pnpm", [
+        "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/lead-inbox.test.ts",
+      ], testEnv);
     }
 
     const webOrigin = `http://localhost:${webPort}`;
@@ -1385,11 +1580,14 @@ async function main() {
       await runBrowserSmoke(webOrigin, (step) => { phase = step; });
       if (process.env.NEXTFORM_TEST_DATA_ONLY === "1") {
         console.log("PASS: authenticated test-data UI scope, CRM/export isolation, single/all cleanup, and Italian/Spanish settings.");
+      } else if (messageEditOnly) {
+        console.log("PASS: isolated authenticated manual-message edit flow, retry/error handling, and external-message protection.");
       } else {
         console.log("PASS: isolated owner setup and browser login");
         console.log("PASS: all five quick-action modals, validation, keyboard focus, and language persistence");
         console.log("PASS: desktop/mobile sidebar, Settings/Logout access, and responsive Kanban");
         console.log("PASS: API 409 DUPLICATE handling and open-existing links for opportunities and prompts");
+        console.log("PASS: manual message editing, optimistic conflict handling, persistence, and external message protection");
         console.log("PASS: authenticated activity API returns 409 for retry and concurrent duplicate submissions");
         console.log("PASS: isolated backend CRM/activity checks, including concurrent duplicate activity submissions");
         console.log("PASS: authenticated document upload through temporary local storage");

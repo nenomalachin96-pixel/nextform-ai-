@@ -13,4 +13,6 @@ export interface LeadInboxMessage {
   source: LeadInboxSource;
   receivedAt: Date;
   originalMessage: string;
+  /** @nullable */
+  editedAt: Date | null;
 }
