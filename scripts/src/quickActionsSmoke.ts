@@ -1015,6 +1015,151 @@ async function exerciseOpportunityUnsavedChanges(page: Page, webOrigin: string, 
   await page.getByTestId("button-cancel-opportunity-edit").click();
   await editor.waitFor({ state: "hidden" });
   assert.equal(await confirm().count(), 0, "A successful save resets the initial value baseline");
+
+  mark("opportunity detail timeline and empty document list responses");
+  const headers = { origin: webOrigin, "sec-fetch-site": "same-origin" };
+  const activityTitle = `Persistent detail activity ${suffix}`;
+  const activityResponse = await page.request.post(
+    `${webOrigin}/api/opportunities/${opportunity.id}/activities`,
+    {
+      headers,
+      data: {
+        type: "follow_up",
+        title: activityTitle,
+        description: "Isolated detail-read fixture",
+        dueDate: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10),
+        priority: "normal",
+      },
+    },
+  );
+  assert.equal(activityResponse.status(), 201);
+  const timelineUrl = `${webOrigin}/api/opportunities/${opportunity.id}/timeline`;
+  const documentsUrl = `${webOrigin}/api/documents?opportunityId=${encodeURIComponent(opportunity.id)}`;
+  const initialTimeline = await page.request.get(timelineUrl);
+  assert.equal(initialTimeline.status(), 200, "the authenticated timeline endpoint responds successfully");
+  assert.ok((await initialTimeline.json() as Array<{ title?: string }>).some((entry) => entry.title === activityTitle));
+  const initialDocuments = await page.request.get(documentsUrl);
+  assert.equal(initialDocuments.status(), 200, "the authenticated document endpoint responds successfully");
+  assert.deepEqual(await initialDocuments.json(), [], "an opportunity with no files returns an empty list");
+
+  mark("timeline and document retry recover from transient read failures");
+  let timelineAttempts = 0;
+  let documentAttempts = 0;
+  await page.route(timelineUrl, async (route) => {
+    timelineAttempts += 1;
+    if (timelineAttempts <= 2) {
+      await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "TEMPORARY_FAILURE" }) });
+      return;
+    }
+    await route.continue();
+  });
+  await page.route(documentsUrl, async (route) => {
+    documentAttempts += 1;
+    if (documentAttempts <= 2) {
+      await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "TEMPORARY_FAILURE" }) });
+      return;
+    }
+    await route.continue();
+  });
+  editor = await openOpportunity();
+  const timelineSection = page.getByTestId(`timeline-opportunity-${opportunity.id}`);
+  const documentsSection = page.getByTestId(`attachments-opportunity-${opportunity.id}`);
+  await visible(timelineSection.getByText("Impossibile caricare la cronologia.", { exact: true }));
+  await visible(documentsSection.getByText("Impossibile caricare gli allegati.", { exact: true }));
+  const timelineRetry = page.waitForResponse((response) =>
+    response.url() === timelineUrl && response.status() === 200);
+  await timelineSection.getByTestId("button-retry").click();
+  await timelineRetry;
+  await visible(timelineSection.getByText(activityTitle, { exact: true }));
+  const documentsRetry = page.waitForResponse((response) =>
+    response.url() === documentsUrl && response.status() === 200);
+  await documentsSection.getByTestId("button-retry").click();
+  await documentsRetry;
+  await visible(documentsSection.getByText("Nessun allegato collegato.", { exact: true }));
+  await page.unroute(timelineUrl);
+  await page.unroute(documentsUrl);
+
+  mark("document appears, deletes, and remains empty after reopen and reload");
+  const uploadedName = `qa-opportunity-${suffix}.png`;
+  await page.goto(`${webOrigin}/dashboard`);
+  await openQuickAction(page, "document");
+  await chooseOption(page, "select-document-entity-kind", "opportunity", "Opportunità");
+  await chooseOption(page, "select-document-entity", opportunity.id, title);
+  await page.getByTestId("input-document-file").setInputFiles({
+    name: uploadedName,
+    mimeType: "image/png",
+    buffer: Buffer.from(base64Png, "base64"),
+  });
+  const uploadDialog = page.getByRole("dialog").last();
+  const uploadResponse = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/documents" && response.request().method() === "POST");
+  await uploadDialog.getByRole("button", { name: "Carica documento", exact: true }).click();
+  assert.equal((await uploadResponse).status(), 201);
+  await waitForPathname(page, "/documents");
+  const listedDocuments = await page.request.get(documentsUrl);
+  assert.equal(listedDocuments.status(), 200);
+  const uploadedDocument = (await listedDocuments.json() as Array<{ id: string; fileName: string }>).find(
+    (document) => document.fileName === uploadedName,
+  );
+  assert.ok(uploadedDocument?.id, "the uploaded attachment is linked to the isolated opportunity");
+
+  await page.goto(`${webOrigin}/opportunities`);
+  await visible(page.getByTestId(`card-opportunity-${opportunity.id}`));
+  await page.getByTestId(`card-opportunity-${opportunity.id}`).getByText(title, { exact: true }).click();
+  editor = page.getByTestId("dialog-edit-opportunity");
+  await visible(editor);
+  await visible(page.getByTestId(`timeline-opportunity-${opportunity.id}`).getByText(activityTitle, { exact: true }));
+  const attachmentCard = page.getByTestId(`document-${uploadedDocument.id}`);
+  await visible(attachmentCard);
+  await attachmentCard.getByRole("button", { name: "Elimina allegato" }).click();
+  const deleteConfirmation = page.getByRole("alertdialog");
+  await visible(deleteConfirmation);
+  const deletedDocument = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === `/api/documents/${uploadedDocument.id}`
+    && response.request().method() === "DELETE");
+  await deleteConfirmation.getByRole("button", { name: "Elimina", exact: true }).click();
+  assert.equal((await deletedDocument).status(), 204);
+  await attachmentCard.waitFor({ state: "detached" });
+  await visible(page.getByTestId(`attachments-opportunity-${opportunity.id}`).getByText(
+    "Nessun allegato collegato.",
+    { exact: true },
+  ));
+  await page.reload();
+  await visible(page.getByTestId(`card-opportunity-${opportunity.id}`));
+  await page.getByTestId(`card-opportunity-${opportunity.id}`).getByText(title, { exact: true }).click();
+  editor = page.getByTestId("dialog-edit-opportunity");
+  await visible(editor);
+  await visible(page.getByTestId(`timeline-opportunity-${opportunity.id}`).getByText(activityTitle, { exact: true }));
+  await visible(page.getByTestId(`attachments-opportunity-${opportunity.id}`).getByText(
+    "Nessun allegato collegato.",
+    { exact: true },
+  ));
+  await page.getByTestId("button-cancel-opportunity-edit").click();
+  await editor.waitFor({ state: "hidden" });
+
+  mark("Spanish opportunity detail retry, empty state, and discard confirmation");
+  const spanishSave = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/settings"
+    && response.request().method() === "PUT" && response.ok());
+  await page.locator("aside").getByTestId("button-lang-es").click();
+  await spanishSave;
+  await page.reload();
+  await visible(page.getByTestId(`card-opportunity-${opportunity.id}`));
+  await page.getByTestId(`card-opportunity-${opportunity.id}`).getByText(title, { exact: true }).click();
+  editor = page.getByTestId("dialog-edit-opportunity");
+  await visible(editor);
+  await visible(page.getByTestId(`timeline-opportunity-${opportunity.id}`).getByText(activityTitle, { exact: true }));
+  await visible(page.getByTestId(`attachments-opportunity-${opportunity.id}`).getByText(
+    "No hay archivos vinculados.",
+    { exact: true },
+  ));
+  await page.getByTestId("input-opportunity-estimated-value").fill("7777");
+  await page.getByTestId("button-cancel-opportunity-edit").click();
+  await visible(page.getByTestId("dialog-discard-opportunity-changes"));
+  assert.equal(await page.getByRole("heading", { name: "¿Descartar los cambios sin guardar?" }).count(), 1);
+  await page.getByTestId("button-discard-opportunity-changes").click();
+  await editor.waitFor({ state: "hidden" });
+  console.log("PASS: isolated opportunity detail reads, explicit retries, populated timeline, attachment present/deleted/empty after reload, IT/ES, and discard confirmation.");
   console.log("PASS: edit discard guard for cancel/X/Escape/outside, IT/ES, focus restoration, selector Escape, save failure, and post-save clean state.");
 }
 
