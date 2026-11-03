@@ -17,6 +17,10 @@ import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { PageHeader, Field, EmptyBlock, ErrorBlock, LoadingRows, ConfirmDialog } from '@/components/kit';
 import { useI18n } from '@/lib/i18n';
 import { clean, errMsg, toInput } from '@/lib/records';
@@ -163,6 +167,7 @@ export default function Opportunities() {
   const update = useUpdateRecord();
   const removeMutation = useDeleteRecord();
   const convert = useConvertWonOpportunity();
+  const pending = create.isPending || update.isPending;
   const records = (list.data ?? []).filter((record) => record.kind === 'opportunity');
   const [view, setView] = useState<'board' | 'table'>('board');
   const [search, setSearch] = useState('');
@@ -178,13 +183,24 @@ export default function Opportunities() {
   const [convertTarget, setConvertTarget] = useState<WorkRecord | null>(null);
   const [chatTarget, setChatTarget] = useState<WorkRecord | null>(null);
   const [stageChangeTarget, setStageChangeTarget] = useState<{ record: WorkRecord; status: OpportunityStage } | null>(null);
+  const [discardConfirmationOpen, setDiscardConfirmationOpen] = useState(false);
   const [chatAgentId, setChatAgentId] = useState('');
   const [savingStageId, setSavingStageId] = useState('');
+  const initialFormRef = useRef<FormValues | null>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   const requestedClientCreate = useRef<string | null>(null);
   const requestedOpportunityOpen = useRef<string | null>(null);
   const history = useGetOpportunityHistory(historyTarget?.id ?? '', {
     query: { enabled: !!historyTarget && signedIn, queryKey: getGetOpportunityHistoryQueryKey(historyTarget?.id ?? '') },
   });
+  useEffect(() => {
+    if (discardConfirmationOpen || !returnFocusRef.current) return;
+    const target = returnFocusRef.current;
+    returnFocusRef.current = null;
+    requestAnimationFrame(() => {
+      if (target.isConnected) target.focus();
+    });
+  }, [discardConfirmationOpen]);
 
   const sources = useMemo(() => [...new Set(records.map((record) => record.source).filter((value): value is string => !!value))].sort((a, b) => a.localeCompare(b)), [records]);
   const chatAgents = (agentList.data ?? []).filter((record) => record.kind === 'agent' && record.agentType !== 'tools');
@@ -207,6 +223,7 @@ export default function Opportunities() {
       setLocation('/opportunities');
       return;
     }
+    initialFormRef.current = null;
     setForm({ ...fresh(), clientId: linkedClient.id, title: linkedClient.title, contact: linkedClient.contact ?? '' });
     setFormError('');
     setEditing('new');
@@ -233,9 +250,35 @@ export default function Opportunities() {
   }, [records, search, stageFilter, sourceFilter, dateFrom, dateTo]);
 
   const openForm = (record: WorkRecord | 'new') => {
-    setForm(record === 'new' ? fresh() : fromRecord(record));
+    const values = record === 'new' ? fresh() : fromRecord(record);
+    initialFormRef.current = record === 'new' ? null : { ...values };
+    returnFocusRef.current = null;
+    setForm(values);
     setFormError('');
+    setDiscardConfirmationOpen(false);
     setEditing(record);
+  };
+  const finishEditing = () => {
+    initialFormRef.current = null;
+    returnFocusRef.current = null;
+    setDiscardConfirmationOpen(false);
+    setEditing(null);
+    setForm(fresh());
+    setFormError('');
+  };
+  const hasUnsavedChanges = () => {
+    const initial = initialFormRef.current;
+    return editing !== null && editing !== 'new' && initial !== null
+      && fieldKeys.some((key) => form[key] !== initial[key]);
+  };
+  const requestEditorClose = () => {
+    if (!editing || pending) return;
+    if (hasUnsavedChanges()) {
+      returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setDiscardConfirmationOpen(true);
+      return;
+    }
+    finishEditing();
   };
   const stageRequiresAction = (status: string) => ACTIVE.has(status);
   const validationMessage = (values: FormValues) => {
@@ -258,14 +301,14 @@ export default function Opportunities() {
           invalidate();
           queryClient.invalidateQueries({ queryKey: getGetOpportunityHistoryQueryKey(editing.id) });
           queryClient.invalidateQueries({ queryKey: getGetOpportunityTimelineQueryKey(editing.id) });
-          setEditing(null);
+          finishEditing();
           toast({ title: t('Opportunità salvata', 'Oportunidad guardada') });
         },
         onError: (error) => setFormError(errMsg(error)),
       });
     } else if (editing === 'new') {
       create.mutate({ data: input }, {
-        onSuccess: () => { invalidate(); setEditing(null); toast({ title: t('Opportunità creata', 'Oportunidad creada') }); },
+        onSuccess: () => { invalidate(); finishEditing(); toast({ title: t('Opportunità creata', 'Oportunidad creada') }); },
         onError: (error) => setFormError(duplicateRecordIdFromError(error)
           ? t('Esiste già un’opportunità equivalente. Apri o modifica quella esistente.', 'Ya existe una oportunidad equivalente. Abre o modifica la existente.')
           : errMsg(error)),
@@ -345,8 +388,6 @@ export default function Opportunities() {
     setChatTarget(null);
   };
   const weightedTotal = filtered.reduce((total, record) => total + (record.estimatedValue ?? 0) * ((record.probability ?? 0) / 100), 0);
-  const pending = create.isPending || update.isPending;
-
   return <main className="space-y-5">
     <PageHeader
       kicker={t('Sviluppo commerciale · archivio privato', 'Desarrollo comercial · archivo privado')}
@@ -474,8 +515,8 @@ export default function Opportunities() {
       </DialogContent>
     </Dialog>
 
-    <Dialog open={!!editing} onOpenChange={(open) => !open && setEditing(null)}>
-      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-3xl">
+    <Dialog open={!!editing} onOpenChange={(open) => !open && requestEditorClose()}>
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-3xl" data-testid="dialog-edit-opportunity">
         <DialogHeader><DialogTitle>{editing === 'new' ? t('Nuova opportunità', 'Nueva oportunidad') : t('Modifica opportunità', 'Editar oportunidad')}</DialogTitle><DialogDescription>{t('Record privato dell’agenzia. Fonte e fase commerciale sono sempre esplicite.', 'Registro privado de la agencia. La fuente y la fase comercial siempre son explícitas.')}</DialogDescription></DialogHeader>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('Azienda / titolo *', 'Empresa / título *')}><Input maxLength={200} value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} autoFocus /></Field>
@@ -497,7 +538,7 @@ export default function Opportunities() {
           <div className="sm:col-span-2"><Field label={t('Servizio interessato', 'Servicio de interés')}><Textarea maxLength={3000} rows={2} value={form.interestedService} onChange={(event) => setForm({ ...form, interestedService: event.target.value })} /></Field></div>
           <Field label={t('Fase', 'Fase')}><Select value={form.status} onValueChange={(status) => setForm({ ...form, status })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{stages.map((stage) => <SelectItem key={stage.value} value={stage.value}>{t(...stage.label)}</SelectItem>)}</SelectContent></Select></Field>
           <Field label={t('Fonte *', 'Fuente *')}><Input value={form.source} onChange={(event) => setForm({ ...form, source: event.target.value })} /></Field>
-          <Field label={t('Valore stimato (€)', 'Valor estimado (€)')}><Input type="number" min="0" max="1000000000" step="100" value={form.estimatedValue} onChange={(event) => setForm({ ...form, estimatedValue: event.target.value })} /></Field>
+          <Field label={t('Valore stimato (€)', 'Valor estimado (€)')}><Input data-testid="input-opportunity-estimated-value" type="number" min="0" max="1000000000" step="100" value={form.estimatedValue} onChange={(event) => setForm({ ...form, estimatedValue: event.target.value })} /></Field>
           <Field label={t('Probabilità (%)', 'Probabilidad (%)')}><Input type="number" min="0" max="100" step="1" value={form.probability} onChange={(event) => setForm({ ...form, probability: event.target.value })} /></Field>
           <Field label={t('Prossima azione', 'Siguiente acción')} hint={stageRequiresAction(form.status) ? t('Obbligatoria per le fasi attive.', 'Obligatoria en las fases activas.') : undefined}><Input value={form.nextAction} onChange={(event) => setForm({ ...form, nextAction: event.target.value })} /></Field>
           <Field label={t('Data prossima azione', 'Fecha de siguiente acción')}><Input type="date" value={form.nextActionDate} onChange={(event) => setForm({ ...form, nextActionDate: event.target.value })} /></Field>
@@ -506,7 +547,7 @@ export default function Opportunities() {
           <Field label={t('Sito web', 'Sitio web')}><Input type="url" placeholder="https://" value={form.website} onChange={(event) => setForm({ ...form, website: event.target.value })} /></Field>
           <Field label={t('Settore', 'Sector')}><Input value={form.sector} onChange={(event) => setForm({ ...form, sector: event.target.value })} /></Field>
           <Field label={t('Area', 'Zona')}><Input value={form.area} onChange={(event) => setForm({ ...form, area: event.target.value })} /></Field>
-          <div className="sm:col-span-2"><Field label={t('Note', 'Notas')}><Textarea rows={4} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} /></Field></div>
+          <div className="sm:col-span-2"><Field label={t('Note', 'Notas')}><Textarea data-testid="input-opportunity-notes" rows={4} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} /></Field></div>
         </div>
         {editing !== 'new' && editing && form.status !== editing.status && (() => {
           const guidance = getStageGuidance(form.status as OpportunityStage);
@@ -529,9 +570,37 @@ export default function Opportunities() {
         </div>}
         {editing !== 'new' && editing && <OpportunityActivityTimeline opportunityId={editing.id} opportunityName={editing.title} />}
         {editing !== 'new' && editing && <DocumentAttachments entityKind="opportunity" entityId={editing.id} />}
-        <DialogFooter><Button variant="ghost" onClick={() => setEditing(null)}>{t('Annulla', 'Cancelar')}</Button><Button onClick={save} disabled={pending}>{pending ? t('Salvataggio…', 'Guardando…') : t('Salva opportunità', 'Guardar oportunidad')}</Button></DialogFooter>
+        <DialogFooter><Button data-testid="button-cancel-opportunity-edit" variant="ghost" onClick={requestEditorClose}>{t('Annulla', 'Cancelar')}</Button><Button data-testid="button-save-opportunity-edit" onClick={save} disabled={pending}>{pending ? t('Salvataggio…', 'Guardando…') : t('Salva opportunità', 'Guardar oportunidad')}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
+    <AlertDialog open={discardConfirmationOpen} onOpenChange={setDiscardConfirmationOpen}>
+      <AlertDialogContent
+        data-testid="dialog-discard-opportunity-changes"
+        onEscapeKeyDown={(event) => event.stopPropagation()}
+      >
+        <AlertDialogHeader>
+          <AlertDialogTitle>{t('Scartare le modifiche non salvate?', '¿Descartar los cambios sin guardar?')}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {t('Le modifiche inserite non saranno salvate.', 'Los cambios introducidos no se guardarán.')}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel data-testid="button-continue-editing">
+            {t('Continua a modificare', 'Seguir editando')}
+          </AlertDialogCancel>
+          <AlertDialogAction
+            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            data-testid="button-discard-opportunity-changes"
+            onClick={(event) => {
+              event.preventDefault();
+              finishEditing();
+            }}
+          >
+            {t('Scarta modifiche', 'Descartar cambios')}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
 
     <Dialog open={!!historyTarget} onOpenChange={(open) => !open && setHistoryTarget(null)}>
       <DialogContent className="sm:max-w-xl">

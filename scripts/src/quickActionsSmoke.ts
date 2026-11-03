@@ -869,6 +869,151 @@ async function exerciseActivityDeletion(page: Page, webOrigin: string, mark: (st
   console.log("PASS: isolated activity deletion for open/completed records, cancel, retry, 404, keyboard/mobile, bilingual warning, and linked-record preservation.");
 }
 
+async function exerciseOpportunityUnsavedChanges(page: Page, webOrigin: string, mark: (step: string) => void) {
+  const suffix = randomUUID();
+  const title = `Unsaved opportunity ${suffix}`;
+  const opportunityResponse = await page.request.post(`${webOrigin}/api/records`, {
+    headers: { origin: webOrigin, "sec-fetch-site": "same-origin" },
+    data: {
+      kind: "opportunity", title, source: "manual", status: "new", estimatedValue: 1200,
+      probability: 25, nextAction: "Review opportunity", nextActionDate: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10),
+      notes: "",
+    },
+  });
+  assert.equal(opportunityResponse.status(), 201);
+  const opportunity = await opportunityResponse.json() as { id: string };
+  const openOpportunity = async () => {
+    await page.goto(`${webOrigin}/opportunities`);
+    const card = page.getByTestId(`card-opportunity-${opportunity.id}`);
+    await visible(card);
+    await card.getByText(title, { exact: true }).click();
+    const editor = page.getByTestId("dialog-edit-opportunity");
+    await visible(editor);
+    return editor;
+  };
+  const valueInput = () => page.getByTestId("input-opportunity-estimated-value");
+  const notesInput = () => page.getByTestId("input-opportunity-notes");
+  const confirm = () => page.getByTestId("dialog-discard-opportunity-changes");
+  const confirmTitle = () => page.getByRole("heading", { name: "Scartare le modifiche non salvate?" });
+
+  mark("Italian cancel, continue editing, and revert-to-original");
+  let editor = await openOpportunity();
+  await valueInput().fill("9999");
+  await notesInput().fill("Nota temporanea");
+  await page.getByTestId("button-cancel-opportunity-edit").click();
+  await visible(confirm());
+  assert.equal(await confirmTitle().count(), 1);
+  await page.getByTestId("button-continue-editing").click();
+  await editor.waitFor({ state: "visible" });
+  assert.equal(await valueInput().inputValue(), "9999");
+  assert.equal(await notesInput().inputValue(), "Nota temporanea");
+  await page.waitForTimeout(50);
+  assert.equal(await page.getByTestId("button-cancel-opportunity-edit").evaluate(
+    (element) => element === element.ownerDocument.activeElement,
+  ), true, "Continuing returns focus to Cancelar");
+  await valueInput().fill("1200");
+  await notesInput().fill("");
+  await page.getByTestId("button-cancel-opportunity-edit").click();
+  await editor.waitFor({ state: "hidden" });
+  assert.equal(await confirm().count(), 0, "Restoring all initial values closes without a warning");
+
+  mark("Escape handling, nested confirmation, and open selector");
+  editor = await openOpportunity();
+  const selects = editor.getByRole("combobox");
+  await selects.nth(1).click();
+  await page.keyboard.press("Escape");
+  assert.equal(await editor.isVisible(), true, "Escape closes the phase selector, not the editor");
+  assert.equal(await confirm().count(), 0, "An open selector does not trigger the unsaved warning");
+  await notesInput().fill("Escape note");
+  await notesInput().focus();
+  mark("Escape from edited dialog opens confirmation");
+  await page.keyboard.press("Escape");
+  await visible(confirm());
+  assert.equal(await editor.isVisible(), true, "The editor remains open behind its confirmation");
+  mark("Escape in confirmation closes only the confirmation");
+  await page.keyboard.press("Escape");
+  await confirm().waitFor({ state: "hidden" });
+  assert.equal(await editor.isVisible(), true, "Escape in the confirmation does not close both dialogs");
+  assert.equal(await notesInput().inputValue(), "Escape note");
+  await page.waitForTimeout(50);
+  assert.equal(await notesInput().evaluate((element) => element === element.ownerDocument.activeElement), true,
+    "Continuing with Escape restores focus to the edited field");
+  // Open the warning explicitly and discard; no server write is made.
+  mark("discard after keyboard continuation");
+  await page.getByTestId("button-cancel-opportunity-edit").click();
+  await visible(confirm());
+  await page.getByTestId("button-discard-opportunity-changes").click();
+  await editor.waitFor({ state: "hidden" });
+
+  mark("Spanish X/outside confirmation and responsive modal");
+  const languageSave = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/settings"
+    && response.request().method() === "PUT" && response.ok());
+  await page.locator("aside").getByTestId("button-lang-es").click();
+  await languageSave;
+  await page.setViewportSize({ width: 390, height: 844 });
+  editor = await openOpportunity();
+  await valueInput().fill("9999");
+  const closeButton = editor.getByRole("button", { name: "Cerrar" });
+  await closeButton.click();
+  await visible(confirm());
+  assert.equal(await page.getByRole("heading", { name: "¿Descartar los cambios sin guardar?" }).count(), 1);
+  assert.equal(await page.getByTestId("button-continue-editing").innerText(), "Seguir editando");
+  assert.equal(await page.getByTestId("button-discard-opportunity-changes").innerText(), "Descartar cambios");
+  const confirmationBox = await confirm().boundingBox();
+  assert.ok(confirmationBox && confirmationBox.x >= 0 && confirmationBox.y >= 0
+    && confirmationBox.x + confirmationBox.width <= 390
+    && confirmationBox.y + confirmationBox.height <= 844, "The Spanish confirmation fits the mobile viewport");
+  await page.getByTestId("button-continue-editing").click();
+  assert.equal(await valueInput().inputValue(), "9999");
+  await page.waitForTimeout(50);
+  assert.equal(await closeButton.evaluate((element) => element === element.ownerDocument.activeElement), true,
+    "Continuing after X restores focus to the close control");
+  await page.mouse.click(5, 5);
+  await visible(confirm());
+  await page.getByTestId("button-discard-opportunity-changes").click();
+  await editor.waitFor({ state: "hidden" });
+
+  mark("save errors preserve edits; successful save clears dirty state");
+  editor = await openOpportunity();
+  await valueInput().fill("9999");
+  const updateUrl = `${webOrigin}/api/records/${opportunity.id}`;
+  let failOnce = true;
+  await page.route(updateUrl, async (route) => {
+    if (route.request().method() === "PUT" && failOnce) {
+      failOnce = false;
+      await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "TEMPORARY_FAILURE" }) });
+      return;
+    }
+    await route.continue();
+  });
+  const failedSave = page.waitForResponse((response) =>
+    response.url() === updateUrl && response.request().method() === "PUT");
+  await page.getByTestId("button-save-opportunity-edit").click();
+  assert.equal((await failedSave).status(), 503);
+  await visible(page.getByRole("alert"));
+  assert.equal(await valueInput().inputValue(), "9999");
+  await page.getByTestId("button-cancel-opportunity-edit").click();
+  await visible(confirm());
+  await page.getByTestId("button-continue-editing").click();
+  assert.equal(await valueInput().inputValue(), "9999");
+  const successfulSave = page.waitForResponse((response) =>
+    response.url() === updateUrl && response.request().method() === "PUT");
+  await page.getByTestId("button-save-opportunity-edit").click();
+  assert.equal((await successfulSave).status(), 200);
+  await editor.waitFor({ state: "hidden" });
+  await page.unroute(updateUrl);
+  const recordsResponse = await page.request.get(`${webOrigin}/api/records?kind=opportunity`);
+  assert.equal(recordsResponse.status(), 200);
+  const records = await recordsResponse.json() as Array<{ id: string; estimatedValue?: number }>;
+  assert.equal(records.find((record) => record.id === opportunity.id)?.estimatedValue, 9999);
+  editor = await openOpportunity();
+  await page.getByTestId("button-cancel-opportunity-edit").click();
+  await editor.waitFor({ state: "hidden" });
+  assert.equal(await confirm().count(), 0, "A successful save resets the initial value baseline");
+  console.log("PASS: edit discard guard for cancel/X/Escape/outside, IT/ES, focus restoration, selector Escape, save failure, and post-save clean state.");
+}
+
 async function exerciseQuickActionCreateFlows(page: Page, webOrigin: string, mark: (step: string) => void) {
   const suffix = randomUUID();
   const leadName = `E2E quick lead ${suffix}`;
@@ -1104,6 +1249,12 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
       mark("targeted authenticated activity deletion");
       await exerciseActivityDeletion(page, webOrigin, mark);
       assert.deepEqual(pageErrors, [], "the activity delete flow should not trigger browser errors");
+      return;
+    }
+    if (process.env.NEXTFORM_OPPORTUNITY_UNSAVED_ONLY === "1") {
+      mark("targeted authenticated opportunity unsaved-changes protection");
+      await exerciseOpportunityUnsavedChanges(page, webOrigin, mark);
+      assert.deepEqual(pageErrors, [], "the opportunity edit flow should not trigger browser errors");
       return;
     }
 
@@ -1616,7 +1767,8 @@ async function main() {
   const openAIKeyConfigured = Boolean(process.env.OPENAI_API_KEY?.trim());
   const messageEditOnly = process.env.NEXTFORM_MESSAGE_EDIT_ONLY === "1";
   const activityDeleteOnly = process.env.NEXTFORM_ACTIVITY_DELETE_ONLY === "1";
-  const focusedFlowOnly = messageEditOnly || activityDeleteOnly;
+  const opportunityUnsavedOnly = process.env.NEXTFORM_OPPORTUNITY_UNSAVED_ONLY === "1";
+  const focusedFlowOnly = messageEditOnly || activityDeleteOnly || opportunityUnsavedOnly;
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), "nextform-quick-actions-e2e-"));
   const pgData = path.join(tempRoot, "postgres");
   const pgSocket = path.join(tempRoot, "socket");
@@ -1721,6 +1873,8 @@ async function main() {
       runCommand("isolated workspace activity deletion tests", "pnpm", [
         "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/workspace.test.ts",
       ], testEnv);
+    } else if (opportunityUnsavedOnly) {
+      phase = "isolated opportunity unsaved-changes browser tests";
     }
 
     const webOrigin = `http://localhost:${webPort}`;
@@ -1765,6 +1919,8 @@ async function main() {
         console.log("PASS: isolated authenticated manual-message edit flow, retry/error handling, and external-message protection.");
       } else if (activityDeleteOnly) {
         console.log("PASS: isolated authenticated activity deletion, confirmation, and linked-record preservation.");
+      } else if (opportunityUnsavedOnly) {
+        console.log("PASS: isolated authenticated opportunity unsaved-changes, confirmation, focus, bilingual, and save-retry flows.");
       } else {
         console.log("PASS: isolated owner setup and browser login");
         console.log("PASS: all five quick-action modals, validation, keyboard focus, and language persistence");
