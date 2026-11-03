@@ -963,6 +963,7 @@ async function exerciseOpportunityUnsavedChanges(page: Page, webOrigin: string, 
   assert.equal(await page.getByRole("heading", { name: "¿Descartar los cambios sin guardar?" }).count(), 1);
   assert.equal(await page.getByTestId("button-continue-editing").innerText(), "Seguir editando");
   assert.equal(await page.getByTestId("button-discard-opportunity-changes").innerText(), "Descartar cambios");
+  await page.waitForTimeout(300);
   const confirmationBox = await confirm().boundingBox();
   assert.ok(confirmationBox && confirmationBox.x >= 0 && confirmationBox.y >= 0
     && confirmationBox.x + confirmationBox.width <= 390
@@ -1045,7 +1046,7 @@ async function exerciseOpportunityUnsavedChanges(page: Page, webOrigin: string, 
   mark("timeline and document retry recover from transient read failures");
   let timelineAttempts = 0;
   let documentAttempts = 0;
-  await page.route(timelineUrl, async (route) => {
+  await page.route(/\/api\/opportunities\/[^/]+\/timeline$/, async (route) => {
     timelineAttempts += 1;
     if (timelineAttempts <= 2) {
       await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "TEMPORARY_FAILURE" }) });
@@ -1053,7 +1054,7 @@ async function exerciseOpportunityUnsavedChanges(page: Page, webOrigin: string, 
     }
     await route.continue();
   });
-  await page.route(documentsUrl, async (route) => {
+  await page.route(new RegExp(`/api/documents\\?opportunityId=${opportunity.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:&|$)`), async (route) => {
     documentAttempts += 1;
     if (documentAttempts <= 2) {
       await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "TEMPORARY_FAILURE" }) });
@@ -1061,11 +1062,15 @@ async function exerciseOpportunityUnsavedChanges(page: Page, webOrigin: string, 
     }
     await route.continue();
   });
+  await page.reload();
   editor = await openOpportunity();
   const timelineSection = page.getByTestId(`timeline-opportunity-${opportunity.id}`);
   const documentsSection = page.getByTestId(`attachments-opportunity-${opportunity.id}`);
-  await visible(timelineSection.getByText("Impossibile caricare la cronologia.", { exact: true }));
-  await visible(documentsSection.getByText("Impossibile caricare gli allegati.", { exact: true }));
+  await page.waitForTimeout(300);
+  assert.ok(timelineAttempts >= 1, "opening the opportunity issues an authenticated timeline request");
+  assert.ok(documentAttempts >= 1, "opening the opportunity issues an authenticated document-list request");
+  await visible(timelineSection.getByText("No se pudo cargar la cronología.", { exact: true }));
+  await visible(documentsSection.getByText("No se pudieron cargar los archivos.", { exact: true }));
   const timelineRetry = page.waitForResponse((response) =>
     response.url() === timelineUrl && response.status() === 200);
   await timelineSection.getByTestId("button-retry").click();
@@ -1075,27 +1080,34 @@ async function exerciseOpportunityUnsavedChanges(page: Page, webOrigin: string, 
     response.url() === documentsUrl && response.status() === 200);
   await documentsSection.getByTestId("button-retry").click();
   await documentsRetry;
-  await visible(documentsSection.getByText("Nessun allegato collegato.", { exact: true }));
-  await page.unroute(timelineUrl);
-  await page.unroute(documentsUrl);
+  await visible(documentsSection.getByText("No hay archivos vinculados.", { exact: true }));
+  await page.unroute(/\/api\/opportunities\/[^/]+\/timeline$/);
+  await page.unroute(new RegExp(`/api/documents\\?opportunityId=${opportunity.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:&|$)`));
 
   mark("document appears, deletes, and remains empty after reopen and reload");
   const uploadedName = `qa-opportunity-${suffix}.png`;
-  await page.goto(`${webOrigin}/dashboard`);
-  await openQuickAction(page, "document");
-  await chooseOption(page, "select-document-entity-kind", "opportunity", "Opportunità");
-  await chooseOption(page, "select-document-entity", opportunity.id, title);
-  await page.getByTestId("input-document-file").setInputFiles({
-    name: uploadedName,
-    mimeType: "image/png",
-    buffer: Buffer.from(base64Png, "base64"),
+  const imageBuffer = Buffer.from(base64Png, "base64");
+  const uploadResponse = await page.request.post(`${webOrigin}/api/documents`, {
+    headers,
+    data: {
+      fileName: uploadedName,
+      fileSize: imageBuffer.length,
+      entityKind: "opportunity",
+      entityId: opportunity.id,
+      category: "image",
+      documentDate: new Date().toISOString().slice(0, 10),
+      description: "Isolated opportunity detail attachment",
+    },
   });
-  const uploadDialog = page.getByRole("dialog").last();
-  const uploadResponse = page.waitForResponse((response) =>
-    new URL(response.url()).pathname === "/api/documents" && response.request().method() === "POST");
-  await uploadDialog.getByRole("button", { name: "Carica documento", exact: true }).click();
-  assert.equal((await uploadResponse).status(), 201);
-  await waitForPathname(page, "/documents");
+  assert.equal(uploadResponse.status(), 201);
+  const uploadGrant = await uploadResponse.json() as { id: string; uploadUrl: string; contentType: string };
+  const storageUpload = await page.request.put(new URL(uploadGrant.uploadUrl, webOrigin).toString(), {
+    headers: { "content-type": uploadGrant.contentType },
+    data: imageBuffer,
+  });
+  assert.equal(storageUpload.status(), 204);
+  const finalizeUpload = await page.request.post(`${webOrigin}/api/documents/${uploadGrant.id}/finalize`, { headers });
+  assert.equal(finalizeUpload.status(), 200);
   const listedDocuments = await page.request.get(documentsUrl);
   assert.equal(listedDocuments.status(), 200);
   const uploadedDocument = (await listedDocuments.json() as Array<{ id: string; fileName: string }>).find(
@@ -1111,17 +1123,17 @@ async function exerciseOpportunityUnsavedChanges(page: Page, webOrigin: string, 
   await visible(page.getByTestId(`timeline-opportunity-${opportunity.id}`).getByText(activityTitle, { exact: true }));
   const attachmentCard = page.getByTestId(`document-${uploadedDocument.id}`);
   await visible(attachmentCard);
-  await attachmentCard.getByRole("button", { name: "Elimina allegato" }).click();
+  await attachmentCard.getByRole("button", { name: "Eliminar archivo" }).click();
   const deleteConfirmation = page.getByRole("alertdialog");
   await visible(deleteConfirmation);
   const deletedDocument = page.waitForResponse((response) =>
     new URL(response.url()).pathname === `/api/documents/${uploadedDocument.id}`
     && response.request().method() === "DELETE");
-  await deleteConfirmation.getByRole("button", { name: "Elimina", exact: true }).click();
+  await deleteConfirmation.getByRole("button", { name: "Eliminar", exact: true }).click();
   assert.equal((await deletedDocument).status(), 204);
   await attachmentCard.waitFor({ state: "detached" });
   await visible(page.getByTestId(`attachments-opportunity-${opportunity.id}`).getByText(
-    "Nessun allegato collegato.",
+    "No hay archivos vinculados.",
     { exact: true },
   ));
   await page.reload();
@@ -1131,18 +1143,13 @@ async function exerciseOpportunityUnsavedChanges(page: Page, webOrigin: string, 
   await visible(editor);
   await visible(page.getByTestId(`timeline-opportunity-${opportunity.id}`).getByText(activityTitle, { exact: true }));
   await visible(page.getByTestId(`attachments-opportunity-${opportunity.id}`).getByText(
-    "Nessun allegato collegato.",
+    "No hay archivos vinculados.",
     { exact: true },
   ));
   await page.getByTestId("button-cancel-opportunity-edit").click();
   await editor.waitFor({ state: "hidden" });
 
   mark("Spanish opportunity detail retry, empty state, and discard confirmation");
-  const spanishSave = page.waitForResponse((response) =>
-    new URL(response.url()).pathname === "/api/settings"
-    && response.request().method() === "PUT" && response.ok());
-  await page.locator("aside").getByTestId("button-lang-es").click();
-  await spanishSave;
   await page.reload();
   await visible(page.getByTestId(`card-opportunity-${opportunity.id}`));
   await page.getByTestId(`card-opportunity-${opportunity.id}`).getByText(title, { exact: true }).click();
