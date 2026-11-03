@@ -575,6 +575,7 @@ export default function Opportunities() {
     </Dialog>
     <AlertDialog open={discardConfirmationOpen} onOpenChange={setDiscardConfirmationOpen}>
       <AlertDialogContent
+        className="w-[calc(100vw-2rem)] max-w-lg"
         data-testid="dialog-discard-opportunity-changes"
         onEscapeKeyDown={(event) => event.stopPropagation()}
       >

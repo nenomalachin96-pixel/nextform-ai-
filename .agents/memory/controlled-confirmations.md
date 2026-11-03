@@ -5,6 +5,6 @@ description: Keyboard focus restoration for application-controlled destructive d
 
 When a confirmation dialog is opened through external state rather than its dialog trigger primitive, retain the invoking element and restore focus to it after cancel or Escape, provided it remains connected to the document.
 
-**Why:** An authenticated browser keyboard test showed that the controlled confirmation closed but did not return focus to its initiating action.
+**Why:** Authenticated browser tests found that controlled confirmations did not restore focus, and a centered confirmation could overflow a narrow mobile viewport.
 
-**How to apply:** For controlled destructive dialogs, verify focus after cancel/Escape and avoid focusing a trigger that was removed by a successful deletion.
+**How to apply:** For controlled confirmations, isolate Escape from the parent dialog, restore focus after cancel/Escape only if the trigger remains connected, constrain width to viewport gutters, and test bounds on mobile.

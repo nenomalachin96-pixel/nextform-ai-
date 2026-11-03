@@ -921,7 +921,10 @@ async function exerciseOpportunityUnsavedChanges(page: Page, webOrigin: string, 
   editor = await openOpportunity();
   const selects = editor.getByRole("combobox");
   await selects.nth(1).click();
+  const phaseMenu = page.getByRole("listbox");
+  await visible(phaseMenu);
   await page.keyboard.press("Escape");
+  await phaseMenu.waitFor({ state: "hidden" });
   assert.equal(await editor.isVisible(), true, "Escape closes the phase selector, not the editor");
   assert.equal(await confirm().count(), 0, "An open selector does not trigger the unsaved warning");
   await notesInput().fill("Escape note");
@@ -963,7 +966,8 @@ async function exerciseOpportunityUnsavedChanges(page: Page, webOrigin: string, 
   const confirmationBox = await confirm().boundingBox();
   assert.ok(confirmationBox && confirmationBox.x >= 0 && confirmationBox.y >= 0
     && confirmationBox.x + confirmationBox.width <= 390
-    && confirmationBox.y + confirmationBox.height <= 844, "The Spanish confirmation fits the mobile viewport");
+    && confirmationBox.y + confirmationBox.height <= 844,
+  `The Spanish confirmation fits the mobile viewport: ${JSON.stringify(confirmationBox)}`);
   await page.getByTestId("button-continue-editing").click();
   assert.equal(await valueInput().inputValue(), "9999");
   await page.waitForTimeout(50);
