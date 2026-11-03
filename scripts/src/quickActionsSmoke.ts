@@ -822,7 +822,9 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
     await visible(deleteDialog);
     assert.match(await deleteDialog.innerText(), /1 record/);
     await page.getByTestId("button-confirm-cancel").click();
-    assert.equal(await page.getByRole("alertdialog").count(), 0, "cancel leaves the confirmation dialog closed");
+    await page.getByRole("alertdialog").waitFor({ state: "hidden" });
+    assert.equal(await page.getByRole("alertdialog").isVisible().catch(() => false), false,
+      "cancel closes the confirmation dialog");
     const afterCancel = await page.evaluate(async () => {
       const scope = JSON.parse(sessionStorage.getItem("nextform.test-data.scope.v1") || "null") as {
         sessionId: string; scopeToken: string;

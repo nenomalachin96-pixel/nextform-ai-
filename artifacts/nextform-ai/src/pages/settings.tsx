@@ -34,8 +34,10 @@ function TestDataPanel() {
   const qc = useQueryClient();
   const [activeScope, setActiveScope] = useState(getActiveTestDataScope);
   const [busy, setBusy] = useState(false);
+  const [preparingDelete, setPreparingDelete] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [pendingDelete, setPendingDelete] = useState<string | 'all' | null>(null);
+  const [deleteSnapshot, setDeleteSnapshot] = useState<{ target: string | 'all'; recordCount: number; sessionCount: number } | null>(null);
   const cleanupInFlight = useRef(false);
   const sessions = useQuery({
     queryKey: testSessionsKey,
@@ -68,6 +70,21 @@ function TestDataPanel() {
     }
     return t(`Pulizia completata: ${deleted} record eliminati.`, `Limpieza completada: ${deleted} registros eliminados.`) + fileNote;
   };
+  const cleanupSafetyMessage = (code?: string | null) => {
+    if (code === 'TEST_NAMESPACE_INVALID') {
+      return t(
+        'Pulizia bloccata: namespace non valido. Nessun dato è stato eliminato.',
+        'Limpieza bloqueada: espacio de pruebas no válido. No se eliminó ningún dato.',
+      );
+    }
+    if (code === 'TEST_FILE_SCOPE_VIOLATION') {
+      return t(
+        'Pulizia sospesa: un allegato non appartiene alla sessione. I record restano isolati; correggi il collegamento e riprova.',
+        'Limpieza pausada: un archivo no pertenece a la sesión. Los registros siguen aislados; corrige el vínculo e inténtalo de nuevo.',
+      );
+    }
+    return null;
+  };
   const startSession = async () => {
     setBusy(true); setMessage(null);
     try {
@@ -96,6 +113,42 @@ function TestDataPanel() {
       setMessage({ ok: false, text: t('Sessione non attivabile. Aggiorna l’elenco e riprova.', 'No se pudo activar. Actualiza la lista e inténtalo de nuevo.') });
     } finally { setBusy(false); }
   };
+  const openDeleteConfirmation = async (target: string | 'all') => {
+    if (busy || preparingDelete) return;
+    setPreparingDelete(true);
+    setMessage(null);
+    try {
+      const refreshed = await sessions.refetch();
+      if (refreshed.isError || !refreshed.data) {
+        setMessage({ ok: false, text: t('Conteggio non disponibile. Aggiorna l’elenco e riprova.', 'No se pudo obtener el recuento. Actualiza la lista e inténtalo de nuevo.') });
+        return;
+      }
+      if (target === 'all') {
+        const active = refreshed.data.filter((session) => session.status !== 'cleaned');
+        if (!active.length) {
+          setMessage({ ok: false, text: t('Non ci sono test da eliminare.', 'No hay pruebas para eliminar.') });
+          return;
+        }
+        setDeleteSnapshot({
+          target,
+          recordCount: active.reduce((sum, session) => sum + session.recordCount, 0),
+          sessionCount: active.length,
+        });
+      } else {
+        const session = refreshed.data.find((item) => item.id === target && item.status !== 'cleaned');
+        if (!session) {
+          setMessage({ ok: false, text: t('Test già eliminato o non disponibile. Elenco aggiornato.', 'Prueba ya eliminada o no disponible. Lista actualizada.') });
+          return;
+        }
+        setDeleteSnapshot({ target, recordCount: session.recordCount, sessionCount: 1 });
+      }
+      setPendingDelete(target);
+    } catch {
+      setMessage({ ok: false, text: t('Conteggio non disponibile. Aggiorna l’elenco e riprova.', 'No se pudo obtener el recuento. Actualiza la lista e inténtalo de nuevo.') });
+    } finally {
+      setPreparingDelete(false);
+    }
+  };
   const cleanup = async () => {
     if (!pendingDelete || cleanupInFlight.current) return;
     cleanupInFlight.current = true;
@@ -109,9 +162,12 @@ function TestDataPanel() {
         });
         setScope(null);
         const filesRemoved = result.sessions.reduce((sum, session) => sum + (session.deletedCounts?.test_files ?? 0), 0);
+        const safetyMessage = result.sessions
+          .map((session) => cleanupSafetyMessage(session.errorCode))
+          .find((text) => text !== null);
         setMessage({
           ok: !result.warning,
-          text: cleanupSummary(result.warning, result.deletedTotal, result.remainingTotal, filesRemoved),
+          text: safetyMessage ?? cleanupSummary(result.warning, result.deletedTotal, result.remainingTotal, filesRemoved),
         });
       } else {
         const result = await customFetch<TestDataCleanupResult>(`/api/test-data/sessions/${target}`, {
@@ -119,9 +175,10 @@ function TestDataPanel() {
           body: JSON.stringify({ scope: 'test', confirm: true }),
         });
         if (activeScope?.sessionId === target) setScope(null);
+        const safetyMessage = cleanupSafetyMessage(result.errorCode);
         setMessage({
           ok: result.status === 'cleaned',
-          text: cleanupSummary(result.status !== 'cleaned', result.deletedTotal, result.remainingTotal, result.deletedCounts?.test_files ?? 0),
+          text: safetyMessage ?? cleanupSummary(result.status !== 'cleaned', result.deletedTotal, result.remainingTotal, result.deletedCounts?.test_files ?? 0),
         });
       }
       await qc.invalidateQueries({ queryKey: testSessionsKey });
@@ -148,6 +205,7 @@ function TestDataPanel() {
       cleanupInFlight.current = false;
       setBusy(false);
       setPendingDelete(null);
+      setDeleteSnapshot(null);
     }
   };
   const stopSession = () => {
@@ -164,10 +222,12 @@ function TestDataPanel() {
   const pendingSession = pendingDelete && pendingDelete !== 'all'
     ? sessions.data?.find((session) => session.id === pendingDelete)
     : undefined;
-  const confirmationCount = pendingDelete === 'all'
-    ? activeSessions.reduce((sum, session) => sum + session.recordCount, 0)
-    : pendingSession?.recordCount ?? 0;
-  const confirmationSessionCount = pendingDelete === 'all' ? activeSessions.length : pendingSession ? 1 : 0;
+  const confirmationCount = pendingDelete && deleteSnapshot?.target === pendingDelete
+    ? deleteSnapshot.recordCount
+    : pendingDelete === 'all' ? activeSessions.reduce((sum, session) => sum + session.recordCount, 0) : pendingSession?.recordCount ?? 0;
+  const confirmationSessionCount = pendingDelete && deleteSnapshot?.target === pendingDelete
+    ? deleteSnapshot.sessionCount
+    : pendingDelete === 'all' ? activeSessions.length : pendingSession ? 1 : 0;
   const recordCountLabel = confirmationCount === 1
     ? t('1 record', '1 registro')
     : t(`${confirmationCount} record`, `${confirmationCount} registros`);
@@ -188,7 +248,7 @@ function TestDataPanel() {
         <h2 className="text-base font-semibold">{t('Test e dati di prova', 'Pruebas y datos de prueba')}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{t('Le sessioni usano un namespace separato e non compaiono nel CRM o negli export normali.', 'Las sesiones usan un espacio aislado y no aparecen en el CRM ni en las exportaciones normales.')}</p>
       </div>
-      <Button onClick={() => void startSession()} disabled={busy} data-testid="button-start-test-session">
+      <Button onClick={() => void startSession()} disabled={busy || preparingDelete} data-testid="button-start-test-session">
         <Play className="mr-1.5 h-4 w-4" />{busy ? t('Attendi…', 'Espera…') : t('Avvia area di test', 'Iniciar área de pruebas')}
       </Button>
     </div>
@@ -225,16 +285,18 @@ function TestDataPanel() {
           </div>
           <div className="flex flex-wrap gap-2">
             {session.status === 'active' && activeScope?.sessionId !== session.id && <Button size="sm" variant="outline" onClick={() => void activateSession(session.id)} disabled={busy}><Check className="mr-1 h-3.5 w-3.5" />{t('Attiva', 'Activar')}</Button>}
-            {(session.status === 'cleanup_failed' || session.status === 'cleaning') && <Button size="sm" variant="outline" onClick={() => setPendingDelete(session.id)} disabled={busy}><RotateCcw className="mr-1 h-3.5 w-3.5" />{t('Riprova pulizia', 'Reintentar limpieza')}</Button>}
-            {session.status !== 'cleaned' && <Button size="sm" variant="destructive" onClick={() => setPendingDelete(session.id)} disabled={busy}><Trash2 className="mr-1 h-3.5 w-3.5" />{t('Elimina test', 'Eliminar prueba')}</Button>}
+            {(session.status === 'cleanup_failed' || session.status === 'cleaning') && <Button size="sm" variant="outline" onClick={() => void openDeleteConfirmation(session.id)} disabled={busy || preparingDelete}><RotateCcw className="mr-1 h-3.5 w-3.5" />{t('Riprova pulizia', 'Reintentar limpieza')}</Button>}
+            {session.status !== 'cleaned' && <Button size="sm" variant="destructive" onClick={() => void openDeleteConfirmation(session.id)} disabled={busy || preparingDelete}><Trash2 className="mr-1 h-3.5 w-3.5" />{t('Elimina test', 'Eliminar prueba')}</Button>}
           </div>
         </div>)}
       </div>}
-    <Button className="mt-3" size="sm" variant="destructive" onClick={() => setPendingDelete('all')}
-      disabled={busy || activeSessions.length === 0} data-testid="button-delete-all-test-data">
+    <Button className="mt-3" size="sm" variant="destructive" onClick={() => void openDeleteConfirmation('all')}
+      disabled={busy || preparingDelete || activeSessions.length === 0} data-testid="button-delete-all-test-data">
       <Trash2 className="mr-1.5 h-4 w-4" />{t('Elimina tutti i test', 'Eliminar todas las pruebas')}
     </Button>
-    <ConfirmDialog open={!!pendingDelete} onOpenChange={(open) => !open && !busy && setPendingDelete(null)} onConfirm={() => void cleanup()}
+    <ConfirmDialog open={!!pendingDelete} onOpenChange={(open) => {
+      if (!open && !busy) { setPendingDelete(null); setDeleteSnapshot(null); }
+    }} onConfirm={() => void cleanup()}
       title={pendingDelete === 'all' ? t('Eliminare tutti i test?', '¿Eliminar todas las pruebas?') : t('Eliminare questo test?', '¿Eliminar esta prueba?')}
       desc={confirmationDescription}
       confirmLabel={busy ? t('Pulizia…', 'Limpiando…') : t('Conferma eliminazione', 'Confirmar eliminación')}
