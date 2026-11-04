@@ -1049,7 +1049,12 @@ async function exerciseOpportunityUnsavedChanges(page: Page, webOrigin: string, 
   await page.route(/\/api\/opportunities\/[^/]+\/timeline$/, async (route) => {
     timelineAttempts += 1;
     if (timelineAttempts <= 2) {
-      await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "TEMPORARY_FAILURE" }) });
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        headers: { "x-request-id": "qa-timeline-503-1" },
+        body: JSON.stringify({ error: "TEMPORARY_FAILURE", detail: "PRIVATE_RESPONSE_BODY_MUST_NOT_RENDER" }),
+      });
       return;
     }
     await route.continue();
@@ -1057,7 +1062,12 @@ async function exerciseOpportunityUnsavedChanges(page: Page, webOrigin: string, 
   await page.route(new RegExp(`/api/documents\\?opportunityId=${opportunity.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:&|$)`), async (route) => {
     documentAttempts += 1;
     if (documentAttempts <= 2) {
-      await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "TEMPORARY_FAILURE" }) });
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        headers: { "x-request-id": "qa-documents-503-1" },
+        body: JSON.stringify({ error: "TEMPORARY_FAILURE", detail: "PRIVATE_RESPONSE_BODY_MUST_NOT_RENDER" }),
+      });
       return;
     }
     await route.continue();
@@ -1071,6 +1081,18 @@ async function exerciseOpportunityUnsavedChanges(page: Page, webOrigin: string, 
   assert.ok(documentAttempts >= 1, "opening the opportunity issues an authenticated document-list request");
   await visible(timelineSection.getByText("No se pudo cargar la cronología.", { exact: true }));
   await visible(documentsSection.getByText("No se pudieron cargar los archivos.", { exact: true }));
+  const timelineDiagnostic = timelineSection.getByTestId("request-diagnostic");
+  await timelineDiagnostic.locator("summary").click();
+  await visible(timelineDiagnostic.getByText("HTTP 503 · Código: TEMPORARY_FAILURE"));
+  await visible(timelineDiagnostic.getByText("Referencia: qa-timeline-503-1"));
+  assert.ok((await timelineDiagnostic.innerText()).includes("/api/opportunities/{id}/timeline"));
+  assert.ok(!(await timelineDiagnostic.innerText()).includes("PRIVATE_RESPONSE_BODY_MUST_NOT_RENDER"));
+  const documentsDiagnostic = documentsSection.getByTestId("request-diagnostic");
+  await documentsDiagnostic.locator("summary").click();
+  await visible(documentsDiagnostic.getByText("HTTP 503 · Código: TEMPORARY_FAILURE"));
+  await visible(documentsDiagnostic.getByText("Referencia: qa-documents-503-1"));
+  assert.ok((await documentsDiagnostic.innerText()).includes("/api/documents?opportunityId={id}"));
+  assert.ok(!(await documentsDiagnostic.innerText()).includes("PRIVATE_RESPONSE_BODY_MUST_NOT_RENDER"));
   const timelineRetry = page.waitForResponse((response) =>
     response.url() === timelineUrl && response.status() === 200);
   await timelineSection.getByTestId("button-retry").click();

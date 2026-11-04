@@ -14,6 +14,7 @@ import { useI18n } from '@/lib/i18n';
 import { useSignedIn } from '@/lib/use-auth-query';
 import { toast } from '@/hooks/use-toast';
 import { openQuickAction } from '@/components/quick-action-center';
+import { safeRequestDiagnostic } from '@/lib/safe-request-diagnostic';
 
 const stageNames: Record<string, [string, string]> = {
   new: ['Nuova', 'Nueva'], qualified: ['Qualificata', 'Cualificada'], contact_due: ['Contatto da fare', 'Contacto pendiente'],
@@ -102,7 +103,15 @@ export function OpportunityActivityTimeline({ opportunityId, opportunityName }: 
       <div><p className="kicker">{t('Registro commerciale', 'Registro comercial')}</p><h3 className="mt-1 text-base font-semibold">{t('Attività e fasi', 'Actividad y etapas')}</h3></div>
       <Button size="sm" onClick={() => openQuickAction('activity', { opportunityId })} data-testid={`button-add-activity-${opportunityId}`}><Plus className="mr-1.5 h-4 w-4" />{t('Aggiungi attività', 'Añadir actividad')}</Button>
     </div>
-    {timeline.isLoading ? <LoadingRows n={3} /> : timeline.isError ? <ErrorBlock message={t('Impossibile caricare la cronologia.', 'No se pudo cargar la cronología.')} onRetry={() => timeline.refetch()} /> :
+    {timeline.isLoading ? <LoadingRows n={3} /> : timeline.isError ? <ErrorBlock
+      message={t('Impossibile caricare la cronologia.', 'No se pudo cargar la cronología.')}
+      onRetry={() => timeline.refetch()}
+      diagnostic={safeRequestDiagnostic(timeline.error, {
+        method: 'GET',
+        path: '/api/opportunities/{id}/timeline',
+        sessionAuthenticated: signedIn,
+      })}
+    /> :
       !timeline.data?.length ? <EmptyBlock title={t('Nessuna attività registrata', 'No hay actividad registrada')} desc={t('I cambi di fase e i prossimi contatti appariranno qui.', 'Los cambios de etapa y próximos contactos aparecerán aquí.')} /> :
         <ol className="relative ml-2 space-y-0 border-l border-border pl-5" data-testid={`list-timeline-${opportunityId}`}>
           {timeline.data.map((entry) => <li key={entry.id} className="relative pb-3 last:pb-0" data-testid={`timeline-entry-${entry.id}`}>

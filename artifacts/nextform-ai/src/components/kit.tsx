@@ -9,6 +9,7 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { useI18n } from '@/lib/i18n';
+import type { SafeRequestDiagnostic } from '@/lib/safe-request-diagnostic';
 
 export function PageHeader({ kicker, title, desc, actions }: { kicker: string; title: string; desc?: string; actions?: ReactNode }) {
   return (
@@ -31,13 +32,27 @@ export function LoadingRows({ n = 4 }: { n?: number }) {
   );
 }
 
-export function ErrorBlock({ onRetry, message }: { onRetry?: () => void; message?: string }) {
+export function ErrorBlock({ onRetry, message, diagnostic }: {
+  onRetry?: () => void;
+  message?: string;
+  diagnostic?: SafeRequestDiagnostic;
+}) {
   const { t } = useI18n();
   return (
     <div className="panel flex flex-col items-start gap-3 p-5" data-testid="state-error" role="alert">
       <div className="flex items-center gap-2 text-destructive"><AlertTriangle className="h-4 w-4" /><span className="font-medium">{t('Caricamento non riuscito', 'Error de carga')}</span></div>
       {message && <p className="font-mono text-xs text-muted-foreground">{message}</p>}
       {onRetry && <Button variant="outline" size="sm" onClick={onRetry} data-testid="button-retry">{t('Riprova', 'Reintentar')}</Button>}
+      {diagnostic && <details className="w-full border-t border-border pt-2 text-xs text-muted-foreground" data-testid="request-diagnostic">
+        <summary className="w-fit cursor-pointer select-none">{t('Dettagli tecnici', 'Detalles técnicos')}</summary>
+        <div className="mt-2 space-y-1 font-mono" role="note">
+          <p>{t('Destinazione', 'Destino')}: {t('stesso dominio', 'mismo origen')} {diagnostic.method} {diagnostic.path}</p>
+          <p>{t('Sessione', 'Sesión')}: {diagnostic.sessionAuthenticated ? t('autenticata', 'autenticada') : t('non disponibile', 'no disponible')}</p>
+          <p>{diagnostic.status ? `HTTP ${diagnostic.status}` : t('Nessuna risposta HTTP', 'Sin respuesta HTTP')} · {t('Codice', 'Código')}: {diagnostic.code}</p>
+          {diagnostic.contentType && <p>{t('Tipo di contenuto', 'Tipo de contenido')}: {diagnostic.contentType}</p>}
+          {diagnostic.requestId && <p>{t('Riferimento', 'Referencia')}: {diagnostic.requestId}</p>}
+        </div>
+      </details>}
     </div>
   );
 }

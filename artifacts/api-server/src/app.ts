@@ -27,9 +27,11 @@ app.use(
 );
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
-app.use((_req, res, next) => {
+app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Cache-Control", "no-store");
+  const requestId = String(req.id ?? "");
+  if (/^[A-Za-z0-9_-]{1,64}$/.test(requestId)) res.setHeader("X-Request-Id", requestId);
   next();
 });
 app.use(express.json({ limit: "8mb" }));
@@ -38,23 +40,29 @@ app.use(cookieParser());
 app.use("/api", router);
 
 const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
+  const rawRequestId = String(req.id ?? "");
+  const requestId = /^[A-Za-z0-9_-]{1,64}$/.test(rawRequestId) ? rawRequestId : undefined;
+  const withRequestId = (error: string, extra: Record<string, string> = {}) => ({
+    error,
+    ...extra,
+    ...(requestId ? { requestId } : {}),
+  });
   if (err?.name === "ZodError" || err?.type === "entity.parse.failed") {
-    res.status(400).json({ error: "INVALID_INPUT" });
+    res.status(400).json(withRequestId("INVALID_INPUT"));
     return;
   }
   if (err?.type === "entity.too.large") {
-    res.status(413).json({ error: "FILE_TOO_LARGE" });
+    res.status(413).json(withRequestId("FILE_TOO_LARGE"));
     return;
   }
   if (typeof err?.status === "number" && err?.code) {
-    res.status(err.status).json({
-      error: err.code,
+    res.status(err.status).json(withRequestId(err.code, {
       ...(typeof err.existingRecordId === "string" ? { existingRecordId: err.existingRecordId } : {}),
-    });
+    }));
     return;
   }
   req.log.error({ name: err?.name }, "Request failed");
-  res.status(500).json({ error: "SERVER_ERROR" });
+  res.status(500).json(withRequestId("SERVER_ERROR"));
 };
 app.use(errorHandler);
 

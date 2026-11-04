@@ -15,6 +15,7 @@ import { ConfirmDialog, EmptyBlock, ErrorBlock, Field, LoadingRows, PageHeader, 
 import { useI18n } from '@/lib/i18n';
 import { useDebounced, useSignedIn } from '@/lib/use-auth-query';
 import { PaginationControls } from '@/components/pagination-controls';
+import { safeRequestDiagnostic } from '@/lib/safe-request-diagnostic';
 
 const categories: { value: DocumentCategory; label: [string, string] }[] = [
   { value: 'invoice', label: ['Fattura', 'Factura'] },
@@ -357,7 +358,15 @@ export function DocumentAttachments({
               <Plus className="mr-1.5 h-4 w-4" />{t('Allega', 'Adjuntar')}
             </Button>
           </div>
-          {query.isLoading ? <LoadingRows n={2} /> : query.isError ? <ErrorBlock message={t('Impossibile caricare gli allegati.', 'No se pudieron cargar los archivos.')} onRetry={() => void query.refetch()} /> :
+          {query.isLoading ? <LoadingRows n={2} /> : query.isError ? <ErrorBlock
+            message={t('Impossibile caricare gli allegati.', 'No se pudieron cargar los archivos.')}
+            onRetry={() => void query.refetch()}
+            diagnostic={safeRequestDiagnostic(query.error, {
+              method: 'GET',
+              path: '/api/documents?opportunityId={id}',
+              sessionAuthenticated: signedIn,
+            })}
+          /> :
             filteredDocuments.length ? <div className="grid gap-3 sm:grid-cols-2">{filteredDocuments.map((item) => <DocumentCard key={item.id} document={item} onDeleted={() => void invalidate()} />)}</div> :
               <p className="rounded-md border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">{searchTerm.trim() ? t('Nessun documento corrisponde alla ricerca.', 'Ningún documento coincide con la búsqueda.') : t('Nessun allegato collegato.', 'No hay archivos vinculados.')}</p>}
         </section>

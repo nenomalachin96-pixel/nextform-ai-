@@ -36,14 +36,20 @@ function isTestDataManagementPath(path: string) {
   return path === "/test-data/sessions" || path.startsWith("/test-data/sessions/");
 }
 
+function sendAccessError(req: Request, res: Parameters<RequestHandler>[1], status: number, error: string) {
+  const rawRequestId = String(req.id ?? "");
+  const requestId = /^[A-Za-z0-9_-]{1,64}$/.test(rawRequestId) ? rawRequestId : undefined;
+  res.status(status).json({ error, ...(requestId ? { requestId } : {}) });
+}
+
 export const privateAccess: RequestHandler = async (req, res, next) => {
   if (!isSessionSecretReady()) {
-    res.status(503).json({ error: "AUTH_NOT_CONFIGURED" });
+    sendAccessError(req, res, 503, "AUTH_NOT_CONFIGURED");
     return;
   }
   const user = await getSessionUser(req);
   if (!user) {
-    res.status(401).json({ error: "UNAUTHORIZED" });
+    sendAccessError(req, res, 401, "UNAUTHORIZED");
     return;
   }
   (req as InternalAuthRequest).authUserId = user.id;
@@ -56,7 +62,7 @@ export const privateAccess: RequestHandler = async (req, res, next) => {
     const scopeToken = req.get("x-nextform-test-scope");
     if (sessionId || scopeToken) {
       if (!sessionId || !scopeToken || sessionId.length > 80 || scopeToken.length > 200) {
-        res.status(403).json({ error: "TEST_SCOPE_INVALID" });
+          sendAccessError(req, res, 403, "TEST_SCOPE_INVALID");
         return;
       }
       const tokenHash = createHash("sha256").update(scopeToken).digest("hex");
@@ -70,11 +76,11 @@ export const privateAccess: RequestHandler = async (req, res, next) => {
         eq(testDataSessions.scopeTokenHash, tokenHash),
       )).limit(1);
       if (!scope || scope.namespaceUserId !== `testdata:${sessionId}` || scope.status !== "active") {
-        res.status(403).json({ error: "TEST_SCOPE_INVALID" });
+        sendAccessError(req, res, 403, "TEST_SCOPE_INVALID");
         return;
       }
       if (scope.expiresAt.getTime() <= Date.now()) {
-        res.status(403).json({ error: "TEST_SESSION_EXPIRED" });
+        sendAccessError(req, res, 403, "TEST_SESSION_EXPIRED");
         return;
       }
       const [lease] = await db.update(testDataSessions).set({
@@ -88,7 +94,7 @@ export const privateAccess: RequestHandler = async (req, res, next) => {
         gt(testDataSessions.expiresAt, new Date()),
       )).returning({ id: testDataSessions.id });
       if (!lease) {
-        res.status(403).json({ error: "TEST_SCOPE_INVALID" });
+        sendAccessError(req, res, 403, "TEST_SCOPE_INVALID");
         return;
       }
       (req as InternalAuthRequest).testNamespaceUserId = scope.namespaceUserId;
@@ -111,7 +117,7 @@ export const privateAccess: RequestHandler = async (req, res, next) => {
     const origin = req.get("origin");
     const fetchSite = req.get("sec-fetch-site");
     if (fetchSite === "cross-site") {
-      res.status(403).json({ error: "FORBIDDEN_ORIGIN" });
+      sendAccessError(req, res, 403, "FORBIDDEN_ORIGIN");
       return;
     }
     if (origin) {
@@ -122,11 +128,11 @@ export const privateAccess: RequestHandler = async (req, res, next) => {
           req.get("x-forwarded-host")?.split(",")[0]?.trim(),
         ].filter(Boolean));
         if (!allowedHosts.has(originHost)) {
-          res.status(403).json({ error: "FORBIDDEN_ORIGIN" });
+          sendAccessError(req, res, 403, "FORBIDDEN_ORIGIN");
           return;
         }
       } catch {
-        res.status(403).json({ error: "FORBIDDEN_ORIGIN" });
+        sendAccessError(req, res, 403, "FORBIDDEN_ORIGIN");
         return;
       }
     }
