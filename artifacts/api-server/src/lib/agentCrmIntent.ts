@@ -13,14 +13,26 @@ export type ExplicitActivityRoute = {
   canCreateActivity: boolean;
 };
 
-const actionPattern = /\b(?:create|add|schedule|plan|prepare|update|change|mark|crea(?:re|mi)?|aggiung(?:i|ere)|pianifica(?:re)?|programma(?:re)?|prepara(?:re)?|aggiorna(?:re)?|modifica(?:re)?|segna|crear|anade|añade|programa|prepara|actualiza|modifica|marca)\b/giu;
+export type ExtractedActivityDraft = {
+  type: "follow_up";
+  title: string;
+  description: string;
+  dueDate: string;
+  priority: "normal";
+  opportunityId: string;
+};
+
+const actionPattern = /\b(?:create|add|schedule|plan|prepare|crea(?:re|mi)?|aggiung(?:i|ere)|pianifica(?:re)?|programma(?:re)?|prepara(?:re)?|crear|anade|añade|programa|prepara)\b/giu;
 const activityPattern = /\b(?:activity|activities|actividad(?:es)?|attivit[aà]|tarea(?:s)?|task(?:s)?|follow[- ]?up|promemoria|recordatorio)\b/giu;
 const leadPattern = /\b(?:lead|leads|prospect(?:o|os)?)\b/giu;
-const opportunityPattern = /\b(?:opportunit[aà]|oportunidad(?:es)?|deal(?:s)?)\b/giu;
-const opportunityReferencePattern = /\b(?:opportunit[aà]|oportunidad(?:es)?|deal(?:s)?)\b/i;
+const opportunityPattern = /\b(?:opportunit(?:y|ies|a)|oportunidad(?:es)?|deal(?:s)?)\b/giu;
+const opportunityReferencePattern = /\b(?:opportunit(?:y|ies|a)|oportunidad(?:es)?|deal(?:s)?)\b/i;
 const activityDraftPattern = /<NEXTFORM_ACTIVITY_DRAFT>([\s\S]*?)<\/NEXTFORM_ACTIVITY_DRAFT>/i;
 const otherDraftPattern = /<NEXTFORM_(?:OPPORTUNITY|LEAD)_DRAFT>[\s\S]*?<\/NEXTFORM_(?:OPPORTUNITY|LEAD)_DRAFT>/gi;
 const anyDraftPattern = /<NEXTFORM_(?:OPPORTUNITY|LEAD|ACTIVITY)_DRAFT>[\s\S]*?<\/NEXTFORM_(?:OPPORTUNITY|LEAD|ACTIVITY)_DRAFT>/gi;
+const activityTitlePattern = /\b(?:called|named|chiamat[oa]|denominat[oa]|llamad[oa]|con\s+(?:il\s+)?titolo|titolo)\s*["'“‘](.+?)["'”’]/i;
+const activityDatePattern = /\b(?:due(?:\s+on)?|vencimiento|fecha\s+de\s+vencimiento|scadenza|con\s+scadenza|per\s+il)\s*:?\s*(\d{4}-\d{2}-\d{2}|\d{1,2}[/.]\d{1,2}[/.]\d{4})/i;
+const activityNotePattern = /\b(?:note|nota|description|descripci[oó]n|descrizione)\s*:?\s*["'“‘](.+?)["'”’]/i;
 
 function normalized(value: string): string {
   return value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase()
@@ -109,9 +121,84 @@ export function buildExplicitActivityRouteInstruction(route: ExplicitActivityRou
   return lines.join("\n");
 }
 
+function calendarDate(value: string): string | null {
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  const localized = /^(\d{1,2})[/.](\d{1,2})[/.](\d{4})$/.exec(value);
+  const candidate = iso
+    ? `${iso[1]}-${iso[2]}-${iso[3]}`
+    : localized
+      ? `${localized[3]}-${localized[2]!.padStart(2, "0")}-${localized[1]!.padStart(2, "0")}`
+      : "";
+  if (!candidate) return null;
+  const date = new Date(`${candidate}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === candidate
+    ? candidate
+    : null;
+}
+
+export function extractCompleteExplicitActivityDraft(
+  message: string,
+  resolution: ActivityOpportunityResolution,
+): ExtractedActivityDraft | null {
+  if (resolution.status !== "matched") return null;
+  const title = activityTitlePattern.exec(message)?.[1]?.trim();
+  const dateText = activityDatePattern.exec(message)?.[1];
+  const description = activityNotePattern.exec(message)?.[1]?.trim();
+  const dueDate = dateText ? calendarDate(dateText) : null;
+  if (!title) return null;
+  return {
+    type: "follow_up",
+    title: title.slice(0, 200),
+    description: description?.slice(0, 10_000) ?? "",
+    dueDate: dueDate ?? "",
+    priority: "normal",
+    opportunityId: resolution.opportunity.id,
+  };
+}
+
+export function buildExplicitActivityLocalResponse(
+  message: string,
+  route: ExplicitActivityRoute,
+): string | null {
+  const spanish = /\b(?:actividad|oportunidad|vencimiento|revisa|vinculada|vinculado)\b/i.test(message);
+  const t = (it: string, es: string) => spanish ? es : it;
+  if (!route.canCreateActivity) {
+    return t(
+      "La creazione di attività non è abilitata per questo agente.",
+      "La creación de actividades no está habilitada para este agente.",
+    );
+  }
+  if (route.resolution.status === "ambiguous") {
+    const names = route.resolution.candidates.map((candidate) => candidate.title).join(" · ");
+    return t(
+      `Quale opportunità vuoi collegare? ${names}`,
+      `¿Qué oportunidad quieres vincular? ${names}`,
+    );
+  }
+  if (route.resolution.status === "not_found") {
+    return t(
+      "Non trovo l’opportunità indicata. Quale opportunità esistente vuoi collegare?",
+      "No encuentro la oportunidad indicada. ¿Qué oportunidad existente quieres vincular?",
+    );
+  }
+  const draft = extractCompleteExplicitActivityDraft(message, route.resolution);
+  if (!draft) {
+    return t(
+      "Quale titolo vuoi dare all’attività?",
+      "¿Qué título quieres poner a la actividad?",
+    );
+  }
+  const marker = `<NEXTFORM_ACTIVITY_DRAFT>${JSON.stringify(draft)}</NEXTFORM_ACTIVITY_DRAFT>`;
+  return `${t(
+    "Ho preparato la proposta di attività. Controllala: non è stata salvata.",
+    "He preparado la propuesta de actividad. Revísala: todavía no se ha guardado.",
+  )}\n${marker}`;
+}
+
 export function enforceExplicitActivityRoute(
   answer: string,
   route: ExplicitActivityRoute,
+  requestMessage = "",
 ): string {
   const removeAllDrafts = () => answer.replace(anyDraftPattern, "").trim();
   if (!route.canCreateActivity || route.resolution.status === "ambiguous" || route.resolution.status === "not_found") {
@@ -120,7 +207,21 @@ export function enforceExplicitActivityRoute(
 
   const match = activityDraftPattern.exec(answer);
   activityDraftPattern.lastIndex = 0;
-  if (!match) return answer.replace(otherDraftPattern, "").trim();
+  if (!match) {
+    const misrouted = otherDraftPattern.test(answer) || /\b(?:company name|commercial need|empresa|necesidad|azienda|esigenza)\b/i.test(answer);
+    otherDraftPattern.lastIndex = 0;
+    if (misrouted) {
+      if (route.resolution.status === "matched") {
+        return /\b(?:actividad|oportunidad|vencimiento|revisa|vinculada|vinculado)\b/i.test(requestMessage)
+          ? "¿Qué título quieres poner a la actividad?"
+          : "Quale titolo vuoi dare all’attività?";
+      }
+      return /\b(?:actividad|oportunidad|vencimiento|revisa|vinculada|vinculado)\b/i.test(requestMessage)
+        ? "¿Qué oportunidad existente quieres vincular a la actividad?"
+        : "Quale opportunità esistente vuoi collegare all’attività?";
+    }
+    return answer.replace(otherDraftPattern, "").trim();
+  }
 
   let draft: Record<string, unknown>;
   try {

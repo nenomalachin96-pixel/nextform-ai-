@@ -243,6 +243,76 @@ export async function runAgentChatCrmSmoke(
   const opportunitiesBody = await opportunitiesResponse.json() as Array<{ id: string; title: string }>;
   const existingOpportunityTitle = opportunitiesBody.find((record) => record.id === existingOpportunityId)?.title;
   assert.ok(existingOpportunityTitle);
+  let exactRoutingOpportunity = opportunitiesBody.find((record) => record.title === "Clinica Demo Test");
+  if (!exactRoutingOpportunity) {
+    const response = await page.request.post(`${webOrigin}/api/records`, {
+      headers: originHeaders,
+      data: {
+        kind: "opportunity",
+        title: "Clinica Demo Test",
+        source: "manual",
+        contact: "Isolated QA contact",
+        need: "Isolated agent routing regression fixture",
+        interestedService: "QA only",
+        status: "new",
+        probability: 10,
+        nextAction: "Review isolated QA fixture",
+        nextActionDate: "2026-11-07",
+      },
+    });
+    assert.equal(response.status(), 201, "create exact-name opportunity in the temporary test workspace");
+    const body = await response.json() as { id?: string; title?: string };
+    assert.ok(body.id);
+    exactRoutingOpportunity = { id: body.id, title: body.title ?? "Clinica Demo Test" };
+  }
+  const exactRequest = "Create an activity called “TEST – Agente CRM”, linked to the existing opportunity “Clinica Demo Test”, due 07/11/2026, with the note “Prueba del flujo agente-CRM”. Review the proposal without saving yet.";
+  const openedExactChat = await page.request.post(`${webOrigin}/api/agents/${encodeURIComponent(agentId)}/chat`, {
+    headers: originHeaders,
+    data: {},
+  });
+  assert.equal(openedExactChat.status(), 200, "open the isolated chat for the exact intent regression");
+  const exactActivitiesBeforeRequest = await page.request.get(
+    `${webOrigin}/api/activities?opportunityId=${encodeURIComponent(exactRoutingOpportunity.id)}`,
+  );
+  assert.equal(exactActivitiesBeforeRequest.status(), 200);
+  const exactInitialRows = await exactActivitiesBeforeRequest.json() as Array<{ title: string }>;
+  assert.ok(!exactInitialRows.some((activity) => activity.title === "TEST – Agente CRM"));
+  const exactMessageResponse = await page.request.post(
+    `${webOrigin}/api/agents/${encodeURIComponent(agentId)}/chat/messages`,
+    {
+      headers: originHeaders,
+      data: { content: exactRequest },
+    },
+  );
+  assert.equal(exactMessageResponse.status(), 200, "the server routes the exact activity request without an OpenAI call");
+  const exactMessageBody = await exactMessageResponse.json() as {
+    assistantMessage?: { id?: string; content?: string; status?: string };
+  };
+  const exactAssistantContent = exactMessageBody.assistantMessage?.content ?? "";
+  const exactAssistantId = exactMessageBody.assistantMessage?.id ?? "";
+  assert.equal(exactMessageBody.assistantMessage?.status, "complete");
+  const exactDraftMatch = /<NEXTFORM_ACTIVITY_DRAFT>([\s\S]+?)<\/NEXTFORM_ACTIVITY_DRAFT>/.exec(exactAssistantContent);
+  assert.ok(exactDraftMatch, "the API returns an activity proposal rather than an opportunity proposal");
+  const exactDraft = JSON.parse(exactDraftMatch[1]!) as Record<string, unknown>;
+  assert.equal(exactDraft.title, "TEST – Agente CRM");
+  assert.equal(exactDraft.description, "Prueba del flujo agente-CRM");
+  assert.equal(exactDraft.dueDate, "2026-11-07");
+  assert.equal(exactDraft.opportunityId, exactRoutingOpportunity.id);
+  assert.doesNotMatch(exactAssistantContent, /NEXTFORM_OPPORTUNITY_DRAFT|azienda|esigenza|company|need/i);
+  const exactActivitiesAfterProposal = await page.request.get(
+    `${webOrigin}/api/activities?opportunityId=${encodeURIComponent(exactRoutingOpportunity.id)}`,
+  );
+  const exactRowsAfterProposal = await exactActivitiesAfterProposal.json() as Array<{ title: string }>;
+  assert.ok(!exactRowsAfterProposal.some((activity) => activity.title === "TEST – Agente CRM"),
+    "the real chat endpoint stores a proposal but does not persist a CRM activity");
+  const exactThreadResponse = await page.request.get(`${webOrigin}/api/agents/${encodeURIComponent(agentId)}/chat`);
+  assert.equal(exactThreadResponse.status(), 200);
+  const exactThread = await exactThreadResponse.json() as {
+    messages?: Array<{ id: string; role: string; content: string; status: string; createdAt: string; opportunityId: null; clientId: null }>;
+  };
+  const exactThreadMessages = exactThread.messages ?? [];
+  assert.ok(exactThreadMessages.some((message) => message.id === exactAssistantId && message.content === exactAssistantContent),
+    "the activity proposal remains in the persistent chat history");
 
   const chatUrl = `${webOrigin}/agents/${encodeURIComponent(agentId)}/chat?opportunityId=${encodeURIComponent(existingOpportunityId)}`;
   let activeLocale: Locale = "it";
@@ -309,9 +379,11 @@ export async function runAgentChatCrmSmoke(
   });
 
   const activityFailureSeen = new Set<string>();
+  let activityCreateRequests = 0;
   await page.route("**/api/opportunities/*/activities", async (route) => {
     const request = route.request();
     if (request.method() !== "POST") return route.continue();
+    activityCreateRequests += 1;
     const body = request.postDataJSON() as { title?: string };
     if (body.title === active.names.activityDuplicateTitle) {
       return route.fulfill({
@@ -532,4 +604,60 @@ export async function runAgentChatCrmSmoke(
     await page.waitForURL("**/opportunities?open=*");
     assert.equal(new URL(page.url()).searchParams.get("open"), existingOpportunityId);
   }
+
+  mark("exact activity intent takes priority over linked opportunity context");
+  await setLocale(page, "it");
+  active.messages = exactThreadMessages;
+  await page.goto(`${webOrigin}/agents/${encodeURIComponent(agentId)}/chat`);
+  const exactCard = page.getByTestId("card-agent-activity-preview");
+  await visible(exactCard);
+  assert.equal(
+    await exactCard.getByTestId("input-agent-activity-title").inputValue(),
+    "TEST – Agente CRM",
+  );
+  assert.equal(
+    await exactCard.getByTestId("input-agent-activity-due-date").inputValue(),
+    "2026-11-07",
+    "07/11/2026 is interpreted as 7 November",
+  );
+  assert.equal(
+    await exactCard.getByTestId("input-agent-activity-description").inputValue(),
+    "Prueba del flujo agente-CRM",
+  );
+  const exactOpportunitySelect = exactCard.getByTestId("select-agent-activity-opportunity");
+  await exactOpportunitySelect.waitFor({ state: "visible", timeout: 15_000 });
+  for (let attempt = 0; attempt < 30 && await exactOpportunitySelect.inputValue() !== exactRoutingOpportunity.id; attempt += 1) {
+    await page.waitForTimeout(100);
+  }
+  assert.equal(await exactOpportunitySelect.inputValue(), exactRoutingOpportunity.id,
+    "the server-resolved opportunity is preselected in the editable preview");
+  const assistantText = await page.getByTestId(`text-message-content-${exactAssistantId}`).innerText();
+  assert.doesNotMatch(assistantText, /azienda|esigenza|company|need/i,
+    "the explicit activity request must not ask for opportunity-only fields");
+  assert.doesNotMatch(assistantText, /NEXTFORM_/,
+    "proposal metadata remains hidden from the conversation");
+  const exactActivitiesBeforeResponse = await page.request.get(
+    `${webOrigin}/api/activities?opportunityId=${encodeURIComponent(exactRoutingOpportunity.id)}`,
+  );
+  assert.equal(exactActivitiesBeforeResponse.status(), 200);
+  const exactRowsBefore = await exactActivitiesBeforeResponse.json() as Array<{ title: string }>;
+  assert.ok(!exactRowsBefore.some((activity) => activity.title === "TEST – Agente CRM"),
+    "showing the exact activity proposal does not write CRM data");
+  const exactPostCount = activityCreateRequests;
+  assert.equal(await exactCard.getByTestId("button-save-agent-activity").isDisabled(), false);
+  await exactCard.getByTestId("button-save-agent-activity").click();
+  await page.getByText(copy.it.activityToast, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+  assert.equal(activityCreateRequests, exactPostCount + 1,
+    "the activity API is called only after explicit confirmation");
+  const exactActivitiesAfterResponse = await page.request.get(
+    `${webOrigin}/api/activities?opportunityId=${encodeURIComponent(exactRoutingOpportunity.id)}`,
+  );
+  const exactRowsAfter = await exactActivitiesAfterResponse.json() as Array<{
+    title: string; dueDate: string; description: string; opportunityId: string;
+  }>;
+  const savedExactActivity = exactRowsAfter.find((activity) => activity.title === "TEST – Agente CRM");
+  assert.ok(savedExactActivity, "the confirmed activity persists in the isolated database");
+  assert.equal(savedExactActivity.dueDate.slice(0, 10), "2026-11-07");
+  assert.equal(savedExactActivity.description, "Prueba del flujo agente-CRM");
+  assert.equal(savedExactActivity.opportunityId, exactRoutingOpportunity.id);
 }

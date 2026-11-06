@@ -1491,6 +1491,29 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
       assert.deepEqual(pageErrors, [], "the opportunity edit flow should not trigger browser errors");
       return;
     }
+    if (process.env.NEXTFORM_AGENT_CRM_ONLY === "1") {
+      mark("targeted authenticated agent CRM activity intent");
+      const originHeaders = { origin: webOrigin, "sec-fetch-site": "same-origin" };
+      const opportunityResponse = await page.request.post(`${webOrigin}/api/records`, {
+        headers: originHeaders,
+        data: {
+          kind: "opportunity",
+          title: "Isolated agent CRM linked opportunity",
+          source: "manual",
+          need: "Agent CRM regression fixture",
+          status: "new",
+          nextAction: "Review test fixture",
+          nextActionDate: "2026-11-07",
+        },
+      });
+      assert.equal(opportunityResponse.status(), 201, "create only an isolated linked opportunity");
+      const opportunity = await opportunityResponse.json() as { id?: string };
+      assert.ok(opportunity.id);
+      await runAgentChatCrmSmoke(page, webOrigin, opportunity.id, mark);
+      assert.deepEqual(pageErrors, [], "the targeted agent CRM flow should not trigger browser errors");
+      console.log("PASS: authenticated agent CRM activity routing, named opportunity link, no-write preview, confirmation, persistence, and IT/ES fixture flows.");
+      return;
+    }
 
     mark("isolated test-data namespace and bilingual settings");
     await page.goto(`${webOrigin}/settings`, { waitUntil: "domcontentloaded" });
@@ -2002,7 +2025,8 @@ async function main() {
   const messageEditOnly = process.env.NEXTFORM_MESSAGE_EDIT_ONLY === "1";
   const activityDeleteOnly = process.env.NEXTFORM_ACTIVITY_DELETE_ONLY === "1";
   const opportunityUnsavedOnly = process.env.NEXTFORM_OPPORTUNITY_UNSAVED_ONLY === "1";
-  const focusedFlowOnly = messageEditOnly || activityDeleteOnly || opportunityUnsavedOnly;
+  const agentCrmOnly = process.env.NEXTFORM_AGENT_CRM_ONLY === "1";
+  const focusedFlowOnly = messageEditOnly || activityDeleteOnly || opportunityUnsavedOnly || agentCrmOnly;
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), "nextform-quick-actions-e2e-"));
   const pgData = path.join(tempRoot, "postgres");
   const pgSocket = path.join(tempRoot, "socket");
@@ -2155,6 +2179,8 @@ async function main() {
         console.log("PASS: isolated authenticated activity deletion, confirmation, and linked-record preservation.");
       } else if (opportunityUnsavedOnly) {
         console.log("PASS: isolated authenticated opportunity unsaved-changes, confirmation, focus, bilingual, and save-retry flows.");
+      } else if (agentCrmOnly) {
+        console.log("PASS: isolated authenticated agent CRM activity intent, named opportunity, confirmation and persistence.");
       } else {
         console.log("PASS: isolated owner setup and browser login");
         console.log("PASS: all five quick-action modals, validation, keyboard focus, and language persistence");

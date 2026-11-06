@@ -33,6 +33,7 @@ const naturalActivity = parseAgentActivityDraft(
 assert.deepEqual(naturalActivity, {
   mode: 'create',
   activityId: undefined,
+  opportunityId: undefined,
   changedFields: ['type', 'title', 'description', 'dueDate', 'priority'],
   type: 'call',
   title: 'Chiamare Acme',
@@ -43,6 +44,16 @@ assert.deepEqual(naturalActivity, {
 });
 assert.equal(parseAgentActivityDraft('<NEXTFORM_ACTIVITY_DRAFT>{"title":""}</NEXTFORM_ACTIVITY_DRAFT>'), null);
 assert.equal(parseAgentActivityDraft('<NEXTFORM_ACTIVITY_DRAFT>{"title":"Chiamare","dueDate":"2026-02-30"}</NEXTFORM_ACTIVITY_DRAFT>')?.dueDate, '');
+assert.equal(
+  parseAgentActivityDraft('<NEXTFORM_ACTIVITY_DRAFT>{"title":"TEST","opportunityId":"opp-owned"}</NEXTFORM_ACTIVITY_DRAFT>')?.opportunityId,
+  'opp-owned',
+  'the activity proposal accepts the server-resolved opportunity id',
+);
+assert.equal(
+  parseAgentActivityDraft('<NEXTFORM_ACTIVITY_DRAFT>{"mode":"update","activityId":"activity-test","opportunityId":"must-not-relink"}</NEXTFORM_ACTIVITY_DRAFT>')?.opportunityId,
+  undefined,
+  'activity updates cannot change their existing opportunity link',
+);
 
 const leadForUpdate = {
   id: 'lead-test',

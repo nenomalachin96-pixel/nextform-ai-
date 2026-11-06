@@ -39,6 +39,7 @@ import { appendAgentChatResponsePolicy } from "../lib/agentChatPolicy";
 import { AGENT_ACTIONS } from "../lib/agentActions";
 import { publishDomainEvent } from "../lib/webhookDelivery";
 import {
+  buildExplicitActivityLocalResponse,
   buildExplicitActivityRouteInstruction,
   detectExplicitCrmIntent,
   enforceExplicitActivityRoute,
@@ -590,6 +591,9 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
     };
     crmIntentInstruction = buildExplicitActivityRouteInstruction(explicitActivityRoute);
   }
+  const localActivityResponse = explicitActivityRoute
+    ? buildExplicitActivityLocalResponse(content, explicitActivityRoute)
+    : null;
   if (input.opportunityId && input.opportunityId !== chatConfig.opportunityId) {
     await db.update(agentChats).set({
       opportunityId: input.opportunityId,
@@ -599,12 +603,12 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
       eq(agentChats.agentId, agentId),
     ));
   }
-  if (chatConfig.provider === "openai" && !providerAvailable()) fail(503, "OPENAI_NOT_CONFIGURED");
-  if (chatConfig.provider === "openclaw") {
+  if (localActivityResponse === null && chatConfig.provider === "openai" && !providerAvailable()) fail(503, "OPENAI_NOT_CONFIGURED");
+  if (localActivityResponse === null && chatConfig.provider === "openclaw") {
     const configError = openClawConfigurationError();
     if (configError) fail(503, configError);
   }
-  if (chatConfig.provider !== "openai" && chatConfig.provider !== "openclaw") {
+  if (localActivityResponse === null && chatConfig.provider !== "openai" && chatConfig.provider !== "openclaw") {
     fail(500, "AGENT_CHAT_PROVIDER_INVALID");
   }
 
@@ -664,7 +668,9 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
           role: message.role as "user" | "assistant",
           content: stripOpportunityDraftMetadata(message.content),
         })).filter((message) => message.content);
-      if (chatConfig.provider === "openclaw") {
+      if (localActivityResponse !== null) {
+        answerContent = localActivityResponse;
+      } else if (chatConfig.provider === "openclaw") {
         const messages = buildAgentChatMessages(
           agent,
           recentMessages,
@@ -683,7 +689,7 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
         );
       }
       if (explicitActivityRoute) {
-        answerContent = enforceExplicitActivityRoute(answerContent, explicitActivityRoute);
+        answerContent = enforceExplicitActivityRoute(answerContent, explicitActivityRoute, content);
       }
     } catch (error) {
       const allowedCodes = new Set([

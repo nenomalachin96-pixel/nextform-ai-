@@ -70,7 +70,7 @@ export function AgentActivityProposal({ draft, linkedOpportunity, clientId }: {
 
   useEffect(() => {
     if (linkedOpportunity) setOpportunityId(linkedOpportunity.id);
-    else if (draft.opportunityId) setOpportunityId(draft.opportunityId);
+    else if (draft.opportunityId && !opportunityId) setOpportunityId(draft.opportunityId);
     else if (clientId && candidates.length === 1 && !opportunityId) setOpportunityId(candidates[0]!.id);
   }, [linkedOpportunity?.id, draft.opportunityId, clientId, candidates, opportunityId]);
 
