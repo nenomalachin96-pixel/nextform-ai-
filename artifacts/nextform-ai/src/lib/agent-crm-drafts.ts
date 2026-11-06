@@ -69,7 +69,6 @@ export function parseAgentLeadDraft(content: string): AgentLeadDraft | null {
     : undefined;
   const mode = data.mode === 'update' ? 'update' : 'create';
   const leadId = text(data.leadId, 100);
-  if (mode === 'update' && !leadId) return null;
   const statuses: LeadInboxStatus[] = ['new', 'in_review', 'to_verify', 'qualified', 'discarded'];
   const changedFields = ([
     'name', 'companyName', 'email', 'phone', 'username', 'status', 'assignedTo', 'clientId', 'opportunityId',
@@ -93,7 +92,7 @@ export function parseAgentLeadDraft(content: string): AgentLeadDraft | null {
 }
 
 export function missingAgentLeadFields(draft: AgentLeadDraft): Array<'name' | 'identity' | 'message'> {
-  if (draft.mode === 'update') return draft.leadId ? [] : ['name'];
+  if (draft.mode === 'update') return [];
   const missing: Array<'name' | 'identity' | 'message'> = [];
   if (!draft.name.trim()) missing.push('name');
   if (!(draft.email?.trim() || draft.phone?.trim() || draft.username?.trim())) missing.push('identity');

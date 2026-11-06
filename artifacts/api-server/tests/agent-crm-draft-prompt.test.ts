@@ -34,9 +34,10 @@ const updateInstruction = buildAgentCrmDraftInstruction({
   canCreateActivity: false,
   canUpdateActivity: true,
 });
-assert.match(updateInstruction, /linked lead reference data/i);
+assert.match(updateInstruction, /exact id only when the intended lead is clear/i);
 assert.match(updateInstruction, /Do not change the source or original message/i);
-assert.match(updateInstruction, /exact id/i);
+assert.match(updateInstruction, /omit leadId/i);
+assert.match(updateInstruction, /preview requires an explicit target selection/i);
 assert.match(updateInstruction, /linked opportunity activity reference data/i);
 assert.match(updateInstruction, /only after explicit confirmation/i);
 

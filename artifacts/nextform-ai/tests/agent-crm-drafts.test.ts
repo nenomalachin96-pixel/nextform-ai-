@@ -81,6 +81,14 @@ assert.deepEqual(buildAgentLeadUpdatePayload(leadUpdate, leadForUpdate), {
 });
 assert.deepEqual(buildAgentLeadUpdatePayload({ ...leadUpdate, status: 'in_review', assignedTo: undefined }, leadForUpdate), {},
   'restoring the original fields yields no update request');
+const untargetedLeadUpdate = parseAgentLeadDraft(
+  '<NEXTFORM_LEAD_DRAFT>{"mode":"update","status":"qualified"}</NEXTFORM_LEAD_DRAFT>',
+);
+assert.equal(untargetedLeadUpdate?.mode, 'update');
+assert.equal(untargetedLeadUpdate?.leadId, undefined,
+  'the UI can require explicit target selection when the user did not identify one');
+assert.deepEqual(missingAgentLeadFields(untargetedLeadUpdate!), [],
+  'lead target selection is handled by the editable confirmation card');
 
 const activityUpdate = parseAgentActivityDraft(
   '<NEXTFORM_ACTIVITY_DRAFT>{"mode":"update","activityId":"activity-test","status":"completed"}</NEXTFORM_ACTIVITY_DRAFT>',

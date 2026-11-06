@@ -124,7 +124,7 @@ function makeMessages(locale: Locale, updateTargets: { leadId: string; activityI
         phone: null, username: null, originalMessage: "Richiesta di informazioni.", source: "manual",
       }),
       make(`e2e-${prefix}-lead-update`, text.leadUpdate, "LEAD", {
-        mode: "update", leadId: updateTargets.leadId,
+        mode: "update", ...(locale === "es" ? { leadId: updateTargets.leadId } : {}),
         status: locale === "it" ? "qualified" : "to_verify",
       }),
       make(`e2e-${prefix}-activity-create`, text.activityCreate, "ACTIVITY", {
@@ -238,6 +238,11 @@ export async function runAgentChatCrmSmoke(
   const activityFixtureBody = await activityResponse.json() as { id?: string };
   const activityUpdateId = activityFixtureBody.id ?? "";
   assert.ok(activityUpdateId);
+  const opportunitiesResponse = await page.request.get(`${webOrigin}/api/records?kind=opportunity`);
+  assert.equal(opportunitiesResponse.status(), 200, "read isolated opportunity for linked activity assertions");
+  const opportunitiesBody = await opportunitiesResponse.json() as Array<{ id: string; title: string }>;
+  const existingOpportunityTitle = opportunitiesBody.find((record) => record.id === existingOpportunityId)?.title;
+  assert.ok(existingOpportunityTitle);
 
   const chatUrl = `${webOrigin}/agents/${encodeURIComponent(agentId)}/chat?opportunityId=${encodeURIComponent(existingOpportunityId)}`;
   let activeLocale: Locale = "it";
@@ -443,6 +448,15 @@ export async function runAgentChatCrmSmoke(
     const leadUpdateCard = page.getByTestId("card-agent-lead-preview").nth(2);
     const leadUpdateTarget = leadUpdateCard.getByTestId("select-agent-lead-target");
     await leadUpdateTarget.waitFor({ state: "visible", timeout: 15_000 });
+    if (locale === "it") {
+      assert.equal(await leadUpdateTarget.inputValue(), "",
+        "an ambiguous update draft must not guess the target lead");
+      assert.equal(await leadUpdateCard.getByTestId("button-save-agent-lead").isDisabled(), true,
+        "the user must select a target before confirming the update");
+    } else {
+      assert.equal(await leadUpdateTarget.inputValue(), leadUpdateId,
+        "a clear linked lead is preselected");
+    }
     await leadUpdateTarget.selectOption(leadUpdateId);
     const leadBeforeUpdate = await page.request.get(`${webOrigin}/api/lead-inbox`);
     const leadRowsBeforeUpdate = await leadBeforeUpdate.json() as Array<{ id: string; status: string }>;
@@ -456,8 +470,10 @@ export async function runAgentChatCrmSmoke(
       locale === "it" ? "qualified" : "to_verify", "confirmed lead update persists");
 
     const activityCard = page.getByTestId("card-agent-activity-preview").nth(0);
-    const opportunitySelect = activityCard.getByTestId("select-agent-activity-opportunity");
-    await opportunitySelect.selectOption(existingOpportunityId);
+    const linkedOpportunityField = activityCard.getByTestId("input-agent-activity-opportunity");
+    await visible(linkedOpportunityField);
+    assert.equal(await linkedOpportunityField.inputValue(), existingOpportunityTitle,
+      "activity creation inherits the opportunity already linked to this chat");
     const dueDate = await activityCard.getByTestId("input-agent-activity-due-date").inputValue();
     assert.match(dueDate, /^\d{4}-\d{2}-\d{2}$/, "activity date is prefilled");
     assert.equal(await activityCard.getByTestId("input-agent-activity-title").inputValue(), active.names.activityTitle);
@@ -466,7 +482,7 @@ export async function runAgentChatCrmSmoke(
     await visible(activityError);
     assert.equal((await activityError.innerText()).trim(), labels.activityError);
     assert.equal(await activityCard.getByTestId("input-agent-activity-title").inputValue(), active.names.activityTitle);
-    assert.equal(await opportunitySelect.inputValue(), existingOpportunityId);
+    assert.equal(await linkedOpportunityField.inputValue(), existingOpportunityTitle);
     await activityCard.getByTestId("button-save-agent-activity").click();
     await page.getByText(labels.activityToast, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
     await visible(activityCard.getByText(locale === "it" ? "Attività salvata" : "Actividad guardada"));
@@ -503,7 +519,11 @@ export async function runAgentChatCrmSmoke(
       "completed", "confirmed activity update persists");
 
     const duplicateActivityCard = page.getByTestId("card-agent-activity-preview").nth(1);
-    await duplicateActivityCard.getByTestId("select-agent-activity-opportunity").selectOption(existingOpportunityId);
+    assert.equal(
+      await duplicateActivityCard.getByTestId("input-agent-activity-opportunity").inputValue(),
+      existingOpportunityTitle,
+      "duplicate activity proposal remains linked to the current opportunity",
+    );
     await duplicateActivityCard.getByTestId("button-save-agent-activity").click();
     const duplicateActivityError = duplicateActivityCard.getByTestId("text-agent-activity-error");
     await visible(duplicateActivityError);

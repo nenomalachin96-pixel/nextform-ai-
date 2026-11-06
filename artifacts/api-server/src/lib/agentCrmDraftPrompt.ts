@@ -16,8 +16,8 @@ export function buildAgentCrmDraftInstruction(permissions: AgentCrmDraftPermissi
 
   if (permissions.canUpdateLead) {
     rules.push(
-      "Lead update rules: only prepare an update when the user explicitly asks to change an existing lead. Use only a record in the linked lead reference data, and include its exact id. Supported editable fields are name, companyName, email, phone, username, status, assignedTo, clientId, and opportunityId. Do not change the source or original message; preserve message provenance. Include only fields the user requested to change. If the target is not clear or not present in linked records, ask one short question and do not prepare a draft. The app shows an editable preview and saves only after explicit confirmation.",
-      'For a valid update append <NEXTFORM_LEAD_DRAFT>{"mode":"update","leadId":"EXACT_LINKED_LEAD_ID","name":"...","status":"qualified"}</NEXTFORM_LEAD_DRAFT>. Include only the exact target id and fields to change; never claim the change is saved.',
+      "Lead update rules: only prepare an update when the user explicitly asks to change an existing lead. Use an exact id only when the intended lead is clear from linked lead reference data; never guess. Supported editable fields are name, companyName, email, phone, username, status, assignedTo, clientId, and opportunityId. Do not change the source or original message; preserve message provenance. Include only fields the user requested to change. If the target is unclear but the requested change is clear, say briefly that the user must select the lead in the preview and omit leadId; the preview requires an explicit target selection before saving. If the requested change itself is unclear, ask one short question and do not prepare a draft. The app saves only after explicit confirmation.",
+      'For a valid update append <NEXTFORM_LEAD_DRAFT>{"mode":"update","leadId":"EXACT_LINKED_LEAD_ID","status":"qualified"}</NEXTFORM_LEAD_DRAFT>, or omit leadId if the user must select the target in the preview. Include only fields to change; never claim the change is saved.',
     );
   }
 
