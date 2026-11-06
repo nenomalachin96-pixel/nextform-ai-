@@ -28,4 +28,8 @@ export interface LeadInboxReceive {
      * @maxLength 12000
      */
   originalMessage: string;
+  /** @nullable */
+  clientId?: string | null;
+  /** @nullable */
+  opportunityId?: string | null;
 }

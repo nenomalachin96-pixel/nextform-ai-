@@ -2495,7 +2495,9 @@ export const ReceiveLeadInboxBody = zod.object({
   "email": zod.string().email().max(receiveLeadInboxBodyEmailMax).optional(),
   "phone": zod.string().max(receiveLeadInboxBodyPhoneMax).optional(),
   "username": zod.string().max(receiveLeadInboxBodyUsernameMax).optional(),
-  "originalMessage": zod.string().min(1).max(receiveLeadInboxBodyOriginalMessageMax)
+  "originalMessage": zod.string().min(1).max(receiveLeadInboxBodyOriginalMessageMax),
+  "clientId": zod.string().nullish(),
+  "opportunityId": zod.string().nullish()
 })
 
 export const receiveLeadInboxResponseLeadLeadScoreMin = 0;
@@ -2539,11 +2541,26 @@ export const UpdateLeadInboxParams = zod.object({
   "leadId": zod.coerce.string()
 })
 
+export const updateLeadInboxBodyNameMax = 200;
+
+export const updateLeadInboxBodyCompanyNameMax = 200;
+
+export const updateLeadInboxBodyEmailMax = 254;
+
+export const updateLeadInboxBodyPhoneMax = 80;
+
+export const updateLeadInboxBodyUsernameMax = 200;
+
 export const updateLeadInboxBodyAssignedToMax = 200;
 
 
 
 export const UpdateLeadInboxBody = zod.object({
+  "name": zod.string().min(1).max(updateLeadInboxBodyNameMax).optional(),
+  "companyName": zod.string().max(updateLeadInboxBodyCompanyNameMax).nullish(),
+  "email": zod.string().email().max(updateLeadInboxBodyEmailMax).nullish(),
+  "phone": zod.string().max(updateLeadInboxBodyPhoneMax).nullish(),
+  "username": zod.string().max(updateLeadInboxBodyUsernameMax).nullish(),
   "status": zod.enum(['new', 'in_review', 'to_verify', 'qualified', 'discarded']).optional(),
   "assignedTo": zod.string().max(updateLeadInboxBodyAssignedToMax).nullish(),
   "clientId": zod.string().nullish(),

@@ -114,7 +114,9 @@ export default function AgentChat() {
   const canCreateOpportunity = allowedAgentActions.includes('crm.opportunity.create');
   const canUpdateOpportunity = allowedAgentActions.includes('crm.opportunity.update');
   const canCreateLead = allowedAgentActions.includes('crm.lead.create');
+  const canUpdateLead = allowedAgentActions.includes('crm.lead.update');
   const canCreateActivity = allowedAgentActions.includes('crm.activity.create');
+  const canUpdateActivity = allowedAgentActions.includes('crm.activity.update');
   const visibleMessages = (chat.data?.messages ?? []).filter((message) =>
     linkedClientId ? message.clientId === linkedClientId : !message.clientId,
   );
@@ -325,8 +327,14 @@ export default function AgentChat() {
                 ? parseAgentActivityDraft(message.content)
                 : null;
               const draftMode = draft?.mode ?? (linkedOpportunity ? 'update' : 'create');
-              const leadProposal = leadDraft && canCreateLead ? leadDraft : null;
-              const activityProposal = !leadProposal && activityDraft && canCreateActivity ? activityDraft : null;
+              const leadProposal = leadDraft && (leadDraft.mode === 'update' ? canUpdateLead : canCreateLead)
+                ? leadDraft
+                : null;
+              const activityProposal = !leadProposal && activityDraft && (
+                activityDraft.mode === 'update'
+                  ? canUpdateActivity && !!linkedOpportunity
+                  : canCreateActivity
+              ) ? activityDraft : null;
               const opportunityProposal = !leadProposal && !activityProposal ? draft : null;
               const displayContent = message.status === 'failed'
                 ? chatError({ data: { error: message.content } }, t)

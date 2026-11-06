@@ -8,6 +8,31 @@
 import type { LeadInboxStatus } from './leadInboxStatus';
 
 export interface LeadInboxUpdate {
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  name?: string;
+  /**
+     * @maxLength 200
+     * @nullable
+     */
+  companyName?: string | null;
+  /**
+     * @maxLength 254
+     * @nullable
+     */
+  email?: string | null;
+  /**
+     * @maxLength 80
+     * @nullable
+     */
+  phone?: string | null;
+  /**
+     * @maxLength 200
+     * @nullable
+     */
+  username?: string | null;
   status?: LeadInboxStatus;
   /**
      * @maxLength 200

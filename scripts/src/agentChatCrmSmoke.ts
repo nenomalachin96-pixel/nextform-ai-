@@ -10,6 +10,7 @@ const copy = {
     opportunityPreview: "Anteprima opportunità",
     pending: "Da confermare",
     saveOpportunity: "Salva nel CRM",
+    reviewOpportunity: "Modifica e conferma",
     opportunityDuplicate: "Esiste già un’opportunità equivalente.",
     openOpportunityDuplicate: "Apri opportunità esistente",
     opportunityToast: "Opportunità creata",
@@ -20,6 +21,7 @@ const copy = {
     leadToast: "Lead creato",
     leadDuplicate: "Lead già presente nel CRM.",
     openLeadDuplicate: "Apri lead esistente",
+    leadUpdated: "Lead aggiornato",
     activityPreview: "Anteprima attività",
     saveActivity: "Salva attività",
     activityRetry: "Riprova",
@@ -27,11 +29,13 @@ const copy = {
     activityToast: "Attività creata",
     activityDuplicate: "Attività equivalente già presente per questa opportunità.",
     openActivityDuplicate: "Apri opportunità collegata",
+    activityUpdated: "Attività aggiornata",
   },
   es: {
     opportunityPreview: "Vista previa de oportunidad",
     pending: "Pendiente de confirmar",
     saveOpportunity: "Guardar en CRM",
+    reviewOpportunity: "Editar y confirmar",
     opportunityDuplicate: "Ya existe una oportunidad equivalente.",
     openOpportunityDuplicate: "Abrir oportunidad existente",
     opportunityToast: "Oportunidad creada",
@@ -42,6 +46,7 @@ const copy = {
     leadToast: "Lead creado",
     leadDuplicate: "El lead ya existe en el CRM.",
     openLeadDuplicate: "Abrir lead existente",
+    leadUpdated: "Lead actualizado",
     activityPreview: "Vista previa de actividad",
     saveActivity: "Guardar actividad",
     activityRetry: "Reintentar",
@@ -49,10 +54,11 @@ const copy = {
     activityToast: "Actividad creada",
     activityDuplicate: "Ya existe una actividad equivalente para esta oportunidad.",
     openActivityDuplicate: "Abrir oportunidad vinculada",
+    activityUpdated: "Actividad actualizada",
   },
 } satisfies Record<Locale, Record<string, string>>;
 
-function makeMessages(locale: Locale) {
+function makeMessages(locale: Locale, updateTargets: { leadId: string; activityId: string; opportunityId: string }) {
   const tag = "NEXTFORM";
   const text = locale === "it"
     ? {
@@ -62,6 +68,8 @@ function makeMessages(locale: Locale) {
         leadDuplicate: "Controllo se questo lead è già presente.",
         activityCreate: "Preparo il follow-up collegato all’opportunità scelta.",
         activityDuplicate: "Controllo l’attività collegata.",
+         leadUpdate: "Aggiorno i dati CRM del lead collegato.",
+         activityUpdate: "Aggiorno l’attività collegata.",
       }
     : {
         oppCreate: "Preparo una nueva oportunidad con los datos recopilados.",
@@ -70,6 +78,8 @@ function makeMessages(locale: Locale) {
         leadDuplicate: "Compruebo si este lead ya existe.",
         activityCreate: "Preparo el seguimiento vinculado a la oportunidad elegida.",
         activityDuplicate: "Compruebo la actividad vinculada.",
+         leadUpdate: "Actualizo los datos CRM del lead vinculado.",
+         activityUpdate: "Actualizo la actividad vinculada.",
       };
   const prefix = locale === "it" ? "it" : "es";
   const company = (suffix: string) => `E2E ${prefix} ${suffix} ${randomUUID().slice(0, 8)}`;
@@ -107,16 +117,25 @@ function makeMessages(locale: Locale) {
           ? "Richiesta di demo per automatizzare la qualificazione."
           : "Solicitud de demo para automatizar la calificación.",
         source: "email",
+        opportunityId: updateTargets.opportunityId,
       }),
       make(`e2e-${prefix}-lead-duplicate`, text.leadDuplicate, "LEAD", {
         name: `Existing ${prefix} lead`, companyName: company("existing lead"), email: leadDuplicateEmail,
         phone: null, username: null, originalMessage: "Richiesta di informazioni.", source: "manual",
+      }),
+      make(`e2e-${prefix}-lead-update`, text.leadUpdate, "LEAD", {
+        mode: "update", leadId: updateTargets.leadId,
+        status: locale === "it" ? "qualified" : "to_verify",
       }),
       make(`e2e-${prefix}-activity-create`, text.activityCreate, "ACTIVITY", {
         type: "follow_up", title: activityTitle, description: "Prossimo contatto", dueDate: null, priority: "normal",
       }),
       make(`e2e-${prefix}-activity-duplicate`, text.activityDuplicate, "ACTIVITY", {
         type: "follow_up", title: activityDuplicateTitle, description: "", dueDate: null, priority: "normal",
+      }),
+      make(`e2e-${prefix}-activity-update`, text.activityUpdate, "ACTIVITY", {
+        mode: "update", activityId: updateTargets.activityId,
+        status: "completed",
       }),
     ],
   };
@@ -167,7 +186,11 @@ export async function runAgentChatCrmSmoke(
       agentType: "conversational",
       aiProvider: "openai",
       aiModel: "gpt-4o-mini",
-      allowedActions: ["crm.opportunity.create", "crm.lead.create", "crm.activity.create"],
+      allowedActions: [
+        "crm.opportunity.create", "crm.opportunity.update",
+        "crm.lead.create", "crm.lead.update",
+        "crm.activity.create", "crm.activity.update",
+      ],
     },
   });
   const responseBody = await agentResponse.json().catch(() => null) as { error?: unknown; code?: unknown; id?: unknown } | null;
@@ -176,9 +199,54 @@ export async function runAgentChatCrmSmoke(
   assert.equal(agentResponse.status(), 201, `create isolated conversational agent (sanitized code: ${responseCode ?? "UNAVAILABLE"})`);
   const agentId = typeof responseBody?.id === "string" ? responseBody.id : "";
   assert.ok(agentId);
-  const chatUrl = `${webOrigin}/agents/${encodeURIComponent(agentId)}/chat`;
+  const updateLeadEmail = `agent-update-${randomUUID()}@example.test`;
+  const leadResponse = await page.request.post(`${webOrigin}/api/lead-inbox`, {
+    headers: originHeaders,
+    data: {
+      source: "manual",
+      name: "Isolated CRM update lead",
+      email: updateLeadEmail,
+      originalMessage: "Isolated lead used only by the agent CRM smoke test.",
+    },
+  });
+  assert.equal(leadResponse.status(), 201, "create isolated lead update fixture");
+  const leadFixtureBody = await leadResponse.json() as { lead?: { id?: string } };
+  const leadUpdateId = leadFixtureBody.lead?.id ?? "";
+  assert.ok(leadUpdateId);
+  const leadStatusResponse = await page.request.patch(`${webOrigin}/api/lead-inbox/${leadUpdateId}`, {
+    headers: originHeaders,
+    data: { status: "in_review" },
+  });
+  assert.equal(leadStatusResponse.status(), 200, "set isolated lead fixture status");
+
+  const activityUpdateTitle = `E2E existing activity ${randomUUID().slice(0, 8)}`;
+  const activityResponse = await page.request.post(
+    `${webOrigin}/api/opportunities/${encodeURIComponent(existingOpportunityId)}/activities`,
+    {
+      headers: originHeaders,
+      data: {
+        type: "follow_up",
+        title: activityUpdateTitle,
+        description: "Isolated activity used only by the agent CRM smoke test.",
+        dueDate: new Date().toISOString().slice(0, 10),
+        status: "open",
+        priority: "normal",
+      },
+    },
+  );
+  assert.equal(activityResponse.status(), 201, "create isolated activity update fixture");
+  const activityFixtureBody = await activityResponse.json() as { id?: string };
+  const activityUpdateId = activityFixtureBody.id ?? "";
+  assert.ok(activityUpdateId);
+
+  const chatUrl = `${webOrigin}/agents/${encodeURIComponent(agentId)}/chat?opportunityId=${encodeURIComponent(existingOpportunityId)}`;
   let activeLocale: Locale = "it";
-  let active = makeMessages(activeLocale);
+  const updateTargets = {
+    leadId: leadUpdateId,
+    activityId: activityUpdateId,
+    opportunityId: existingOpportunityId,
+  };
+  let active = makeMessages(activeLocale, updateTargets);
 
   await page.route(`**/api/agents/${agentId}/chat`, async (route) => {
     if (!["GET", "POST"].includes(route.request().method())) return route.continue();
@@ -260,9 +328,26 @@ export async function runAgentChatCrmSmoke(
 
   for (const locale of ["it", "es"] as const) {
     activeLocale = locale;
-    active = makeMessages(locale);
+    active = makeMessages(locale, updateTargets);
     const labels = copy[locale];
     mark(`agent chat CRM proposals in ${locale}`);
+    const resetLead = await page.request.patch(`${webOrigin}/api/lead-inbox/${leadUpdateId}`, {
+      headers: originHeaders,
+      data: { status: "in_review" },
+    });
+    assert.equal(resetLead.status(), 200, `reset lead fixture before ${locale} update`);
+    const resetActivity = await page.request.put(`${webOrigin}/api/activities/${activityUpdateId}`, {
+      headers: originHeaders,
+      data: {
+        type: "follow_up",
+        title: activityUpdateTitle,
+        description: "Isolated activity used only by the agent CRM smoke test.",
+        dueDate: new Date().toISOString().slice(0, 10),
+        status: "open",
+        priority: "normal",
+      },
+    });
+    assert.equal(resetActivity.status(), 200, `reset activity fixture before ${locale} update`);
     await setLocale(page, locale);
     await waitForAgentChat(page, chatUrl);
 
@@ -270,8 +355,8 @@ export async function runAgentChatCrmSmoke(
     const leadCards = page.getByTestId("card-agent-lead-preview");
     const activityCards = page.getByTestId("card-agent-activity-preview");
     assert.equal(await opportunityCards.count(), 2);
-    assert.equal(await leadCards.count(), 2);
-    assert.equal(await activityCards.count(), 2);
+    assert.equal(await leadCards.count(), 3);
+    assert.equal(await activityCards.count(), 3);
     await visible(opportunityCards.first().getByText(labels.opportunityPreview));
     await visible(opportunityCards.first().getByText(labels.pending));
     await visible(leadCards.first().getByText(labels.leadPreview));
@@ -289,15 +374,25 @@ export async function runAgentChatCrmSmoke(
     const opportunitySave = opportunityCard.getByTestId("button-save-agent-opportunity");
     await visible(opportunitySave);
     await opportunitySave.click();
+    const opportunityDialog = page.getByRole("dialog");
+    await visible(opportunityDialog.getByTestId("button-save-agent-opportunity"));
+    const opportunityBeforeConfirm = await page.request.get(`${webOrigin}/api/records?kind=opportunity`);
+    assert.equal(opportunityBeforeConfirm.status(), 200);
+    const opportunityRowsBeforeConfirm = await opportunityBeforeConfirm.json() as Array<{ title?: string }>;
+    assert.ok(!opportunityRowsBeforeConfirm.some((record) => record.title === active.names.opportunityCreate),
+      "opening the editable preview does not write an opportunity");
+    await opportunityDialog.getByTestId("button-save-agent-opportunity").click();
     await page.getByText(labels.opportunityToast, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
     await visible(opportunityCard.getByText(locale === "it" ? "Salvata nel CRM" : "Guardada en el CRM"));
 
     const duplicateOpportunityCard = opportunityCards.nth(1);
     await duplicateOpportunityCard.getByTestId("button-save-agent-opportunity").click();
-    const opportunityError = duplicateOpportunityCard.getByTestId("text-agent-opportunity-save-error");
+    const duplicateOpportunityDialog = page.getByRole("dialog");
+    await duplicateOpportunityDialog.getByTestId("button-save-agent-opportunity").click();
+    const opportunityError = duplicateOpportunityDialog.getByTestId("text-agent-opportunity-error");
     await visible(opportunityError);
     assert.equal((await opportunityError.innerText()).trim(), labels.opportunityDuplicate);
-    await duplicateOpportunityCard.getByTestId("button-open-duplicate-agent-opportunity").click();
+    await duplicateOpportunityDialog.getByTestId("button-open-duplicate-agent-opportunity").click();
     await page.waitForURL("**/opportunities?open=*");
     assert.equal(new URL(page.url()).searchParams.get("open"), existingOpportunityId);
     await waitForAgentChat(page, chatUrl);
@@ -329,9 +424,10 @@ export async function runAgentChatCrmSmoke(
       ? [leadBody.code, leadBody.error].find((value): value is string => typeof value === "string" && /^[A-Z0-9_:-]{1,80}$/.test(value))
       : undefined;
     assert.equal(createdLead.status(), 200, `lead inbox list remains available after creation (sanitized code: ${leadCode ?? "UNAVAILABLE"})`);
-    const leadRows = Array.isArray(leadBody) ? leadBody as Array<{ id: string; email?: string | null }> : [];
+    const leadRows = Array.isArray(leadBody) ? leadBody as Array<{ id: string; email?: string | null; opportunityId?: string | null }> : [];
     const savedLead = leadRows.find((row) => row.email === active.names.leadCreateEmail);
     assert.ok(savedLead?.id, "the retry creates the lead in the isolated database");
+    assert.equal(savedLead.opportunityId, existingOpportunityId, "the confirmed lead is linked to the indicated opportunity");
     duplicateLeadTarget = savedLead.id;
 
     const duplicateLeadCard = page.getByTestId("card-agent-lead-preview").nth(1);
@@ -343,6 +439,21 @@ export async function runAgentChatCrmSmoke(
     await page.waitForURL("**/lead-inbox?open=*");
     assert.equal(new URL(page.url()).searchParams.get("open"), savedLead.id);
     await waitForAgentChat(page, chatUrl);
+
+    const leadUpdateCard = page.getByTestId("card-agent-lead-preview").nth(2);
+    const leadUpdateTarget = leadUpdateCard.getByTestId("select-agent-lead-target");
+    await leadUpdateTarget.waitFor({ state: "visible", timeout: 15_000 });
+    await leadUpdateTarget.selectOption(leadUpdateId);
+    const leadBeforeUpdate = await page.request.get(`${webOrigin}/api/lead-inbox`);
+    const leadRowsBeforeUpdate = await leadBeforeUpdate.json() as Array<{ id: string; status: string }>;
+    assert.equal(leadRowsBeforeUpdate.find((row) => row.id === leadUpdateId)?.status, "in_review",
+      "the update proposal has not written before explicit confirmation");
+    await leadUpdateCard.getByTestId("button-save-agent-lead").click();
+    await page.getByText(labels.leadUpdated, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+    const leadAfterUpdate = await page.request.get(`${webOrigin}/api/lead-inbox`);
+    const leadRowsAfterUpdate = await leadAfterUpdate.json() as Array<{ id: string; status: string }>;
+    assert.equal(leadRowsAfterUpdate.find((row) => row.id === leadUpdateId)?.status,
+      locale === "it" ? "qualified" : "to_verify", "confirmed lead update persists");
 
     const activityCard = page.getByTestId("card-agent-activity-preview").nth(0);
     const opportunitySelect = activityCard.getByTestId("select-agent-activity-opportunity");
@@ -371,6 +482,25 @@ export async function runAgentChatCrmSmoke(
     const activityRows = Array.isArray(activityBody) ? activityBody as Array<{ id: string; title: string }> : [];
     assert.ok(activityRows.some((row) => row.title === active.names.activityTitle),
       "the retried activity is linked to the selected opportunity");
+
+    const activityUpdateCard = page.getByTestId("card-agent-activity-preview").nth(2);
+    const activityUpdateTarget = activityUpdateCard.getByTestId("select-agent-activity-target");
+    await activityUpdateTarget.waitFor({ state: "visible", timeout: 15_000 });
+    await activityUpdateTarget.selectOption(activityUpdateId);
+    const activitiesBeforeUpdate = await page.request.get(
+      `${webOrigin}/api/activities?opportunityId=${encodeURIComponent(existingOpportunityId)}`,
+    );
+    const activityRowsBeforeUpdate = await activitiesBeforeUpdate.json() as Array<{ id: string; status: string }>;
+    assert.equal(activityRowsBeforeUpdate.find((row) => row.id === activityUpdateId)?.status, "open",
+      "the update proposal has not written before explicit confirmation");
+    await activityUpdateCard.getByTestId("button-save-agent-activity").click();
+    await page.getByText(labels.activityUpdated, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+    const activitiesAfterUpdate = await page.request.get(
+      `${webOrigin}/api/activities?opportunityId=${encodeURIComponent(existingOpportunityId)}`,
+    );
+    const activityRowsAfterUpdate = await activitiesAfterUpdate.json() as Array<{ id: string; status: string }>;
+    assert.equal(activityRowsAfterUpdate.find((row) => row.id === activityUpdateId)?.status,
+      "completed", "confirmed activity update persists");
 
     const duplicateActivityCard = page.getByTestId("card-agent-activity-preview").nth(1);
     await duplicateActivityCard.getByTestId("select-agent-activity-opportunity").selectOption(existingOpportunityId);

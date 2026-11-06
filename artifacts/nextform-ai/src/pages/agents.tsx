@@ -124,6 +124,24 @@ export default function Agents() {
   }));
   const groupedActionIds = new Set(permissionGroups.flatMap((group) => group.items.map((action) => action.id)));
   const otherActions = availableActions.filter((action) => !groupedActionIds.has(action.id));
+  const actionLabel = (id: string) => {
+    const labels: Record<string, [string, string]> = {
+      'crm.opportunity.create': ['Crea opportunità', 'Crear oportunidad'],
+      'crm.opportunity.update': ['Aggiorna opportunità', 'Actualizar oportunidad'],
+      'crm.lead.create': ['Crea lead', 'Crear lead'],
+      'crm.lead.update': ['Aggiorna lead', 'Actualizar lead'],
+      'crm.activity.create': ['Crea attività', 'Crear actividad'],
+      'crm.activity.update': ['Aggiorna attività', 'Actualizar actividad'],
+      'email.draft.create': ['Crea bozza email', 'Crear borrador de correo'],
+      'calendar.event.create': ['Proponi evento calendario', 'Proponer evento de calendario'],
+      'email.send': ['Invia email', 'Enviar correo'],
+      'whatsapp.message.send': ['Invia messaggio WhatsApp', 'Enviar mensaje de WhatsApp'],
+      'documents.upload': ['Carica documento', 'Subir documento'],
+      'documents.delete': ['Elimina documento', 'Eliminar documento'],
+    };
+    const label = labels[id];
+    return label ? t(...label) : id;
+  };
 
   return (
     <div>
@@ -200,7 +218,7 @@ export default function Agents() {
               {actions.isLoading ? <div className="h-16 animate-pulse rounded bg-muted/50" /> : actions.isError ? <p className="text-xs text-destructive" role="alert">{t('Elenco azioni non disponibile. Nessun permesso modificato.', 'Lista de acciones no disponible. No se modificaron permisos.')}</p> : !availableActions.length ? <p className="rounded border border-dashed border-border p-3 text-xs text-muted-foreground">{t('Nessuna azione disponibile.', 'No hay acciones disponibles.')}</p> :
                 <div className="space-y-4">{[...permissionGroups.map((group) => ({ id: group.id, label: group.label, items: group.items })), ...(otherActions.length ? [{ id: 'other', label: t('Altri', 'Otros'), items: otherActions }] : [])].filter((group) => group.items.length > 0).map((group) => <section key={group.id}><h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{group.label}</h3><div className="grid gap-2 sm:grid-cols-2">{group.items.map((action) => <label key={action.id} className="flex items-start gap-2 rounded-md border border-border p-3 text-sm">
                   <input type="checkbox" checked={f.allowedActions.includes(action.id)} onChange={(e) => setF((prev) => ({ ...prev, allowedActions: e.target.checked ? [...prev.allowedActions, action.id] : prev.allowedActions.filter((id) => id !== action.id) }))} data-testid={`checkbox-agent-action-${action.id}`} />
-                  <span className="min-w-0"><span className="block font-medium">{action.permission}</span><span className="block font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{action.category} · {action.id}</span><span className="mt-1 block text-[11px] text-muted-foreground">{action.available ? t('Pianificato · non attivo', 'Planificado · no activo') : t('Non disponibile', 'No disponible')}{action.requiresConfirmation ? ` · ${t('richiederà conferma', 'requerirá confirmación')}` : ''}</span></span>
+                   <span className="min-w-0"><span className="block font-medium">{actionLabel(action.id)}</span><span className="block font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{action.category} · {action.id}</span><span className="mt-1 block text-[11px] text-muted-foreground">{action.available ? t('Pianificato · non attivo', 'Planificado · no activo') : t('Non disponibile', 'No disponible')}{action.requiresConfirmation ? ` · ${t('richiederà conferma', 'requerirá confirmación')}` : ''}</span></span>
                 </label>)}</div></section>)}</div>}
               </div>
             </details>

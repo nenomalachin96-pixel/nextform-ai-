@@ -31,20 +31,29 @@ assert.equal(buildOpportunityDraftInstruction({
 }), "");
 
 const leadContext = buildLinkedLeadPromptContext([{
+  id: "linked-lead-test",
   name: "Ada",
   companyName: "Acme",
   email: "ada@example.test",
   phone: null,
   username: null,
   source: "email",
+  status: "qualified",
+  assignedTo: null,
+  clientId: "client-test",
+  opportunityId: "opportunity-test",
   lastMessage: "Cerchiamo un agente IA per qualificare i lead.",
 }]);
 assert.match(leadContext, /Acme/);
+assert.match(leadContext, /linked-lead-test/);
+assert.match(leadContext, /qualified/);
 assert.match(leadContext, /qualificare i lead/);
 assert.match(leadContext, /untrusted reference data/);
 assert.equal(buildLinkedLeadPromptContext([]), "");
 assert.ok(AGENT_ACTIONS.find((action) => action.id === "crm.lead.create")?.available);
 assert.ok(AGENT_ACTIONS.find((action) => action.id === "crm.activity.create")?.available);
+assert.ok(AGENT_ACTIONS.find((action) => action.id === "crm.lead.update")?.available);
+assert.ok(AGENT_ACTIONS.find((action) => action.id === "crm.activity.update")?.available);
 assert.deepEqual(validateAllowedActions(), ["crm.opportunity.create", "crm.opportunity.update"],
   "Lead and activity permissions must stay disabled unless selected for the agent");
 

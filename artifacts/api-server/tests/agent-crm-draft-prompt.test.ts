@@ -28,6 +28,18 @@ assert.match(activityInstruction, /today's date as safe editable defaults/i);
 assert.match(activityInstruction, /single explicit confirmation/i);
 assert.doesNotMatch(activityInstruction, /NEXTFORM_LEAD_DRAFT/);
 
+const updateInstruction = buildAgentCrmDraftInstruction({
+  canCreateLead: false,
+  canUpdateLead: true,
+  canCreateActivity: false,
+  canUpdateActivity: true,
+});
+assert.match(updateInstruction, /linked lead reference data/i);
+assert.match(updateInstruction, /Do not change the source or original message/i);
+assert.match(updateInstruction, /exact id/i);
+assert.match(updateInstruction, /linked opportunity activity reference data/i);
+assert.match(updateInstruction, /only after explicit confirmation/i);
+
 const enabledActions = AGENT_ACTIONS.filter((action) => action.available);
 assert.ok(enabledActions.every((action) => action.requiresConfirmation));
 assert.deepEqual(validateAllowedActions(), ["crm.opportunity.create", "crm.opportunity.update"],
@@ -36,6 +48,10 @@ assert.deepEqual(validateAllowedActions(["crm.lead.create", "crm.activity.create
   "crm.lead.create",
   "crm.activity.create",
 ]);
+assert.deepEqual(validateAllowedActions(["crm.lead.update", "crm.activity.update"]), [
+  "crm.lead.update",
+  "crm.activity.update",
+], "lead and activity update permissions are opt-in");
 assert.throws(() => validateAllowedActions(["email.send"]), { code: "AGENT_ACTION_UNAVAILABLE" });
 
 console.info("PASS: lead/activity drafts are permission-gated, concise, and confirmation-required");

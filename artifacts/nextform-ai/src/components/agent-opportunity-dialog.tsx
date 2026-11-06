@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useLocation } from 'wouter';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   getGetOpportunityTimelineQueryKey,
@@ -46,6 +47,8 @@ type Props = {
   agentTitle: string;
   opportunity?: WorkRecord;
   draft?: AgentOpportunityDraft;
+  onSaved?: (record: WorkRecord) => void;
+  offerFollowUp?: boolean;
 };
 
 const dateText = (value?: string) => value?.slice(0, 10) ?? '';
@@ -71,8 +74,11 @@ function initialValues(agentTitle: string, opportunity?: WorkRecord, draft?: Age
   };
 }
 
-export function AgentOpportunityDialog({ open, onOpenChange, agentTitle, opportunity, draft }: Props) {
+export function AgentOpportunityDialog({
+  open, onOpenChange, agentTitle, opportunity, draft, onSaved, offerFollowUp = true,
+}: Props) {
   const { t } = useI18n();
+  const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
   const invalidate = useInvalidate();
   const create = useCreateRecord();
@@ -80,6 +86,7 @@ export function AgentOpportunityDialog({ open, onOpenChange, agentTitle, opportu
   const createActivity = useCreateOpportunityActivity();
   const [form, setForm] = useState<FormValues>(() => initialValues(agentTitle, opportunity, draft));
   const [formError, setFormError] = useState('');
+  const [duplicateId, setDuplicateId] = useState('');
   const [followUp, setFollowUp] = useState<{ opportunityId: string; opportunityName: string; draft: ActivityInput } | null>(null);
   const [followUpError, setFollowUpError] = useState('');
 
@@ -87,6 +94,7 @@ export function AgentOpportunityDialog({ open, onOpenChange, agentTitle, opportu
     if (!open) return;
     setForm(initialValues(agentTitle, opportunity, draft));
     setFormError('');
+    setDuplicateId('');
   }, [open, agentTitle, opportunity, draft]);
 
   const set = (key: keyof FormValues, value: string) =>
@@ -140,8 +148,9 @@ export function AgentOpportunityDialog({ open, onOpenChange, agentTitle, opportu
       invalidate();
       queryClient.invalidateQueries({ queryKey: getListRecordsQueryKey({ kind: 'opportunity' }) });
       toast({ title: opportunity ? t('Opportunità aggiornata', 'Oportunidad actualizada') : t('Opportunità creata', 'Oportunidad creada') });
+      if (saved) onSaved?.(saved);
       onOpenChange(false);
-      if (!opportunity && saved?.id) {
+      if (!opportunity && saved?.id && offerFollowUp) {
         const company = form.title.trim();
         setFollowUp({
           opportunityId: saved.id,
@@ -158,9 +167,13 @@ export function AgentOpportunityDialog({ open, onOpenChange, agentTitle, opportu
         setFollowUpError('');
       }
     };
-    const onError = (error: unknown) => setFormError(duplicateRecordIdFromError(error)
-      ? t('Esiste già un’opportunità equivalente. Apri o modifica quella esistente.', 'Ya existe una oportunidad equivalente. Abre o modifica la existente.')
-      : errMsg(error));
+    const onError = (error: unknown) => {
+      const existingId = duplicateRecordIdFromError(error);
+      if (existingId) setDuplicateId(existingId);
+      setFormError(existingId
+        ? t('Esiste già un’opportunità equivalente.', 'Ya existe una oportunidad equivalente.')
+        : errMsg(error));
+    };
     setFormError('');
     if (opportunity) {
       update.mutate({ id: opportunity.id, data }, { onSuccess, onError });
@@ -222,6 +235,12 @@ export function AgentOpportunityDialog({ open, onOpenChange, agentTitle, opportu
           </Button>
         </section>
         {formError && <p className="text-sm text-destructive" role="alert" data-testid="text-agent-opportunity-error">{formError}</p>}
+        {duplicateId && <Button type="button" variant="outline" onClick={() => {
+          onOpenChange(false);
+          setLocation(`/opportunities?open=${encodeURIComponent(duplicateId)}`);
+        }} data-testid="button-open-duplicate-agent-opportunity">
+          {t('Apri opportunità esistente', 'Abrir oportunidad existente')}
+        </Button>}
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={pending}>{t('Annulla', 'Cancelar')}</Button>
           <Button onClick={save} disabled={pending} data-testid="button-save-agent-opportunity">

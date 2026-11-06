@@ -97,6 +97,27 @@ async function findLead(uid: string, id: string, store: Store = db) {
   return lead;
 }
 
+async function validateLeadRecordLinks(
+  uid: string,
+  store: Store,
+  clientId?: string | null,
+  opportunityId?: string | null,
+): Promise<void> {
+  if (!clientId && !opportunityId) return;
+  const ownedRecords = await records(uid, store);
+  const client = clientId
+    ? ownedRecords.find((row) => row.id === clientId && row.kind === "client")
+    : undefined;
+  const opportunity = opportunityId
+    ? ownedRecords.find((row) => row.id === opportunityId && row.kind === "opportunity")
+    : undefined;
+  if (clientId && !client) fail(404, "INVALID_CLIENT_REFERENCE");
+  if (opportunityId && !opportunity) fail(404, "INVALID_OPPORTUNITY_REFERENCE");
+  if (client && opportunity?.clientId && opportunity.clientId !== client.id) {
+    fail(409, "LEAD_LINK_MISMATCH");
+  }
+}
+
 router.get("/lead-inbox", async (req, res): Promise<void> => {
   const uid = userId(req);
   const query = ListLeadInboxQueryParams.parse(req.query);
@@ -149,6 +170,7 @@ router.post("/lead-inbox", async (req, res): Promise<void> => {
   const now = new Date();
   const result = await db.transaction(async (tx) => {
     await userLock(tx, uid);
+    await validateLeadRecordLinks(uid, tx, input.clientId, input.opportunityId);
     const identityChecks = [
       emailKey ? eq(leadInbox.emailKey, emailKey) : undefined,
       phoneKey ? eq(leadInbox.phoneKey, phoneKey) : undefined,
@@ -178,6 +200,8 @@ router.post("/lead-inbox", async (req, res): Promise<void> => {
           lastMessage: input.originalMessage,
           lastMessageAt: receivedAt,
         } : {}),
+        ...(input.clientId !== undefined ? { clientId: input.clientId } : {}),
+        ...(input.opportunityId !== undefined ? { opportunityId: input.opportunityId } : {}),
         updatedAt: now,
       }).where(and(eq(leadInbox.userId, uid), eq(leadInbox.id, existing.id))).returning();
       await tx.insert(leadInboxMessages).values({
@@ -211,6 +235,8 @@ router.post("/lead-inbox", async (req, res): Promise<void> => {
       lastMessage: input.originalMessage,
       lastMessageAt: receivedAt,
       status: "new",
+      clientId: input.clientId ?? null,
+      opportunityId: input.opportunityId ?? null,
       createdAt: now,
       updatedAt: now,
     }).returning();
@@ -380,6 +406,17 @@ router.patch("/lead-inbox/:leadId", async (req, res): Promise<void> => {
     await userLock(tx, uid);
     const existing = await findLead(uid, leadId, tx);
     const ownedRecords = await records(uid, tx);
+    const name = input.name === undefined ? existing.name : input.name.trim();
+    if (!name) fail(400, "LEAD_NAME_REQUIRED");
+    const companyName = input.companyName === undefined ? existing.companyName : input.companyName?.trim() || null;
+    const email = input.email === undefined ? existing.email : input.email?.trim() || null;
+    const phone = input.phone === undefined ? existing.phone : input.phone?.trim() || null;
+    const username = input.username === undefined
+      ? existing.username
+      : input.username?.trim().replace(/^@+/, "") || null;
+    const emailKey = input.email === undefined ? existing.emailKey : normalizeEmail(email);
+    const phoneKey = input.phone === undefined ? existing.phoneKey : normalizePhone(phone);
+    const usernameKey = input.username === undefined ? existing.usernameKey : normalizeUsername(username);
     const nextClientId = input.clientId === undefined ? existing.clientId : input.clientId;
     const nextOpportunityId = input.opportunityId === undefined ? existing.opportunityId : input.opportunityId;
     if (nextClientId && !ownedRecords.some((row) => row.id === nextClientId && row.kind === "client")) {
@@ -393,7 +430,36 @@ router.patch("/lead-inbox/:leadId", async (req, res): Promise<void> => {
       fail(400, "LEAD_LINK_MISMATCH");
     }
 
+    const identityChecks = [
+      emailKey ? eq(leadInbox.emailKey, emailKey) : undefined,
+      phoneKey ? eq(leadInbox.phoneKey, phoneKey) : undefined,
+      usernameKey ? eq(leadInbox.usernameKey, usernameKey) : undefined,
+    ].filter((condition): condition is NonNullable<typeof condition> => !!condition);
+    if (identityChecks.length) {
+      const matches = await tx.select({ id: leadInbox.id }).from(leadInbox).where(and(
+        eq(leadInbox.userId, uid),
+        or(...identityChecks)!,
+      ));
+      const duplicateIds = [...new Set(matches.map((row) => row.id).filter((id) => id !== leadId))];
+      if (duplicateIds.length > 1) fail(409, "LEAD_IDENTITY_CONFLICT");
+      if (duplicateIds.length === 1) fail(409, "DUPLICATE", { existingRecordId: duplicateIds[0] });
+    }
+
     const changes: Partial<typeof leadInbox.$inferInsert> = { updatedAt: new Date() };
+    if (input.name !== undefined) changes.name = name;
+    if (input.companyName !== undefined) changes.companyName = companyName;
+    if (input.email !== undefined) {
+      changes.email = email;
+      changes.emailKey = emailKey;
+    }
+    if (input.phone !== undefined) {
+      changes.phone = phone;
+      changes.phoneKey = phoneKey;
+    }
+    if (input.username !== undefined) {
+      changes.username = username;
+      changes.usernameKey = usernameKey;
+    }
     if (input.status !== undefined) changes.status = input.status as LeadInboxStatus;
     if (input.assignedTo !== undefined) changes.assignedTo = input.assignedTo?.trim() || null;
     if (input.clientId !== undefined) changes.clientId = input.clientId;

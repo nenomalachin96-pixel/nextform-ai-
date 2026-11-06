@@ -2400,6 +2400,8 @@ components:
         phone: { type: string, maxLength: 80 }
         username: { type: string, maxLength: 200 }
         originalMessage: { type: string, minLength: 1, maxLength: 12000 }
+        clientId: { type: ["string", "null"] }
+        opportunityId: { type: ["string", "null"] }
     LeadInboxReceiveResult:
       type: object
       required: [lead, duplicate]
@@ -2409,6 +2411,11 @@ components:
     LeadInboxUpdate:
       type: object
       properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        companyName: { type: ["string", "null"], maxLength: 200 }
+        email: { type: ["string", "null"], format: email, maxLength: 254 }
+        phone: { type: ["string", "null"], maxLength: 80 }
+        username: { type: ["string", "null"], maxLength: 200 }
         status: { $ref: "#/components/schemas/LeadInboxStatus" }
         assignedTo: { type: ["string", "null"], maxLength: 200 }
         clientId: { type: ["string", "null"] }

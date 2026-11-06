@@ -5,12 +5,17 @@ export type OpportunityPromptPermissions = {
 };
 
 export type LeadPromptReference = {
+  id: string;
   name: string;
   companyName?: string | null;
   email?: string | null;
   phone?: string | null;
   username?: string | null;
   source: string;
+  status: string;
+  assignedTo?: string | null;
+  clientId?: string | null;
+  opportunityId?: string | null;
   lastMessage: string;
 };
 
@@ -44,12 +49,17 @@ export function buildOpportunityDraftInstruction(permissions: OpportunityPromptP
 export function buildLinkedLeadPromptContext(leads: LeadPromptReference[]): string {
   if (!leads.length) return "";
   const data = leads.slice(0, 3).map((lead) => ({
+    id: lead.id,
     name: lead.name.slice(0, 200),
     companyName: lead.companyName?.slice(0, 200) ?? null,
     email: lead.email?.slice(0, 320) ?? null,
     phone: lead.phone?.slice(0, 100) ?? null,
     username: lead.username?.slice(0, 200) ?? null,
     source: lead.source.slice(0, 80),
+    status: lead.status,
+    assignedTo: lead.assignedTo?.slice(0, 200) ?? null,
+    clientId: lead.clientId ?? null,
+    opportunityId: lead.opportunityId ?? null,
     lastMessage: lead.lastMessage.slice(0, 2_000),
   }));
   return [

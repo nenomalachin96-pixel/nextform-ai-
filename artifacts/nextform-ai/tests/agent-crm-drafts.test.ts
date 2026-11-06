@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import {
+  buildAgentLeadUpdatePayload,
   missingAgentLeadFields,
   parseAgentActivityDraft,
   parseAgentLeadDraft,
   resolveAgentActivityOpportunityId,
   visibleAgentMessage,
 } from '../src/lib/agent-crm-drafts';
+import type { LeadInboxItem } from '@workspace/api-client-react';
 import { duplicateRecordIdFromError } from '../src/lib/quick-action-matching';
 
 const naturalLead = parseAgentLeadDraft([
@@ -29,14 +31,63 @@ const naturalActivity = parseAgentActivityDraft(
   'Chiamo domani per aggiornare il referente.\n<NEXTFORM_ACTIVITY_DRAFT>{"type":"call","title":"Chiamare Acme","description":"Aggiornamento proposta","dueDate":"2026-11-04","priority":"high"}</NEXTFORM_ACTIVITY_DRAFT>',
 );
 assert.deepEqual(naturalActivity, {
+  mode: 'create',
+  activityId: undefined,
+  changedFields: ['type', 'title', 'description', 'dueDate', 'priority'],
   type: 'call',
   title: 'Chiamare Acme',
   description: 'Aggiornamento proposta',
   dueDate: '2026-11-04',
   priority: 'high',
+  status: undefined,
 });
 assert.equal(parseAgentActivityDraft('<NEXTFORM_ACTIVITY_DRAFT>{"title":""}</NEXTFORM_ACTIVITY_DRAFT>'), null);
 assert.equal(parseAgentActivityDraft('<NEXTFORM_ACTIVITY_DRAFT>{"title":"Chiamare","dueDate":"2026-02-30"}</NEXTFORM_ACTIVITY_DRAFT>')?.dueDate, '');
+
+const leadForUpdate = {
+  id: 'lead-test',
+  name: 'Ada Rossi',
+  companyName: 'Acme',
+  email: 'ada@example.test',
+  phone: null,
+  username: null,
+  status: 'in_review',
+  assignedTo: null,
+  clientId: null,
+  opportunityId: null,
+  source: 'manual',
+  receivedAt: new Date().toISOString(),
+  sourceUrl: null,
+  collectedAt: null,
+  sector: null,
+  location: null,
+  leadScore: null,
+  originalMessage: 'Messaggio originale',
+  lastSource: 'manual',
+  lastMessage: 'Messaggio originale',
+  lastMessageAt: new Date().toISOString(),
+  messageCount: 1,
+  createdAt: new Date().toISOString(),
+  updatedAt: new Date().toISOString(),
+} as LeadInboxItem;
+const leadUpdate = parseAgentLeadDraft(
+  '<NEXTFORM_LEAD_DRAFT>{"mode":"update","leadId":"lead-test","status":"qualified","assignedTo":"Stefano"}</NEXTFORM_LEAD_DRAFT>',
+);
+assert.ok(leadUpdate);
+assert.deepEqual(missingAgentLeadFields(leadUpdate), [], 'an identified update needs no create-only fields');
+assert.deepEqual(buildAgentLeadUpdatePayload(leadUpdate, leadForUpdate), {
+  status: 'qualified',
+  assignedTo: 'Stefano',
+});
+assert.deepEqual(buildAgentLeadUpdatePayload({ ...leadUpdate, status: 'in_review', assignedTo: undefined }, leadForUpdate), {},
+  'restoring the original fields yields no update request');
+
+const activityUpdate = parseAgentActivityDraft(
+  '<NEXTFORM_ACTIVITY_DRAFT>{"mode":"update","activityId":"activity-test","status":"completed"}</NEXTFORM_ACTIVITY_DRAFT>',
+);
+assert.equal(activityUpdate?.mode, 'update');
+assert.equal(activityUpdate?.activityId, 'activity-test');
+assert.deepEqual(activityUpdate?.changedFields, ['status']);
 
 assert.equal(resolveAgentActivityOpportunityId('opportunity-linked', 'other'), 'opportunity-linked');
 assert.equal(resolveAgentActivityOpportunityId(undefined, 'selected-opportunity'), 'selected-opportunity');
