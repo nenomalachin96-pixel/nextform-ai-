@@ -8,6 +8,7 @@ import {
   agentInstructionVersions,
   leadInbox,
   opportunityActivities,
+  workRecords,
 } from "@workspace/db";
 import {
   ListAgentActionsResponse,
@@ -37,6 +38,13 @@ import { buildAgentCrmDraftInstruction } from "../lib/agentCrmDraftPrompt";
 import { appendAgentChatResponsePolicy } from "../lib/agentChatPolicy";
 import { AGENT_ACTIONS } from "../lib/agentActions";
 import { publishDomainEvent } from "../lib/webhookDelivery";
+import {
+  buildExplicitActivityRouteInstruction,
+  detectExplicitCrmIntent,
+  enforceExplicitActivityRoute,
+  resolveActivityOpportunity,
+  type ExplicitActivityRoute,
+} from "../lib/agentCrmIntent";
 
 const router: IRouter = Router();
 router.use(privateAccess);
@@ -283,6 +291,7 @@ function agentCommercialContext(
   leadContext: string,
   activityContext: string,
   allowedActions: string[],
+  crmIntentInstruction = "",
 ): string {
   return [
     opportunityPromptContext(opportunity, allowedActions),
@@ -295,6 +304,7 @@ function agentCommercialContext(
     clientPromptContext(client),
     leadContext,
     activityContext,
+    crmIntentInstruction,
   ].filter(Boolean).join("\n\n");
 }
 
@@ -346,6 +356,7 @@ async function completeAgentChat(
   relatedClient?: RecordData,
   linkedLeadContext = "",
   linkedActivityContext = "",
+  crmIntentInstruction = "",
 ): Promise<string> {
   const provider = resolveAgentProvider(agent.aiProvider);
   if (!provider.supported) fail(503, "AI_PROVIDER_UNAVAILABLE");
@@ -366,6 +377,7 @@ async function completeAgentChat(
     linkedLeadContext,
     linkedActivityContext,
     effectiveAllowedActions,
+    crmIntentInstruction,
   );
   const effectiveAgent = { ...agent, allowedActions: effectiveAllowedActions };
   const primaryMessages = buildAgentChatMessages(effectiveAgent, priorMessages, latestUserMessage, extraSystemContext);
@@ -550,6 +562,34 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
     uid,
     relatedOpportunity?.kind === "opportunity" ? relatedOpportunity.id : undefined,
   );
+  let explicitActivityRoute: ExplicitActivityRoute | null = null;
+  let crmIntentInstruction = "";
+  if (detectExplicitCrmIntent(content) === "activity") {
+    const opportunityRows = await db.select({
+      id: workRecords.id,
+      payload: workRecords.payload,
+    }).from(workRecords).where(and(
+      eq(workRecords.userId, uid),
+      eq(workRecords.kind, "opportunity"),
+    )).orderBy(desc(workRecords.updatedAt)).limit(1000);
+    const opportunityReferences = opportunityRows.flatMap((row) => {
+      const title = row.payload.title;
+      return typeof title === "string" && title.trim()
+        ? [{ id: row.id, title: title.trim() }]
+        : [];
+    });
+    const linkedReference = relatedOpportunity?.kind === "opportunity"
+      ? { id: relatedOpportunity.id, title: relatedOpportunity.title }
+      : undefined;
+    explicitActivityRoute = {
+      resolution: resolveActivityOpportunity(content, opportunityReferences, linkedReference),
+      canCreateActivity: (agent.allowedActions ?? [
+        "crm.opportunity.create",
+        "crm.opportunity.update",
+      ]).includes("crm.activity.create"),
+    };
+    crmIntentInstruction = buildExplicitActivityRouteInstruction(explicitActivityRoute);
+  }
   if (input.opportunityId && input.opportunityId !== chatConfig.opportunityId) {
     await db.update(agentChats).set({
       opportunityId: input.opportunityId,
@@ -625,7 +665,12 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
           content: stripOpportunityDraftMetadata(message.content),
         })).filter((message) => message.content);
       if (chatConfig.provider === "openclaw") {
-        const messages = buildAgentChatMessages(agent, recentMessages, content, clientPromptContext(relatedClient));
+        const messages = buildAgentChatMessages(
+          agent,
+          recentMessages,
+          content,
+          [clientPromptContext(relatedClient), crmIntentInstruction].filter(Boolean).join("\n\n"),
+        );
         answerContent = await completeWithOpenClaw(messages, chatMaxTokens);
       } else {
         answerContent = await completeAgentChat(
@@ -634,7 +679,11 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
           relatedClient?.kind === "client" ? relatedClient : undefined,
           relatedLeadContext,
           relatedActivityContext,
+          crmIntentInstruction,
         );
+      }
+      if (explicitActivityRoute) {
+        answerContent = enforceExplicitActivityRoute(answerContent, explicitActivityRoute);
       }
     } catch (error) {
       const allowedCodes = new Set([

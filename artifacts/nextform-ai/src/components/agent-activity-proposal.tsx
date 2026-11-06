@@ -44,7 +44,7 @@ export function AgentActivityProposal({ draft, linkedOpportunity, clientId }: {
   const updating = draft.mode === 'update';
   const submitting = useRef(false);
   const [activityId, setActivityId] = useState(draft.activityId ?? '');
-  const [opportunityId, setOpportunityId] = useState(linkedOpportunity?.id ?? '');
+  const [opportunityId, setOpportunityId] = useState(draft.opportunityId ?? linkedOpportunity?.id ?? '');
   const [title, setTitle] = useState(draft.title);
   const [type, setType] = useState<ActivityInput['type']>(draft.type);
   const [dueDate, setDueDate] = useState(draft.dueDate || localDateText());
@@ -66,11 +66,13 @@ export function AgentActivityProposal({ draft, linkedOpportunity, clientId }: {
   const candidates = useMemo(() => (opportunities.data ?? []).filter((record) =>
     record.kind === 'opportunity' && (!clientId || record.clientId === clientId),
   ), [opportunities.data, clientId]);
+  const targetOpportunityAvailable = !!linkedOpportunity || candidates.some((opportunity) => opportunity.id === opportunityId);
 
   useEffect(() => {
     if (linkedOpportunity) setOpportunityId(linkedOpportunity.id);
+    else if (draft.opportunityId) setOpportunityId(draft.opportunityId);
     else if (clientId && candidates.length === 1 && !opportunityId) setOpportunityId(candidates[0]!.id);
-  }, [linkedOpportunity?.id, clientId, candidates, opportunityId]);
+  }, [linkedOpportunity?.id, draft.opportunityId, clientId, candidates, opportunityId]);
 
   useEffect(() => {
     if (!selectedActivity) return;
@@ -248,7 +250,7 @@ export function AgentActivityProposal({ draft, linkedOpportunity, clientId }: {
         {t('Apri opportunità collegata', 'Abrir oportunidad vinculada')}<ArrowUpRight className="ml-1.5 h-3.5 w-3.5" />
       </Button>}
       {!saved && !duplicateId && <Button size="sm" className="mt-3" onClick={save}
-        disabled={!opportunityId || !title.trim() || create.isPending || update.isPending || opportunities.isLoading || opportunities.isError || (updating && (activityQuery.isLoading || !selectedActivity))}
+        disabled={!opportunityId || !targetOpportunityAvailable || !title.trim() || create.isPending || update.isPending || opportunities.isLoading || opportunities.isError || (updating && (activityQuery.isLoading || !selectedActivity))}
         data-testid="button-save-agent-activity">
         {create.isPending || update.isPending ? t('Salvataggio…', 'Guardando…') : error && !duplicateId ? t('Riprova', 'Reintentar') : updating ? t('Conferma aggiornamento', 'Confirmar actualización') : t('Salva attività', 'Guardar actividad')}
       </Button>}

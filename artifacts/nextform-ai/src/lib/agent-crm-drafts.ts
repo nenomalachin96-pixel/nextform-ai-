@@ -28,6 +28,7 @@ export type AgentLeadDraft = {
 export type AgentActivityDraft = Pick<ActivityInput, 'type' | 'title' | 'description' | 'dueDate' | 'priority' | 'status'> & {
   mode?: 'create' | 'update';
   activityId?: string;
+  opportunityId?: string;
   changedFields?: Array<'type' | 'title' | 'description' | 'dueDate' | 'priority' | 'status'>;
 };
 
@@ -145,6 +146,7 @@ export function parseAgentActivityDraft(content: string): AgentActivityDraft | n
   return {
     mode,
     activityId,
+    opportunityId: mode === 'create' ? text(data.opportunityId, 100) : undefined,
     changedFields,
     type: types.includes(data.type as ActivityInput['type']) ? data.type as ActivityInput['type'] : 'follow_up',
     title,
