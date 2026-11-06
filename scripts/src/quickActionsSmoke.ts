@@ -917,7 +917,63 @@ async function exerciseOpportunityUnsavedChanges(page: Page, webOrigin: string, 
   await editor.waitFor({ state: "hidden" });
   assert.equal(await confirm().count(), 0, "Restoring all initial values closes without a warning");
 
+  mark("numeric field revert 1200 -> 9999 -> 1200 closes without warning");
+  editor = await openOpportunity();
+  await valueInput().fill("9999");
+  await valueInput().fill("1200");
+  await page.getByTestId("button-cancel-opportunity-edit").click();
+  await editor.waitFor({ state: "hidden" });
+  assert.equal(await confirm().count(), 0, "Reverting the numeric field removes the dirty state for Cancelar");
+
+  mark("equivalent numeric representation and all close paths");
+  editor = await openOpportunity();
+  await valueInput().fill("1200.0");
+  await page.getByTestId("button-cancel-opportunity-edit").click();
+  await editor.waitFor({ state: "hidden" });
+  assert.equal(await confirm().count(), 0, "Equivalent numeric representations do not trigger a warning");
+
+  await page.locator("aside").getByTestId("button-lang-es").click();
+  editor = await openOpportunity();
+  await valueInput().fill("9999");
+  await valueInput().fill("1200");
+  await editor.getByRole("button", { name: "Cerrar" }).click();
+  await editor.waitFor({ state: "hidden" });
+  assert.equal(await confirm().count(), 0, "Reverting the numeric field removes the dirty state for X");
+
+  editor = await openOpportunity();
+  await valueInput().fill("9999");
+  await valueInput().fill("1200");
+  await valueInput().focus();
+  await page.keyboard.press("Escape");
+  await editor.waitFor({ state: "hidden" });
+  assert.equal(await confirm().count(), 0, "Reverting the numeric field removes the dirty state for Escape");
+
+  editor = await openOpportunity();
+  await valueInput().fill("9999");
+  await valueInput().fill("1200");
+  await page.mouse.click(5, 5);
+  await editor.waitFor({ state: "hidden" });
+  assert.equal(await confirm().count(), 0, "Reverting the numeric field removes the dirty state for outside click");
+
+  mark("other field changes remain dirty after numeric revert");
+  editor = await openOpportunity();
+  await valueInput().fill("9999");
+  await valueInput().fill("1200");
+  await notesInput().fill("Only this other field remains changed");
+  await page.getByTestId("button-cancel-opportunity-edit").click();
+  await visible(confirm());
+  assert.equal(await page.getByRole("heading", { name: "¿Descartar los cambios sin guardar?" }).count(), 1,
+    "A remaining change in another field must still ask for confirmation in Spanish");
+  await page.getByTestId("button-continue-editing").click();
+  assert.equal(await valueInput().inputValue(), "1200");
+  assert.equal(await notesInput().inputValue(), "Only this other field remains changed");
+  await notesInput().fill("");
+  await page.getByTestId("button-cancel-opportunity-edit").click();
+  await editor.waitFor({ state: "hidden" });
+  assert.equal(await confirm().count(), 0, "Restoring the other field removes the dirty state");
+
   mark("Escape handling, nested confirmation, and open selector");
+  await page.locator("aside").getByTestId("button-lang-it").click();
   editor = await openOpportunity();
   const selects = editor.getByRole("combobox");
   await selects.nth(1).click();

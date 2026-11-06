@@ -53,6 +53,18 @@ const fresh = (): FormValues => ({
   area: '', status: 'new',
 });
 const fieldKeys = Object.keys(fresh());
+const numericFieldKeys = new Set(['estimatedValue', 'probability']);
+
+function formFieldValuesEqual(key: string, current: string | undefined, initial: string | undefined) {
+  if (current === initial) return true;
+  if (!numericFieldKeys.has(key)) return false;
+  const currentIsBlank = current === undefined || current.trim() === '';
+  const initialIsBlank = initial === undefined || initial.trim() === '';
+  if (currentIsBlank || initialIsBlank) return currentIsBlank && initialIsBlank;
+  const currentNumber = Number(current);
+  const initialNumber = Number(initial);
+  return Number.isFinite(currentNumber) && Number.isFinite(initialNumber) && currentNumber === initialNumber;
+}
 
 function money(value: number | undefined, locale: string) {
   if (value === undefined || value === null) return '—';
@@ -269,7 +281,7 @@ export default function Opportunities() {
   const hasUnsavedChanges = () => {
     const initial = initialFormRef.current;
     return editing !== null && editing !== 'new' && initial !== null
-      && fieldKeys.some((key) => form[key] !== initial[key]);
+      && fieldKeys.some((key) => !formFieldValuesEqual(key, form[key], initial[key]));
   };
   const requestEditorClose = () => {
     if (!editing || pending) return;
