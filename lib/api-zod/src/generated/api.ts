@@ -2486,6 +2486,7 @@ export const ListLeadInboxResponseItem = zod.object({
   "assignedTo": zod.string().nullish(),
   "clientId": zod.string().nullish(),
   "opportunityId": zod.string().nullish(),
+  "acquisitionStrategyId": zod.string().nullable(),
   "acquisitionProvenance": zod.array(zod.object({
   "scanId": zod.string(),
   "candidateId": zod.string(),
@@ -2556,6 +2557,7 @@ export const ReceiveLeadInboxResponse = zod.object({
   "assignedTo": zod.string().nullish(),
   "clientId": zod.string().nullish(),
   "opportunityId": zod.string().nullish(),
+  "acquisitionStrategyId": zod.string().nullable(),
   "acquisitionProvenance": zod.array(zod.object({
   "scanId": zod.string(),
   "candidateId": zod.string(),
@@ -2603,6 +2605,7 @@ export const GetLeadInboxItemResponse = zod.object({
   "assignedTo": zod.string().nullish(),
   "clientId": zod.string().nullish(),
   "opportunityId": zod.string().nullish(),
+  "acquisitionStrategyId": zod.string().nullable(),
   "acquisitionProvenance": zod.array(zod.object({
   "scanId": zod.string(),
   "candidateId": zod.string(),
@@ -2674,6 +2677,7 @@ export const UpdateLeadInboxResponse = zod.object({
   "assignedTo": zod.string().nullish(),
   "clientId": zod.string().nullish(),
   "opportunityId": zod.string().nullish(),
+  "acquisitionStrategyId": zod.string().nullable(),
   "acquisitionProvenance": zod.array(zod.object({
   "scanId": zod.string(),
   "candidateId": zod.string(),
@@ -2695,7 +2699,8 @@ export const ListLeadInboxMessagesResponseItem = zod.object({
   "source": zod.enum(['email', 'instagram', 'tiktok', 'whatsapp', 'website', 'manual', 'business_scraper']),
   "receivedAt": zod.coerce.date(),
   "originalMessage": zod.string(),
-  "editedAt": zod.coerce.date().nullable()
+  "editedAt": zod.coerce.date().nullable(),
+  "messageReference": zod.string().nullable()
 })
 export const ListLeadInboxMessagesResponse = zod.array(ListLeadInboxMessagesResponseItem)
 
@@ -2722,7 +2727,8 @@ export const UpdateLeadInboxMessageResponse = zod.object({
   "source": zod.enum(['email', 'instagram', 'tiktok', 'whatsapp', 'website', 'manual', 'business_scraper']),
   "receivedAt": zod.coerce.date(),
   "originalMessage": zod.string(),
-  "editedAt": zod.coerce.date().nullable()
+  "editedAt": zod.coerce.date().nullable(),
+  "messageReference": zod.string().nullable()
 })
 
 
@@ -2931,6 +2937,7 @@ export const ConvertLeadInboxResponse = zod.object({
   "assignedTo": zod.string().nullish(),
   "clientId": zod.string().nullish(),
   "opportunityId": zod.string().nullish(),
+  "acquisitionStrategyId": zod.string().nullable(),
   "acquisitionProvenance": zod.array(zod.object({
   "scanId": zod.string(),
   "candidateId": zod.string(),
@@ -3182,6 +3189,7 @@ export const CreateLeadOpportunityResponse = zod.object({
   "assignedTo": zod.string().nullish(),
   "clientId": zod.string().nullish(),
   "opportunityId": zod.string().nullish(),
+  "acquisitionStrategyId": zod.string().nullable(),
   "acquisitionProvenance": zod.array(zod.object({
   "scanId": zod.string(),
   "candidateId": zod.string(),
@@ -5239,7 +5247,8 @@ export const GetIntegrationAutomationsResponse = zod.object({
   "lastError": zod.string().nullable(),
   "receivedAt": zod.coerce.date(),
   "confirmedAt": zod.coerce.date().nullable(),
-  "resultRecordId": zod.string().nullable()
+  "resultRecordId": zod.string().nullable(),
+  "messageReference": zod.string().nullable()
 }))
 })
 
@@ -5289,7 +5298,8 @@ export const UpdateIntegrationAutomationsResponse = zod.object({
   "lastError": zod.string().nullable(),
   "receivedAt": zod.coerce.date(),
   "confirmedAt": zod.coerce.date().nullable(),
-  "resultRecordId": zod.string().nullable()
+  "resultRecordId": zod.string().nullable(),
+  "messageReference": zod.string().nullable()
 }))
 })
 
@@ -5321,7 +5331,8 @@ export const PreviewIntegrationAutomationEventResponse = zod.object({
   "lastError": zod.string().nullable(),
   "receivedAt": zod.coerce.date(),
   "confirmedAt": zod.coerce.date().nullable(),
-  "resultRecordId": zod.string().nullable()
+  "resultRecordId": zod.string().nullable(),
+  "messageReference": zod.string().nullable()
 })
 
 
@@ -5329,8 +5340,13 @@ export const ConfirmIntegrationAutomationRunParams = zod.object({
   "runId": zod.coerce.string()
 })
 
+export const confirmIntegrationAutomationRunBodyAcquisitionStrategyIdMax = 200;
+
+
+
 export const ConfirmIntegrationAutomationRunBody = zod.object({
-  "confirmed": zod.literal(true)
+  "confirmed": zod.literal(true),
+  "acquisitionStrategyId": zod.string().max(confirmIntegrationAutomationRunBodyAcquisitionStrategyIdMax).optional()
 })
 
 export const confirmIntegrationAutomationRunResponseAttemptsMin = 0;
@@ -5349,7 +5365,8 @@ export const ConfirmIntegrationAutomationRunResponse = zod.object({
   "lastError": zod.string().nullable(),
   "receivedAt": zod.coerce.date(),
   "confirmedAt": zod.coerce.date().nullable(),
-  "resultRecordId": zod.string().nullable()
+  "resultRecordId": zod.string().nullable(),
+  "messageReference": zod.string().nullable()
 })
 
 
@@ -5373,7 +5390,8 @@ export const RetryIntegrationAutomationRunResponse = zod.object({
   "lastError": zod.string().nullable(),
   "receivedAt": zod.coerce.date(),
   "confirmedAt": zod.coerce.date().nullable(),
-  "resultRecordId": zod.string().nullable()
+  "resultRecordId": zod.string().nullable(),
+  "messageReference": zod.string().nullable()
 })
 
 

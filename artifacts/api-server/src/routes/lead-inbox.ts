@@ -102,6 +102,7 @@ async function itemResponse(
     assignedTo: row.assignedTo,
     clientId: row.clientId,
     opportunityId: row.opportunityId,
+    acquisitionStrategyId: row.acquisitionStrategyId,
     acquisitionProvenance: leadProvenance,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -308,6 +309,7 @@ router.get("/lead-inbox/:leadId/messages", async (req, res): Promise<void> => {
     receivedAt: message.receivedAt.toISOString(),
     originalMessage: message.originalMessage,
     editedAt: message.editedAt?.toISOString() ?? null,
+    messageReference: message.messageReference,
   }))));
 });
 
@@ -422,6 +424,7 @@ router.patch("/lead-inbox/:leadId/messages/:messageId", async (req, res): Promis
     receivedAt: updated.receivedAt.toISOString(),
     originalMessage: updated.originalMessage,
     editedAt: updated.editedAt?.toISOString() ?? null,
+    messageReference: updated.messageReference,
   }));
 });
 

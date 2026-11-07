@@ -505,10 +505,6 @@ export default function Connections() {
         </div>
       </details>
       <div className="mt-5"><SocialConnectionsPanel /></div>
-      <details className="panel mt-5 p-5" data-testid="panel-outlook-status">
-        <summary className="cursor-pointer font-semibold">Outlook <span className="ml-2 text-xs font-normal text-muted-foreground">{t('Non collegato', 'No conectado')}</span></summary>
-        <p className="mt-3 text-xs text-muted-foreground">{t('Nessun accesso o sincronizzazione Outlook è attivo.', 'No hay acceso ni sincronización de Outlook activos.')}</p>
-      </details>
     </div>
   );
 }

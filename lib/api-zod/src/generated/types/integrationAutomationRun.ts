@@ -28,4 +28,6 @@ export interface IntegrationAutomationRun {
   confirmedAt: Date | null;
   /** @nullable */
   resultRecordId: string | null;
+  /** @nullable */
+  messageReference: string | null;
 }

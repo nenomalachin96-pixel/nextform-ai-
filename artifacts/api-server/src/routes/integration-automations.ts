@@ -4,6 +4,7 @@ import { Router, type IRouter } from "express";
 import { z } from "zod";
 import {
   db,
+  acquisitionStrategies,
   integrationAutomationRuns,
   integrationAutomationRules,
   integrationConnections,
@@ -59,7 +60,10 @@ const UpdateRulesInput = z.object({
   })).min(1).max(5),
 });
 
-const PreviewInput = z.object({ confirmed: z.literal(true) });
+const PreviewInput = z.object({
+  confirmed: z.literal(true),
+  acquisitionStrategyId: z.string().trim().min(1).max(200).optional(),
+});
 
 function ruleForEvent(eventType: z.infer<typeof EventInput>["eventType"]): IntegrationRuleKey {
   switch (eventType) {
@@ -90,6 +94,7 @@ function safePreview(payload: Record<string, unknown>, eventType: string) {
     email: text("email", 254),
     phone: text("phone", 40),
     username: text("username", 100),
+    subject: text("subject", 300),
     message: text("originalMessage", 800) ?? text("message", 800),
     need: text("need", 1000),
     service: text("interestedService", 300),
@@ -110,6 +115,8 @@ function publicRun(row: typeof integrationAutomationRuns.$inferSelect, preview: 
     receivedAt: row.receivedAt.toISOString(),
     confirmedAt: row.confirmedAt?.toISOString() ?? null,
     resultRecordId: row.resultRecordId,
+    messageReference: row.provider === "email" && row.eventType === "email.received"
+      ? row.externalEventId : null,
   };
 }
 
@@ -286,7 +293,13 @@ router.post("/integration-automations/events", async (req, res): Promise<void> =
   res.status(row.id === id ? 201 : 200).json(await runPreview(uid, row));
 });
 
-async function createLeadPreview(uid: string, payload: Record<string, unknown>, source: LeadInboxSource, tx: Store) {
+async function createLeadPreview(
+  uid: string,
+  payload: Record<string, unknown>,
+  source: LeadInboxSource,
+  tx: Store,
+  messageReference: string | null = null,
+) {
   const value = safePreview(payload, "lead.created");
   const name = typeof value.name === "string" ? value.name.trim() : "";
   const originalMessage = typeof payload.originalMessage === "string"
@@ -302,7 +315,9 @@ async function createLeadPreview(uid: string, payload: Record<string, unknown>, 
   const usernameKey = username ? username.toLocaleLowerCase() : null;
   if (!emailKey && !phoneKey && !usernameKey) fail(400, "AUTOMATION_CONTACT_REQUIRED");
   const now = new Date();
-  const receivedAt = now;
+  const rawReceivedAt = typeof payload.receivedAt === "string" ? Date.parse(payload.receivedAt) : Number.NaN;
+  const receivedAt = Number.isFinite(rawReceivedAt) && rawReceivedAt <= now.getTime() + 5 * 60_000
+    ? new Date(rawReceivedAt) : now;
   {
     const identityConditions = [
       emailKey ? eq(leadInbox.emailKey, emailKey) : undefined,
@@ -325,15 +340,17 @@ async function createLeadPreview(uid: string, payload: Record<string, unknown>, 
         phoneKey: existing.phoneKey || phoneKey,
         username: existing.username || (username || null),
         usernameKey: existing.usernameKey || usernameKey,
-        lastSource: source,
-        lastMessage: originalMessage,
-        lastMessageAt: receivedAt,
+        ...(receivedAt >= existing.lastMessageAt ? {
+          lastSource: source,
+          lastMessage: originalMessage,
+          lastMessageAt: receivedAt,
+        } : {}),
         updatedAt: now,
       }).where(and(eq(leadInbox.userId, uid), eq(leadInbox.id, existing.id)));
       await tx.insert(leadInboxMessages).values({
-        userId: uid, id: randomUUID(), leadId: existing.id, source, receivedAt,
+        userId: uid, id: randomUUID(), leadId: existing.id, source, messageReference, receivedAt,
         originalMessage, createdAt: now,
-      });
+      }).onConflictDoNothing();
       return { id: existing.id, duplicate: true };
     }
     const id = randomUUID();
@@ -359,15 +376,15 @@ async function createLeadPreview(uid: string, payload: Record<string, unknown>, 
       updatedAt: now,
     });
     await tx.insert(leadInboxMessages).values({
-      userId: uid, id: randomUUID(), leadId: id, source, receivedAt,
+      userId: uid, id: randomUUID(), leadId: id, source, messageReference, receivedAt,
       originalMessage, createdAt: now,
-    });
+    }).onConflictDoNothing();
     return { id, duplicate: false };
   }
 }
 
 router.post("/integration-automations/runs/:runId/confirm", async (req, res): Promise<void> => {
-  PreviewInput.parse(req.body);
+  const confirmation = PreviewInput.parse(req.body);
   const uid = userId(req);
   const [run] = await db.select().from(integrationAutomationRuns).where(and(
     eq(integrationAutomationRuns.userId, uid),
@@ -379,11 +396,23 @@ router.post("/integration-automations/runs/:runId/confirm", async (req, res): Pr
     return;
   }
   if (run.status !== "awaiting_confirmation") fail(409, "AUTOMATION_PREVIEW_NOT_PENDING");
+  const manualOutlookEmail = run.provider === "email" && run.ruleKey === "email_request_to_lead" &&
+    run.eventType === "email.received";
+  if (confirmation.acquisitionStrategyId && !manualOutlookEmail) fail(400, "AUTOMATION_STRATEGY_NOT_SUPPORTED");
+  if (confirmation.acquisitionStrategyId) {
+    const [strategy] = await db.select({ id: acquisitionStrategies.id }).from(acquisitionStrategies).where(and(
+      eq(acquisitionStrategies.userId, uid),
+      eq(acquisitionStrategies.id, confirmation.acquisitionStrategyId),
+    )).limit(1);
+    if (!strategy) fail(404, "NOT_FOUND");
+  }
   const [rule] = await db.select().from(integrationAutomationRules).where(and(
     eq(integrationAutomationRules.userId, uid),
     eq(integrationAutomationRules.ruleKey, run.ruleKey),
   )).limit(1);
-  if (!rule?.enabled || rule.paused || !rule.requireConfirmation) fail(409, "AUTOMATION_RULE_PAUSED");
+  if (!manualOutlookEmail && (!rule?.enabled || rule.paused || !rule.requireConfirmation)) {
+    fail(409, "AUTOMATION_RULE_PAUSED");
+  }
   let payload: Record<string, unknown>;
   try {
     payload = JSON.parse(decryptIntegrationValue(
@@ -407,7 +436,20 @@ router.post("/integration-automations/runs/:runId/confirm", async (req, res): Pr
       if (current.status !== "awaiting_confirmation") fail(409, "AUTOMATION_PREVIEW_NOT_PENDING");
       let recordId: string | null = null;
       if (run.ruleKey === "email_request_to_lead" || run.ruleKey === "social_message_to_lead_inbox") {
-        recordId = (await createLeadPreview(uid, payload, sourceFor(run.provider, payload), tx)).id;
+        const leadResult = await createLeadPreview(
+          uid,
+          payload,
+          sourceFor(run.provider, payload),
+          tx,
+          manualOutlookEmail ? run.externalEventId : null,
+        );
+        recordId = leadResult.id;
+        if (manualOutlookEmail && confirmation.acquisitionStrategyId) {
+          await tx.update(leadInbox).set({
+            acquisitionStrategyId: confirmation.acquisitionStrategyId,
+            updatedAt: new Date(),
+          }).where(and(eq(leadInbox.userId, uid), eq(leadInbox.id, leadResult.id)));
+        }
       } else if (run.ruleKey === "qualified_lead_to_opportunity_proposal") {
         const leadId = typeof payload.leadId === "string" ? payload.leadId : null;
         const lead = leadId ? (await tx.select().from(leadInbox).where(and(
@@ -536,8 +578,11 @@ router.post("/integration-automations/runs/:runId/retry", async (req, res): Prom
     eq(integrationAutomationRules.userId, uid),
     eq(integrationAutomationRules.ruleKey, run.ruleKey),
   )).limit(1);
-  if (!rule?.enabled || rule.paused) fail(409, "AUTOMATION_RULE_PAUSED");
-  if (run.status !== "failed" || run.attempts >= rule.retryLimit) fail(409, "AUTOMATION_RETRY_LIMIT");
+  const manualOutlookReview = run.provider === "email" && run.ruleKey === "email_request_to_lead" &&
+    run.eventType === "email.received";
+  if (!manualOutlookReview && (!rule?.enabled || rule.paused)) fail(409, "AUTOMATION_RULE_PAUSED");
+  const retryLimit = manualOutlookReview ? 2 : rule?.retryLimit ?? 0;
+  if (run.status !== "failed" || run.attempts >= retryLimit) fail(409, "AUTOMATION_RETRY_LIMIT");
   const updatedAt = new Date();
   await db.update(integrationAutomationRuns).set({
     status: "awaiting_confirmation",

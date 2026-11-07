@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import {
-  agentChatMessages, db, opportunityActivities, opportunityStageHistory, pool, socialAccounts, socialConnectionStates, socialOAuthStates,
+  acquisitionStrategies, agentChatMessages, db, opportunityActivities, opportunityStageHistory, pool, socialAccounts, socialConnectionStates, socialOAuthStates,
   socialQueueItems, workRecords, workSettings, workUsage, integrationConnections, integrationOAuthStates,
   integrationAuditLogs, integrationAutomationRuns, integrationAutomationRules, leadInbox, leadInboxMessages,
 } from "@workspace/db";
@@ -989,6 +989,7 @@ async function main() {
     process.env.GOOGLE_CLIENT_SECRET = "test-google-secret";
     process.env.GOOGLE_REDIRECT_URI = "https://oauth.test/api/integration-hub/oauth/callback";
     let failOAuthTokenExchange = false;
+    let outlookPermissionFailure = false;
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url === "https://oauth2.googleapis.com/token") {
@@ -1006,8 +1007,13 @@ async function main() {
           status: 200, headers: { "Content-Type": "application/json" },
         });
       }
-      if (url.startsWith("https://graph.microsoft.com/v1.0/me/messages?")) {
+      if (url.startsWith("https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages?")) {
         assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer fixture-outlook-token");
+        assert.equal(init?.method ?? "GET", "GET", "Outlook mailbox access is read-only");
+        assert.equal(init?.body, undefined, "Outlook mailbox access never sends a write body");
+        if (outlookPermissionFailure) {
+          return new Response(JSON.stringify({ error: { code: "ErrorAccessDenied" } }), { status: 403 });
+        }
         return new Response(JSON.stringify({ value: [
           {
             id: "fixture-outlook-message-1",
@@ -1021,6 +1027,13 @@ async function main() {
             subject: "Notifica senza indirizzo",
             from: { emailAddress: { name: "No Address" } },
             bodyPreview: "Contenuto escluso perché manca il contatto.",
+          },
+          {
+            id: "fixture-outlook-message-3",
+            subject: "Richiesta demo",
+            from: { emailAddress: { name: "Secondo Lead", address: "second-lead@example.test" } },
+            bodyPreview: "Vorrei una demo.",
+            receivedDateTime: "2026-11-01T09:30:00Z",
           },
         ] }), { status: 200, headers: { "Content-Type": "application/json" } });
       }
@@ -1086,10 +1099,14 @@ async function main() {
       const ruleUpdate = await invoke(integrationAutomationsRouter, "/integration-automations", "put", a, {
         rules: [
           { id: "social_message_to_lead_inbox", enabled: true, paused: false, retryLimit: 2 },
-          { id: "email_request_to_lead", enabled: true, paused: false, retryLimit: 2 },
         ],
       });
       assert.equal(ruleUpdate.body.rules.find((rule: { id: string }) => rule.id === "social_message_to_lead_inbox").requireConfirmation, true);
+      await assert.rejects(
+        () => invoke(integrationOAuthRouter, "/integration-hub/email/sync", "post", a),
+        { code: "INTEGRATION_NOT_CONNECTED" },
+        "A disconnected mailbox never reports a successful sync",
+      );
       const outlookToken = encryptProviderToken("fixture-outlook-token", "microsoft_graph");
       await db.insert(integrationConnections).values({
         userId: a,
@@ -1104,16 +1121,86 @@ async function main() {
         target: [integrationConnections.userId, integrationConnections.provider],
         set: { status: "connected", accessTokenCiphertext: outlookToken.ciphertext, accessTokenIv: outlookToken.iv, accessTokenTag: outlookToken.tag },
       });
+      const strategyId = randomUUID();
+      await db.insert(acquisitionStrategies).values({
+        userId: a,
+        id: strategyId,
+        title: "Explicit Outlook strategy fixture",
+        currentStep: 2,
+        status: "draft",
+        data: {},
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+      const leadCountBeforeOutlook = (await db.select().from(leadInbox).where(eq(leadInbox.userId, a))).length;
+      const opportunityCountBeforeOutlook = (await db.select().from(workRecords).where(and(
+        eq(workRecords.userId, a), eq(workRecords.kind, "opportunity"),
+      ))).length;
       const emailSync = await invoke(integrationOAuthRouter, "/integration-hub/email/sync", "post", a);
-      assert.deepEqual(emailSync.body.scanned, 2);
-      assert.equal(emailSync.body.previewsCreated, 1, "Only email metadata with a contact becomes a preview");
+      assert.equal(emailSync.body.scanned, 3);
+      assert.equal(emailSync.body.previewsCreated, 2, "Only inbox messages with sender and content become previews");
       assert.equal(emailSync.body.duplicates, 0);
-      assert.equal((await db.select().from(leadInbox).where(eq(leadInbox.userId, a))).length, 0, "Email sync does not create CRM leads automatically");
+      assert.equal((await db.select().from(leadInbox).where(eq(leadInbox.userId, a))).length, leadCountBeforeOutlook, "Email sync does not create CRM leads automatically");
+      const emailPreviewList = await invoke(integrationAutomationsRouter, "/integration-automations", "get", a);
+      const outlookRuns = emailPreviewList.body.runs.filter((run: { provider: string; messageReference: string | null }) =>
+        run.provider === "email" && run.messageReference?.startsWith("fixture-outlook-message-"),
+      );
+      assert.equal(outlookRuns.length, 2);
+      assert.ok(outlookRuns.every((run: { status: string }) => run.status === "awaiting_confirmation"));
+      const noStrategyPreview = outlookRuns.find((run: { messageReference: string }) => run.messageReference === "fixture-outlook-message-1")!;
+      const linkedStrategyPreview = outlookRuns.find((run: { messageReference: string }) => run.messageReference === "fixture-outlook-message-3")!;
+      assert.equal(noStrategyPreview.preview.name, "Email Lead");
+      assert.equal(noStrategyPreview.preview.email, "email-lead@example.test");
+      assert.equal(noStrategyPreview.preview.subject, "Richiesta preventivo");
+      assert.equal(noStrategyPreview.receivedAt, "2026-10-31T10:00:00.000Z");
+      assert.equal(noStrategyPreview.messageReference, "fixture-outlook-message-1");
+      assert.equal((await db.select().from(leadInbox).where(eq(leadInbox.userId, a))).length, leadCountBeforeOutlook, "Preview remains non-writing until explicit approval");
+      await assert.rejects(
+        () => invoke(integrationAutomationsRouter, "/integration-automations/runs/:runId/confirm", "post", b, { confirmed: true }, { runId: noStrategyPreview.id }),
+        { code: "NOT_FOUND" },
+      );
+      const approvedNoStrategy = await invoke(integrationAutomationsRouter, "/integration-automations/runs/:runId/confirm", "post", a,
+        { confirmed: true }, { runId: noStrategyPreview.id });
+      assert.equal(approvedNoStrategy.body.status, "confirmed");
+      const noStrategyLead = (await db.select().from(leadInbox).where(and(
+        eq(leadInbox.userId, a), eq(leadInbox.id, approvedNoStrategy.body.resultRecordId),
+      )))[0]!;
+      assert.equal(noStrategyLead.source, "email");
+      assert.equal(noStrategyLead.name, "Email Lead");
+      assert.equal(noStrategyLead.email, "email-lead@example.test");
+      assert.equal(noStrategyLead.receivedAt.toISOString(), "2026-10-31T10:00:00.000Z");
+      assert.equal(noStrategyLead.acquisitionStrategyId, null, "A strategy is not inferred or linked without user selection");
+      const sourceMessage = (await db.select().from(leadInboxMessages).where(and(
+        eq(leadInboxMessages.userId, a), eq(leadInboxMessages.leadId, noStrategyLead.id),
+      )))[0]!;
+      assert.equal(sourceMessage.messageReference, "fixture-outlook-message-1");
+      const approvedWithStrategy = await invoke(integrationAutomationsRouter, "/integration-automations/runs/:runId/confirm", "post", a,
+        { confirmed: true, acquisitionStrategyId: strategyId }, { runId: linkedStrategyPreview.id });
+      const strategyLead = (await db.select().from(leadInbox).where(and(
+        eq(leadInbox.userId, a), eq(leadInbox.id, approvedWithStrategy.body.resultRecordId),
+      )))[0]!;
+      assert.equal(strategyLead.acquisitionStrategyId, strategyId, "Only an explicitly selected, user-owned strategy is linked");
+      assert.equal((await db.select().from(workRecords).where(and(
+        eq(workRecords.userId, a), eq(workRecords.kind, "opportunity"),
+      ))).length, opportunityCountBeforeOutlook, "Outlook approval never auto-creates opportunities");
       await db.update(integrationConnections).set({ lastEmailSyncAt: new Date(Date.now() - 61_000) })
         .where(and(eq(integrationConnections.userId, a), eq(integrationConnections.provider, "microsoft_graph")));
       const emailSyncAgain = await invoke(integrationOAuthRouter, "/integration-hub/email/sync", "post", a);
       assert.equal(emailSyncAgain.body.previewsCreated, 0);
-      assert.equal(emailSyncAgain.body.duplicates, 1, "Repeated Outlook sync deduplicates by provider message id");
+      assert.equal(emailSyncAgain.body.duplicates, 2, "Repeated Outlook sync deduplicates by provider message id");
+      const approvedAgain = await invoke(integrationAutomationsRouter, "/integration-automations/runs/:runId/confirm", "post", a,
+        { confirmed: true }, { runId: noStrategyPreview.id });
+      assert.equal(approvedAgain.body.resultRecordId, noStrategyLead.id, "Repeated approval is idempotent");
+      await db.update(integrationConnections).set({ lastEmailSyncAt: new Date(Date.now() - 61_000) })
+        .where(and(eq(integrationConnections.userId, a), eq(integrationConnections.provider, "microsoft_graph")));
+      outlookPermissionFailure = true;
+      const outlookError = await invoke(integrationOAuthRouter, "/integration-hub/email/sync", "post", a);
+      assert.equal(outlookError.status, 502);
+      assert.equal(outlookError.body.error, "OUTLOOK_PERMISSION_REQUIRED");
+      const outlookErrorState = (await db.select().from(integrationConnections).where(and(
+        eq(integrationConnections.userId, a), eq(integrationConnections.provider, "microsoft_graph"),
+      )))[0]!;
+      assert.equal(outlookErrorState.lastError, "OUTLOOK_PERMISSION_REQUIRED");
       const eventBody = {
         provider: "api_webhook",
         eventId: "fixture-social-event-1",
@@ -1144,6 +1231,7 @@ async function main() {
         { code: "NOT_FOUND" },
         "A different user cannot confirm or read another user's automation event",
       );
+      const leadsBeforeSocialConfirmation = (await db.select().from(leadInbox).where(eq(leadInbox.userId, a))).length;
       const confirmedRun = await invoke(integrationAutomationsRouter, "/integration-automations/runs/:runId/confirm", "post", a, { confirmed: true }, { runId: eventFirst.body.id });
       assert.equal(confirmedRun.body.status, "confirmed");
       assert.ok(confirmedRun.body.resultRecordId);
@@ -1153,7 +1241,11 @@ async function main() {
       assert.equal(importedLead.source, "instagram");
       assert.equal(importedLead.email, "fixture-lead@example.test");
       await invoke(integrationAutomationsRouter, "/integration-automations/runs/:runId/confirm", "post", a, { confirmed: true }, { runId: eventFirst.body.id });
-      assert.equal((await db.select().from(leadInbox).where(eq(leadInbox.userId, a))).length, 1, "Repeated confirmation is idempotent");
+      assert.equal(
+        (await db.select().from(leadInbox).where(eq(leadInbox.userId, a))).length,
+        leadsBeforeSocialConfirmation + 1,
+        "Repeated confirmation is idempotent",
+      );
 
       const otherUserAutomations = await invoke(integrationAutomationsRouter, "/integration-automations", "get", b);
       assert.equal(otherUserAutomations.body.runs.length, 0);
@@ -1164,7 +1256,7 @@ async function main() {
       globalThis.fetch = previousFetch;
     }
 
-    console.log("PASS: workspace/chat, provider OAuth/PKCE, encrypted tokens, sanitized OAuth errors, revocation, automation preview deduplication, manual CRM confirmation, and tenant isolation.");
+    console.log("PASS: workspace/chat, provider OAuth/PKCE, Outlook read-only inbox preview/approval/deduplication, explicit strategy provenance, sanitized errors, revocation, and tenant isolation.");
   } finally {
     await db.delete(integrationAutomationRuns).where(inArray(integrationAutomationRuns.userId, [a, b]));
     await db.delete(integrationAutomationRules).where(inArray(integrationAutomationRules.userId, [a, b]));
@@ -1173,6 +1265,7 @@ async function main() {
     await db.delete(integrationConnections).where(inArray(integrationConnections.userId, [a, b]));
     await db.delete(leadInboxMessages).where(inArray(leadInboxMessages.userId, [a, b]));
     await db.delete(leadInbox).where(inArray(leadInbox.userId, [a, b]));
+    await db.delete(acquisitionStrategies).where(inArray(acquisitionStrategies.userId, [a, b]));
     await db.delete(socialOAuthStates).where(inArray(socialOAuthStates.userId, [a, b]));
     await db.delete(socialConnectionStates).where(inArray(socialConnectionStates.userId, [a, b]));
     await db.delete(socialQueueItems).where(inArray(socialQueueItems.userId, [a, b]));

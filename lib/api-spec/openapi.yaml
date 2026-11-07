@@ -2401,7 +2401,7 @@ components:
       enum: [new, in_review, to_verify, qualified, discarded]
     LeadInboxItem:
       type: object
-      required: [id, source, receivedAt, name, originalMessage, lastSource, lastMessage, lastMessageAt, status, messageCount, sourceUrl, collectedAt, sector, location, leadScore, createdAt, updatedAt]
+      required: [id, source, receivedAt, name, originalMessage, lastSource, lastMessage, lastMessageAt, status, messageCount, sourceUrl, collectedAt, sector, location, leadScore, acquisitionStrategyId, createdAt, updatedAt]
       properties:
         id: { type: string }
         source: { $ref: "#/components/schemas/LeadInboxSource" }
@@ -2425,6 +2425,7 @@ components:
         assignedTo: { type: ["string", "null"] }
         clientId: { type: ["string", "null"] }
         opportunityId: { type: ["string", "null"] }
+        acquisitionStrategyId: { type: ["string", "null"] }
         acquisitionProvenance:
           type: array
           items:
@@ -2439,7 +2440,7 @@ components:
         updatedAt: { type: string, format: date-time }
     LeadInboxMessage:
       type: object
-      required: [id, leadId, source, receivedAt, originalMessage, editedAt]
+      required: [id, leadId, source, receivedAt, originalMessage, editedAt, messageReference]
       properties:
         id: { type: string }
         leadId: { type: string }
@@ -2447,6 +2448,7 @@ components:
         receivedAt: { type: string, format: date-time }
         originalMessage: { type: string }
         editedAt: { type: ["string", "null"], format: date-time }
+        messageReference: { type: ["string", "null"] }
     LeadInboxMessageUpdate:
       type: object
       required: [originalMessage, expectedOriginalMessage]
@@ -2606,7 +2608,7 @@ components:
         lastRunAt: { type: string, format: date-time, nullable: true }
     IntegrationAutomationRun:
       type: object
-      required: [id, ruleId, provider, eventType, status, preview, attempts, lastError, receivedAt, confirmedAt, resultRecordId]
+      required: [id, ruleId, provider, eventType, status, preview, attempts, lastError, receivedAt, confirmedAt, resultRecordId, messageReference]
       properties:
         id: { type: string }
         ruleId: { $ref: "#/components/schemas/IntegrationAutomationRuleKey" }
@@ -2619,6 +2621,7 @@ components:
         receivedAt: { type: string, format: date-time }
         confirmedAt: { type: string, format: date-time, nullable: true }
         resultRecordId: { type: string, nullable: true }
+        messageReference: { type: ["string", "null"] }
     IntegrationAutomationSettings:
       type: object
       required: [rules, runs]
@@ -2660,6 +2663,7 @@ components:
       required: [confirmed]
       properties:
         confirmed: { type: boolean, enum: [true] }
+        acquisitionStrategyId: { type: string, maxLength: 200 }
     AgentInstructionVersion:
       type: object
       required: [agentId, version, title, instructions, context, constraints, outputSchema, createdAt]

@@ -1966,6 +1966,8 @@ export interface LeadInboxItem {
   clientId?: string | null;
   /** @nullable */
   opportunityId?: string | null;
+  /** @nullable */
+  acquisitionStrategyId: string | null;
   acquisitionProvenance?: LeadInboxItemAcquisitionProvenanceItem[];
   createdAt: string;
   updatedAt: string;
@@ -1979,6 +1981,8 @@ export interface LeadInboxMessage {
   originalMessage: string;
   /** @nullable */
   editedAt: string | null;
+  /** @nullable */
+  messageReference: string | null;
 }
 
 export interface LeadInboxMessageUpdate {
@@ -2338,6 +2342,8 @@ export interface IntegrationAutomationRun {
   confirmedAt: string | null;
   /** @nullable */
   resultRecordId: string | null;
+  /** @nullable */
+  messageReference: string | null;
 }
 
 export interface IntegrationAutomationSettings {
@@ -2403,6 +2409,8 @@ export interface IntegrationAutomationEventInput {
 
 export interface ConfirmIntegrationAutomationInput {
   confirmed: true;
+  /** @maxLength 200 */
+  acquisitionStrategyId?: string;
 }
 
 /**

@@ -10,6 +10,7 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { workRecords } from "./workspace";
+import { acquisitionStrategies } from "./acquisition-strategies";
 
 export type LeadInboxSource = "email" | "instagram" | "tiktok" | "whatsapp" | "website" | "manual" | "business_scraper";
 export type LeadInboxStatus = "new" | "in_review" | "to_verify" | "qualified" | "discarded";
@@ -41,6 +42,7 @@ export const leadInbox = pgTable("nextform_lead_inbox", {
   assignedTo: text("assigned_to"),
   clientId: text("client_id"),
   opportunityId: text("opportunity_id"),
+  acquisitionStrategyId: text("acquisition_strategy_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
@@ -61,6 +63,11 @@ export const leadInbox = pgTable("nextform_lead_inbox", {
     foreignColumns: [workRecords.userId, workRecords.id],
     name: "nextform_lead_inbox_opportunity_fk",
   }),
+  foreignKey({
+    columns: [t.userId, t.acquisitionStrategyId],
+    foreignColumns: [acquisitionStrategies.userId, acquisitionStrategies.id],
+    name: "nextform_lead_inbox_acquisition_strategy_fk",
+  }).onDelete("restrict"),
 ]);
 
 export const leadInboxMessages = pgTable("nextform_lead_inbox_messages", {
@@ -68,6 +75,7 @@ export const leadInboxMessages = pgTable("nextform_lead_inbox_messages", {
   id: text("id").notNull(),
   leadId: text("lead_id").notNull(),
   source: text("source").$type<LeadInboxSource>().notNull(),
+  messageReference: text("message_reference"),
   receivedAt: timestamp("received_at", { withTimezone: true }).notNull(),
   originalMessage: text("original_message").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -80,4 +88,7 @@ export const leadInboxMessages = pgTable("nextform_lead_inbox_messages", {
     name: "nextform_lead_inbox_messages_lead_fk",
   }).onDelete("cascade"),
   index("nextform_lead_inbox_messages_thread_idx").on(t.userId, t.leadId, t.receivedAt),
+  uniqueIndex("nextform_lead_inbox_messages_external_unique")
+    .on(t.userId, t.source, t.messageReference)
+    .where(sql`${t.messageReference} is not null`),
 ]);

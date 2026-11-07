@@ -750,7 +750,123 @@ async function exerciseLeadInboxOpportunityFlow(page: Page, webOrigin: string, m
   assert.equal(result.opportunity.interestedService, "Consulenza IA test");
   await waitForPathname(page, "/opportunities");
   assert.equal(new URL(page.url()).searchParams.get("open"), result.opportunity.id);
+  await exerciseOutlookInboxReview(page, webOrigin, mark, linkedLead.id);
   console.log("PASS: lead card, explicit open action, linked-opportunity preview/confirmation, duplicate 409, and automatic navigation.");
+}
+
+async function exerciseOutlookInboxReview(
+  page: Page,
+  webOrigin: string,
+  mark: (step: string) => void,
+  existingLeadId: string,
+) {
+  const runId = randomUUID();
+  const receivedAt = "2026-11-01T09:30:00.000Z";
+  const fixtureRun = {
+    id: runId,
+    ruleId: "email_request_to_lead",
+    provider: "email",
+    eventType: "email.received",
+    status: "awaiting_confirmation",
+    preview: {
+      name: "Outlook UI fixture",
+      email: "outlook-ui-fixture@example.test",
+      subject: "Richiesta di contatto",
+      message: "Vorrei informazioni sul servizio.",
+    },
+    attempts: 0,
+    lastError: null,
+    receivedAt,
+    confirmedAt: null,
+    resultRecordId: null,
+    messageReference: "mock-message-reference-01",
+  };
+  let approvalCount = 0;
+  let approvalBody: unknown;
+  let leadWriteCount = 0;
+  let switchedToSpanish = false;
+  const noteLeadWrite = (request: { method(): string; url(): string }) => {
+    const url = new URL(request.url());
+    if (request.method() === "POST" && url.pathname === "/api/lead-inbox") leadWriteCount += 1;
+  };
+  const automationsHandler = async (route: Route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const response = await route.fetch();
+    const body = await response.json() as { runs?: unknown[] };
+    await route.fulfill({ response, json: { ...body, runs: [fixtureRun] } });
+  };
+  const approvalHandler = async (route: Route) => {
+    approvalCount += 1;
+    approvalBody = route.request().postDataJSON();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        ...fixtureRun,
+        status: "confirmed",
+        confirmedAt: new Date().toISOString(),
+        resultRecordId: existingLeadId,
+      }),
+    });
+  };
+  const automationUrl = (url: URL) => url.pathname === "/api/integration-automations";
+  const approvalUrl = (url: URL) => url.pathname === `/api/integration-automations/runs/${runId}/confirm`;
+  page.on("request", noteLeadWrite);
+  await page.route(automationUrl, automationsHandler);
+  await page.route(approvalUrl, approvalHandler);
+  try {
+    mark("Outlook inbox shows disconnected state without syncing");
+    await page.goto(`${webOrigin}/lead-inbox`);
+    await visible(page.getByTestId("outlook-inbox-review"));
+    await visible(page.getByTestId("button-connect-outlook-inbox"));
+    assert.equal(await page.getByTestId("button-sync-outlook-inbox").count(), 0, "Disconnected Outlook cannot start a sync");
+    await visible(page.getByTestId(`checkbox-outlook-candidate-${runId}`));
+    const approveButton = page.getByTestId(`button-approve-outlook-${runId}`);
+    assert.equal(await approveButton.isDisabled(), true, "Approval requires explicit candidate selection");
+    assert.equal(approvalCount, 0);
+    assert.equal(leadWriteCount, 0, "Previewing an Outlook message does not write a lead");
+
+    mark("Outlook preview and approval UI translate in Spanish");
+    const spanishSave = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/api/settings"
+      && response.request().method() === "PUT"
+      && response.ok(), { timeout: 15_000 });
+    await page.locator("aside").getByTestId("button-lang-es").click();
+    await spanishSave;
+    switchedToSpanish = true;
+    await visible(page.getByText("Solicitudes de correo de Outlook"));
+    await visible(page.getByTestId("button-connect-outlook-inbox"));
+    assert.equal(await page.getByTestId(`button-approve-outlook-${runId}`).innerText(), "Aprobar y crear lead");
+    await page.getByTestId(`checkbox-outlook-candidate-${runId}`).check();
+    assert.equal(approvalCount, 0, "Selecting a preview still performs no write");
+    assert.equal(leadWriteCount, 0);
+
+    mark("Outlook UI sends approval only after the user confirms");
+    const approvalResponse = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === `/api/integration-automations/runs/${runId}/confirm`
+      && response.request().method() === "POST");
+    await page.getByTestId(`button-approve-outlook-${runId}`).click();
+    const confirmed = await approvalResponse;
+    assert.equal(confirmed.status(), 200);
+    assert.equal(approvalCount, 1);
+    assert.deepEqual(approvalBody, { confirmed: true });
+    assert.equal(leadWriteCount, 0, "UI delegates creation to the authenticated confirmation endpoint only");
+    await page.waitForURL((url) => url.pathname === "/lead-inbox" && url.searchParams.get("open") === existingLeadId, { timeout: 15_000 });
+    await visible(page.getByTestId("panel-lead-detail"));
+    console.log("PASS: disconnected Outlook state, bilingual preview, explicit-only confirmation, and exact lead navigation.");
+  } finally {
+    if (switchedToSpanish) {
+      const italianSave = page.waitForResponse((response) =>
+        new URL(response.url()).pathname === "/api/settings"
+        && response.request().method() === "PUT"
+        && response.ok(), { timeout: 15_000 });
+      await page.locator("aside").getByTestId("button-lang-it").click();
+      await italianSave;
+    }
+    page.off("request", noteLeadWrite);
+    await page.unroute(automationUrl, automationsHandler);
+    await page.unroute(approvalUrl, approvalHandler);
+  }
 }
 
 async function exerciseManualLeadMessageEditing(page: Page, webOrigin: string, mark: (step: string) => void) {

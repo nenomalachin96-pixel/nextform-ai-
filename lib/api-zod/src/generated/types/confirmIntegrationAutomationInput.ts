@@ -8,4 +8,6 @@
 
 export interface ConfirmIntegrationAutomationInput {
   confirmed: true;
+  /** @maxLength 200 */
+  acquisitionStrategyId?: string;
 }

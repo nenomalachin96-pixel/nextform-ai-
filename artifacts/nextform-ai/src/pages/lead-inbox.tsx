@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation } from 'wouter';
-import { ArrowRight, ArrowUpRight, AtSign, Building2, Check, ChevronRight, CircleAlert, Inbox, Mail, MessageSquareText, Plus, RefreshCw, Search, X } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, AtSign, Building2, Check, ChevronRight, CircleAlert, Inbox, Mail, MessageSquareText, Plus, Search, X } from 'lucide-react';
 import {
   getGetLeadInboxItemQueryKey, getListLeadInboxQueryKey, getListLeadInboxMessagesQueryKey, getListRecordsQueryKey,
   getGetIntegrationHubQueryKey, useListLeadInbox, useReceiveLeadInbox, useUpdateLeadInbox,
@@ -20,6 +20,7 @@ import { toast } from '@/hooks/use-toast';
 import { PaginationControls } from '@/components/pagination-controls';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { duplicateRecordIdFromError } from '@/lib/quick-action-matching';
+import { OutlookInboxReview } from '@/components/outlook-inbox-review';
 
 const statuses: LeadInboxStatus[] = ['new', 'in_review', 'to_verify', 'qualified', 'discarded'];
 const sources: LeadInboxSource[] = ['email', 'instagram', 'tiktok', 'whatsapp', 'website', 'business_scraper', 'manual'];
@@ -278,13 +279,6 @@ export default function LeadInbox() {
           : value === 'website' ? t('Sito web', 'Sitio web')
             : value === 'business_scraper' ? t('Business Scraper', 'Business Scraper')
               : t('Manuale', 'Manual');
-  const providerLabel = (id: string) => id === 'email' ? 'Email' : id === 'instagram' ? 'Instagram' : id === 'tiktok' ? 'TikTok' : id;
-  const integrationProviders = ['email', 'instagram', 'tiktok'].map((id) => ({ id, provider: hub.data?.providers.find((p) => p.id === id) }));
-  const connectedProviderCount = integrationProviders.filter(({ provider }) => provider?.status === 'connected').length;
-  const providerSummary = !hub.data ? t('Stato dei provider in caricamento', 'Cargando estado de proveedores')
-    : connectedProviderCount === 0 ? t('Nessun provider collegato', 'Ningún proveedor conectado')
-    : connectedProviderCount === 1 ? t('1 provider collegato per altri moduli', '1 proveedor conectado para otros módulos')
-    : t(`${connectedProviderCount} provider collegati per altri moduli`, `${connectedProviderCount} proveedores conectados para otros módulos`);
   const leadErrorCode = (error: unknown) => {
     if (!error || typeof error !== 'object') return '';
     const data = (error as { data?: unknown }).data;
@@ -361,28 +355,14 @@ export default function LeadInbox() {
       desc={t('Rivedi le richieste e qualificane le più promettenti.', 'Revisa las solicitudes y cualifica las más prometedoras.')}
       actions={<Button onClick={() => setCaptureOpen(true)} data-testid="button-capture-lead"><Plus className="mr-1.5 h-4 w-4" />{t('Acquisisci contatto', 'Añadir contacto')}</Button>} />
 
-    <section className="panel mb-4 border-primary/20 bg-primary/[.035] p-4" data-testid="panel-receipt-state">
-      <div className="flex items-start gap-3">
-        <div className="mt-0.5 rounded border border-primary/20 bg-primary/10 p-2 text-primary"><CircleAlert className="h-4 w-4" /></div>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2"><h2 className="text-sm font-semibold">{t('Ricezione automatica lead inattiva', 'Recepción automática de leads inactiva')}</h2><span className="rounded-sm border border-border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{providerSummary}</span></div>
-          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t('Questa inbox non importa ancora email o messaggi diretti. Un provider già collegato può servire ad altri moduli, ma non alimenta l’inbox lead. Nessun dato viene simulato; per ora puoi acquisire contatti manualmente.', 'Esta bandeja todavía no importa correos ni mensajes directos. Un proveedor ya conectado puede servir a otros módulos, pero no alimenta la bandeja de leads. No se simulan datos; por ahora puedes añadir contactos manualmente.')}</p>
-        </div>
-        <Button size="sm" variant="outline" onClick={() => setLocation('/connections')} data-testid="button-open-connections">{t('Apri connessioni', 'Ver conexiones')}<ArrowUpRight className="ml-1.5 h-3.5 w-3.5" /></Button>
-      </div>
-      {hub.isLoading ? <div className="mt-3 h-8 animate-pulse rounded bg-muted/50" aria-label={t('Caricamento stato provider', 'Cargando estado de proveedores')} />
-        : hub.isError ? <div className="mt-3 flex items-center justify-between rounded border border-destructive/30 px-3 py-2 text-xs text-destructive" role="alert"><span>{t('Stato provider non disponibile.', 'Estado de proveedores no disponible.')}</span><Button size="sm" variant="outline" onClick={() => hub.refetch()}><RefreshCw className="mr-1 h-3 w-3" />{t('Riprova', 'Reintentar')}</Button></div>
-        : <div className="mt-3 grid gap-2 sm:grid-cols-3" data-testid="list-inbox-providers">{integrationProviders.map(({ id, provider }) => {
-          const active = provider?.status === 'connected';
-          return <div key={id} className="min-w-0 rounded border border-border/80 bg-background/40 px-3 py-2" data-testid={`provider-inbox-${id}`}>
-            <div className="flex items-center justify-between gap-2"><div className="flex items-center gap-2"><span className={`h-1.5 w-1.5 rounded-full ${active ? 'bg-primary' : provider?.status === 'error' ? 'bg-destructive' : 'bg-muted-foreground/50'}`} /><span className="text-sm font-medium">{providerLabel(id)}</span></div>
-              <span className="text-right text-[10px] text-muted-foreground">{active ? t('Provider collegato · import lead inattivo', 'Proveedor conectado · importación inactiva') : provider?.status === 'error' ? t('Errore provider', 'Error del proveedor') : t('Non collegato · OAuth previsto', 'Sin conectar · OAuth previsto')}</span></div>
-            <p className="mt-1 truncate text-[10px] text-muted-foreground">{provider?.lastSync ? `${t('Ultimo sync provider', 'Última sincronización del proveedor')}: ${formatDate(provider.lastSync)}` : t('Nessun sync provider registrato', 'Sin sincronización del proveedor registrada')}</p>
-            {provider?.lastError && <p className="mt-1 break-words text-[10px] text-destructive" role="status">{t('Ultimo errore', 'Último error')}: {provider.lastError}</p>}
-          </div>;
-        })}</div>}
-      <p className="mt-2 text-[10px] text-muted-foreground">{t('L’acquisizione automatica e gli scope OAuth necessari all’ingresso lead sono pianificati, non attivi. Questa pagina non avvia connessioni o richieste esterne.', 'La recepción automática y los permisos OAuth necesarios para captar leads están previstos, no activos. Esta página no inicia conexiones ni solicitudes externas.')}</p>
-    </section>
+    <OutlookInboxReview
+      provider={hub.data?.providers.find((item) => item.id === 'email')}
+      loadingProvider={hub.isLoading}
+      providerError={hub.isError}
+      onRetryProvider={() => { void hub.refetch(); }}
+      signedIn={signedIn}
+      onConnect={() => setLocation('/connections')}
+    />
 
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1.05fr)_minmax(370px,.95fr)]">
       <section className="min-w-0">
@@ -460,6 +440,11 @@ export default function LeadInbox() {
                 {activeLead.collectedAt && <span>{t('Raccolto', 'Recopilado')}: {formatDate(activeLead.collectedAt)}</span>}
                 {activeLead.leadScore !== null && activeLead.leadScore !== undefined && <span>{t('Punteggio', 'Puntuación')}: {activeLead.leadScore}/100</span>}
               </div>}
+               {activeLead.acquisitionStrategyId && <p className="mt-3 text-xs">
+                 <span className="text-muted-foreground">{t('Strategia collegata:', 'Estrategia vinculada:')} </span>
+                 <Link className="text-primary underline underline-offset-2" href={`/acquisition-strategy/${encodeURIComponent(activeLead.acquisitionStrategyId)}`}
+                   data-testid="link-lead-acquisition-strategy">{t('Apri strategia', 'Abrir estrategia')}</Link>
+               </p>}
                {!!activeLead.acquisitionProvenance?.length && <details className="mt-3 rounded border border-border bg-muted/20 px-3 py-2 text-xs" data-testid="lead-acquisition-provenance">
                  <summary className="cursor-pointer font-medium">{t('Origine acquisizione', 'Origen de adquisición')} · {activeLead.acquisitionProvenance.length}</summary>
                  <ul className="mt-2 space-y-2 text-muted-foreground">
@@ -483,6 +468,7 @@ export default function LeadInbox() {
                       receivedAt: activeLead.receivedAt,
                       originalMessage: activeLead.originalMessage,
                       editedAt: null,
+                       messageReference: null,
                     }]).map((message) => {
                       const editing = editingMessageId === message.id;
                       return <article key={message.id} className="rounded border border-border bg-muted/20 p-3" data-testid={`message-lead-${message.id}`}>
@@ -490,6 +476,7 @@ export default function LeadInbox() {
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                             <span className="font-mono uppercase">{sourceLabel(message.source)}</span>
                             <span data-testid={`message-date-${message.id}`}>{formatDate(message.receivedAt)}</span>
+                            {message.messageReference && <span className="max-w-40 truncate" title={message.messageReference}>{t('Rif. Outlook:', 'Ref. Outlook:')} {message.messageReference}</span>}
                             {message.editedAt && <span
                               className="rounded border border-border px-1.5 py-0.5"
                               title={t(`Modificato il ${formatDate(message.editedAt)}`, `Editado el ${formatDate(message.editedAt)}`)}

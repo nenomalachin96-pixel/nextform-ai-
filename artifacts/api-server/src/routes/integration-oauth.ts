@@ -308,11 +308,6 @@ router.post("/integration-hub/:provider/test", async (req, res): Promise<void> =
 
 router.post("/integration-hub/email/sync", async (req, res): Promise<void> => {
   const uid = userId(req);
-  const [rule] = await db.select().from(integrationAutomationRules).where(and(
-    eq(integrationAutomationRules.userId, uid),
-    eq(integrationAutomationRules.ruleKey, "email_request_to_lead"),
-  )).limit(1);
-  if (!rule?.enabled || rule.paused) fail(409, "AUTOMATION_RULE_PAUSED");
   const [connection] = await db.select().from(integrationConnections).where(and(
     eq(integrationConnections.userId, uid),
     eq(integrationConnections.provider, "microsoft_graph"),
@@ -358,7 +353,7 @@ router.post("/integration-hub/email/sync", async (req, res): Promise<void> => {
     res.status(502).json({ error: errorCode });
     return;
   }
-  const url = new URL("https://graph.microsoft.com/v1.0/me/messages");
+  const url = new URL("https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages");
   url.searchParams.set("$top", "20");
   url.searchParams.set("$select", "id,subject,from,bodyPreview,receivedDateTime");
   url.searchParams.set("$orderby", "receivedDateTime desc");
@@ -408,6 +403,7 @@ router.post("/integration-hub/email/sync", async (req, res): Promise<void> => {
     const payload = {
       name: senderName || senderEmail,
       email: senderEmail,
+      subject,
       originalMessage,
       receivedAt: typeof message.receivedDateTime === "string" ? message.receivedDateTime : now.toISOString(),
     };

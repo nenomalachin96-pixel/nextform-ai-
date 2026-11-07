@@ -49,6 +49,8 @@ export interface LeadInboxItem {
   clientId?: string | null;
   /** @nullable */
   opportunityId?: string | null;
+  /** @nullable */
+  acquisitionStrategyId: string | null;
   acquisitionProvenance?: LeadInboxItemAcquisitionProvenanceItem[];
   createdAt: Date;
   updatedAt: Date;
