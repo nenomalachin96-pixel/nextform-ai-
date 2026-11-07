@@ -418,6 +418,7 @@ async function exerciseBusinessScraperProvenance(
   await page.getByTestId("input-linked-opportunity-next-action").fill("Review source and contact");
   await page.getByTestId("button-confirm-linked-opportunity").click();
   await page.waitForURL((url) => url.pathname === "/opportunities" && !!url.searchParams.get("open"), { timeout: 20_000 });
+  const opportunityDetailUrl = page.url();
   const linkedOpportunityId = new URL(page.url()).searchParams.get("open");
   assert.ok(linkedOpportunityId);
   const linkedLeadResponse = await page.request.get(`${webOrigin}/api/lead-inbox/${encodeURIComponent(openedLeadId)}`);
@@ -441,7 +442,18 @@ async function exerciseBusinessScraperProvenance(
     await page.locator(`[data-testid="button-lang-${locale}"][aria-pressed="true"]:visible`)
       .first().waitFor({ state: "visible", timeout: 15_000 });
   };
+  const openOpportunityListForLocale = async () => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${webOrigin}/opportunities`);
+    await page.getByTestId("text-user-email").waitFor({ state: "visible", timeout: 15_000 });
+  };
+  const reopenOpportunityDetail = async () => {
+    await page.goto(opportunityDetailUrl);
+    await opportunityProvenancePanel.waitFor({ state: "visible", timeout: 15_000 });
+  };
+  await openOpportunityListForLocale();
   await selectLocale("it");
+  await reopenOpportunityDetail();
   const italianProvenance = await opportunityProvenancePanel.innerText();
   assert.match(italianProvenance, /Provenienza/);
   assert.match(italianProvenance, /Strategia/);
@@ -453,7 +465,9 @@ async function exerciseBusinessScraperProvenance(
     await opportunityProvenancePanel.getByRole("link", { name: "Apri fonte", exact: true }).getAttribute("href"),
     sourceUrl,
   );
+  await openOpportunityListForLocale();
   await selectLocale("es");
+  await reopenOpportunityDetail();
   const spanishProvenance = await opportunityProvenancePanel.innerText();
   assert.match(spanishProvenance, /Procedencia/);
   assert.match(spanishProvenance, /Estrategia/);
@@ -479,11 +493,15 @@ async function exerciseBusinessScraperProvenance(
   });
   assert.equal(manualOpportunityResponse.status(), 201);
   const manualOpportunity = await manualOpportunityResponse.json() as { id: string };
-  await page.goto(`${webOrigin}/opportunities?open=${encodeURIComponent(manualOpportunity.id)}`);
+  const manualOpportunityUrl = `${webOrigin}/opportunities?open=${encodeURIComponent(manualOpportunity.id)}`;
+  await page.goto(manualOpportunityUrl);
   const manualProvenancePanel = page.getByTestId("opportunity-acquisition-provenance");
   await manualProvenancePanel.waitFor({ state: "visible", timeout: 15_000 });
   assert.match(await manualProvenancePanel.innerText(), /Origen no registrada/);
+  await openOpportunityListForLocale();
   await selectLocale("it");
+  await page.goto(manualOpportunityUrl);
+  await manualProvenancePanel.waitFor({ state: "visible", timeout: 15_000 });
   assert.match(await manualProvenancePanel.innerText(), /Origine non registrata/);
 
   mark("fallback cleanly when a requested Inbox lead cannot be loaded");
