@@ -8,8 +8,10 @@ import {
 } from 'lucide-react';
 import {
   getGetBusinessScraperQuotaQueryKey, getGetBusinessScraperScanQueryKey,
+  getGetAcquisitionStrategyQueryKey,
   getGetBusinessScraperProvidersQueryKey, getListBusinessScraperScansQueryKey,
   getListLeadInboxQueryKey, useAnalyzeBusinessScraperCandidate,
+  useGetAcquisitionStrategy,
   useCreateBusinessScraperScan, useGetBusinessScraperQuota, useGetBusinessScraperScan,
   useGetBusinessScraperProviders,
   useImportBusinessScraperCandidate, useListBusinessScraperScans, useRetryBusinessScraperScan,
@@ -84,7 +86,9 @@ export default function BusinessScraper() {
   const [, setPath] = useLocation();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
-  const [selectedScanId, setSelectedScanId] = useState('');
+  const [selectedScanId, setSelectedScanId] = useState(
+    () => new URLSearchParams(window.location.search).get('scanId')?.trim() ?? '',
+  );
   const [selectedCandidateId, setSelectedCandidateId] = useState('');
   const [providerMode, setProviderMode] = useState<'openstreetmap' | 'authorized_urls'>('openstreetmap');
   const [sector, setSector] = useState('');
@@ -98,6 +102,10 @@ export default function BusinessScraper() {
   const [providerFailureCode, setProviderFailureCode] = useState<string | null>(null);
   const [draft, setDraft] = useState<ImportDraft>(emptyDraft);
   const [importConfirmed, setImportConfirmed] = useState(false);
+  const acquisitionStrategyId = useMemo(
+    () => new URLSearchParams(window.location.search).get('strategyId')?.trim() ?? '',
+    [],
+  );
   const params = useMemo(() => ({
     page, pageSize: PAGE_SIZE, ...(search.trim() ? { search: search.trim() } : {}),
   }), [page, search]);
@@ -110,6 +118,12 @@ export default function BusinessScraper() {
   });
   const scans = useListBusinessScraperScans(params, {
     query: { enabled: signedIn, queryKey: getListBusinessScraperScansQueryKey(params) },
+  });
+  const acquisitionStrategy = useGetAcquisitionStrategy(acquisitionStrategyId, {
+    query: {
+      enabled: signedIn && !!acquisitionStrategyId,
+      queryKey: getGetAcquisitionStrategyQueryKey(acquisitionStrategyId),
+    },
   });
   const detail = useGetBusinessScraperScan(selectedScanId, {
     query: {
@@ -317,6 +331,7 @@ export default function BusinessScraper() {
       data: {
         provider: providerMode,
         language: locale === 'es' ? 'es' : 'it',
+        ...(acquisitionStrategyId ? { acquisitionStrategyId } : {}),
         sector: sector.trim(),
         niche: providerMode === 'openstreetmap' ? selectedOsmCategory!.id : niche.trim(),
         location: location.trim(),
@@ -413,8 +428,9 @@ export default function BusinessScraper() {
           title: result.duplicate
             ? t('Il contatto era già presente', 'El contacto ya estaba registrado')
             : t('Lead aggiunto a “Da verificare”', 'Lead añadido a «Por verificar»'),
-          action: <button type="button" className="text-xs font-semibold text-primary underline" onClick={() => setPath('/lead-inbox')}>{t('Apri inbox', 'Abrir bandeja')}</button>,
+          action: <button type="button" className="text-xs font-semibold text-primary underline" onClick={() => setPath(`/lead-inbox?open=${encodeURIComponent(result.leadId)}`)}>{t('Apri lead', 'Abrir lead')}</button>,
         });
+        setPath(`/lead-inbox?open=${encodeURIComponent(result.leadId)}`);
       },
       onError: (error) => toast({ title: operationError(error), variant: 'destructive' }),
     });
@@ -483,6 +499,15 @@ export default function BusinessScraper() {
         {t('Strategia acquisizione', 'Estrategia de adquisición')}<ArrowUpRight className="h-4 w-4" />
       </Link>}
     />
+
+    {acquisitionStrategyId && <div className="flex flex-wrap items-center gap-2 rounded-md border border-primary/20 bg-primary/[.04] px-3 py-2 text-xs" data-testid="scraper-strategy-context">
+      <span className="text-muted-foreground">{t('Provenienza strategia', 'Estrategia de origen')}:</span>
+      {acquisitionStrategy.data
+        ? <Link className="font-medium text-primary underline underline-offset-2" href={`/acquisition-strategy/${encodeURIComponent(acquisitionStrategyId)}`}>{acquisitionStrategy.data.title}</Link>
+        : acquisitionStrategy.isError
+          ? <span role="status" className="text-destructive">{t('Strategia non disponibile; la ricerca può continuare senza collegamento.', 'Estrategia no disponible; puedes continuar sin vincularla.')}</span>
+          : <span>{t('Caricamento strategia…', 'Cargando estrategia…')}</span>}
+    </div>}
 
     <section className="grid gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(300px,.75fr)]">
       <div className="panel overflow-hidden">
@@ -615,11 +640,13 @@ export default function BusinessScraper() {
                   onClick={() => { setSelectedScanId(scan.id); setSelectedCandidateId(''); }}
                   className={`w-full rounded-md border px-3 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selectedScanId === scan.id ? 'border-primary/40 bg-primary/[.055]' : 'border-transparent hover:border-border hover:bg-muted/40'}`}
                   aria-current={selectedScanId === scan.id ? 'true' : undefined}
+                  data-testid={`button-business-scan-${scan.id}`}
                 >
                   <span className="flex items-start justify-between gap-2">
                     <span className="min-w-0">
                     <span className="block truncate text-sm font-medium">{scan.provider === 'openstreetmap' ? categoryLabel(scan.niche) : scan.niche} <span className="font-normal text-muted-foreground">· {scan.location}</span></span>
                       <span className="mt-1 block text-xs text-muted-foreground">{scan.sector} · {formatDate(scan.createdAt)}</span>
+                      {scan.acquisitionStrategyId && <Link href={`/acquisition-strategy/${encodeURIComponent(scan.acquisitionStrategyId)}`} onClick={(event) => event.stopPropagation()} className="mt-1 inline-flex text-[10px] text-primary underline">{t('Strategia collegata', 'Estrategia vinculada')}</Link>}
                     </span>
                     <span className={`shrink-0 rounded-sm border px-1.5 py-0.5 text-[10px] font-medium ${scan.status === 'running' || scan.status === 'queued' ? 'border-primary/30 bg-primary/5 text-primary' : 'border-border text-muted-foreground'}`}>{scanStatus(scan.status)}</span>
                   </span>
@@ -690,7 +717,7 @@ export default function BusinessScraper() {
                   </div>
                    {activeScan.status === 'partial' && <p className="border-b border-border bg-amber-500/[.04] px-4 py-2 text-xs text-muted-foreground">{t('Raccolta parziale: alcuni siti non hanno restituito dati. Controlla gli errori e verifica i risultati disponibili.', 'Recopilación parcial: algunos sitios no devolvieron datos. Revisa los errores y verifica los resultados disponibles.')}</p>}
                    {candidates.length ? <div className="divide-y divide-border">
-                    {candidates.map((candidate) => <button key={candidate.id} type="button" onClick={() => setSelectedCandidateId(candidate.id)} className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${selectedCandidateId === candidate.id ? 'bg-primary/[.045]' : ''}`}>
+                    {candidates.map((candidate) => <button key={candidate.id} type="button" onClick={() => setSelectedCandidateId(candidate.id)} className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${selectedCandidateId === candidate.id ? 'bg-primary/[.045]' : ''}`} data-testid={`button-business-candidate-${candidate.id}`}>
                       <span className="min-w-0">
                         <span className="flex items-center gap-2 truncate text-sm font-medium">{candidate.businessName}<span className="shrink-0 rounded-sm bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] text-primary">{candidate.leadScore}</span></span>
                         <span className="mt-1 block truncate text-xs text-muted-foreground">{[candidate.sourceProvider === 'openstreetmap' ? categoryLabel(candidate.category ?? '') : candidate.category ?? '', candidate.location ?? ''].filter(Boolean).join(' · ') || candidate.website || ''}</span>
@@ -727,14 +754,14 @@ export default function BusinessScraper() {
                       <p>{t('Dati pubblici OSM: eventuali campi mancanti non indicano che l’attività non li possieda.', 'Datos públicos de OSM: los campos ausentes no significan que el negocio no disponga de ellos.')}</p>
                       <p className="mt-1">{t('Dati non disponibili', 'Datos no disponibles')}: {[!selectedCandidate.website && t('sito', 'sitio'), !selectedCandidate.email && 'email', !selectedCandidate.phone && t('telefono', 'teléfono')].filter(Boolean).join(', ') || t('nessuno', 'ninguno')}</p>
                     </div>}
-                    <Field label={t('Nome contatto', 'Nombre de contacto')}><Input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} maxLength={200} /></Field>
-                    <Field label={t('Nome attività', 'Nombre del negocio')}><Input value={draft.companyName} onChange={(event) => setDraft({ ...draft, companyName: event.target.value })} maxLength={200} /></Field>
-                    <Field label="Email"><Input type="email" value={draft.email} onChange={(event) => setDraft({ ...draft, email: event.target.value })} maxLength={254} /></Field>
-                    <Field label={t('Telefono', 'Teléfono')}><Input value={draft.phone} onChange={(event) => setDraft({ ...draft, phone: event.target.value })} maxLength={80} /></Field>
-                    <Field label={t('Località', 'Ubicación')}><Input value={draft.location} onChange={(event) => setDraft({ ...draft, location: event.target.value })} maxLength={200} /></Field>
-                    <Field label={t('Settore', 'Sector')}><Input value={draft.sector} onChange={(event) => setDraft({ ...draft, sector: event.target.value })} maxLength={120} /></Field>
+                     <Field label={t('Nome contatto', 'Nombre de contacto')}><Input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} maxLength={200} data-testid="input-business-import-name" /></Field>
+                     <Field label={t('Nome attività', 'Nombre del negocio')}><Input value={draft.companyName} onChange={(event) => setDraft({ ...draft, companyName: event.target.value })} maxLength={200} data-testid="input-business-import-company" /></Field>
+                     <Field label="Email"><Input type="email" value={draft.email} onChange={(event) => setDraft({ ...draft, email: event.target.value })} maxLength={254} data-testid="input-business-import-email" /></Field>
+                     <Field label={t('Telefono', 'Teléfono')}><Input value={draft.phone} onChange={(event) => setDraft({ ...draft, phone: event.target.value })} maxLength={80} data-testid="input-business-import-phone" /></Field>
+                     <Field label={t('Località', 'Ubicación')}><Input value={draft.location} onChange={(event) => setDraft({ ...draft, location: event.target.value })} maxLength={200} data-testid="input-business-import-location" /></Field>
+                     <Field label={t('Settore', 'Sector')}><Input value={draft.sector} onChange={(event) => setDraft({ ...draft, sector: event.target.value })} maxLength={120} data-testid="input-business-import-sector" /></Field>
                     <div className="md:col-span-2">
-                      <Field label={t('Note per la verifica', 'Notas para verificar')}><Textarea rows={3} value={draft.notes} onChange={(event) => setDraft({ ...draft, notes: event.target.value })} maxLength={2000} /></Field>
+                       <Field label={t('Note per la verifica', 'Notas para verificar')}><Textarea rows={3} value={draft.notes} onChange={(event) => setDraft({ ...draft, notes: event.target.value })} maxLength={2000} data-testid="textarea-business-import-notes" /></Field>
                     </div>
                     <div className="rounded-md border border-border bg-muted/25 p-3 md:col-span-2">
                       <h3 className="text-xs font-semibold">{t('Perché questo punteggio', 'Motivos de esta puntuación')}</h3>
@@ -753,9 +780,9 @@ export default function BusinessScraper() {
                       </div></div>
                     </div>
                     <div className="flex flex-col gap-3 border-t border-border pt-4 md:col-span-2">
-                      {selectedCandidate.status === 'imported' ? <div className="flex flex-wrap items-center gap-3 text-sm text-primary"><span className="flex items-center gap-2"><Check className="h-4 w-4" />{t('Questo candidato è già stato importato.', 'Este candidato ya se ha importado.')}</span><Link href="/lead-inbox" className="font-medium underline">{t('Apri inbox', 'Abrir bandeja')}</Link></div> :
-                        <><label className="flex cursor-pointer items-start gap-2 text-xs leading-relaxed text-muted-foreground"><input type="checkbox" checked={importConfirmed} onChange={(event) => setImportConfirmed(event.target.checked)} className="mt-0.5 h-4 w-4 accent-primary" /><span>{t('Ho verificato i campi modificabili e confermo una sola importazione come lead “Da verificare”. Non verrà creata un’opportunità.', 'He revisado los campos y confirmo una única importación como lead «Por verificar». No se creará una oportunidad.')}</span></label>
-                        <div className="flex flex-wrap items-center justify-between gap-3"><span className="text-xs text-muted-foreground">{t('Potrai qualificare il lead dall’inbox.', 'Podrás cualificar el lead desde la bandeja.')}</span><Button onClick={confirmImport} disabled={!importConfirmed || !draft.name.trim() || !draft.companyName.trim() || importCandidate.isPending}><Check className="mr-1.5 h-4 w-4" />{importCandidate.isPending ? t('Importazione…', 'Importando…') : t('Importa come lead', 'Importar como lead')}</Button></div></>}
+                       {selectedCandidate.status === 'imported' ? <div className="flex flex-wrap items-center gap-3 text-sm text-primary"><span className="flex items-center gap-2"><Check className="h-4 w-4" />{t('Questo candidato è già stato importato.', 'Este candidato ya se ha importado.')}</span>{selectedCandidate.importedLeadId && <Link href={`/lead-inbox?open=${encodeURIComponent(selectedCandidate.importedLeadId)}`} className="font-medium underline">{t('Apri lead', 'Abrir lead')}</Link>}</div> :
+                         <><label className="flex cursor-pointer items-start gap-2 text-xs leading-relaxed text-muted-foreground"><input type="checkbox" checked={importConfirmed} onChange={(event) => setImportConfirmed(event.target.checked)} className="mt-0.5 h-4 w-4 accent-primary" data-testid="checkbox-confirm-business-import" /><span>{t('Ho verificato i campi modificabili e confermo una sola importazione come lead “Da verificare”. Non verrà creata un’opportunità.', 'He revisado los campos y confirmo una única importación como lead «Por verificar». No se creará una oportunidad.')}</span></label>
+                         <div className="flex flex-wrap items-center justify-between gap-3"><span className="text-xs text-muted-foreground">{t('Potrai qualificare il lead dall’inbox.', 'Podrás cualificar el lead desde la bandeja.')}</span><Button onClick={confirmImport} disabled={!importConfirmed || !draft.name.trim() || !draft.companyName.trim() || importCandidate.isPending} data-testid="button-confirm-business-import"><Check className="mr-1.5 h-4 w-4" />{importCandidate.isPending ? t('Importazione…', 'Importando…') : t('Importa come lead', 'Importar como lead')}</Button></div></>}
                     </div>
                   </div>
                 </div>}

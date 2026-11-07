@@ -13,6 +13,11 @@ export interface BusinessScanInput {
   provider?: BusinessScanProvider;
   language?: BusinessSearchLanguage;
   /**
+     * @maxLength 200
+     * @nullable
+     */
+  acquisitionStrategyId?: string | null;
+  /**
      * @minLength 1
      * @maxLength 120
      */

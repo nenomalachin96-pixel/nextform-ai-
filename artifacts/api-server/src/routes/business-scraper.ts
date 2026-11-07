@@ -8,6 +8,7 @@ import {
   businessScraperProviderLimits,
   businessScraperScans,
   businessScraperTargets,
+  acquisitionStrategies,
   db,
   leadInbox,
   leadInboxMessages,
@@ -49,6 +50,7 @@ import {
   type BusinessSearchResult,
 } from "../lib/businessSearchProviders";
 import { logger } from "../lib/logger";
+import { linkScraperCandidateToLead } from "../lib/leadAcquisitionProvenance";
 import { fail, settings, userLock } from "../lib/workspace";
 
 const router: IRouter = Router();
@@ -150,6 +152,7 @@ async function summary(uid: string, scan: BusinessScraperScan) {
     sector: scan.sector,
     niche: scan.niche,
     location: scan.location,
+    acquisitionStrategyId: scan.acquisitionStrategyId,
     provider: scan.provider,
     areaShape: scan.areaShape,
     radiusMeters: scan.radiusMeters,
@@ -812,6 +815,7 @@ router.post("/business-scraper/scans", async (req, res): Promise<void> => {
   const areaShape = input.areaShape ?? "radius";
   const radiusMeters = input.radiusMeters ?? 1_000;
   const maxResults = input.maxResults ?? 10;
+  const acquisitionStrategyId = input.acquisitionStrategyId?.trim() || null;
 
   if (provider !== "authorized_urls" && provider !== "openstreetmap") {
     fail(400, "BUSINESS_SCRAPER_PROVIDER_UNAVAILABLE");
@@ -845,6 +849,14 @@ router.post("/business-scraper/scans", async (req, res): Promise<void> => {
   const now = new Date();
   await db.transaction(async (tx) => {
     await userLock(tx, uid);
+    if (acquisitionStrategyId) {
+      const [strategy] = await tx.select({ id: acquisitionStrategies.id })
+        .from(acquisitionStrategies).where(and(
+          eq(acquisitionStrategies.userId, uid),
+          eq(acquisitionStrategies.id, acquisitionStrategyId),
+        ));
+      if (!strategy) fail(404, "INVALID_ACQUISITION_STRATEGY_REFERENCE");
+    }
     const [recent] = await tx.select({ count: sql<number>`count(*)::int` })
       .from(businessScraperScans).where(and(
         eq(businessScraperScans.userId, uid),
@@ -863,6 +875,7 @@ router.post("/business-scraper/scans", async (req, res): Promise<void> => {
       sector: input.sector.trim(),
       niche: input.niche.trim(),
       location: input.location.trim(),
+      acquisitionStrategyId,
       provider,
       areaShape: provider === "openstreetmap" ? areaShape : null,
       radiusMeters: provider === "openstreetmap" ? radiusMeters : null,
@@ -1141,11 +1154,13 @@ router.post("/business-scraper/candidates/:candidateId/import", async (req, res)
       const [existingLead] = await tx.select({
         id: leadInbox.id,
         status: leadInbox.status,
+        opportunityId: leadInbox.opportunityId,
       }).from(leadInbox).where(and(
         eq(leadInbox.userId, uid),
         eq(leadInbox.id, candidate.importedLeadId),
       ));
       if (existingLead) {
+        await linkScraperCandidateToLead(tx, uid, existingLead.id, candidate, existingLead.opportunityId);
         return { leadId: existingLead.id, duplicate: true, status: existingLead.status, candidate };
       }
     }
@@ -1187,6 +1202,7 @@ router.post("/business-scraper/candidates/:candidateId/import", async (req, res)
         details: { duplicate: true },
         createdAt: now,
       });
+      await linkScraperCandidateToLead(tx, uid, existingId, candidate, existing.opportunityId);
       return { leadId: existingId, duplicate: true, status: existing.status, candidate };
     }
     const leadId = randomUUID();
@@ -1244,6 +1260,7 @@ router.post("/business-scraper/candidates/:candidateId/import", async (req, res)
       eq(businessScraperCandidates.userId, uid),
       eq(businessScraperCandidates.id, candidate.id),
     ));
+    await linkScraperCandidateToLead(tx, uid, leadId, candidate);
     await tx.insert(businessScraperAudit).values({
       userId: uid, id: randomUUID(), scanId: candidate.scanId, candidateId: candidate.id,
       action: "lead_imported",

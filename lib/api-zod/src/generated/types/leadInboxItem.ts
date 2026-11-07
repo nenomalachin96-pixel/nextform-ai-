@@ -5,6 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { LeadInboxItemAcquisitionProvenanceItem } from './leadInboxItemAcquisitionProvenanceItem';
 import type { LeadInboxSource } from './leadInboxSource';
 import type { LeadInboxStatus } from './leadInboxStatus';
 
@@ -48,6 +49,7 @@ export interface LeadInboxItem {
   clientId?: string | null;
   /** @nullable */
   opportunityId?: string | null;
+  acquisitionProvenance?: LeadInboxItemAcquisitionProvenanceItem[];
   createdAt: Date;
   updatedAt: Date;
 }

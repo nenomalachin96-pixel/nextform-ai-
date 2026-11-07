@@ -5,6 +5,8 @@ import {
   CreateLeadOpportunityBody,
   CreateLeadOpportunityParams,
   CreateLeadOpportunityResponse,
+  GetLeadInboxItemParams,
+  GetLeadInboxItemResponse,
   ConvertLeadInboxBody,
   ConvertLeadInboxParams,
   ConvertLeadInboxResponse,
@@ -32,9 +34,20 @@ import {
 import { privateAccess, userId } from "../middlewares/privateAccess";
 import { fail, records, saveRecord, userLock, type Store } from "../lib/workspace";
 import { publishDomainEvent } from "../lib/webhookDelivery";
+import {
+  getLeadAcquisitionProvenance,
+  syncLeadOpportunityProvenance,
+} from "../lib/leadAcquisitionProvenance";
 
 const router: IRouter = Router();
 router.use(privateAccess);
+
+type LeadAcquisitionProvenanceSummary = Array<{
+  scanId: string;
+  candidateId: string;
+  strategyId: string | null;
+  opportunityId: string | null;
+}>;
 
 const normalizeEmail = (value?: string | null) =>
   value?.normalize("NFKC").trim().toLocaleLowerCase() || null;
@@ -50,7 +63,12 @@ const normalizePhone = (value?: string | null) => {
 const normalizeUsername = (value?: string | null) =>
   value?.normalize("NFKC").trim().replace(/^@+/, "").toLocaleLowerCase() || null;
 
-async function itemResponse(row: typeof leadInbox.$inferSelect, store: Store = db, messageCount?: number) {
+async function itemResponse(
+  row: typeof leadInbox.$inferSelect,
+  store: Store = db,
+  messageCount?: number,
+  provenance?: LeadAcquisitionProvenanceSummary,
+) {
   let countValue = messageCount;
   if (countValue === undefined) {
     const [count] = await store.select({ value: sql<number>`count(*)::int` })
@@ -60,6 +78,7 @@ async function itemResponse(row: typeof leadInbox.$inferSelect, store: Store = d
       ));
     countValue = Number(count?.value ?? 0);
   }
+  const leadProvenance = provenance ?? (await getLeadAcquisitionProvenance(store, row.userId, [row.id])).get(row.id) ?? [];
   return {
     id: row.id,
     source: row.source,
@@ -83,6 +102,7 @@ async function itemResponse(row: typeof leadInbox.$inferSelect, store: Store = d
     assignedTo: row.assignedTo,
     clientId: row.clientId,
     opportunityId: row.opportunityId,
+    acquisitionProvenance: leadProvenance,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -147,10 +167,18 @@ router.get("/lead-inbox", async (req, res): Promise<void> => {
     inArray(leadInboxMessages.leadId, rows.map((row) => row.id)),
   )).groupBy(leadInboxMessages.leadId) : [];
   const messageCountByLead = new Map(messageCounts.map((item) => [item.leadId, Number(item.count)]));
+  const provenanceByLead = await getLeadAcquisitionProvenance(db, uid, rows.map((row) => row.id));
   const items = await Promise.all(rows.map((lead) =>
-    itemResponse(lead, db, messageCountByLead.get(lead.id) ?? 0),
+    itemResponse(lead, db, messageCountByLead.get(lead.id) ?? 0, provenanceByLead.get(lead.id) ?? []),
   ));
   res.json(ListLeadInboxResponse.parse(items));
+});
+
+router.get("/lead-inbox/:leadId", async (req, res): Promise<void> => {
+  const { leadId } = GetLeadInboxItemParams.parse(req.params);
+  const uid = userId(req);
+  const lead = await findLead(uid, leadId);
+  res.json(GetLeadInboxItemResponse.parse(await itemResponse(lead)));
 });
 
 router.post("/lead-inbox", async (req, res): Promise<void> => {
@@ -468,6 +496,9 @@ router.patch("/lead-inbox/:leadId", async (req, res): Promise<void> => {
       eq(leadInbox.userId, uid),
       eq(leadInbox.id, leadId),
     )).returning();
+    if (input.opportunityId !== undefined) {
+      await syncLeadOpportunityProvenance(tx, uid, leadId, input.opportunityId);
+    }
     return row!;
   });
   res.json(UpdateLeadInboxResponse.parse(await itemResponse(updated)));
@@ -487,6 +518,7 @@ router.post("/lead-inbox/:leadId/opportunity", async (req, res): Promise<void> =
       const opportunity = ownedRecords.find((row) =>
         row.id === lead.opportunityId && row.kind === "opportunity");
       if (!opportunity) fail(409, "LEAD_OPPORTUNITY_LINK_INVALID");
+      await syncLeadOpportunityProvenance(tx, uid, leadId, opportunity.id);
       return {
         lead: await itemResponse(lead, tx),
         opportunity,
@@ -522,6 +554,7 @@ router.post("/lead-inbox/:leadId/opportunity", async (req, res): Promise<void> =
       eq(leadInbox.userId, uid),
       eq(leadInbox.id, leadId),
     )).returning();
+    await syncLeadOpportunityProvenance(tx, uid, leadId, opportunity.id);
     return {
       lead: await itemResponse(linkedLead!, tx),
       opportunity,
@@ -585,6 +618,7 @@ router.post("/lead-inbox/:leadId/convert", async (req, res): Promise<void> => {
         eq(leadInbox.userId, uid),
         eq(leadInbox.id, leadId),
       )).returning();
+      await syncLeadOpportunityProvenance(tx, uid, leadId, opportunity.id);
       return {
         lead: await itemResponse(linkedLead!, tx),
         opportunity,
@@ -642,6 +676,7 @@ router.post("/lead-inbox/:leadId/convert", async (req, res): Promise<void> => {
       eq(leadInbox.userId, uid),
       eq(leadInbox.id, leadId),
     )).returning();
+    await syncLeadOpportunityProvenance(tx, uid, leadId, opportunity.id);
     return {
       lead: await itemResponse(linkedLead!, tx),
       opportunity,

@@ -12,6 +12,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { acquisitionStrategies } from "./acquisition-strategies";
 
 export type BusinessScanStatus = "queued" | "running" | "completed" | "partial" | "failed" | "stopping" | "stopped" | "interrupted";
 export type BusinessScanTargetStatus = "queued" | "running" | "completed" | "failed" | "stopped" | "interrupted";
@@ -42,6 +43,7 @@ export const businessScraperScans = pgTable("nextform_business_scraper_scans", {
   sector: text("sector").notNull(),
   niche: text("niche").notNull(),
   location: text("location").notNull(),
+  acquisitionStrategyId: text("acquisition_strategy_id"),
   provider: text("provider").$type<BusinessScanProvider>().notNull().default("authorized_urls"),
   areaShape: text("area_shape").$type<BusinessSearchAreaShape>(),
   radiusMeters: integer("radius_meters"),
@@ -58,6 +60,11 @@ export const businessScraperScans = pgTable("nextform_business_scraper_scans", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   primaryKey({ columns: [table.userId, table.id] }),
+  foreignKey({
+    columns: [table.userId, table.acquisitionStrategyId],
+    foreignColumns: [acquisitionStrategies.userId, acquisitionStrategies.id],
+    name: "nextform_business_scans_strategy_owner_fk",
+  }),
   index("nextform_business_scans_user_created_idx").on(table.userId, table.createdAt),
   index("nextform_business_scans_user_status_idx").on(table.userId, table.status),
 ]);

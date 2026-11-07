@@ -1632,6 +1632,11 @@ export interface BusinessScraperCandidate {
 
 export interface BusinessScraperScanSummary {
   id: string;
+  /**
+     * @maxLength 200
+     * @nullable
+     */
+  acquisitionStrategyId?: string | null;
   /** @maxLength 120 */
   sector: string;
   /** @maxLength 120 */
@@ -1749,6 +1754,11 @@ export interface BusinessScanInput {
   provider?: BusinessScanProvider;
   language?: BusinessSearchLanguage;
   /**
+     * @maxLength 200
+     * @nullable
+     */
+  acquisitionStrategyId?: string | null;
+  /**
      * @minLength 1
      * @maxLength 120
      */
@@ -1863,6 +1873,15 @@ export const LeadInboxSource = {
   business_scraper: 'business_scraper',
 } as const;
 
+export type LeadInboxItemAcquisitionProvenanceItem = {
+  scanId: string;
+  candidateId: string;
+  /** @nullable */
+  strategyId: string | null;
+  /** @nullable */
+  opportunityId: string | null;
+};
+
 export interface LeadInboxItem {
   id: string;
   source: LeadInboxSource;
@@ -1903,6 +1922,7 @@ export interface LeadInboxItem {
   clientId?: string | null;
   /** @nullable */
   opportunityId?: string | null;
+  acquisitionProvenance?: LeadInboxItemAcquisitionProvenanceItem[];
   createdAt: string;
   updatedAt: string;
 }

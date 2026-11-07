@@ -255,7 +255,7 @@ async function openQuickAction(page: Page, action: "lead" | "opportunity" | "act
   if (action === "document") await visible(page.getByTestId("input-document-file"));
 }
 
-async function testAuth(page: Page, webOrigin: string, mark: (step: string) => void) {
+async function testAuth(page: Page, webOrigin: string, mark: (step: string) => void): Promise<string> {
   const email = `smoke-${randomUUID()}@example.test`;
   const password = `Smoke-${randomBytes(16).toString("hex")}!A2b`;
 
@@ -278,6 +278,160 @@ async function testAuth(page: Page, webOrigin: string, mark: (step: string) => v
   mark("wait for authenticated dashboard");
   await page.waitForURL("**/dashboard", { timeout: 20_000 });
   await visible(page.getByTestId("global-quick-create"));
+  return email;
+}
+
+function sqlText(value: string) {
+  return `'${value.replace(/'/g, "''")}'`;
+}
+
+function isolatedPsql(pgBinDir: string, databaseUrl: string, sql: string) {
+  const result = spawnSync(path.join(pgBinDir, "psql"), [
+    "--no-psqlrc", "--tuples-only", "--no-align", "--dbname", databaseUrl, "--command", sql,
+  ], { cwd: root, env: sanitizedEnvironment(), encoding: "utf8", timeout: 20_000 });
+  if (result.error || result.status !== 0) {
+    throw new Error("The isolated database fixture could not be prepared.");
+  }
+  return result.stdout.trim();
+}
+
+async function exerciseBusinessScraperProvenance(
+  page: Page,
+  webOrigin: string,
+  pgBinDir: string,
+  databaseUrl: string,
+  ownerEmail: string,
+  mark: (step: string) => void,
+) {
+  const suffix = randomUUID().replaceAll("-", "").slice(0, 16);
+  const strategyId = randomUUID();
+  const scanId = randomUUID();
+  const targetId = randomUUID();
+  const candidateId = randomUUID();
+  const businessName = `E2E provenance ${suffix}`;
+  const sourceUrl = `https://provenance-${suffix}.example/profile`;
+  const headers = { origin: webOrigin, "sec-fetch-site": "same-origin" };
+  const strategyResponse = await page.request.post(`${webOrigin}/api/acquisition-strategies`, {
+    headers,
+    data: {
+      id: strategyId,
+      title: `E2E strategy ${suffix}`,
+      currentStep: 2,
+      status: "draft",
+      projectId: null,
+      data: {
+        selectedProblems: [],
+        customProblem: "",
+        niches: [],
+        simulator: { leadsPerMonth: 0, adBudget: 0, averageTicket: 0 },
+        landingPage: {
+          agencyName: "NEXTFORM AI",
+          nicheId: null,
+          language: "it",
+          mode: "service",
+          prompt: "",
+          promptRecordId: null,
+        },
+        selectedOfferId: null,
+      },
+    },
+  });
+  assert.equal(strategyResponse.status(), 201, "create strategy fixture in the disposable account");
+
+  mark("seed scraper scan and candidate fixtures in temporary database");
+  const userId = isolatedPsql(pgBinDir, databaseUrl,
+    `SELECT id FROM nextform_auth_users WHERE email = ${sqlText(ownerEmail)} LIMIT 1;`);
+  assert.ok(userId, "temporary owner exists in temporary PostgreSQL");
+  const now = new Date().toISOString();
+  const siteSignals = JSON.stringify({
+    pageTitle: businessName, metaDescription: null, hasH1: true, hasViewport: true,
+    hasContactLink: true, language: "it", https: true,
+  }).replace(/'/g, "''");
+  const fixtureSql = `BEGIN;
+    INSERT INTO nextform_business_scraper_scans
+      (user_id, id, sector, niche, location, acquisition_strategy_id, provider, status, target_count, created_at, completed_at)
+      VALUES (${sqlText(userId)}, ${sqlText(scanId)}, 'servizi professionali', 'studi', 'Milano', ${sqlText(strategyId)}, 'authorized_urls', 'completed', 1, ${sqlText(now)}, ${sqlText(now)});
+    INSERT INTO nextform_business_scraper_targets
+      (user_id, id, scan_id, source_url, source_provider, status, attempts, created_at, updated_at)
+      VALUES (${sqlText(userId)}, ${sqlText(targetId)}, ${sqlText(scanId)}, ${sqlText(sourceUrl)}, 'authorized_url', 'completed', 1, ${sqlText(now)}, ${sqlText(now)});
+    INSERT INTO nextform_business_scraper_candidates
+      (user_id, id, scan_id, target_id, business_name, category, location, source_url, source_provider,
+       website, site_signals, lead_score, score_reasons, status, collected_at, created_at)
+      VALUES (${sqlText(userId)}, ${sqlText(candidateId)}, ${sqlText(scanId)}, ${sqlText(targetId)},
+       ${sqlText(businessName)}, 'servizi', 'Milano', ${sqlText(sourceUrl)}, 'authorized_url',
+       ${sqlText(`https://provenance-${suffix}.example`)}, '${siteSignals}'::jsonb, 64,
+       '["public_site"]'::jsonb, 'review', ${sqlText(now)}, ${sqlText(now)});
+    COMMIT;`;
+  isolatedPsql(pgBinDir, databaseUrl, fixtureSql);
+
+  mark("open strategy-linked scraper result and approve lead import");
+  await page.goto(`${webOrigin}/business-scraper?strategyId=${encodeURIComponent(strategyId)}&scanId=${encodeURIComponent(scanId)}`);
+  await visible(page.getByTestId("scraper-strategy-context"));
+  await visible(page.getByRole("link", { name: `E2E strategy ${suffix}`, exact: true }));
+  await visible(page.getByTestId(`button-business-scan-${scanId}`));
+  await visible(page.getByTestId(`button-business-candidate-${candidateId}`));
+  await page.getByTestId(`button-business-candidate-${candidateId}`).click();
+  assert.equal(await page.getByTestId("input-business-import-name").inputValue(), businessName, "candidate name is prefilled");
+  assert.equal(await page.getByTestId("input-business-import-company").inputValue(), businessName, "company is prefilled");
+  await page.getByTestId("checkbox-confirm-business-import").check();
+  await page.getByTestId("button-confirm-business-import").click();
+  await page.waitForURL((url) => url.pathname === "/lead-inbox" && !!url.searchParams.get("open"), { timeout: 20_000 });
+  const openedLeadId = new URL(page.url()).searchParams.get("open");
+  assert.ok(openedLeadId, "import result leadId opens a specific Inbox record");
+  await visible(page.getByTestId("panel-lead-detail"));
+  assert.equal(await page.getByTestId("text-detail-lead-name").innerText(), businessName);
+  assert.match(await page.getByTestId("panel-lead-detail").innerText(), /Da verificare|Por verificar/);
+  await page.getByTestId("lead-acquisition-provenance").locator("summary").click();
+  await visible(page.getByRole("link", { name: /Apri ricerca|Abrir búsqueda/ }));
+  await visible(page.getByRole("link", { name: /Apri strategia|Abrir estrategia/ }));
+
+  mark("verify exact imported lead and provenance over authenticated API");
+  const detailResponse = await page.request.get(`${webOrigin}/api/lead-inbox/${encodeURIComponent(openedLeadId)}`);
+  assert.equal(detailResponse.status(), 200);
+  const lead = await detailResponse.json() as {
+    id: string; status: string; opportunityId: string | null;
+    acquisitionProvenance?: Array<{ scanId: string; candidateId: string; strategyId: string | null; opportunityId: string | null }>;
+  };
+  assert.equal(lead.id, openedLeadId);
+  assert.equal(lead.status, "to_verify");
+  assert.deepEqual(lead.acquisitionProvenance, [{ scanId, candidateId, strategyId, opportunityId: null }]);
+
+  mark("retry import and confirm the same lead is returned");
+  const duplicateImport = await page.request.post(`${webOrigin}/api/business-scraper/candidates/${candidateId}/import`, {
+    headers,
+    data: { name: businessName, companyName: businessName, email: null, phone: null, location: "Milano", sector: "servizi", notes: null },
+  });
+  assert.equal(duplicateImport.status(), 200);
+  const duplicateResult = await duplicateImport.json() as { leadId: string; duplicate: boolean };
+  assert.equal(duplicateResult.leadId, openedLeadId);
+  assert.equal(duplicateResult.duplicate, true);
+
+  mark("create an opportunity only after the user clicks confirm");
+  const matchingBefore = await page.request.get(`${webOrigin}/api/records?kind=opportunity`);
+  assert.equal(matchingBefore.status(), 200);
+  const beforeRows = await matchingBefore.json() as Array<{ title: string }>;
+  const opportunityTitle = `E2E linked ${businessName}`;
+  assert.equal(beforeRows.some((record) => record.title === opportunityTitle), false);
+  await page.getByTestId("button-create-linked-opportunity-header").click();
+  await page.getByTestId("input-linked-opportunity-company").fill(opportunityTitle);
+  await page.getByTestId("input-linked-opportunity-need").fill("Verified need from isolated scraper fixture");
+  await page.getByTestId("input-linked-opportunity-next-action").fill("Review source and contact");
+  await page.getByTestId("button-confirm-linked-opportunity").click();
+  await page.waitForURL((url) => url.pathname === "/opportunities" && !!url.searchParams.get("open"), { timeout: 20_000 });
+  const linkedOpportunityId = new URL(page.url()).searchParams.get("open");
+  assert.ok(linkedOpportunityId);
+  const linkedLeadResponse = await page.request.get(`${webOrigin}/api/lead-inbox/${encodeURIComponent(openedLeadId)}`);
+  assert.equal(linkedLeadResponse.status(), 200);
+  const linkedLead = await linkedLeadResponse.json() as typeof lead;
+  assert.equal(linkedLead.opportunityId, linkedOpportunityId);
+  assert.deepEqual(linkedLead.acquisitionProvenance, [{
+    scanId, candidateId, strategyId, opportunityId: linkedOpportunityId,
+  }], "confirmed opportunity is appended to the same provenance lineage");
+
+  mark("fallback cleanly when a requested Inbox lead cannot be loaded");
+  await page.goto(`${webOrigin}/lead-inbox?open=${randomUUID()}`);
+  await page.waitForURL((url) => url.pathname === "/lead-inbox" && !url.searchParams.has("open"), { timeout: 20_000 });
+  await visible(page.getByTestId("empty-lead-detail"));
 }
 
 async function assertDuplicateUiResponse(
@@ -1446,7 +1600,12 @@ async function testUpload(
   await page.getByText("qa-smoke.png", { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
 }
 
-async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => void) {
+async function runBrowserSmoke(
+  webOrigin: string,
+  setPhase: (step: string) => void,
+  pgBinDir: string,
+  databaseUrl: string,
+) {
   const mark = (step: string) => { setPhase(step); };
   let resolvedExecutable = process.env.CHROMIUM_PATH ?? "";
   if (!resolvedExecutable) {
@@ -1472,7 +1631,7 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
 
   try {
     mark("browser launch and owner setup");
-    await testAuth(page, webOrigin, mark);
+    const ownerEmail = await testAuth(page, webOrigin, mark);
     if (process.env.NEXTFORM_MESSAGE_EDIT_ONLY === "1") {
       mark("targeted authenticated manual-message edit");
       await exerciseManualLeadMessageEditing(page, webOrigin, mark);
@@ -2013,6 +2172,7 @@ async function runBrowserSmoke(webOrigin: string, setPhase: (step: string) => vo
     await testUpload(page, webOrigin, opportunityId, linkedOpportunity.title, mark);
     await runAgentChatCrmSmoke(page, webOrigin, opportunityId, mark);
     await runAcquisitionStrategySmoke(page, webOrigin, mark);
+    await exerciseBusinessScraperProvenance(page, webOrigin, pgBinDir, databaseUrl, ownerEmail, mark);
     assert.deepEqual(pageErrors, [], "no uncaught browser errors");
   } finally {
     await context.close();
@@ -2170,7 +2330,7 @@ async function main() {
       console.log("SKIPPED: browser suite intentionally omitted for the isolated live-provider check.");
     } else {
       phase = "authenticated browser smoke suite";
-      await runBrowserSmoke(webOrigin, (step) => { phase = step; });
+      await runBrowserSmoke(webOrigin, (step) => { phase = step; }, pgBinDir, databaseUrl);
       if (process.env.NEXTFORM_TEST_DATA_ONLY === "1") {
         console.log("PASS: authenticated test-data UI scope, CRM/export isolation, single/all cleanup, and Italian/Spanish settings.");
       } else if (messageEditOnly) {
@@ -2193,6 +2353,7 @@ async function main() {
         console.log("PASS: authenticated agent chat CRM previews, retry/duplicate handling, and Italian/Spanish UI (test fixtures; no model call)");
         console.log("PASS: acquisition strategy draft recovery, bilingual UI, no-key AI failure, sourced estimates, prompt/project linking, manual opportunity confirmation, and mobile layout");
         console.log("PASS: Business Scraper OSM controls, unavailable-provider retry, retained inputs, URL fallback, bilingual errors, authorized URL validation, and mobile layout; no live search was triggered.");
+        console.log("PASS: isolated strategy→scan/candidate→reviewable lead import, direct lead opening, duplicate handling, and user-confirmed opportunity lineage.");
       }
     }
 

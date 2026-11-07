@@ -3,8 +3,10 @@ import { randomUUID } from "node:crypto";
 import type { Server } from "node:http";
 import { and, eq, inArray } from "drizzle-orm";
 import {
+  acquisitionStrategies,
   authSessions, authUsers, businessScraperAudit, businessScraperCandidates,
-  businessScraperScans, businessScraperTargets, db, leadInbox, leadInboxMessages, pool,
+  businessScraperScans, businessScraperTargets, db, leadAcquisitionProvenance,
+  leadInbox, leadInboxMessages, pool, workRecords,
 } from "@workspace/db";
 import {
   extractBusinessData, isPublicIpv4, normalizeAuthorizedUrl, robotsAllowsPath,
@@ -171,11 +173,40 @@ async function main() {
     const scanId = randomUUID();
     const targetId = randomUUID();
     const candidateId = randomUUID();
+    const strategyId = randomUUID();
     const collectedAt = new Date("2026-10-30T12:00:00.000Z");
     const sourceUrl = "https://acme.example/servizi";
+    await db.insert(acquisitionStrategies).values({
+      userId: ownerId,
+      id: strategyId,
+      title: "Isolated provenance strategy",
+      currentStep: 2,
+      status: "draft",
+      data: {},
+      createdAt: now,
+      updatedAt: now,
+    });
+    const otherStrategyId = randomUUID();
+    await db.insert(acquisitionStrategies).values({
+      userId: otherUserId,
+      id: otherStrategyId,
+      title: "Other tenant strategy",
+      currentStep: 1,
+      status: "draft",
+      data: {},
+      createdAt: now,
+      updatedAt: now,
+    });
+    const crossTenantStrategyScan = await request("/business-scraper/scans", ownerCookie, "POST", {
+      sector: "consulenza", niche: "studi", location: "Milano",
+      acquisitionStrategyId: otherStrategyId, urls: ["https://public-example.example"],
+      termsConfirmed: true,
+    });
+    assert.equal(crossTenantStrategyScan.status, 404, "a scan cannot link a strategy owned by another account");
+    assert.equal((await crossTenantStrategyScan.json() as { error: string }).error, "INVALID_ACQUISITION_STRATEGY_REFERENCE");
     await db.insert(businessScraperScans).values({
       userId: ownerId, id: scanId, sector: "consulenza", niche: "studi",
-      location: "Milano", status: "completed", targetCount: 1,
+      location: "Milano", acquisitionStrategyId: strategyId, status: "completed", targetCount: 1,
       createdAt: now, completedAt: now,
     });
     await db.insert(businessScraperTargets).values({
@@ -227,10 +258,48 @@ async function main() {
     assert.equal(imported[0]!.collectedAt?.toISOString(), collectedAt.toISOString());
     assert.equal(imported[0]!.status, "to_verify");
     assert.match(imported[0]!.originalMessage, /Da verificare manualmente/);
+    const scanDetailResponse = await request(`/business-scraper/scans/${scanId}`, ownerCookie);
+    assert.equal(scanDetailResponse.status, 200);
+    assert.equal((await scanDetailResponse.json() as { scan: { acquisitionStrategyId: string | null } }).scan.acquisitionStrategyId, strategyId);
     assert.equal((await db.select().from(leadInboxMessages).where(and(
       eq(leadInboxMessages.userId, ownerId),
       eq(leadInboxMessages.leadId, results[0]!.leadId),
     ))).length, 1);
+    const provenanceAfterImport = await db.select().from(leadAcquisitionProvenance).where(and(
+      eq(leadAcquisitionProvenance.userId, ownerId),
+      eq(leadAcquisitionProvenance.leadId, imported[0]!.id),
+    ));
+    assert.equal(provenanceAfterImport.length, 1);
+    assert.equal(provenanceAfterImport[0]!.scanId, scanId);
+    assert.equal(provenanceAfterImport[0]!.candidateId, candidateId);
+    assert.equal(provenanceAfterImport[0]!.strategyId, strategyId);
+    assert.equal(provenanceAfterImport[0]!.opportunityId, null);
+    const detailResponse = await request(`/lead-inbox/${imported[0]!.id}`, ownerCookie);
+    assert.equal(detailResponse.status, 200);
+    const detail = await detailResponse.json() as { id: string; status: string; acquisitionProvenance: Array<{ scanId: string; candidateId: string; strategyId: string | null; opportunityId: string | null }> };
+    assert.equal(detail.id, imported[0]!.id);
+    assert.equal(detail.status, "to_verify");
+    assert.deepEqual(detail.acquisitionProvenance, [{
+      scanId, candidateId, strategyId, opportunityId: null,
+    }]);
+    assert.equal((await request(`/lead-inbox/${imported[0]!.id}`, otherCookie)).status, 404, "direct lead lookup remains user-scoped");
+    assert.equal((await db.select().from(workRecords).where(eq(workRecords.userId, ownerId))).length, 0, "import does not create opportunities automatically");
+
+    const opportunityLink = await request(`/lead-inbox/${imported[0]!.id}/opportunity`, ownerCookie, "POST", {
+      companyName: "Studio Acme",
+      contactName: "Studio Acme",
+      need: "Review the public profile and confirm fit",
+      nextAction: "Contact after manual review",
+      nextActionDate: new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10),
+      probability: 25,
+    });
+    assert.equal(opportunityLink.status, 201, "the explicit authenticated action links an opportunity");
+    const linkedResult = await opportunityLink.json() as { opportunity: { id: string } };
+    const linkedProvenance = await db.select().from(leadAcquisitionProvenance).where(and(
+      eq(leadAcquisitionProvenance.userId, ownerId),
+      eq(leadAcquisitionProvenance.leadId, imported[0]!.id),
+    ));
+    assert.equal(linkedProvenance[0]!.opportunityId, linkedResult.opportunity.id);
 
     const secondCandidateId = randomUUID();
     const secondTargetId = randomUUID();
@@ -264,6 +333,57 @@ async function main() {
     const duplicateResult = await duplicateByDomain.json() as { leadId: string; duplicate: boolean };
     assert.equal(duplicateResult.leadId, results[0]!.leadId);
     assert.equal(duplicateResult.duplicate, true);
+    const lineageRows = await db.select().from(leadAcquisitionProvenance).where(and(
+      eq(leadAcquisitionProvenance.userId, ownerId),
+      eq(leadAcquisitionProvenance.leadId, duplicateResult.leadId),
+    ));
+    assert.equal(lineageRows.length, 2, "each deduplicated candidate retains its scan/candidate provenance");
+    assert.ok(lineageRows.every((row) => row.opportunityId === linkedResult.opportunity.id), "linked opportunity is preserved for new deduplicated provenance");
+
+    const legacyLeadId = randomUUID();
+    const legacyScanId = randomUUID();
+    const legacyTargetId = randomUUID();
+    const legacyCandidateId = randomUUID();
+    await db.insert(businessScraperScans).values({
+      userId: ownerId, id: legacyScanId, sector: "test", niche: "legacy",
+      location: "Roma", status: "completed", targetCount: 1, createdAt: now,
+    });
+    await db.insert(businessScraperTargets).values({
+      userId: ownerId, id: legacyTargetId, scanId: legacyScanId,
+      sourceUrl: "https://legacy.example", status: "completed", attempts: 1,
+      createdAt: now, updatedAt: now,
+    });
+    await db.insert(leadInbox).values({
+      userId: ownerId, id: legacyLeadId, source: "business_scraper",
+      receivedAt: collectedAt, name: "Legacy studio", companyName: "Legacy studio",
+      sourceUrl: "https://legacy.example", collectedAt, sector: "test", location: "Roma",
+      leadScore: 12, originalMessage: "Legacy imported record", lastSource: "business_scraper",
+      lastMessage: "Legacy imported record", lastMessageAt: collectedAt, status: "to_verify",
+      createdAt: now, updatedAt: now,
+    });
+    await db.insert(businessScraperCandidates).values({
+      userId: ownerId, id: legacyCandidateId, scanId: legacyScanId, targetId: legacyTargetId,
+      businessName: "Legacy studio", location: "Roma", sourceUrl: "https://legacy.example",
+      website: "https://legacy.example", socialUrls: [], siteSignals: {
+        pageTitle: null, metaDescription: null, hasH1: false, hasViewport: false,
+        hasContactLink: false, language: null, https: true,
+      }, leadScore: 12, scoreReasons: [], analysis: null, status: "imported",
+      importedLeadId: legacyLeadId, collectedAt,
+    });
+    const legacyBefore = await request(`/lead-inbox/${legacyLeadId}`, ownerCookie);
+    assert.equal(legacyBefore.status, 200, "legacy lead detail remains readable");
+    const legacyBeforeBody = await legacyBefore.json() as { acquisitionProvenance?: unknown[] };
+    assert.deepEqual(legacyBeforeBody.acquisitionProvenance ?? [], [], "legacy leads remain readable with absent provenance");
+    const legacyReimport = await request(`/business-scraper/candidates/${legacyCandidateId}/import`, ownerCookie, "POST", {
+      name: "Legacy studio", companyName: "Legacy studio",
+    });
+    assert.equal(legacyReimport.status, 200);
+    assert.equal((await legacyReimport.json() as { leadId: string }).leadId, legacyLeadId);
+    const legacyAfter = await request(`/lead-inbox/${legacyLeadId}`, ownerCookie);
+    const legacyAfterBody = await legacyAfter.json() as { acquisitionProvenance: Array<{ scanId: string; candidateId: string; strategyId: string | null }> };
+    assert.deepEqual(legacyAfterBody.acquisitionProvenance, [{
+      scanId: legacyScanId, candidateId: legacyCandidateId, strategyId: null, opportunityId: null,
+    }], "re-import backfills lineage for old candidate/lead data without strategy linkage");
 
     const auditRows = await db.select().from(businessScraperAudit).where(eq(businessScraperAudit.userId, ownerId));
     assert.ok(auditRows.some((row) => row.action === "lead_imported"));
@@ -274,11 +394,14 @@ async function main() {
     if (server) await new Promise<void>((resolve) => server!.close(() => resolve()));
     await db.transaction(async (tx) => {
       await tx.delete(leadInboxMessages).where(inArray(leadInboxMessages.userId, testUsers));
+      await tx.delete(leadAcquisitionProvenance).where(inArray(leadAcquisitionProvenance.userId, testUsers));
       await tx.delete(leadInbox).where(inArray(leadInbox.userId, testUsers));
       await tx.delete(businessScraperCandidates).where(inArray(businessScraperCandidates.userId, testUsers));
       await tx.delete(businessScraperTargets).where(inArray(businessScraperTargets.userId, testUsers));
       await tx.delete(businessScraperAudit).where(inArray(businessScraperAudit.userId, testUsers));
       await tx.delete(businessScraperScans).where(inArray(businessScraperScans.userId, testUsers));
+      await tx.delete(acquisitionStrategies).where(inArray(acquisitionStrategies.userId, testUsers));
+      await tx.delete(workRecords).where(inArray(workRecords.userId, testUsers));
       await tx.delete(authSessions).where(inArray(authSessions.userId, testUsers));
       await tx.delete(authUsers).where(inArray(authUsers.id, testUsers));
     });

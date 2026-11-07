@@ -26,6 +26,7 @@ export * from "./auth";
 export * from "./documents";
 export * from "./ai-platform";
 export * from "./lead-inbox";
+export * from "./lead-acquisition-provenance";
 export * from "./acquisition-strategies";
 export * from "./business-scraper";
 export * from "./integrations";

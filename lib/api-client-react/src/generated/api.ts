@@ -2071,6 +2071,101 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       return useMutation(getReceiveLeadInboxMutationOptions(options), queryClient);
     }
 
+export const getGetLeadInboxItemUrl = (leadId: string,) => {
+
+
+
+
+  return `/api/lead-inbox/${leadId}`
+}
+
+export const getLeadInboxItem = async (leadId: string, options?: Parameters<typeof customFetch>[1]): Promise<LeadInboxItem> => {
+
+  return customFetch<LeadInboxItem>(getGetLeadInboxItemUrl(leadId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetLeadInboxItemQueryKey = (leadId: string,) => {
+    return [
+    `/api/lead-inbox/${leadId}`
+    ] as const;
+    }
+
+
+export const getGetLeadInboxItemQueryOptions = <TData = Awaited<ReturnType<typeof getLeadInboxItem>>, TError = ErrorType<void>>(leadId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLeadInboxItem>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetLeadInboxItemQueryKey(leadId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getLeadInboxItem>>> = ({ signal }) => getLeadInboxItem(leadId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: leadId !== null && leadId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLeadInboxItem>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetLeadInboxItemQueryResult = NonNullable<Awaited<ReturnType<typeof getLeadInboxItem>>>
+export type GetLeadInboxItemQueryError = ErrorType<void>
+
+
+export function useGetLeadInboxItem<TData = Awaited<ReturnType<typeof getLeadInboxItem>>, TError = ErrorType<void>>(
+ leadId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLeadInboxItem>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getLeadInboxItem>>,
+          TError,
+          Awaited<ReturnType<typeof getLeadInboxItem>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetLeadInboxItem<TData = Awaited<ReturnType<typeof getLeadInboxItem>>, TError = ErrorType<void>>(
+ leadId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLeadInboxItem>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getLeadInboxItem>>,
+          TError,
+          Awaited<ReturnType<typeof getLeadInboxItem>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetLeadInboxItem<TData = Awaited<ReturnType<typeof getLeadInboxItem>>, TError = ErrorType<void>>(
+ leadId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLeadInboxItem>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useGetLeadInboxItem<TData = Awaited<ReturnType<typeof getLeadInboxItem>>, TError = ErrorType<void>>(
+ leadId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLeadInboxItem>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetLeadInboxItemQueryOptions(leadId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
 export const getUpdateLeadInboxUrl = (leadId: string,) => {
 
 

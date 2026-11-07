@@ -359,6 +359,16 @@ paths:
         name: leadId
         required: true
         schema: { type: string }
+    get:
+      operationId: getLeadInboxItem
+      responses:
+        "200":
+          description: User-owned lead inbox item
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LeadInboxItem" }
+        "404":
+          description: Lead not found in the current workspace
     patch:
       operationId: updateLeadInbox
       requestBody:
@@ -2240,6 +2250,7 @@ components:
       required: [id, sector, niche, location, provider, areaShape, radiusMeters, maxResults, resolvedLocation, locationPrecision, coverageNote, cacheHit, status, targetCount, completedCount, failedCount, candidateCount, startedAt, completedAt, createdAt]
       properties:
         id: { type: string }
+        acquisitionStrategyId: { type: ["string", "null"], maxLength: 200 }
         sector: { type: string, maxLength: 120 }
         niche: { type: string, maxLength: 120 }
         location: { type: string, maxLength: 120 }
@@ -2302,6 +2313,7 @@ components:
       properties:
         provider: { $ref: "#/components/schemas/BusinessScanProvider", default: authorized_urls }
         language: { $ref: "#/components/schemas/BusinessSearchLanguage", default: it }
+        acquisitionStrategyId: { type: ["string", "null"], maxLength: 200 }
         sector: { type: string, minLength: 1, maxLength: 120 }
         niche: { type: string, minLength: 1, maxLength: 120 }
         location: { type: string, minLength: 1, maxLength: 120 }
@@ -2370,6 +2382,16 @@ components:
         assignedTo: { type: ["string", "null"] }
         clientId: { type: ["string", "null"] }
         opportunityId: { type: ["string", "null"] }
+        acquisitionProvenance:
+          type: array
+          items:
+            type: object
+            required: [scanId, candidateId, strategyId, opportunityId]
+            properties:
+              scanId: { type: string }
+              candidateId: { type: string }
+              strategyId: { type: ["string", "null"] }
+              opportunityId: { type: ["string", "null"] }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
     LeadInboxMessage:

@@ -12,6 +12,11 @@ import type { BusinessSearchLanguage } from './businessSearchLanguage';
 
 export interface BusinessScraperScanSummary {
   id: string;
+  /**
+     * @maxLength 200
+     * @nullable
+     */
+  acquisitionStrategyId?: string | null;
   /** @maxLength 120 */
   sector: string;
   /** @maxLength 120 */

@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useLocation } from 'wouter';
+import { Link, useLocation } from 'wouter';
 import { ArrowRight, ArrowUpRight, AtSign, Building2, Check, ChevronRight, CircleAlert, Inbox, Mail, MessageSquareText, Plus, RefreshCw, Search, X } from 'lucide-react';
 import {
-  getListLeadInboxQueryKey, getListLeadInboxMessagesQueryKey, getListRecordsQueryKey,
+  getGetLeadInboxItemQueryKey, getListLeadInboxQueryKey, getListLeadInboxMessagesQueryKey, getListRecordsQueryKey,
   getGetIntegrationHubQueryKey, useListLeadInbox, useReceiveLeadInbox, useUpdateLeadInbox,
-  useListLeadInboxMessages, useUpdateLeadInboxMessage, useConvertLeadInbox, useCreateLeadOpportunity, useListRecords, useGetIntegrationHub,
+  useGetLeadInboxItem, useListLeadInboxMessages, useUpdateLeadInboxMessage, useConvertLeadInbox, useCreateLeadOpportunity, useListRecords, useGetIntegrationHub,
   type LeadInboxItem, type LeadInboxReceive, type LeadInboxStatus, type LeadInboxSource,
   type LeadInboxConversionInput, type LeadInboxMessage, type LeadInboxOpportunityInput,
 } from '@workspace/api-client-react';
@@ -34,7 +34,7 @@ export default function LeadInbox() {
   const { t, locale } = useI18n();
   const signedIn = useSignedIn();
   const qc = useQueryClient();
-  const [, setLocation] = useLocation();
+  const [location, setLocation] = useLocation();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [source, setSource] = useState('');
@@ -42,6 +42,7 @@ export default function LeadInbox() {
   const [page, setPage] = useState(0);
   const pageSize = 50;
   const [selectedId, setSelectedId] = useState('');
+  const [requestedLeadId, setRequestedLeadId] = useState(() => new URLSearchParams(window.location.search).get('open')?.trim() ?? '');
   const [captureOpen, setCaptureOpen] = useState(false);
   const [conversionOpen, setConversionOpen] = useState(false);
   const [confirmConversion, setConfirmConversion] = useState(false);
@@ -69,6 +70,13 @@ export default function LeadInbox() {
     offset: page * pageSize,
   }), [status, source, debouncedSearch, page]);
   const inbox = useListLeadInbox(params, { query: { enabled: signedIn, queryKey: getListLeadInboxQueryKey(params) } });
+  const directLead = useGetLeadInboxItem(requestedLeadId, {
+    query: {
+      enabled: signedIn && !!requestedLeadId,
+      queryKey: getGetLeadInboxItemQueryKey(requestedLeadId),
+      retry: false,
+    },
+  });
   const clientsParams = { kind: 'client' as const };
   const opportunitiesParams = { kind: 'opportunity' as const };
   const clients = useListRecords(clientsParams, { query: { enabled: signedIn, queryKey: getListRecordsQueryKey(clientsParams) } });
@@ -83,11 +91,29 @@ export default function LeadInbox() {
   const hasNext = (inbox.data?.length ?? 0) > pageSize;
   useEffect(() => { setPage(0); }, [status, source, debouncedSearch]);
   useEffect(() => {
-    const requestedLeadId = new URLSearchParams(window.location.search).get('open');
-    if (requestedLeadId && inbox.data?.some((lead) => lead.id === requestedLeadId)) setSelectedId(requestedLeadId);
-  }, [inbox.data]);
+    setRequestedLeadId(new URLSearchParams(window.location.search).get('open')?.trim() ?? '');
+  }, [location]);
+  const fallbackHandledFor = useRef('');
+  useEffect(() => {
+    if (!requestedLeadId) return;
+    if (inbox.data?.some((lead) => lead.id === requestedLeadId) ||
+      (directLead.data?.id === requestedLeadId)) {
+      setSelectedId(requestedLeadId);
+      fallbackHandledFor.current = '';
+      return;
+    }
+    if (directLead.isError && !inbox.isLoading && fallbackHandledFor.current !== requestedLeadId) {
+      fallbackHandledFor.current = requestedLeadId;
+      setRequestedLeadId('');
+      setSelectedId('');
+      toast({ title: t('Lead non disponibile; hai aperto l’Inbox.', 'Lead no disponible; se abrió la bandeja.') });
+      window.history.replaceState(window.history.state, '', '/lead-inbox');
+      setLocation('/lead-inbox');
+    }
+  }, [requestedLeadId, inbox.data, inbox.isLoading, directLead.data, directLead.isError, setLocation, t]);
   const hasContactIdentifier = !!capture.email?.trim() || !!capture.phone?.trim() || !!capture.username?.trim();
-  const activeLead = leads.find((lead) => lead.id === selectedId) ?? null;
+  const activeLead = leads.find((lead) => lead.id === selectedId) ??
+    (directLead.data?.id === selectedId ? directLead.data : null);
   const messages = useListLeadInboxMessages(activeLead?.id ?? '', {
     query: { enabled: signedIn && !!activeLead, queryKey: getListLeadInboxMessagesQueryKey(activeLead?.id ?? '') },
   });
@@ -148,6 +174,7 @@ export default function LeadInbox() {
       notes: draft.notes?.trim() || undefined,
     } }, {
       onSuccess: (result) => {
+        qc.setQueryData(getGetLeadInboxItemQueryKey(result.lead.id), result.lead);
         void qc.invalidateQueries({ queryKey: getListLeadInboxQueryKey() });
         void qc.invalidateQueries({ queryKey: getListRecordsQueryKey() });
         void qc.invalidateQueries({ queryKey: getListRecordsQueryKey(opportunitiesParams) });
@@ -183,7 +210,11 @@ export default function LeadInbox() {
   };
   const updateLead = (lead: LeadInboxItem, data: { status?: LeadInboxStatus; assignedTo?: string | null; clientId?: string | null; opportunityId?: string | null }, success: string) => {
     update.mutate({ leadId: lead.id, data }, {
-      onSuccess: () => { invalidateInbox(); toast({ title: success }); },
+      onSuccess: (result) => {
+        qc.setQueryData(getGetLeadInboxItemQueryKey(result.id), result);
+        invalidateInbox();
+        toast({ title: success });
+      },
       onError: () => toast({ title: t('Aggiornamento non riuscito', 'No se pudo actualizar'), variant: 'destructive' }),
     });
   };
@@ -201,6 +232,7 @@ export default function LeadInbox() {
     if (!activeLead || !conversion.companyName.trim() || !conversion.need.trim() || !conversion.nextAction.trim() || !conversion.nextActionDate) return;
     convert.mutate({ leadId: activeLead.id, data: conversion }, {
       onSuccess: (result) => {
+        qc.setQueryData(getGetLeadInboxItemQueryKey(result.lead.id), result.lead);
         invalidateInbox();
         void qc.invalidateQueries({ queryKey: getListRecordsQueryKey(clientsParams) });
         void qc.invalidateQueries({ queryKey: getListRecordsQueryKey(opportunitiesParams) });
@@ -222,6 +254,7 @@ export default function LeadInbox() {
       ...(capture.username?.trim() ? { username: capture.username } : {}),
     } }, {
       onSuccess: (result) => {
+        qc.setQueryData(getGetLeadInboxItemQueryKey(result.lead.id), result.lead);
         invalidateInbox();
         void qc.invalidateQueries({ queryKey: getListLeadInboxMessagesQueryKey(result.lead.id) });
         setCaptureOpen(false);
@@ -398,7 +431,9 @@ export default function LeadInbox() {
         {(leads.length > 0 || page > 0) && <PaginationControls page={page} hasNext={hasNext} onPrevious={() => setPage((current) => Math.max(0, current - 1))} onNext={() => setPage((current) => current + 1)} testid="pagination-leads" />}
       </section>
       <section className="min-w-0">
-        {!activeLead ? <div className="panel flex min-h-64 flex-col items-center justify-center p-8 text-center" data-testid="empty-lead-detail"><div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full border border-primary/20 bg-primary/5 text-primary"><Inbox className="h-5 w-5" /></div><h2 className="font-semibold">{t('Seleziona una richiesta', 'Selecciona una solicitud')}</h2><p className="mt-1 max-w-xs text-sm text-muted-foreground">{t('Esamina il messaggio originale, aggiorna lo stato e decidi se qualificarlo.', 'Revisa el mensaje original, actualiza el estado y decide si cualificarlo.')}</p></div>
+        {!activeLead ? requestedLeadId && directLead.isLoading
+          ? <div className="panel min-h-64 space-y-3 p-5" role="status" aria-live="polite" data-testid="loading-direct-lead"><div className="h-5 w-2/5 animate-pulse rounded bg-muted" /><div className="h-4 w-3/5 animate-pulse rounded bg-muted/70" /><div className="h-24 animate-pulse rounded bg-muted/50" /></div>
+          : <div className="panel flex min-h-64 flex-col items-center justify-center p-8 text-center" data-testid="empty-lead-detail"><div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full border border-primary/20 bg-primary/5 text-primary"><Inbox className="h-5 w-5" /></div><h2 className="font-semibold">{t('Seleziona una richiesta', 'Selecciona una solicitud')}</h2><p className="mt-1 max-w-xs text-sm text-muted-foreground">{t('Esamina il messaggio originale, aggiorna lo stato e decidi se qualificarlo.', 'Revisa el mensaje original, actualiza el estado y decide si cualificarlo.')}</p></div>
            : <div ref={detailPanelRef} className="panel overflow-hidden scroll-mt-4" data-testid="panel-lead-detail">
             <div className="border-b border-border p-4 sm:p-5">
                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -425,6 +460,17 @@ export default function LeadInbox() {
                 {activeLead.collectedAt && <span>{t('Raccolto', 'Recopilado')}: {formatDate(activeLead.collectedAt)}</span>}
                 {activeLead.leadScore !== null && activeLead.leadScore !== undefined && <span>{t('Punteggio', 'Puntuación')}: {activeLead.leadScore}/100</span>}
               </div>}
+               {!!activeLead.acquisitionProvenance?.length && <details className="mt-3 rounded border border-border bg-muted/20 px-3 py-2 text-xs" data-testid="lead-acquisition-provenance">
+                 <summary className="cursor-pointer font-medium">{t('Origine acquisizione', 'Origen de adquisición')} · {activeLead.acquisitionProvenance.length}</summary>
+                 <ul className="mt-2 space-y-2 text-muted-foreground">
+                   {activeLead.acquisitionProvenance.map((origin) => <li key={`${origin.scanId}:${origin.candidateId}`} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                     <Link className="text-primary underline" href={`/business-scraper?scanId=${encodeURIComponent(origin.scanId)}${origin.strategyId ? `&strategyId=${encodeURIComponent(origin.strategyId)}` : ''}`}>{t('Apri ricerca', 'Abrir búsqueda')}</Link>
+                     {origin.strategyId && <Link className="text-primary underline" href={`/acquisition-strategy/${encodeURIComponent(origin.strategyId)}`}>{t('Apri strategia', 'Abrir estrategia')}</Link>}
+                     {origin.opportunityId && <Link className="text-primary underline" href={`/opportunities?open=${encodeURIComponent(origin.opportunityId)}`}>{t('Apri opportunità collegata', 'Abrir oportunidad vinculada')}</Link>}
+                     <span className="font-mono text-[10px]">{t('Candidato', 'Candidato')}: {origin.candidateId}</span>
+                   </li>)}
+                 </ul>
+               </details>}
             </div>
             <div className="space-y-5 p-4 sm:p-5">
               <section><div className="mb-2 flex items-center gap-2"><MessageSquareText className="h-4 w-4 text-primary" /><h3 className="text-xs font-semibold uppercase tracking-wider">{t('Messaggi', 'Mensajes')}</h3><span className="ml-auto font-mono text-[10px] text-muted-foreground">{activeLead.messageCount}</span></div>

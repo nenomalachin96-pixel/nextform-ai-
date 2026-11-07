@@ -147,6 +147,7 @@ export * from './integrationTestResultStatus';
 export * from './leadInboxConversionInput';
 export * from './leadInboxConversionResult';
 export * from './leadInboxItem';
+export * from './leadInboxItemAcquisitionProvenanceItem';
 export * from './leadInboxMessage';
 export * from './leadInboxMessageUpdate';
 export * from './leadInboxOpportunityInput';

@@ -298,6 +298,34 @@ export default function AcquisitionStrategyPage() {
       },
     });
   };
+  const openBusinessScraper = () => {
+    if (!draft) return;
+    if (timer.current) clearTimeout(timer.current);
+    setError('');
+    setRetryAction(null);
+    update.mutate({
+      strategyId: draft.id,
+      data: {
+        title: draft.title || t('Nuova strategia', 'Nueva estrategia'),
+        currentStep: draft.currentStep,
+        status: draft.status,
+        projectId: draft.projectId,
+        data: draft.data,
+      },
+    }, {
+      onSuccess: (saved) => {
+        setDraft(saved);
+        setSavedAt(new Date());
+        queryClient.setQueryData(getGetAcquisitionStrategyQueryKey(saved.id), saved);
+        void queryClient.invalidateQueries({ queryKey: getListAcquisitionStrategiesQueryKey() });
+        setLocation(`/business-scraper?strategyId=${encodeURIComponent(saved.id)}`);
+      },
+      onError: (failure) => {
+        setError(errMsg(failure));
+        setRetryAction({ label: t('Riprova e continua', 'Reintentar y continuar'), run: openBusinessScraper });
+      },
+    });
+  };
   const saveStatus = update.isPending ? t('Salvataggio…', 'Guardando…') : savedAt ? t(`Salvato ${savedAt.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}`, `Guardado ${savedAt.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}`) : t('Bozza salvata automaticamente', 'Borrador guardado automáticamente');
   if (isList) return <div>
     <PageHeader kicker={t('Strumento interno', 'Herramienta interna')} title={t('Strategia di acquisizione', 'Estrategia de captación')} desc={t('Ipotesi chiare, decisioni rapide. Nessun numero senza una fonte.', 'Hipótesis claras, decisiones rápidas. Ninguna cifra sin fuente.')} />
@@ -448,6 +476,13 @@ export default function AcquisitionStrategyPage() {
       <div className="grid gap-3 sm:grid-cols-3"><div className="rounded border border-border p-3"><p className="kicker">{t('Problemi', 'Problemas')}</p><p className="mt-1 text-lg font-semibold">{draft.data.selectedProblems.length}</p></div><div className="rounded border border-border p-3"><p className="kicker">{t('Nicchie', 'Nichos')}</p><p className="mt-1 text-lg font-semibold">{draft.data.niches.length}</p></div><div className="rounded border border-border p-3"><p className="kicker">{t('Offerte', 'Ofertas')}</p><p className="mt-1 text-lg font-semibold">{draft.data.niches.reduce((sum,n) => sum + (n.offers?.length ?? 0), 0)}</p></div></div>
       <details className="rounded border border-border p-3" data-testid="details-review-strategy"><summary className="cursor-pointer text-sm font-semibold">{t('Riepilogo e dettagli tecnici', 'Resumen y detalles técnicos')}</summary><pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] text-muted-foreground">{JSON.stringify(draft.data, null, 2)}</pre></details>
       <Button onClick={() => finish(false)} disabled={update.isPending || !draft.projectId || !draft.data.landingPage.promptRecordId || missingAudienceSources} data-testid="button-final-save"><Save className="mr-2 h-4 w-4" />{update.isPending ? t('Salvataggio…', 'Guardando…') : t('Salva strategia', 'Guardar estrategia')}</Button>
+      <div className="rounded-md border border-border bg-muted/20 p-4">
+        <h3 className="text-sm font-semibold">{t('Continua con la ricerca di aziende', 'Continúa con la búsqueda de empresas')}</h3>
+        <p className="mt-1 text-xs text-muted-foreground">{t('La ricerca verrà collegata a questa strategia. I contatti richiederanno revisione e conferma prima dell’importazione.', 'La búsqueda se vinculará a esta estrategia. Los contactos requerirán revisión y confirmación antes de importarse.')}</p>
+        <Button className="mt-3" variant="outline" onClick={openBusinessScraper} disabled={update.isPending} data-testid="button-open-business-scraper">
+          <ExternalLink className="mr-2 h-4 w-4" />{update.isPending ? t('Salvataggio…', 'Guardando…') : t('Apri Business Scraper', 'Abrir Business Scraper')}
+        </Button>
+      </div>
       <div className="rounded-md border border-border bg-muted/20 p-4">
         <h3 className="text-sm font-semibold">{t('Crea un’opportunità (facoltativo)', 'Crea una oportunidad (opcional)')}</h3>
         <p className="mt-1 text-xs text-muted-foreground">{t('Richiede un progetto e un prompt collegato; non viene creato nulla senza conferma esplicita.', 'Requiere un proyecto y un prompt vinculado; no se crea nada sin confirmación explícita.')}</p>
