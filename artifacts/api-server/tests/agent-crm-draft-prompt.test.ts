@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { AGENT_ACTIONS, validateAllowedActions } from "../src/lib/agentActions";
+import { AGENT_ACTIONS, agentChatAllowedActions, validateAllowedActions } from "../src/lib/agentActions";
 import { buildAgentCrmDraftInstruction } from "../src/lib/agentCrmDraftPrompt";
 
 const noPermissions = buildAgentCrmDraftInstruction({
@@ -44,7 +44,11 @@ assert.match(updateInstruction, /only after explicit confirmation/i);
 const enabledActions = AGENT_ACTIONS.filter((action) => action.available);
 assert.ok(enabledActions.every((action) => action.requiresConfirmation));
 assert.deepEqual(validateAllowedActions(), ["crm.opportunity.create", "crm.opportunity.update"],
-  "New permissions are opt-in and are not activated by the legacy default");
+  "the stored legacy default remains unchanged");
+assert.deepEqual(agentChatAllowedActions([]), ["crm.activity.create"],
+  "existing conversational agents get the safe activity-proposal baseline even with an empty stored action list");
+assert.deepEqual(agentChatAllowedActions(["crm.lead.create"]), ["crm.lead.create", "crm.activity.create"],
+  "the baseline activity proposal is added without granting other CRM actions");
 assert.deepEqual(validateAllowedActions(["crm.lead.create", "crm.activity.create"]), [
   "crm.lead.create",
   "crm.activity.create",

@@ -68,13 +68,13 @@ export async function runAcquisitionStrategySmoke(page: Page, origin: string, ma
   await page.getByTestId(`button-analyze-${nicheId}`).click();
   await page.getByTestId("text-wizard-error").waitFor({ state: "visible" });
   assert.match((await page.getByTestId("text-wizard-error").innerText()).toLowerCase(), /openai|chiave|secret/);
-  assert.equal(await page.locator(`[data-testid="analysis-${nicheId}"]`).getByText(/nessuna analisi generata|aún no hay análisis/i).count(), 1);
+  assert.equal(await page.locator(`[data-testid="analysis-${nicheId}"]`).getByText(/nessuna analisi ancora|aún no hay análisis/i).count(), 1);
   const retryNoKey = page.waitForResponse((response) =>
     new URL(response.url()).pathname === `/api/acquisition-strategies/${strategyId}/analyze`
     && response.status() === 503, { timeout: 15_000 });
   await page.getByTestId("button-retry-operation").click();
   await retryNoKey;
-  assert.equal(await page.locator(`[data-testid="analysis-${nicheId}"]`).getByText(/nessuna analisi generata|aún no hay análisis/i).count(), 1);
+  assert.equal(await page.locator(`[data-testid="analysis-${nicheId}"]`).getByText(/nessuna analisi ancora|aún no hay análisis/i).count(), 1);
 
   mark("verify draft recovery");
   const stepBackSaved = page.waitForResponse((response) =>

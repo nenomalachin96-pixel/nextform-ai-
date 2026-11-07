@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { agentChatAllowedActions } from "../src/lib/agentActions";
 import {
   buildExplicitActivityLocalResponse,
   buildExplicitActivityRouteInstruction,
@@ -17,7 +18,10 @@ assert.equal(detectExplicitCrmIntent(request), "activity",
 const resolution = resolveActivityOpportunity(request, [opportunity]);
 assert.deepEqual(resolution, { status: "matched", opportunity });
 
-const route = { resolution, canCreateActivity: true };
+const legacyAgentActions = agentChatAllowedActions([]);
+assert.ok(legacyAgentActions.includes("crm.activity.create"),
+  "existing agents with an empty stored action list retain activity proposal capability");
+const route = { resolution, canCreateActivity: legacyAgentActions.includes("crm.activity.create") };
 const instruction = buildExplicitActivityRouteInstruction(route);
 assert.match(instruction, /requested record type is an ACTIVITY/i);
 assert.match(instruction, /Do not ask for company name, commercial need/i);
@@ -85,5 +89,13 @@ assert.equal(
   "2026-11-07",
   "Spanish day/month dates use the same unambiguous calendar conversion",
 );
+const screenshotRequest = "Crea una actividad llamada “TEST – Agente CRM”, vinculada a la oportunidad existente “Clinica Demo Test”, con fecha 07/11/2026 y nota “Prueba del flujo agente-CRM”. Revisa la propuesta sin guardar aún.";
+const screenshotResolution = resolveActivityOpportunity(screenshotRequest, [opportunity]);
+const screenshotDraft = extractCompleteExplicitActivityDraft(screenshotRequest, screenshotResolution);
+assert.equal(screenshotDraft?.title, "TEST – Agente CRM");
+assert.equal(screenshotDraft?.dueDate, "2026-11-07",
+  "the reported Spanish phrasing with fecha is parsed as a day/month date");
+assert.equal(screenshotDraft?.opportunityId, opportunity.id);
+assert.equal(screenshotDraft?.description, "Prueba del flujo agente-CRM");
 
 console.info("PASS: exact activity intent wins, named opportunity resolves, bilingual preview is non-writing, and ambiguous links ask for a choice");

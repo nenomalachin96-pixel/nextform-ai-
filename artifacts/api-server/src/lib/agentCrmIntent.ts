@@ -31,7 +31,7 @@ const activityDraftPattern = /<NEXTFORM_ACTIVITY_DRAFT>([\s\S]*?)<\/NEXTFORM_ACT
 const otherDraftPattern = /<NEXTFORM_(?:OPPORTUNITY|LEAD)_DRAFT>[\s\S]*?<\/NEXTFORM_(?:OPPORTUNITY|LEAD)_DRAFT>/gi;
 const anyDraftPattern = /<NEXTFORM_(?:OPPORTUNITY|LEAD|ACTIVITY)_DRAFT>[\s\S]*?<\/NEXTFORM_(?:OPPORTUNITY|LEAD|ACTIVITY)_DRAFT>/gi;
 const activityTitlePattern = /\b(?:called|named|chiamat[oa]|denominat[oa]|llamad[oa]|con\s+(?:il\s+)?titolo|titolo)\s*["'“‘](.+?)["'”’]/i;
-const activityDatePattern = /\b(?:due(?:\s+on)?|vencimiento|fecha\s+de\s+vencimiento|scadenza|con\s+scadenza|per\s+il)\s*:?\s*(\d{4}-\d{2}-\d{2}|\d{1,2}[/.]\d{1,2}[/.]\d{4})/i;
+const activityDatePattern = /\b(?:due(?:\s+on)?|vencimiento|con\s+fecha|fecha(?:\s+de\s+vencimiento)?|scadenza|con\s+scadenza|per\s+il)\s*:?\s*(\d{4}-\d{2}-\d{2}|\d{1,2}[/.]\d{1,2}[/.]\d{4})/i;
 const activityNotePattern = /\b(?:note|nota|description|descripci[oó]n|descrizione)\s*:?\s*["'“‘](.+?)["'”’]/i;
 
 function normalized(value: string): string {

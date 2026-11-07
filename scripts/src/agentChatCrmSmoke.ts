@@ -189,7 +189,7 @@ export async function runAgentChatCrmSmoke(
       allowedActions: [
         "crm.opportunity.create", "crm.opportunity.update",
         "crm.lead.create", "crm.lead.update",
-        "crm.activity.create", "crm.activity.update",
+        "crm.activity.update",
       ],
     },
   });
@@ -265,7 +265,7 @@ export async function runAgentChatCrmSmoke(
     assert.ok(body.id);
     exactRoutingOpportunity = { id: body.id, title: body.title ?? "Clinica Demo Test" };
   }
-  const exactRequest = "Create an activity called “TEST – Agente CRM”, linked to the existing opportunity “Clinica Demo Test”, due 07/11/2026, with the note “Prueba del flujo agente-CRM”. Review the proposal without saving yet.";
+  const exactRequest = "Crea una actividad llamada “TEST – Agente CRM”, vinculada a la oportunidad existente “Clinica Demo Test”, con fecha 07/11/2026 y nota “Prueba del flujo agente-CRM”. Revisa la propuesta sin guardar aún.";
   const openedExactChat = await page.request.post(`${webOrigin}/api/agents/${encodeURIComponent(agentId)}/chat`, {
     headers: originHeaders,
     data: {},
@@ -605,8 +605,28 @@ export async function runAgentChatCrmSmoke(
     assert.equal(new URL(page.url()).searchParams.get("open"), existingOpportunityId);
   }
 
-  mark("exact activity intent takes priority over linked opportunity context");
+  mark("existing agent baseline activity proposal capability in IT/ES");
   await setLocale(page, "it");
+  await page.goto(`${webOrigin}/agents`);
+  const agentListItem = page.getByTestId(`item-agent-${agentId}`);
+  await visible(agentListItem);
+  await agentListItem.click();
+  await page.locator("summary").filter({ hasText: "Permessi e strumenti" }).click();
+  const activityCapability = page.getByTestId("checkbox-agent-action-crm.activity.create");
+  await visible(activityCapability);
+  assert.equal(await activityCapability.isChecked(), true,
+    "the existing agent's safe activity proposal capability is enabled by default");
+  assert.equal(await activityCapability.isDisabled(), true,
+    "the always-available proposal capability is explicit rather than hidden/configurable");
+  await visible(page.getByText(
+    "La proposta di attività CRM è sempre disponibile. Il salvataggio resta manuale e richiede conferma.",
+    { exact: true },
+  ));
+  await setLocale(page, "es");
+  await visible(page.getByText(
+    "La propuesta de actividad CRM siempre está disponible. El guardado sigue siendo manual y requiere confirmación.",
+    { exact: true },
+  ));
   active.messages = exactThreadMessages;
   await page.goto(`${webOrigin}/agents/${encodeURIComponent(agentId)}/chat`);
   const exactCard = page.getByTestId("card-agent-activity-preview");
@@ -646,7 +666,7 @@ export async function runAgentChatCrmSmoke(
   const exactPostCount = activityCreateRequests;
   assert.equal(await exactCard.getByTestId("button-save-agent-activity").isDisabled(), false);
   await exactCard.getByTestId("button-save-agent-activity").click();
-  await page.getByText(copy.it.activityToast, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+  await page.getByText(copy.es.activityToast, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
   assert.equal(activityCreateRequests, exactPostCount + 1,
     "the activity API is called only after explicit confirmation");
   const exactActivitiesAfterResponse = await page.request.get(

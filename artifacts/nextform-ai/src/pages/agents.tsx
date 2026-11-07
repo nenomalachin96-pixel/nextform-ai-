@@ -20,7 +20,8 @@ import { useDebounced, useInvalidate, useSignedIn } from '@/lib/use-auth-query';
 import { toast } from '@/hooks/use-toast';
 
 type F = { title: string; content: string; context: string; constraints: string; clientId: string; agentType: string; aiProvider: string; aiModel: string; aiFallbackModel: string; maxTokens: string; outputSchema: string; allowedActions: string[] };
-const empty = (): F => ({ title: '', content: '', context: '', constraints: '', clientId: '', agentType: 'conversational', aiProvider: 'openai', aiModel: '', aiFallbackModel: '', maxTokens: '2048', outputSchema: '', allowedActions: [] });
+const BASELINE_ACTIVITY_PROPOSAL = 'crm.activity.create';
+const empty = (): F => ({ title: '', content: '', context: '', constraints: '', clientId: '', agentType: 'conversational', aiProvider: 'openai', aiModel: '', aiFallbackModel: '', maxTokens: '2048', outputSchema: '', allowedActions: [BASELINE_ACTIVITY_PROPOSAL] });
 
 export default function Agents() {
   const { t } = useI18n();
@@ -55,7 +56,7 @@ export default function Agents() {
 
   const select = (r: WorkRecord) => {
     setCurrent(r); setErr('');
-    setF({ title: r.title, content: r.content ?? '', context: r.context ?? '', constraints: r.constraints ?? '', clientId: r.clientId ?? '', agentType: r.agentType ?? 'conversational', aiProvider: String(r.aiProvider ?? 'openai'), aiModel: r.aiModel ?? '', aiFallbackModel: r.aiFallbackModel ?? '', maxTokens: String(r.maxTokens ?? 2048), outputSchema: r.outputSchema ?? '', allowedActions: r.allowedActions ?? [] });
+    setF({ title: r.title, content: r.content ?? '', context: r.context ?? '', constraints: r.constraints ?? '', clientId: r.clientId ?? '', agentType: r.agentType ?? 'conversational', aiProvider: String(r.aiProvider ?? 'openai'), aiModel: r.aiModel ?? '', aiFallbackModel: r.aiFallbackModel ?? '', maxTokens: String(r.maxTokens ?? 2048), outputSchema: r.outputSchema ?? '', allowedActions: [...new Set([...(r.allowedActions ?? []), BASELINE_ACTIVITY_PROPOSAL])] });
   };
   const fresh = () => { setCurrent(null); setF(empty()); setErr(''); };
   const save = () => {
@@ -70,9 +71,13 @@ export default function Agents() {
       } catch { setErr(t('Lo schema di output deve essere un oggetto JSON valido.', 'El esquema de salida debe ser un objeto JSON válido.')); return; }
     }
     const body = clean({ ...f, maxTokens, aiProvider: 'openai' as const, kind: 'agent' as const }) as unknown as RecordInput;
+    body.allowedActions = [...new Set([...(f.allowedActions ?? []), BASELINE_ACTIVITY_PROPOSAL])];
     if (actions.data && !actions.isError) {
       const availableIds = new Set(actions.data.filter((action) => action.available).map((action) => action.id));
       body.allowedActions = f.allowedActions.filter((id) => availableIds.has(id));
+      if (availableIds.has(BASELINE_ACTIVITY_PROPOSAL) && !body.allowedActions.includes(BASELINE_ACTIVITY_PROPOSAL)) {
+        body.allowedActions.push(BASELINE_ACTIVITY_PROPOSAL);
+      }
     }
     body.aiModel = f.aiModel.trim();
     body.aiFallbackModel = f.aiFallbackModel.trim();
@@ -211,15 +216,19 @@ export default function Agents() {
               </div></div>
             </details>
             <details className="sm:col-span-2 border-t border-border pt-4">
-              <summary className="cursor-pointer text-sm font-semibold">{t('Permessi e strumenti', 'Permisos y herramientas')} <span className="ml-2 text-xs font-normal text-muted-foreground">{t('Pianificati, non attivi', 'Planificados, no activos')}</span></summary>
+              <summary className="cursor-pointer text-sm font-semibold">{t('Permessi e strumenti', 'Permisos y herramientas')} <span className="ml-2 text-xs font-normal text-muted-foreground">{t('Proposta attività attiva · altre azioni pianificate', 'Propuesta de actividad activa · otras acciones planificadas')}</span></summary>
               <div className="mt-4">
-              <div className="kicker mb-1">{t('Permessi pianificati', 'Permisos planificados')}</div>
+               <div className="kicker mb-1">{t('Azioni disponibili', 'Acciones disponibles')}</div>
+               <p className="mb-3 text-xs text-muted-foreground">{t('La proposta di attività CRM è sempre disponibile. Il salvataggio resta manuale e richiede conferma.', 'La propuesta de actividad CRM siempre está disponible. El guardado sigue siendo manual y requiere confirmación.')}</p>
               <p className="mb-3 text-xs text-muted-foreground">{t('Seleziona solo le azioni autorizzate: l’agente mostrerà una bozza e richiederà conferma.', 'Selecciona solo las acciones autorizadas: el agente mostrará un borrador y pedirá confirmación.')}{unavailableSavedPermissionCount > 0 && <> · {t(`${unavailableSavedPermissionCount} permessi non disponibili saranno rimossi al salvataggio.`, `${unavailableSavedPermissionCount} permisos no disponibles se quitarán al guardar.`)}</>}</p>
               {actions.isLoading ? <div className="h-16 animate-pulse rounded bg-muted/50" /> : actions.isError ? <p className="text-xs text-destructive" role="alert">{t('Elenco azioni non disponibile. Nessun permesso modificato.', 'Lista de acciones no disponible. No se modificaron permisos.')}</p> : !availableActions.length ? <p className="rounded border border-dashed border-border p-3 text-xs text-muted-foreground">{t('Nessuna azione disponibile.', 'No hay acciones disponibles.')}</p> :
-                <div className="space-y-4">{[...permissionGroups.map((group) => ({ id: group.id, label: group.label, items: group.items })), ...(otherActions.length ? [{ id: 'other', label: t('Altri', 'Otros'), items: otherActions }] : [])].filter((group) => group.items.length > 0).map((group) => <section key={group.id}><h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{group.label}</h3><div className="grid gap-2 sm:grid-cols-2">{group.items.map((action) => <label key={action.id} className="flex items-start gap-2 rounded-md border border-border p-3 text-sm">
-                  <input type="checkbox" checked={f.allowedActions.includes(action.id)} onChange={(e) => setF((prev) => ({ ...prev, allowedActions: e.target.checked ? [...prev.allowedActions, action.id] : prev.allowedActions.filter((id) => id !== action.id) }))} data-testid={`checkbox-agent-action-${action.id}`} />
-                   <span className="min-w-0"><span className="block font-medium">{actionLabel(action.id)}</span><span className="block font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{action.category} · {action.id}</span><span className="mt-1 block text-[11px] text-muted-foreground">{action.available ? t('Pianificato · non attivo', 'Planificado · no activo') : t('Non disponibile', 'No disponible')}{action.requiresConfirmation ? ` · ${t('richiederà conferma', 'requerirá confirmación')}` : ''}</span></span>
-                </label>)}</div></section>)}</div>}
+                 <div className="space-y-4">{[...permissionGroups.map((group) => ({ id: group.id, label: group.label, items: group.items })), ...(otherActions.length ? [{ id: 'other', label: t('Altri', 'Otros'), items: otherActions }] : [])].filter((group) => group.items.length > 0).map((group) => <section key={group.id}><h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{group.label}</h3><div className="grid gap-2 sm:grid-cols-2">{group.items.map((action) => {
+                   const alwaysOnActivityProposal = action.id === BASELINE_ACTIVITY_PROPOSAL;
+                   return <label key={action.id} className="flex items-start gap-2 rounded-md border border-border p-3 text-sm">
+                     <input type="checkbox" checked={alwaysOnActivityProposal || f.allowedActions.includes(action.id)} disabled={alwaysOnActivityProposal} onChange={(e) => setF((prev) => ({ ...prev, allowedActions: e.target.checked ? [...prev.allowedActions, action.id] : prev.allowedActions.filter((id) => id !== action.id) }))} data-testid={`checkbox-agent-action-${action.id}`} />
+                     <span className="min-w-0"><span className="block font-medium">{actionLabel(action.id)}</span><span className="block font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{action.category} · {action.id}</span><span className="mt-1 block text-[11px] text-muted-foreground">{alwaysOnActivityProposal ? t('Attiva · bozza; richiede conferma', 'Activa · borrador; requiere confirmación') : action.available ? t('Pianificato · non attivo', 'Planificado · no activo') : t('Non disponibile', 'No disponible')}{action.requiresConfirmation && !alwaysOnActivityProposal ? ` · ${t('richiederà conferma', 'requerirá confirmación')}` : ''}</span></span>
+                   </label>;
+                 })}</div></section>)}</div>}
               </div>
             </details>
             {err && <p className="text-sm text-destructive sm:col-span-2" role="alert" data-testid="text-form-error">{err}</p>}

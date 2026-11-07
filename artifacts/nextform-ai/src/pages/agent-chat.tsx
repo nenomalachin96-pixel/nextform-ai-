@@ -108,9 +108,10 @@ export default function AgentChat() {
   });
   const agent = agents.data?.find((record) => record.id === agentId);
   const linkedClient = clients.data?.find((record) => record.id === linkedClientId && record.kind === 'client');
-  const allowedAgentActions = agent?.kind === 'agent' && agent.allowedActions != null
+  const configuredAgentActions = agent?.kind === 'agent' && agent.allowedActions != null
     ? agent.allowedActions
     : ['crm.opportunity.create', 'crm.opportunity.update'];
+  const allowedAgentActions = [...new Set([...configuredAgentActions, 'crm.activity.create'])];
   const canCreateOpportunity = allowedAgentActions.includes('crm.opportunity.create');
   const canUpdateOpportunity = allowedAgentActions.includes('crm.opportunity.update');
   const canCreateLead = allowedAgentActions.includes('crm.lead.create');
