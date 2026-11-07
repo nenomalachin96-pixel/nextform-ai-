@@ -83,6 +83,9 @@ export default function LeadInbox() {
   const clients = useListRecords(clientsParams, { query: { enabled: signedIn, queryKey: getListRecordsQueryKey(clientsParams) } });
   const opportunities = useListRecords(opportunitiesParams, { query: { enabled: signedIn, queryKey: getListRecordsQueryKey(opportunitiesParams) } });
   const hub = useGetIntegrationHub({ query: { enabled: signedIn, queryKey: getGetIntegrationHubQueryKey() } });
+  useEffect(() => {
+    setRequestedLeadId(new URLSearchParams(window.location.search).get('open')?.trim() ?? '');
+  }, [location]);
   const receive = useReceiveLeadInbox();
   const update = useUpdateLeadInbox();
   const updateMessage = useUpdateLeadInboxMessage();
@@ -362,6 +365,10 @@ export default function LeadInbox() {
       onRetryProvider={() => { void hub.refetch(); }}
       signedIn={signedIn}
       onConnect={() => setLocation('/connections')}
+      onOpenLead={(leadId) => {
+        setRequestedLeadId(leadId);
+        setLocation(`/lead-inbox?open=${encodeURIComponent(leadId)}`);
+      }}
     />
 
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1.05fr)_minmax(370px,.95fr)]">

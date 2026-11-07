@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import { useLocation } from 'wouter';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   confirmIntegrationAutomationRun,
@@ -44,6 +43,7 @@ export function OutlookInboxReview({
   onRetryProvider,
   signedIn,
   onConnect,
+  onOpenLead,
 }: {
   provider?: IntegrationProvider;
   loadingProvider: boolean;
@@ -51,9 +51,9 @@ export function OutlookInboxReview({
   onRetryProvider: () => void;
   signedIn: boolean;
   onConnect: () => void;
+  onOpenLead: (leadId: string) => void;
 }) {
   const { t, locale } = useI18n();
-  const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [strategyByRun, setStrategyByRun] = useState<Record<string, string>>({});
@@ -106,7 +106,7 @@ export function OutlookInboxReview({
         queryClient.invalidateQueries({ queryKey: getListLeadInboxQueryKey() }),
         queryClient.invalidateQueries({ queryKey: getGetIntegrationHubQueryKey() }),
       ]);
-      if (result.resultRecordId) setLocation(`/lead-inbox?open=${encodeURIComponent(result.resultRecordId)}`);
+      if (result.resultRecordId) onOpenLead(result.resultRecordId);
     },
     onError: async (error, variables) => {
       setActionError({ runId: variables.runId, code: errorCode(error) });

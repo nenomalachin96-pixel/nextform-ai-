@@ -450,6 +450,8 @@ async function exerciseBusinessScraperProvenance(
   const reopenOpportunityDetail = async () => {
     await page.goto(opportunityDetailUrl);
     await opportunityProvenancePanel.waitFor({ state: "visible", timeout: 15_000 });
+    await opportunityProvenancePanel.getByText(new RegExp(`E2E strategy ${suffix}`))
+      .waitFor({ state: "visible", timeout: 15_000 });
   };
   await openOpportunityListForLocale();
   await selectLocale("it");
@@ -497,11 +499,13 @@ async function exerciseBusinessScraperProvenance(
   await page.goto(manualOpportunityUrl);
   const manualProvenancePanel = page.getByTestId("opportunity-acquisition-provenance");
   await manualProvenancePanel.waitFor({ state: "visible", timeout: 15_000 });
+  await manualProvenancePanel.getByTestId("opportunity-provenance-empty").waitFor({ state: "visible", timeout: 15_000 });
   assert.match(await manualProvenancePanel.innerText(), /Origen no registrada/);
   await openOpportunityListForLocale();
   await selectLocale("it");
   await page.goto(manualOpportunityUrl);
   await manualProvenancePanel.waitFor({ state: "visible", timeout: 15_000 });
+  await manualProvenancePanel.getByTestId("opportunity-provenance-empty").waitFor({ state: "visible", timeout: 15_000 });
   assert.match(await manualProvenancePanel.innerText(), /Origine non registrata/);
 
   mark("fallback cleanly when a requested Inbox lead cannot be loaded");
@@ -785,6 +789,7 @@ async function exerciseOutlookInboxReview(
   let approvalBody: unknown;
   let leadWriteCount = 0;
   let switchedToSpanish = false;
+  const directLeadStatuses: number[] = [];
   const noteLeadWrite = (request: { method(): string; url(): string }) => {
     const url = new URL(request.url());
     if (request.method() === "POST" && url.pathname === "/api/lead-inbox") leadWriteCount += 1;
@@ -809,9 +814,14 @@ async function exerciseOutlookInboxReview(
       }),
     });
   };
+  const noteDirectLeadResponse = (response: { url(): string; status(): number }) => {
+    const url = new URL(response.url());
+    if (url.pathname === `/api/lead-inbox/${existingLeadId}`) directLeadStatuses.push(response.status());
+  };
   const automationUrl = (url: URL) => url.pathname === "/api/integration-automations";
   const approvalUrl = (url: URL) => url.pathname === `/api/integration-automations/runs/${runId}/confirm`;
   page.on("request", noteLeadWrite);
+  page.on("response", noteDirectLeadResponse);
   await page.route(automationUrl, automationsHandler);
   await page.route(approvalUrl, approvalHandler);
   try {
@@ -852,7 +862,13 @@ async function exerciseOutlookInboxReview(
     assert.deepEqual(approvalBody, { confirmed: true });
     assert.equal(leadWriteCount, 0, "UI delegates creation to the authenticated confirmation endpoint only");
     await page.waitForURL((url) => url.pathname === "/lead-inbox" && url.searchParams.get("open") === existingLeadId, { timeout: 15_000 });
-    await visible(page.getByTestId("panel-lead-detail"));
+    try {
+      await visible(page.getByTestId("panel-lead-detail"));
+    } catch {
+      const loading = await page.getByTestId("loading-direct-lead").count();
+      const empty = await page.getByTestId("empty-lead-detail").count();
+      throw new Error(`Outlook confirmation navigated to the lead id but detail did not load (direct API status: ${directLeadStatuses.join(",") || "none"}, loading:${loading}, empty:${empty}).`);
+    }
     console.log("PASS: disconnected Outlook state, bilingual preview, explicit-only confirmation, and exact lead navigation.");
   } finally {
     if (switchedToSpanish) {
@@ -864,6 +880,7 @@ async function exerciseOutlookInboxReview(
       await italianSave;
     }
     page.off("request", noteLeadWrite);
+    page.off("response", noteDirectLeadResponse);
     await page.unroute(automationUrl, automationsHandler);
     await page.unroute(approvalUrl, approvalHandler);
   }
