@@ -300,6 +300,59 @@ async function main() {
       eq(leadAcquisitionProvenance.leadId, imported[0]!.id),
     ));
     assert.equal(linkedProvenance[0]!.opportunityId, linkedResult.opportunity.id);
+    const opportunityProvenanceResponse = await request(
+      `/opportunities/${linkedResult.opportunity.id}/acquisition-provenance`,
+      ownerCookie,
+    );
+    assert.equal(opportunityProvenanceResponse.status, 200, "linked opportunity exposes user-owned acquisition lineage");
+    const opportunityProvenance = await opportunityProvenanceResponse.json() as {
+      items: Array<{
+        leadId: string; strategyId: string | null; strategyTitle: string | null; scanId: string;
+        scanProvider: string; scanSector: string; scanNiche: string; scanLocation: string;
+        candidateId: string; candidateName: string; candidateSourceProvider: string;
+        sourceUrl: string | null; collectedAt: string;
+      }>;
+    };
+    assert.equal(opportunityProvenance.items.length, 1);
+    assert.deepEqual(opportunityProvenance.items[0], {
+      leadId: imported[0]!.id,
+      leadName: imported[0]!.name,
+      companyName: imported[0]!.companyName,
+      strategyId,
+      strategyTitle: "Isolated provenance strategy",
+      scanId,
+      scanProvider: "authorized_urls",
+      scanSector: "consulenza",
+      scanNiche: "studi",
+      scanLocation: "Milano",
+      scanCreatedAt: now.toISOString(),
+      candidateId,
+      candidateName: "Studio Acme",
+      candidateSourceProvider: "authorized_url",
+      sourceUrl,
+      collectedAt: collectedAt.toISOString(),
+    });
+    assert.equal((await request(
+      `/opportunities/${linkedResult.opportunity.id}/acquisition-provenance`,
+      otherCookie,
+    )).status, 404, "opportunity provenance is isolated by user");
+
+    const manualOpportunityResponse = await request("/records", ownerCookie, "POST", {
+      kind: "opportunity",
+      title: "Manual opportunity without provenance",
+      source: "manual",
+      status: "new",
+      nextAction: "Review manually",
+      nextActionDate: new Date().toISOString().slice(0, 10),
+    });
+    assert.equal(manualOpportunityResponse.status, 201);
+    const manualOpportunity = await manualOpportunityResponse.json() as { id: string };
+    const manualProvenanceResponse = await request(
+      `/opportunities/${manualOpportunity.id}/acquisition-provenance`,
+      ownerCookie,
+    );
+    assert.equal(manualProvenanceResponse.status, 200, "manual opportunity returns a valid empty provenance list");
+    assert.deepEqual((await manualProvenanceResponse.json() as { items: unknown[] }).items, []);
 
     const secondCandidateId = randomUUID();
     const secondTargetId = randomUUID();

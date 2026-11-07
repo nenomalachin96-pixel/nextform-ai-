@@ -3259,6 +3259,32 @@ export const GetOpportunityHistoryResponseItem = zod.object({
 export const GetOpportunityHistoryResponse = zod.array(GetOpportunityHistoryResponseItem)
 
 
+export const GetOpportunityAcquisitionProvenanceParams = zod.object({
+  "opportunityId": zod.coerce.string()
+})
+
+export const GetOpportunityAcquisitionProvenanceResponse = zod.object({
+  "items": zod.array(zod.object({
+  "leadId": zod.string(),
+  "leadName": zod.string().nullable(),
+  "companyName": zod.string().nullable(),
+  "strategyId": zod.string().nullable(),
+  "strategyTitle": zod.string().nullable(),
+  "scanId": zod.string(),
+  "scanProvider": zod.enum(['authorized_urls', 'openstreetmap']),
+  "scanSector": zod.string(),
+  "scanNiche": zod.string(),
+  "scanLocation": zod.string(),
+  "scanCreatedAt": zod.coerce.date(),
+  "candidateId": zod.string(),
+  "candidateName": zod.string(),
+  "candidateSourceProvider": zod.enum(['authorized_url', 'openstreetmap']),
+  "sourceUrl": zod.string().nullable(),
+  "collectedAt": zod.coerce.date()
+}))
+})
+
+
 export const ConvertWonOpportunityParams = zod.object({
   "opportunityId": zod.coerce.string()
 })

@@ -427,6 +427,64 @@ async function exerciseBusinessScraperProvenance(
   assert.deepEqual(linkedLead.acquisitionProvenance, [{
     scanId, candidateId, strategyId, opportunityId: linkedOpportunityId,
   }], "confirmed opportunity is appended to the same provenance lineage");
+  const opportunityProvenancePanel = page.getByTestId("opportunity-acquisition-provenance");
+  await opportunityProvenancePanel.waitFor({ state: "visible", timeout: 15_000 });
+  const selectLocale = async (locale: "it" | "es") => {
+    const button = page.locator(`[data-testid="button-lang-${locale}"]:visible`).first();
+    if (await button.getAttribute("aria-pressed") !== "true") {
+      const saved = page.waitForResponse((response) =>
+        new URL(response.url()).pathname === "/api/settings"
+        && response.request().method() === "PUT", { timeout: 15_000 });
+      await button.click();
+      assert.equal((await saved).status(), 200, `save ${locale} locale for provenance detail`);
+    }
+    await page.locator(`[data-testid="button-lang-${locale}"][aria-pressed="true"]:visible`)
+      .first().waitFor({ state: "visible", timeout: 15_000 });
+  };
+  await selectLocale("it");
+  const italianProvenance = await opportunityProvenancePanel.innerText();
+  assert.match(italianProvenance, /Provenienza/);
+  assert.match(italianProvenance, /Strategia/);
+  assert.match(italianProvenance, new RegExp(`E2E strategy ${suffix}`));
+  assert.match(italianProvenance, /Scansione/);
+  assert.match(italianProvenance, new RegExp(businessName));
+  assert.match(italianProvenance, /Milano/);
+  assert.equal(
+    await opportunityProvenancePanel.getByRole("link", { name: "Apri fonte", exact: true }).getAttribute("href"),
+    sourceUrl,
+  );
+  await selectLocale("es");
+  const spanishProvenance = await opportunityProvenancePanel.innerText();
+  assert.match(spanishProvenance, /Procedencia/);
+  assert.match(spanishProvenance, /Estrategia/);
+  assert.match(spanishProvenance, /Búsqueda/);
+  assert.match(spanishProvenance, /Candidato/);
+  assert.match(spanishProvenance, /Recopilado el/);
+  assert.equal(
+    await opportunityProvenancePanel.getByRole("link", { name: "Abrir fuente", exact: true }).getAttribute("href"),
+    sourceUrl,
+  );
+
+  mark("manual opportunity without provenance shows bilingual empty origin state");
+  const manualOpportunityResponse = await page.request.post(`${webOrigin}/api/records`, {
+    headers,
+    data: {
+      kind: "opportunity",
+      title: `E2E manual ${suffix}`,
+      source: "manual",
+      status: "new",
+      nextAction: "Review manually",
+      nextActionDate: new Date().toISOString().slice(0, 10),
+    },
+  });
+  assert.equal(manualOpportunityResponse.status(), 201);
+  const manualOpportunity = await manualOpportunityResponse.json() as { id: string };
+  await page.goto(`${webOrigin}/opportunities?open=${encodeURIComponent(manualOpportunity.id)}`);
+  const manualProvenancePanel = page.getByTestId("opportunity-acquisition-provenance");
+  await manualProvenancePanel.waitFor({ state: "visible", timeout: 15_000 });
+  assert.match(await manualProvenancePanel.innerText(), /Origen no registrada/);
+  await selectLocale("it");
+  assert.match(await manualProvenancePanel.innerText(), /Origine non registrata/);
 
   mark("fallback cleanly when a requested Inbox lead cannot be loaded");
   await page.goto(`${webOrigin}/lead-inbox?open=${randomUUID()}`);

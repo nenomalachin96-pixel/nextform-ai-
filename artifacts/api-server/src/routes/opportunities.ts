@@ -5,15 +5,81 @@ import {
   ConvertWonOpportunityParams,
   ConvertWonOpportunityResponse,
   CreateRecordBody,
+  GetOpportunityAcquisitionProvenanceParams,
+  GetOpportunityAcquisitionProvenanceResponse,
   GetOpportunityHistoryParams,
   GetOpportunityHistoryResponse,
 } from "@workspace/api-zod";
-import { db, opportunityStageHistory, workRecords } from "@workspace/db";
+import {
+  acquisitionStrategies,
+  businessScraperCandidates,
+  businessScraperScans,
+  db,
+  leadAcquisitionProvenance,
+  leadInbox,
+  opportunityStageHistory,
+  workRecords,
+} from "@workspace/db";
 import { privateAccess, userId } from "../middlewares/privateAccess";
 import { fail, normalizeOpportunityStage, records, toRecord, userLock, validateInput } from "../lib/workspace";
 
 const router: IRouter = Router();
 router.use(privateAccess);
+
+router.get("/opportunities/:opportunityId/acquisition-provenance", async (req, res): Promise<void> => {
+  const { opportunityId } = GetOpportunityAcquisitionProvenanceParams.parse(req.params);
+  const uid = userId(req);
+  const opportunity = (await records(uid)).find(record => record.id === opportunityId && record.kind === "opportunity");
+  if (!opportunity) fail(404, "NOT_FOUND");
+
+  const rows = await db.select({
+    leadId: leadInbox.id,
+    leadName: leadInbox.name,
+    companyName: leadInbox.companyName,
+    strategyId: leadAcquisitionProvenance.strategyId,
+    strategyTitle: acquisitionStrategies.title,
+    scanId: businessScraperScans.id,
+    scanProvider: businessScraperScans.provider,
+    scanSector: businessScraperScans.sector,
+    scanNiche: businessScraperScans.niche,
+    scanLocation: businessScraperScans.location,
+    scanCreatedAt: businessScraperScans.createdAt,
+    candidateId: businessScraperCandidates.id,
+    candidateName: businessScraperCandidates.businessName,
+    candidateSourceProvider: businessScraperCandidates.sourceProvider,
+    sourceUrl: businessScraperCandidates.sourceUrl,
+    collectedAt: businessScraperCandidates.collectedAt,
+  }).from(leadAcquisitionProvenance)
+    .innerJoin(leadInbox, and(
+      eq(leadInbox.userId, leadAcquisitionProvenance.userId),
+      eq(leadInbox.id, leadAcquisitionProvenance.leadId),
+    ))
+    .innerJoin(businessScraperScans, and(
+      eq(businessScraperScans.userId, leadAcquisitionProvenance.userId),
+      eq(businessScraperScans.id, leadAcquisitionProvenance.scanId),
+    ))
+    .innerJoin(businessScraperCandidates, and(
+      eq(businessScraperCandidates.userId, leadAcquisitionProvenance.userId),
+      eq(businessScraperCandidates.id, leadAcquisitionProvenance.candidateId),
+    ))
+    .leftJoin(acquisitionStrategies, and(
+      eq(acquisitionStrategies.userId, leadAcquisitionProvenance.userId),
+      eq(acquisitionStrategies.id, leadAcquisitionProvenance.strategyId!),
+    ))
+    .where(and(
+      eq(leadAcquisitionProvenance.userId, uid),
+      eq(leadAcquisitionProvenance.opportunityId, opportunityId),
+    ))
+    .orderBy(asc(leadAcquisitionProvenance.createdAt));
+
+  res.json(GetOpportunityAcquisitionProvenanceResponse.parse({
+    items: rows.map(row => ({
+      ...row,
+      scanCreatedAt: row.scanCreatedAt.toISOString(),
+      collectedAt: row.collectedAt.toISOString(),
+    })),
+  }));
+});
 
 router.get("/opportunities/:opportunityId/history", async (req, res): Promise<void> => {
   const { opportunityId } = GetOpportunityHistoryParams.parse(req.params);

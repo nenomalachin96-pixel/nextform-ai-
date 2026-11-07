@@ -110,6 +110,7 @@ import type {
   ListRecordsParams,
   OAuthIntegrationProviderId,
   OpenClawHealthState,
+  OpportunityAcquisitionProvenanceResponse,
   OpportunityConversion,
   OpportunityStageHistory,
   OpportunityTimelineEntry,
@@ -2678,6 +2679,101 @@ export function useGetOpportunityHistory<TData = Awaited<ReturnType<typeof getOp
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetOpportunityHistoryQueryOptions(opportunityId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetOpportunityAcquisitionProvenanceUrl = (opportunityId: string,) => {
+
+
+
+
+  return `/api/opportunities/${opportunityId}/acquisition-provenance`
+}
+
+export const getOpportunityAcquisitionProvenance = async (opportunityId: string, options?: Parameters<typeof customFetch>[1]): Promise<OpportunityAcquisitionProvenanceResponse> => {
+
+  return customFetch<OpportunityAcquisitionProvenanceResponse>(getGetOpportunityAcquisitionProvenanceUrl(opportunityId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetOpportunityAcquisitionProvenanceQueryKey = (opportunityId: string,) => {
+    return [
+    `/api/opportunities/${opportunityId}/acquisition-provenance`
+    ] as const;
+    }
+
+
+export const getGetOpportunityAcquisitionProvenanceQueryOptions = <TData = Awaited<ReturnType<typeof getOpportunityAcquisitionProvenance>>, TError = ErrorType<void>>(opportunityId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpportunityAcquisitionProvenance>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetOpportunityAcquisitionProvenanceQueryKey(opportunityId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getOpportunityAcquisitionProvenance>>> = ({ signal }) => getOpportunityAcquisitionProvenance(opportunityId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: opportunityId !== null && opportunityId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getOpportunityAcquisitionProvenance>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetOpportunityAcquisitionProvenanceQueryResult = NonNullable<Awaited<ReturnType<typeof getOpportunityAcquisitionProvenance>>>
+export type GetOpportunityAcquisitionProvenanceQueryError = ErrorType<void>
+
+
+export function useGetOpportunityAcquisitionProvenance<TData = Awaited<ReturnType<typeof getOpportunityAcquisitionProvenance>>, TError = ErrorType<void>>(
+ opportunityId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpportunityAcquisitionProvenance>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOpportunityAcquisitionProvenance>>,
+          TError,
+          Awaited<ReturnType<typeof getOpportunityAcquisitionProvenance>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetOpportunityAcquisitionProvenance<TData = Awaited<ReturnType<typeof getOpportunityAcquisitionProvenance>>, TError = ErrorType<void>>(
+ opportunityId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpportunityAcquisitionProvenance>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOpportunityAcquisitionProvenance>>,
+          TError,
+          Awaited<ReturnType<typeof getOpportunityAcquisitionProvenance>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetOpportunityAcquisitionProvenance<TData = Awaited<ReturnType<typeof getOpportunityAcquisitionProvenance>>, TError = ErrorType<void>>(
+ opportunityId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpportunityAcquisitionProvenance>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useGetOpportunityAcquisitionProvenance<TData = Awaited<ReturnType<typeof getOpportunityAcquisitionProvenance>>, TError = ErrorType<void>>(
+ opportunityId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpportunityAcquisitionProvenance>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetOpportunityAcquisitionProvenanceQueryOptions(opportunityId,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

@@ -154,7 +154,7 @@ async function visible(locator: ReturnType<Page["getByTestId"]>) {
 }
 
 async function setLocale(page: Page, locale: Locale) {
-  const button = page.getByTestId(`button-lang-${locale}`).first();
+  const button = page.locator(`[data-testid="button-lang-${locale}"]:visible`).first();
   await visible(button);
   if (await button.getAttribute("aria-pressed") !== "true") {
     const saved = page.waitForResponse((response) =>
@@ -167,7 +167,7 @@ async function setLocale(page: Page, locale: Locale) {
     assert.equal(settings.status(), 200);
     assert.equal((await settings.json() as { language: string }).language, locale);
   }
-  await page.locator(`[data-testid="button-lang-${locale}"][aria-pressed="true"]`)
+  await page.locator(`[data-testid="button-lang-${locale}"][aria-pressed="true"]:visible`)
     .first().waitFor({ state: "visible", timeout: 15_000 });
 }
 
@@ -436,8 +436,8 @@ export async function runAgentChatCrmSmoke(
       },
     });
     assert.equal(resetActivity.status(), 200, `reset activity fixture before ${locale} update`);
-    await setLocale(page, locale);
     await waitForAgentChat(page, chatUrl);
+    await setLocale(page, locale);
 
     const opportunityCards = page.getByTestId("card-agent-opportunity-preview");
     const leadCards = page.getByTestId("card-agent-lead-preview");

@@ -486,6 +486,22 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/OpportunityStageHistory" }
+  /opportunities/{opportunityId}/acquisition-provenance:
+    parameters:
+      - in: path
+        name: opportunityId
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getOpportunityAcquisitionProvenance
+      responses:
+        "200":
+          description: User-owned scraper and strategy sources explicitly linked to this opportunity
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OpportunityAcquisitionProvenanceResponse" }
+        "404":
+          description: Opportunity not found in the current user's workspace
   /opportunities/{opportunityId}/convert:
     parameters:
       - in: path
@@ -1734,6 +1750,33 @@ components:
         fromStage: { type: ["string", "null"], enum: [new, qualified, contact_due, conversation, proposal_sent, negotiation, won, lost, null] }
         toStage: { $ref: "#/components/schemas/OpportunityStage" }
         changedAt: { type: string, format: date-time }
+    OpportunityAcquisitionProvenanceResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/OpportunityAcquisitionProvenanceItem" }
+    OpportunityAcquisitionProvenanceItem:
+      type: object
+      required: [leadId, leadName, companyName, strategyId, strategyTitle, scanId, scanProvider, scanSector, scanNiche, scanLocation, scanCreatedAt, candidateId, candidateName, candidateSourceProvider, sourceUrl, collectedAt]
+      properties:
+        leadId: { type: string }
+        leadName: { type: ["string", "null"] }
+        companyName: { type: ["string", "null"] }
+        strategyId: { type: ["string", "null"] }
+        strategyTitle: { type: ["string", "null"] }
+        scanId: { type: string }
+        scanProvider: { type: string, enum: [authorized_urls, openstreetmap] }
+        scanSector: { type: string }
+        scanNiche: { type: string }
+        scanLocation: { type: string }
+        scanCreatedAt: { type: string, format: date-time }
+        candidateId: { type: string }
+        candidateName: { type: string }
+        candidateSourceProvider: { type: string, enum: [authorized_url, openstreetmap] }
+        sourceUrl: { type: ["string", "null"] }
+        collectedAt: { type: string, format: date-time }
     OpportunityConversion:
       type: object
       required: [opportunity, client, alreadyConverted]

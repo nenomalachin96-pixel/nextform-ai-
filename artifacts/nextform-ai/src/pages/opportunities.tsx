@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation } from 'wouter';
+import { Link, useLocation } from 'wouter';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   BriefcaseBusiness, CalendarDays, ChevronDown, Clock3, Columns3, FileUp, History,
   List, MessageCircle, Plus, RefreshCw, Search, Trash2, TrendingUp, UserRound,
 } from 'lucide-react';
 import {
-  getGetOpportunityHistoryQueryKey, getGetOpportunityTimelineQueryKey, getListRecordsQueryKey, useConvertWonOpportunity,
-  useCreateRecord, useDeleteRecord, useGetOpportunityHistory, useImportOpportunities,
+  getGetOpportunityAcquisitionProvenanceQueryKey, getGetOpportunityHistoryQueryKey,
+  getGetOpportunityTimelineQueryKey, getListRecordsQueryKey, useConvertWonOpportunity,
+  useCreateRecord, useDeleteRecord, useGetOpportunityAcquisitionProvenance, useGetOpportunityHistory, useImportOpportunities,
   useListRecords, useUpdateRecord,
   type OpportunityStage, type RecordInput, type WorkRecord,
 } from '@workspace/api-client-react';
@@ -81,6 +82,21 @@ function dateLabel(value: string | undefined, locale: string) {
   const date = new Date(`${value.slice(0, 10)}T00:00:00`);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString(locale === 'es' ? 'es-ES' : 'it-IT', { day: '2-digit', month: 'short', year: 'numeric' });
 }
+function acquisitionDateLabel(value: string, locale: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? '—'
+    : date.toLocaleString(locale === 'es' ? 'es-ES' : 'it-IT', { dateStyle: 'medium', timeStyle: 'short' });
+}
+function safeSourceHref(value: string | null) {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
 function fromRecord(record: WorkRecord): FormValues {
   const values = fresh();
   for (const key of fieldKeys) {
@@ -112,6 +128,76 @@ function toRecordInput(values: FormValues): RecordInput {
     sector: values.sector,
     area: values.area,
   }) as RecordInput;
+}
+
+function OpportunityAcquisitionProvenance({ opportunityId }: { opportunityId: string }) {
+  const { t, locale } = useI18n();
+  const signedIn = useSignedIn();
+  const query = useGetOpportunityAcquisitionProvenance(opportunityId, {
+    query: {
+      enabled: signedIn && !!opportunityId,
+      queryKey: getGetOpportunityAcquisitionProvenanceQueryKey(opportunityId),
+    },
+  });
+  const items = query.data?.items ?? [];
+  const providerLabel = (provider: string) => provider === 'openstreetmap'
+    ? 'OpenStreetMap'
+    : provider === 'authorized_url'
+      ? t('URL autorizzato', 'URL autorizado')
+      : t('URL autorizzati', 'URLs autorizadas');
+
+  return <section className="space-y-2 rounded-md border border-border bg-muted/15 p-3" data-testid="opportunity-acquisition-provenance">
+    <div>
+      <h3 className="text-sm font-semibold">{t('Provenienza', 'Procedencia')}</h3>
+      <p className="text-xs text-muted-foreground">{t('Origine salvata dal lead importato.', 'Origen guardado desde el lead importado.')}</p>
+    </div>
+    {query.isLoading ? <p className="text-sm text-muted-foreground">{t('Caricamento provenienza…', 'Cargando procedencia…')}</p>
+      : query.isError ? <ErrorBlock message={errMsg(query.error)} onRetry={() => query.refetch()} />
+        : items.length === 0 ? <p className="text-sm text-muted-foreground" data-testid="opportunity-provenance-empty">
+          {t('Origine non registrata', 'Origen no registrada')}
+        </p>
+          : <ul className="space-y-3">
+            {items.map((item) => {
+              const sourceHref = safeSourceHref(item.sourceUrl);
+              const scraperHref = `/business-scraper?${new URLSearchParams({
+                ...(item.strategyId ? { strategyId: item.strategyId } : {}),
+                scanId: item.scanId,
+              }).toString()}`;
+              return <li key={`${item.leadId}:${item.candidateId}`} className="space-y-1.5 border-t border-border/70 pt-2 first:border-0 first:pt-0">
+                <p className="text-sm">
+                  <span className="font-medium">{t('Lead collegato', 'Lead vinculado')}: </span>
+                  <Link className="text-primary underline underline-offset-2" href={`/lead-inbox?open=${encodeURIComponent(item.leadId)}`} data-testid="link-provenance-lead">
+                    {item.companyName || item.leadName || t('Apri lead', 'Abrir lead')}
+                  </Link>
+                </p>
+                <p className="text-sm">
+                  <span className="font-medium">{t('Strategia', 'Estrategia')}: </span>
+                  {item.strategyId && item.strategyTitle
+                    ? <Link className="text-primary underline underline-offset-2" href={`/acquisition-strategy/${encodeURIComponent(item.strategyId)}`} data-testid="link-provenance-strategy">{item.strategyTitle}</Link>
+                    : <span className="text-muted-foreground">{t('Strategia non collegata', 'Estrategia no vinculada')}</span>}
+                </p>
+                <p className="text-sm">
+                  <span className="font-medium">{t('Scansione', 'Búsqueda')}: </span>
+                  {providerLabel(item.scanProvider)} · {item.scanSector} · {item.scanNiche} · {item.scanLocation}
+                  <span className="text-muted-foreground"> · {acquisitionDateLabel(item.scanCreatedAt, locale)}</span>
+                </p>
+                <p className="text-sm">
+                  <span className="font-medium">{t('Candidato', 'Candidato')}: </span>
+                  {item.candidateName} · {providerLabel(item.candidateSourceProvider)}
+                </p>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                  <span>{t('Raccolto il', 'Recopilado el')} {acquisitionDateLabel(item.collectedAt, locale)}</span>
+                  {item.sourceUrl && sourceHref
+                    ? <a className="break-all text-primary underline underline-offset-2" href={sourceHref} target="_blank" rel="noreferrer">{t('Apri fonte', 'Abrir fuente')}</a>
+                    : item.sourceUrl && <span className="break-all">{item.sourceUrl}</span>}
+                  <Link className="text-primary underline underline-offset-2" href={scraperHref} data-testid="link-provenance-scan">
+                    {t('Apri scansione', 'Abrir búsqueda')}
+                  </Link>
+                </div>
+              </li>;
+            })}
+          </ul>}
+  </section>;
 }
 
 function CsvImport({ onDone }: { onDone: () => void }) {
@@ -580,6 +666,7 @@ export default function Opportunities() {
           {editing.status === 'won' && (editing.convertedClientId ? <Badge variant="secondary">{t('Cliente già collegato', 'Cliente ya vinculado')}</Badge> : <Button variant="outline" size="sm" onClick={() => setConvertTarget(editing)}>{t('Converti in cliente', 'Convertir en cliente')}</Button>)}
           <Button variant="ghost" size="sm" className="text-destructive" onClick={() => setDeleteTarget(editing)}><Trash2 className="mr-2 h-4 w-4" />{t('Elimina', 'Eliminar')}</Button>
         </div>}
+        {editing !== 'new' && editing && <OpportunityAcquisitionProvenance opportunityId={editing.id} />}
         {editing !== 'new' && editing && <OpportunityActivityTimeline opportunityId={editing.id} opportunityName={editing.title} />}
         {editing !== 'new' && editing && <DocumentAttachments entityKind="opportunity" entityId={editing.id} />}
         <DialogFooter><Button data-testid="button-cancel-opportunity-edit" variant="ghost" onClick={requestEditorClose}>{t('Annulla', 'Cancelar')}</Button><Button data-testid="button-save-opportunity-edit" onClick={save} disabled={pending}>{pending ? t('Salvataggio…', 'Guardando…') : t('Salva opportunità', 'Guardar oportunidad')}</Button></DialogFooter>

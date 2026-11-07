@@ -642,6 +642,50 @@ export interface OpportunityStageHistory {
   changedAt: string;
 }
 
+export type OpportunityAcquisitionProvenanceItemScanProvider = typeof OpportunityAcquisitionProvenanceItemScanProvider[keyof typeof OpportunityAcquisitionProvenanceItemScanProvider];
+
+
+export const OpportunityAcquisitionProvenanceItemScanProvider = {
+  authorized_urls: 'authorized_urls',
+  openstreetmap: 'openstreetmap',
+} as const;
+
+export type OpportunityAcquisitionProvenanceItemCandidateSourceProvider = typeof OpportunityAcquisitionProvenanceItemCandidateSourceProvider[keyof typeof OpportunityAcquisitionProvenanceItemCandidateSourceProvider];
+
+
+export const OpportunityAcquisitionProvenanceItemCandidateSourceProvider = {
+  authorized_url: 'authorized_url',
+  openstreetmap: 'openstreetmap',
+} as const;
+
+export interface OpportunityAcquisitionProvenanceItem {
+  leadId: string;
+  /** @nullable */
+  leadName: string | null;
+  /** @nullable */
+  companyName: string | null;
+  /** @nullable */
+  strategyId: string | null;
+  /** @nullable */
+  strategyTitle: string | null;
+  scanId: string;
+  scanProvider: OpportunityAcquisitionProvenanceItemScanProvider;
+  scanSector: string;
+  scanNiche: string;
+  scanLocation: string;
+  scanCreatedAt: string;
+  candidateId: string;
+  candidateName: string;
+  candidateSourceProvider: OpportunityAcquisitionProvenanceItemCandidateSourceProvider;
+  /** @nullable */
+  sourceUrl: string | null;
+  collectedAt: string;
+}
+
+export interface OpportunityAcquisitionProvenanceResponse {
+  items: OpportunityAcquisitionProvenanceItem[];
+}
+
 export interface Version {
   savedAt: string;
   content: string;
