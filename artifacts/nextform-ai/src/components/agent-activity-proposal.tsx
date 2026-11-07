@@ -183,7 +183,17 @@ export function AgentActivityProposal({ draft, linkedOpportunity, clientId }: {
       <div className="mb-3 flex items-center gap-2">
         <CalendarClock className="h-4 w-4 shrink-0 text-primary" />
         <h3 className="text-xs font-semibold uppercase tracking-wider">{updating ? t('Anteprima aggiornamento attività', 'Vista previa de actualización de actividad') : t('Anteprima attività', 'Vista previa de actividad')}</h3>
-        <span className="ml-auto rounded border border-border px-2 py-0.5 text-[10px] text-muted-foreground">{t('Da confermare', 'Pendiente de confirmar')}</span>
+        <span
+          className={`ml-auto rounded border px-2 py-0.5 text-[10px] ${
+            saved
+              ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+              : 'border-border text-muted-foreground'
+          }`}
+          data-testid="badge-agent-activity-status"
+          aria-live="polite"
+        >
+          {saved ? t('Salvata', 'Guardada') : t('Da confermare', 'Pendiente de confirmar')}
+        </span>
       </div>
       {!saved ? <>
         {updating && <div className="mb-3">
@@ -239,7 +249,7 @@ export function AgentActivityProposal({ draft, linkedOpportunity, clientId }: {
         </div>
       </> : (
         <div className="flex flex-wrap items-center gap-2" role="status">
-          <span className="text-xs text-primary">{t('Attività salvata', 'Actividad guardada')}: {saved.title}</span>
+          <span className="text-xs text-primary" data-testid="text-agent-activity-saved">{t('Attività salvata', 'Actividad guardada')}: {saved.title}</span>
           <Button size="sm" variant="outline" onClick={() => setLocation(`/opportunities?open=${encodeURIComponent(resolveAgentActivityOpportunityId(linkedOpportunity?.id, opportunityId))}`)} data-testid="button-open-agent-activity-opportunity">
             {t('Apri opportunità', 'Abrir oportunidad')}<ArrowUpRight className="ml-1.5 h-3.5 w-3.5" />
           </Button>

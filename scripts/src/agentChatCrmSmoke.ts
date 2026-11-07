@@ -26,6 +26,10 @@ const copy = {
     saveActivity: "Salva attività",
     activityRetry: "Riprova",
     activityError: "Salvataggio non riuscito. I dati sono conservati; puoi riprovare.",
+    activityPending: "Da confermare",
+    activitySavedBadge: "Salvata",
+    activitySaved: "Attività salvata",
+    openActivityOpportunity: "Apri opportunità",
     activityToast: "Attività creata",
     activityDuplicate: "Attività equivalente già presente per questa opportunità.",
     openActivityDuplicate: "Apri opportunità collegata",
@@ -51,6 +55,10 @@ const copy = {
     saveActivity: "Guardar actividad",
     activityRetry: "Reintentar",
     activityError: "No se pudo guardar. Los datos se conservaron; puedes volver a intentarlo.",
+    activityPending: "Pendiente de confirmar",
+    activitySavedBadge: "Guardada",
+    activitySaved: "Actividad guardada",
+    openActivityOpportunity: "Abrir oportunidad",
     activityToast: "Actividad creada",
     activityDuplicate: "Ya existe una actividad equivalente para esta oportunidad.",
     openActivityDuplicate: "Abrir oportunidad vinculada",
@@ -555,9 +563,23 @@ export async function runAgentChatCrmSmoke(
     assert.equal((await activityError.innerText()).trim(), labels.activityError);
     assert.equal(await activityCard.getByTestId("input-agent-activity-title").inputValue(), active.names.activityTitle);
     assert.equal(await linkedOpportunityField.inputValue(), existingOpportunityTitle);
+    assert.equal(await activityCard.getByTestId("badge-agent-activity-status").innerText(), labels.activityPending,
+      "a failed save leaves the activity proposal pending confirmation");
+    assert.equal(await activityCard.getByTestId("text-agent-activity-saved").count(), 0,
+      "a failed save must not show a success state");
     await activityCard.getByTestId("button-save-agent-activity").click();
     await page.getByText(labels.activityToast, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
-    await visible(activityCard.getByText(locale === "it" ? "Attività salvata" : "Actividad guardada"));
+    await visible(activityCard.getByTestId("text-agent-activity-saved"));
+    assert.equal(await activityCard.getByTestId("badge-agent-activity-status").innerText(), labels.activitySavedBadge,
+      "successful save replaces the pending badge with a saved state");
+    assert.equal(await activityCard.getByTestId("text-agent-activity-saved").innerText(),
+      `${labels.activitySaved}: ${active.names.activityTitle}`);
+    assert.equal(await activityCard.getByText(labels.activityPending, { exact: true }).count(), 0,
+      "successful save removes the pending-confirmation label");
+    const openSavedActivityOpportunity = activityCard.getByTestId("button-open-agent-activity-opportunity");
+    await visible(openSavedActivityOpportunity);
+    assert.equal((await openSavedActivityOpportunity.innerText()).trim(), labels.openActivityOpportunity,
+      "the saved activity retains a link to its opportunity");
     mark(`agent chat activity list after save in ${locale}`);
     const activityRowsResponse = await page.request.get(
       `${webOrigin}/api/activities?opportunityId=${encodeURIComponent(existingOpportunityId)}`,
@@ -680,4 +702,13 @@ export async function runAgentChatCrmSmoke(
   assert.equal(savedExactActivity.dueDate.slice(0, 10), "2026-11-07");
   assert.equal(savedExactActivity.description, "Prueba del flujo agente-CRM");
   assert.equal(savedExactActivity.opportunityId, exactRoutingOpportunity.id);
+  assert.equal(await exactCard.getByTestId("badge-agent-activity-status").innerText(), copy.es.activitySavedBadge,
+    "the exact Spanish proposal transitions to the saved badge");
+  assert.equal(await exactCard.getByText(copy.es.activityPending, { exact: true }).count(), 0,
+    "the exact saved proposal no longer says it is pending");
+  await visible(exactCard.getByTestId("text-agent-activity-saved"));
+  await exactCard.getByTestId("button-open-agent-activity-opportunity").click();
+  await page.waitForURL("**/opportunities?open=*");
+  assert.equal(new URL(page.url()).searchParams.get("open"), exactRoutingOpportunity.id,
+    "the saved activity card still opens its linked opportunity");
 }
