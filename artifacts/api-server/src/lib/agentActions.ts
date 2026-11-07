@@ -33,3 +33,15 @@ export function validateAllowedActions(value: unknown): string[] {
   }
   return unique;
 }
+
+/**
+ * Activity proposals are a baseline conversational CRM capability. The server
+ * still persists an activity only through the authenticated, explicit-save
+ * endpoint after the user confirms the preview.
+ */
+export function agentChatAllowedActions(value: unknown): string[] {
+  const configured = validateAllowedActions(value ?? undefined);
+  return configured.includes("crm.activity.create")
+    ? configured
+    : [...configured, "crm.activity.create"];
+}

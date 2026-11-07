@@ -33,6 +33,7 @@ import {
   resolveAgentChatModelCandidates,
 } from "../lib/aiModels";
 import { validateStructuredOutput, parseOutputSchema } from "../lib/structuredOutput";
+import { agentChatAllowedActions } from "../lib/agentActions";
 import { buildLinkedLeadPromptContext, buildOpportunityDraftInstruction } from "../lib/agentOpportunityPrompt";
 import { buildAgentCrmDraftInstruction } from "../lib/agentCrmDraftPrompt";
 import { appendAgentChatResponsePolicy } from "../lib/agentChatPolicy";
@@ -368,10 +369,7 @@ async function completeAgentChat(
   if (modelCandidates.length === 0) fail(503, "AI_PROVIDER_UNAVAILABLE");
   const maxOutputTokens = clampChatMaxTokens(agent.maxTokens ?? maxTokens);
   const outputSchema = parseOutputSchema(agent.outputSchema);
-  const effectiveAllowedActions = agent.allowedActions ?? [
-    "crm.opportunity.create",
-    "crm.opportunity.update",
-  ];
+  const effectiveAllowedActions = agentChatAllowedActions(agent.allowedActions);
   const extraSystemContext = agentCommercialContext(
     relatedOpportunity,
     relatedClient,
@@ -584,10 +582,7 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
       : undefined;
     explicitActivityRoute = {
       resolution: resolveActivityOpportunity(content, opportunityReferences, linkedReference),
-      canCreateActivity: (agent.allowedActions ?? [
-        "crm.opportunity.create",
-        "crm.opportunity.update",
-      ]).includes("crm.activity.create"),
+      canCreateActivity: agentChatAllowedActions(agent.allowedActions).includes("crm.activity.create"),
     };
     crmIntentInstruction = buildExplicitActivityRouteInstruction(explicitActivityRoute);
   }
@@ -672,7 +667,7 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
         answerContent = localActivityResponse;
       } else if (chatConfig.provider === "openclaw") {
         const messages = buildAgentChatMessages(
-          agent,
+          { ...agent, allowedActions: agentChatAllowedActions(agent.allowedActions) },
           recentMessages,
           content,
           [clientPromptContext(relatedClient), crmIntentInstruction].filter(Boolean).join("\n\n"),
