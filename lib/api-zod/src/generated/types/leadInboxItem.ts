@@ -41,7 +41,7 @@ export interface LeadInboxItem {
   lastMessage: string;
   lastMessageAt: Date;
   status: LeadInboxStatus;
-  /** @minimum 1 */
+  /** @minimum 0 */
   messageCount: number;
   /** @nullable */
   assignedTo?: string | null;

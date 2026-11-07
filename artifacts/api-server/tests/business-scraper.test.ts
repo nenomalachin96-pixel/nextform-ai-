@@ -30,7 +30,7 @@ async function createSession(userId: string) {
     id: randomUUID(),
     userId,
     tokenHash: auth.hashSessionToken(token),
-    expiresAt: new Date(now.getTime() + 60_000),
+    expiresAt: new Date(now.getTime() + 10 * 60_000),
     createdAt: now,
     lastSeenAt: now,
   });
@@ -371,8 +371,8 @@ async function main() {
       importedLeadId: legacyLeadId, collectedAt,
     });
     const legacyBefore = await request(`/lead-inbox/${legacyLeadId}`, ownerCookie);
-    assert.equal(legacyBefore.status, 200, "legacy lead detail remains readable");
-    const legacyBeforeBody = await legacyBefore.json() as { acquisitionProvenance?: unknown[] };
+    const legacyBeforeBody = await legacyBefore.json() as { acquisitionProvenance?: unknown[]; error?: string };
+    assert.equal(legacyBefore.status, 200, `legacy lead detail remains readable (${legacyBeforeBody.error ?? "unexpected response"})`);
     assert.deepEqual(legacyBeforeBody.acquisitionProvenance ?? [], [], "legacy leads remain readable with absent provenance");
     const legacyReimport = await request(`/business-scraper/candidates/${legacyCandidateId}/import`, ownerCookie, "POST", {
       name: "Legacy studio", companyName: "Legacy studio",

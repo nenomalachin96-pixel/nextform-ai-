@@ -159,10 +159,13 @@ async function setLocale(page: Page, locale: Locale) {
   if (await button.getAttribute("aria-pressed") !== "true") {
     const saved = page.waitForResponse((response) =>
       new URL(response.url()).pathname === "/api/settings"
-      && response.request().method() === "PUT"
-      && response.ok(), { timeout: 15_000 });
+      && response.request().method() === "PUT", { timeout: 15_000 });
     await button.click();
-    await saved;
+    const response = await saved;
+    assert.equal(response.status(), 200, `persist ${locale} language preference`);
+    const settings = await page.request.get(`${new URL(page.url()).origin}/api/settings`);
+    assert.equal(settings.status(), 200);
+    assert.equal((await settings.json() as { language: string }).language, locale);
   }
   await page.locator(`[data-testid="button-lang-${locale}"][aria-pressed="true"]`)
     .first().waitFor({ state: "visible", timeout: 15_000 });

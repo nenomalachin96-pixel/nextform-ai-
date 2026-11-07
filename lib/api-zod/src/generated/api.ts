@@ -2459,6 +2459,7 @@ export const ListLeadInboxQueryParams = zod.object({
 export const listLeadInboxResponseLeadScoreMin = 0;
 export const listLeadInboxResponseLeadScoreMax = 100;
 
+export const listLeadInboxResponseMessageCountMin = 0;
 
 
 
@@ -2481,7 +2482,7 @@ export const ListLeadInboxResponseItem = zod.object({
   "lastMessage": zod.string(),
   "lastMessageAt": zod.coerce.date(),
   "status": zod.enum(['new', 'in_review', 'to_verify', 'qualified', 'discarded']),
-  "messageCount": zod.number().int().min(1),
+  "messageCount": zod.number().int().min(listLeadInboxResponseMessageCountMin),
   "assignedTo": zod.string().nullish(),
   "clientId": zod.string().nullish(),
   "opportunityId": zod.string().nullish(),
@@ -2527,6 +2528,7 @@ export const ReceiveLeadInboxBody = zod.object({
 export const receiveLeadInboxResponseLeadLeadScoreMin = 0;
 export const receiveLeadInboxResponseLeadLeadScoreMax = 100;
 
+export const receiveLeadInboxResponseLeadMessageCountMin = 0;
 
 
 
@@ -2550,7 +2552,7 @@ export const ReceiveLeadInboxResponse = zod.object({
   "lastMessage": zod.string(),
   "lastMessageAt": zod.coerce.date(),
   "status": zod.enum(['new', 'in_review', 'to_verify', 'qualified', 'discarded']),
-  "messageCount": zod.number().int().min(1),
+  "messageCount": zod.number().int().min(receiveLeadInboxResponseLeadMessageCountMin),
   "assignedTo": zod.string().nullish(),
   "clientId": zod.string().nullish(),
   "opportunityId": zod.string().nullish(),
@@ -2574,6 +2576,7 @@ export const GetLeadInboxItemParams = zod.object({
 export const getLeadInboxItemResponseLeadScoreMin = 0;
 export const getLeadInboxItemResponseLeadScoreMax = 100;
 
+export const getLeadInboxItemResponseMessageCountMin = 0;
 
 
 
@@ -2596,7 +2599,7 @@ export const GetLeadInboxItemResponse = zod.object({
   "lastMessage": zod.string(),
   "lastMessageAt": zod.coerce.date(),
   "status": zod.enum(['new', 'in_review', 'to_verify', 'qualified', 'discarded']),
-  "messageCount": zod.number().int().min(1),
+  "messageCount": zod.number().int().min(getLeadInboxItemResponseMessageCountMin),
   "assignedTo": zod.string().nullish(),
   "clientId": zod.string().nullish(),
   "opportunityId": zod.string().nullish(),
@@ -2644,6 +2647,7 @@ export const UpdateLeadInboxBody = zod.object({
 export const updateLeadInboxResponseLeadScoreMin = 0;
 export const updateLeadInboxResponseLeadScoreMax = 100;
 
+export const updateLeadInboxResponseMessageCountMin = 0;
 
 
 
@@ -2666,7 +2670,7 @@ export const UpdateLeadInboxResponse = zod.object({
   "lastMessage": zod.string(),
   "lastMessageAt": zod.coerce.date(),
   "status": zod.enum(['new', 'in_review', 'to_verify', 'qualified', 'discarded']),
-  "messageCount": zod.number().int().min(1),
+  "messageCount": zod.number().int().min(updateLeadInboxResponseMessageCountMin),
   "assignedTo": zod.string().nullish(),
   "clientId": zod.string().nullish(),
   "opportunityId": zod.string().nullish(),
@@ -2765,6 +2769,7 @@ export const ConvertLeadInboxBody = zod.object({
 export const convertLeadInboxResponseLeadLeadScoreMin = 0;
 export const convertLeadInboxResponseLeadLeadScoreMax = 100;
 
+export const convertLeadInboxResponseLeadMessageCountMin = 0;
 
 export const convertLeadInboxResponseClientOneTitleMax = 200;
 
@@ -2922,7 +2927,7 @@ export const ConvertLeadInboxResponse = zod.object({
   "lastMessage": zod.string(),
   "lastMessageAt": zod.coerce.date(),
   "status": zod.enum(['new', 'in_review', 'to_verify', 'qualified', 'discarded']),
-  "messageCount": zod.number().int().min(1),
+  "messageCount": zod.number().int().min(convertLeadInboxResponseLeadMessageCountMin),
   "assignedTo": zod.string().nullish(),
   "clientId": zod.string().nullish(),
   "opportunityId": zod.string().nullish(),
@@ -3082,6 +3087,7 @@ export const CreateLeadOpportunityBody = zod.object({
 export const createLeadOpportunityResponseLeadLeadScoreMin = 0;
 export const createLeadOpportunityResponseLeadLeadScoreMax = 100;
 
+export const createLeadOpportunityResponseLeadMessageCountMin = 0;
 
 export const createLeadOpportunityResponseOpportunityOneTitleMax = 200;
 
@@ -3172,7 +3178,7 @@ export const CreateLeadOpportunityResponse = zod.object({
   "lastMessage": zod.string(),
   "lastMessageAt": zod.coerce.date(),
   "status": zod.enum(['new', 'in_review', 'to_verify', 'qualified', 'discarded']),
-  "messageCount": zod.number().int().min(1),
+  "messageCount": zod.number().int().min(createLeadOpportunityResponseLeadMessageCountMin),
   "assignedTo": zod.string().nullish(),
   "clientId": zod.string().nullish(),
   "opportunityId": zod.string().nullish(),

@@ -2378,7 +2378,7 @@ components:
         lastMessage: { type: string }
         lastMessageAt: { type: string, format: date-time }
         status: { $ref: "#/components/schemas/LeadInboxStatus" }
-        messageCount: { type: integer, minimum: 1 }
+        messageCount: { type: integer, minimum: 0 }
         assignedTo: { type: ["string", "null"] }
         clientId: { type: ["string", "null"] }
         opportunityId: { type: ["string", "null"] }
