@@ -343,12 +343,17 @@ router.get("/integration-hub/oauth/callback", async (req, res): Promise<void> =>
       },
     });
     await audit(uid, provider, "oauth_callback", status);
-    const requestedCapabilityStatus = provider === "microsoft_graph"
-      ? microsoftCapabilityChecks.find(([capability]) => capability === (providerId === "email" ? "email" : "outlook_calendar"))?.[1].status
+    const requestedCapabilityCheck = provider === "microsoft_graph"
+      ? microsoftCapabilityChecks.find(([capability]) => capability === (providerId === "email" ? "email" : "outlook_calendar"))?.[1]
       : undefined;
-    redirectToConnections(res, providerId, requestedCapabilityStatus
-      ? requestedCapabilityStatus === "connected" ? "connected" : "error"
-      : status);
+    redirectToConnections(
+      res,
+      providerId,
+      requestedCapabilityCheck
+        ? requestedCapabilityCheck.status === "connected" ? "connected" : "error"
+        : status,
+      requestedCapabilityCheck?.errorCode ?? undefined,
+    );
   } catch (caught) {
     const errorCode = safeCode(caught);
     if (provider === "microsoft_graph") {

@@ -17,6 +17,7 @@ import { toast } from '@/hooks/use-toast';
 import { SocialConnectionsPanel } from '@/components/social-connections-panel';
 import { IntegrationHubControls } from '@/components/integration-hub-controls';
 import { IntegrationAutomationsPanel } from '@/components/integration-automations-panel';
+import { MicrosoftOAuthSetupNotice } from '@/components/microsoft-oauth-setup-notice';
 
 const openAiTestErrorCodes = new Set([
   'OPENAI_NOT_CONFIGURED', 'OPENAI_CREDENTIALS', 'OPENAI_ACCESS_DENIED',

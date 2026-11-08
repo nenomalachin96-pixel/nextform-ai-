@@ -1003,6 +1003,7 @@ async function main() {
     process.env.GOOGLE_CLIENT_ID = "test-google-client";
     process.env.GOOGLE_CLIENT_SECRET = "test-google-secret";
     process.env.GOOGLE_REDIRECT_URI = "https://oauth.test/api/integration-hub/oauth/callback";
+    let microsoftGrantedScopes = "openid profile email offline_access User.Read Mail.Read Calendars.ReadWrite";
     let failOAuthTokenExchange = false;
     let outlookPermissionFailure = false;
     let calendarGraphWrites = 0;
@@ -1030,7 +1031,7 @@ async function main() {
           access_token: "unit-test-ms-access-token",
           refresh_token: "unit-test-ms-refresh-token",
           expires_in: 3600,
-          scope: "openid profile email offline_access User.Read Mail.Read Calendars.ReadWrite",
+          scope: microsoftGrantedScopes,
         }), { status: 200, headers: { "Content-Type": "application/json" } });
       }
       if (url.startsWith("https://graph.microsoft.com/v1.0/me?")) {
@@ -1140,6 +1141,18 @@ async function main() {
         { code: "INTEGRATION_NOT_CONFIGURED" },
         "Email OAuth fails explicitly when Microsoft Secrets are absent",
       );
+      const missingCalendarNavigation = await invoke(
+        integrationOAuthRouter,
+        "/integration-hub/:provider/oauth/authorize",
+        "get",
+        a,
+        {},
+        { provider: "outlook_calendar" },
+      );
+      assert.equal(missingCalendarNavigation.status, 303);
+      assert.equal(missingCalendarNavigation.location,
+        "/connections?integration=outlook_calendar&status=error&reason=INTEGRATION_NOT_CONFIGURED",
+        "missing Microsoft setup returns to the Calendar card instead of displaying a failed external frame");
       process.env.MS_CLIENT_ID = "test-ms-client";
       process.env.MS_CLIENT_SECRET = "test-ms-client-secret";
       process.env.MS_REDIRECT_URI = "https://oauth.test/api/integration-hub/oauth/callback";
@@ -1173,10 +1186,74 @@ async function main() {
       const savedCalendarProvider = hubAfterEmailOAuth.body.providers.find((item: { id: string }) => item.id === "outlook_calendar");
       assert.equal(savedCalendarProvider.status, "connected", "Calendar gets its own state after read permission probe and granted-scope check");
       assert.ok(savedCalendarProvider.grantedScopes.includes("Calendars.ReadWrite"));
+
+      const calendarAuthorize = await invoke(
+        integrationOAuthRouter,
+        "/integration-hub/:provider/oauth/authorize",
+        "get",
+        a,
+        {},
+        { provider: "outlook_calendar" },
+      );
+      assert.equal(calendarAuthorize.status, 302, "Calendar navigation redirects directly to Microsoft for a top-level browser request");
+      const calendarAuthorizationUrl = new URL(calendarAuthorize.location!);
+      assert.equal(calendarAuthorizationUrl.origin, "https://login.microsoftonline.com");
+      assert.equal(calendarAuthorizationUrl.searchParams.get("redirect_uri"), process.env.MS_REDIRECT_URI);
+      assert.ok(calendarAuthorizationUrl.searchParams.get("scope")?.split(" ").includes("Calendars.ReadWrite"));
+      assert.equal(calendarAuthorizationUrl.searchParams.get("scope")?.includes("Mail.Send"), false);
+      const calendarState = calendarAuthorizationUrl.searchParams.get("state")!;
+      assert.match(calendarState, /\.outlook_calendar$/, "the OAuth state retains the Calendar entry point");
+      const calendarCallback = await invoke(integrationOAuthRouter, "/integration-hub/oauth/callback", "get", a, {}, {}, {
+        code: "fixture-ms-calendar-code",
+        state: calendarState,
+      });
+      assert.equal(calendarCallback.status, 303);
+      assert.equal(calendarCallback.location, "/connections?integration=outlook_calendar&status=connected",
+        "the callback returns to Connections and preserves the Calendar authorization result");
+
+      microsoftGrantedScopes = "openid profile email offline_access User.Read Mail.Read";
+      const insufficientCalendarStart = await invoke(
+        integrationOAuthRouter,
+        "/integration-hub/:provider/oauth/authorize",
+        "get",
+        a,
+        {},
+        { provider: "outlook_calendar" },
+      );
+      const insufficientCalendarState = new URL(insufficientCalendarStart.location!).searchParams.get("state")!;
+      const insufficientCalendarCallback = await invoke(integrationOAuthRouter, "/integration-hub/oauth/callback", "get", a, {}, {}, {
+        code: "fixture-ms-calendar-without-scope",
+        state: insufficientCalendarState,
+      });
+      assert.equal(
+        insufficientCalendarCallback.location,
+        "/connections?integration=outlook_calendar&status=error&reason=OUTLOOK_CALENDAR_PERMISSION_REQUIRED",
+        "Calendar scope failures return to Connections with an actionable, capability-specific result",
+      );
+      const hubAfterInsufficientCalendar = await invoke(integrationHubRouter, "/integration-hub", "get", a);
+      assert.equal(hubAfterInsufficientCalendar.body.providers.find((item: { id: string }) => item.id === "email").status, "connected",
+        "a Calendar permission failure does not disconnect the separately verified Email capability");
+      assert.equal(hubAfterInsufficientCalendar.body.providers.find((item: { id: string }) => item.id === "outlook_calendar").status, "reconnect_required");
+
+      const originalRedirect = process.env.MS_REDIRECT_URI;
+      process.env.MS_REDIRECT_URI = "https://wrong.example/api/integration-hub/oauth/callback";
+      const mismatch = await invoke(
+        integrationOAuthRouter,
+        "/integration-hub/:provider/oauth/authorize",
+        "get",
+        a,
+        {},
+        { provider: "outlook_calendar" },
+      );
+      assert.equal(mismatch.location,
+        "/connections?integration=outlook_calendar&status=error&reason=MICROSOFT_REDIRECT_URI_MISMATCH");
+      process.env.MS_REDIRECT_URI = originalRedirect;
+
       await db.delete(integrationConnections).where(and(
         eq(integrationConnections.userId, a), eq(integrationConnections.provider, "microsoft_graph"),
       ));
       await db.delete(integrationCapabilityStates).where(eq(integrationCapabilityStates.userId, a));
+      microsoftGrantedScopes = "openid profile email offline_access User.Read Mail.Read Calendars.ReadWrite";
 
       const connectionTest = await invoke(integrationOAuthRouter, "/integration-hub/:provider/test", "post", a, {}, { provider: "google_calendar" });
       assert.equal(connectionTest.body.status, "connected");

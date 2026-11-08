@@ -5128,6 +5128,16 @@ export const GetIntegrationHubResponse = zod.object({
 })
 
 
+/**
+ * Starts Microsoft Email or Outlook Calendar OAuth as a top-level browser navigation and redirects to the provider.
+ */
+export const NavigateIntegrationOAuthParams = zod.object({
+  "provider": zod.enum(['email', 'outlook_calendar'])
+})
+
+export const NavigateIntegrationOAuthResponse = zod.void()
+
+
 export const StartIntegrationOAuthParams = zod.object({
   "provider": zod.enum(['email', 'outlook_calendar', 'google_calendar', 'whatsapp', 'instagram', 'tiktok'])
 })

@@ -37,12 +37,6 @@ export function outlookErrorMessage(code: string, t: (it: string, es: string) =>
   return t('La lettura Outlook non è riuscita. Riprova o riconnetti l’account.', 'No se pudo leer Outlook. Reintenta o vuelve a conectar la cuenta.');
 }
 
-function oauthErrorCode(error: unknown) {
-  const data = (error as { data?: { error?: unknown } })?.data;
-  return typeof data?.error === 'string' && /^[A-Z0-9_]{2,80}$/.test(data.error)
-    ? data.error : 'OAUTH_START_FAILED';
-}
-
 function oauthErrorMessage(code: string, t: (it: string, es: string) => string) {
   if (code === 'INTEGRATION_NOT_CONFIGURED') {
     return t('Configurazione Microsoft OAuth mancante o non valida. Segui i requisiti indicati sotto.', 'Falta la configuración de Microsoft OAuth o no es válida. Sigue los requisitos indicados abajo.');

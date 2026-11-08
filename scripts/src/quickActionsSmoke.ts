@@ -21,6 +21,9 @@ const sensitiveEnvironmentKeys = [
   "META_APP_ID",
   "META_APP_SECRET",
   "META_REDIRECT_URI",
+  "MS_CLIENT_ID",
+  "MS_CLIENT_SECRET",
+  "MS_REDIRECT_URI",
   "CLERK_PUBLISHABLE_KEY",
   "CLERK_SECRET_KEY",
   "VITE_CLERK_PUBLISHABLE_KEY",
@@ -894,9 +897,11 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
   let connectionMode: ConnectionMode = "configured";
   let startMode: StartMode = "success";
   let startCount = 0;
+  let calendarReconnectRequired = false;
+  let switchedToSpanish = false;
   const requiredSecrets = ["MS_CLIENT_ID", "MS_CLIENT_SECRET", "MS_REDIRECT_URI"];
   const hubUrl = (url: URL) => url.pathname === "/api/integration-hub";
-  const startUrl = (url: URL) => url.pathname === "/api/integration-hub/email/oauth/start";
+  const startUrl = (url: URL) => /^\/api\/integration-hub\/(email|outlook_calendar)\/oauth\/authorize$/.test(url.pathname);
   const hubHandler = async (route: Route) => {
     if (route.request().method() !== "GET") return route.continue();
     const emailProvider = {
@@ -915,34 +920,51 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
       accountName: connectionMode === "connected" ? "Microsoft test fixture" : null,
     };
     if (connectionMode === "connected") emailProvider.status = "connected";
+    const calendarProvider = {
+      ...emailProvider,
+      id: "outlook_calendar",
+      status: calendarReconnectRequired ? "reconnect_required" : connectionMode === "connected" ? "connected" : "not_connected",
+      revocable: calendarReconnectRequired || connectionMode === "connected",
+      scopes: ["Calendars.ReadWrite"],
+      grantedScopes: connectionMode === "connected" ? ["Calendars.ReadWrite"] : [],
+      features: ["calendar_events_read", "calendar_event_create_manual_confirmation"],
+      limitations: ["manual_event_preview", "write_permission_verified_by_oauth_scope"],
+    };
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ providers: [emailProvider] }),
+      body: JSON.stringify({ providers: [emailProvider, calendarProvider] }),
     });
   };
   const startHandler = async (route: Route) => {
     startCount += 1;
+    const providerId = new URL(route.request().url()).pathname.split("/")[3] as "email" | "outlook_calendar";
     if (startMode === "missing") {
-      await route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "INTEGRATION_NOT_CONFIGURED" }) });
+      await route.fulfill({
+        status: 303,
+        headers: { location: `${webOrigin}/connections?integration=${providerId}&status=error&reason=INTEGRATION_NOT_CONFIGURED` },
+      });
       return;
     }
-    if (startMode === "provider_error") {
-      await route.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ error: "MICROSOFT_OAUTH_PROVIDER_ERROR" }) });
+    if (startMode === "provider_error" || startMode === "redirect_mismatch") {
+      const reason = startMode === "redirect_mismatch" ? "MICROSOFT_REDIRECT_URI_MISMATCH" : "MICROSOFT_OAUTH_PROVIDER_ERROR";
+      await route.fulfill({
+        status: 303,
+        headers: { location: `${webOrigin}/connections?integration=${providerId}&status=error&reason=${reason}` },
+      });
       return;
     }
     const authorization = new URL("https://login.microsoftonline.com/common/oauth2/v2.0/authorize");
     authorization.searchParams.set("client_id", "browser-test-client");
-    authorization.searchParams.set("redirect_uri", startMode === "redirect_mismatch"
-      ? "https://wrong-origin.example/api/integration-hub/oauth/callback"
-      : `${webOrigin}/api/integration-hub/oauth/callback`);
+    authorization.searchParams.set("redirect_uri", `${webOrigin}/api/integration-hub/oauth/callback`);
     authorization.searchParams.set("response_type", "code");
-    authorization.searchParams.set("scope", "openid profile email offline_access User.Read Mail.Read");
-    authorization.searchParams.set("state", `browser-test-state-${startCount}.email`);
+    authorization.searchParams.set("scope", providerId === "email"
+      ? "openid profile email offline_access User.Read Mail.Read"
+      : "openid profile email offline_access User.Read Calendars.ReadWrite");
+    authorization.searchParams.set("state", `browser-test-state-${startCount}.${providerId}`);
     await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ authorizationUrl: authorization.toString(), expiresAt: new Date(Date.now() + 600_000).toISOString() }),
+      status: 302,
+      headers: { location: authorization.toString() },
     });
   };
   const mockAuthorizationPage = (route: Route) => route.fulfill({
@@ -955,11 +977,12 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
   await page.route(startUrl, startHandler);
   await page.route("https://login.microsoftonline.com/**", mockAuthorizationPage);
   try {
-    mark("Connections Email starts configured Microsoft OAuth in the same tab");
+    mark("Connections Email starts top-level Microsoft OAuth");
     await page.goto(`${webOrigin}/connections`);
     await page.getByTestId("panel-integration-hub").locator("summary").first().click();
     const connectFromHub = page.getByTestId("button-connect-email");
     await visible(connectFromHub);
+    assert.equal(await connectFromHub.getAttribute("target"), "_top");
     const hubNavigation = page.waitForURL((url) => url.hostname === "login.microsoftonline.com", { timeout: 10_000 });
     await connectFromHub.click();
     await hubNavigation;
@@ -970,10 +993,11 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
     assert.match(hubAuthorization.searchParams.get("state") ?? "", /\.email$/);
     assert.equal(startCount, 1);
 
-    mark("Inbox Conectar Outlook starts the same OAuth flow");
+    mark("Inbox Conectar Outlook starts top-level OAuth");
     await page.goto(`${webOrigin}/lead-inbox`);
     const connectFromInbox = page.getByTestId("button-connect-outlook-inbox");
     await visible(connectFromInbox);
+    assert.equal(await connectFromInbox.getAttribute("target"), "_top");
     const inboxNavigation = page.waitForURL((url) => url.hostname === "login.microsoftonline.com", { timeout: 10_000 });
     await connectFromInbox.click();
     await inboxNavigation;
@@ -986,28 +1010,33 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
     startMode = "provider_error";
     await page.goto(`${webOrigin}/lead-inbox`);
     await page.getByTestId("button-connect-outlook-inbox").click();
-    await visible(page.getByTestId("outlook-oauth-start-error"));
-    assert.equal(await page.getByTestId("button-connect-outlook-inbox").isDisabled(), false);
+    await page.waitForURL((url) => url.pathname === "/connections" && url.searchParams.get("reason") === "MICROSOFT_OAUTH_PROVIDER_ERROR");
+    await visible(page.getByTestId("microsoft-oauth-return-notice"));
+    const errorHubPanel = page.getByTestId("panel-integration-hub");
+    if (!(await page.getByTestId("button-connect-email").isVisible().catch(() => false))) {
+      await errorHubPanel.locator("summary").first().click();
+    }
+    await visible(page.getByTestId("button-connect-email"));
     startMode = "success";
     const retryNavigation = page.waitForURL((url) => url.hostname === "login.microsoftonline.com", { timeout: 10_000 });
-    await page.getByTestId("button-connect-outlook-inbox").click();
+    await page.getByTestId("button-connect-email").click();
     await retryNavigation;
 
-    mark("missing-config API response shows actionable Secrets guidance");
+    mark("missing OAuth setup returns to Connections instead of a failed external frame");
     startMode = "missing";
     await page.goto(`${webOrigin}/lead-inbox`);
     await page.getByTestId("button-connect-outlook-inbox").click();
-    await visible(page.getByTestId("microsoft-oauth-setup-inbox"));
-    assert.ok((await page.getByTestId("microsoft-oauth-setup-inbox").innerText()).includes("MS_CLIENT_ID"));
+    await page.waitForURL((url) => url.pathname === "/connections" && url.searchParams.get("reason") === "INTEGRATION_NOT_CONFIGURED");
+    await visible(page.getByTestId("microsoft-oauth-return-notice"));
     startMode = "success";
 
-    mark("wrong Microsoft redirect URI is stopped before leaving the app");
+    mark("wrong Microsoft redirect URI returns a bilingual actionable error");
     startMode = "redirect_mismatch";
     await page.goto(`${webOrigin}/lead-inbox`);
     await page.getByTestId("button-connect-outlook-inbox").click();
-    await visible(page.getByTestId("microsoft-oauth-setup-inbox"));
-    assert.ok((await page.getByTestId("microsoft-oauth-setup-inbox").innerText()).includes("MS_REDIRECT_URI"));
-    assert.equal(new URL(page.url()).pathname, "/lead-inbox");
+    await page.waitForURL((url) => url.pathname === "/connections" && url.searchParams.get("reason") === "MICROSOFT_REDIRECT_URI_MISMATCH");
+    await visible(page.getByTestId("microsoft-oauth-return-setup"));
+    assert.ok((await page.getByTestId("microsoft-oauth-return-setup").innerText()).includes("MS_REDIRECT_URI"));
     startMode = "success";
 
     mark("connected OAuth return resolves to root Connections and shows the saved Email state");
@@ -1015,9 +1044,9 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
     await page.goto(`${webOrigin}/connections?integration=email&status=connected`);
     const connectedNotice = page.getByTestId("microsoft-oauth-return-notice");
     await visible(connectedNotice);
-    assert.match(await connectedNotice.innerText(), /Microsoft autorizzato/i);
+    assert.match(await connectedNotice.innerText(), /Email Outlook autorizzata/i);
     await visible(page.getByTestId("integration-email"));
-    assert.match(await page.getByTestId("summary-hub-status").innerText(), /1\/1/);
+    assert.match(await page.getByTestId("summary-hub-status").innerText(), /2\/2/);
     assert.match(await page.getByTestId("integration-email").innerText(), /Microsoft test fixture/);
     await page.waitForURL((url) => url.pathname === "/connections" && !url.searchParams.has("integration"));
     connectionMode = "configured";
@@ -1028,7 +1057,65 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
     assert.match(await page.getByTestId("microsoft-oauth-return-notice").innerText(), /annullata/i);
     await visible(page.getByTestId("button-connect-email"));
 
+    mark("Calendar consent callback returns to the Calendar card with distinct status");
+    connectionMode = "connected";
+    await page.goto(`${webOrigin}/connections?integration=outlook_calendar&status=connected`);
+    await visible(page.getByTestId("microsoft-oauth-return-notice"));
+    assert.match(await page.getByTestId("microsoft-oauth-return-notice").innerText(), /Outlook Calendar autorizzato/i);
+    const calendarCard = page.getByTestId("integration-outlook_calendar");
+    await visible(calendarCard);
+    await calendarCard.locator("details summary").first().click();
+    assert.match(await calendarCard.innerText(), /Calendars.ReadWrite/);
+    await page.waitForURL((url) => url.pathname === "/connections" && !url.searchParams.has("integration"));
+
+    mark("Calendar permission failure is actionable in Spanish and can be retried");
+    connectionMode = "configured";
+    calendarReconnectRequired = true;
+    await page.goto(`${webOrigin}/connections?integration=outlook_calendar&status=error&reason=OUTLOOK_CALENDAR_PERMISSION_REQUIRED`);
+    const calendarErrorNotice = page.getByTestId("microsoft-oauth-return-notice");
+    await visible(calendarErrorNotice);
+    assert.match(await calendarErrorNotice.innerText(), /Calendars.ReadWrite/);
+    const spanishSave = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/api/settings"
+      && response.request().method() === "PUT"
+      && response.ok(), { timeout: 15_000 });
+    await page.locator("aside").getByTestId("button-lang-es").click();
+    await spanishSave;
+    switchedToSpanish = true;
+    assert.match(await calendarErrorNotice.innerText(), /Microsoft no concedió o verificó Calendars\.ReadWrite/i);
+    const retryCalendar = page.getByTestId("button-connect-outlook_calendar");
+    await visible(retryCalendar);
+    assert.match(await retryCalendar.innerText(), /Reconectar/);
+    const italianSave = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/api/settings"
+      && response.request().method() === "PUT"
+      && response.ok(), { timeout: 15_000 });
+    await page.locator("aside").getByTestId("button-lang-it").click();
+    await italianSave;
+    switchedToSpanish = false;
+    calendarReconnectRequired = false;
+
+    mark("embedded Preview Calendar link targets the top-level browser window");
+    connectionMode = "configured";
+    await page.goto(`${webOrigin}/connections`);
+    await page.setContent(`<main><iframe title="Embedded Preview" style="display:block;width:1200px;height:900px;border:0" src="${webOrigin}/connections"></iframe></main>`);
+    const embedded = page.frameLocator('iframe[title="Embedded Preview"]');
+    await visible(embedded.getByTestId("panel-integration-hub"));
+    await embedded.getByTestId("panel-integration-hub").locator("summary").first().click();
+    const embeddedCalendarConnect = embedded.getByTestId("button-connect-outlook_calendar");
+    await visible(embeddedCalendarConnect);
+    assert.equal(await embeddedCalendarConnect.getAttribute("target"), "_top");
+    const topLevelCalendarAuthorization = page.waitForURL((url) => url.hostname === "login.microsoftonline.com", { timeout: 10_000 });
+    await embeddedCalendarConnect.click();
+    await topLevelCalendarAuthorization;
+    const calendarAuthorization = new URL(page.url());
+    assert.ok(calendarAuthorization.searchParams.get("scope")?.split(" ").includes("Calendars.ReadWrite"));
+    assert.match(calendarAuthorization.searchParams.get("state") ?? "", /\.outlook_calendar$/);
+    assert.equal(page.mainFrame().url(), page.url(), "Microsoft authorization is the top-level page, not an embedded External page");
+    connectionMode = "configured";
+
     mark("missing Microsoft Secrets show exact keys and redirect URI from both entry points");
+    const startsBeforeMissingSecrets = startCount;
     connectionMode = "missing";
     await page.goto(`${webOrigin}/connections`);
     await page.getByTestId("panel-integration-hub").locator("summary").first().click();
@@ -1046,8 +1133,8 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
     await page.getByTestId("button-connect-outlook-inbox").click();
     await page.waitForURL((url) => url.pathname === "/connections", { timeout: 10_000 });
     await visible(page.getByTestId("microsoft-oauth-setup-email"));
-    assert.equal(startCount, 6, "missing configuration never starts an OAuth request");
-    console.log("PASS: both Outlook connect entry points, exact redirect/state, missing configuration guidance, cancellation, and retry.");
+    assert.equal(startCount, startsBeforeMissingSecrets, "missing configuration never starts an OAuth request");
+    console.log("PASS: Outlook Email/Calendar OAuth uses top-level navigation, distinct callback states, actionable errors, and retry.");
   } finally {
     await page.unroute(hubUrl, hubHandler);
     await page.unroute(startUrl, startHandler);
@@ -2123,6 +2210,13 @@ async function runBrowserSmoke(
       console.log("PASS: Outlook Calendar read preview, bilingual UI, no Graph write before confirmation, and confirmed event creation.");
       return;
     }
+    if (process.env.NEXTFORM_MICROSOFT_OAUTH_ONLY === "1") {
+      mark("targeted authenticated Microsoft OAuth top-level navigation and callback UX");
+      await exerciseMicrosoftOAuthEntryPoints(page, webOrigin, mark);
+      assert.deepEqual(pageErrors, [], "the Microsoft OAuth navigation flow should not trigger browser errors");
+      console.log("PASS: Outlook OAuth top-level navigation, separate Email/Calendar return states, retry, and setup messaging.");
+      return;
+    }
     if (process.env.NEXTFORM_OPPORTUNITY_UNSAVED_ONLY === "1") {
       mark("targeted authenticated opportunity unsaved-changes protection");
       await exerciseOpportunityUnsavedChanges(page, webOrigin, mark);
@@ -2666,7 +2760,8 @@ async function main() {
   const opportunityUnsavedOnly = process.env.NEXTFORM_OPPORTUNITY_UNSAVED_ONLY === "1";
   const agentCrmOnly = process.env.NEXTFORM_AGENT_CRM_ONLY === "1";
   const outlookCalendarOnly = process.env.NEXTFORM_OUTLOOK_CALENDAR_ONLY === "1";
-  const focusedFlowOnly = messageEditOnly || activityDeleteOnly || opportunityUnsavedOnly || agentCrmOnly || outlookCalendarOnly;
+  const microsoftOAuthOnly = process.env.NEXTFORM_MICROSOFT_OAUTH_ONLY === "1";
+  const focusedFlowOnly = messageEditOnly || activityDeleteOnly || opportunityUnsavedOnly || agentCrmOnly || outlookCalendarOnly || microsoftOAuthOnly;
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), "nextform-quick-actions-e2e-"));
   const pgData = path.join(tempRoot, "postgres");
   const pgSocket = path.join(tempRoot, "socket");
@@ -2773,6 +2868,11 @@ async function main() {
       ], testEnv);
     } else if (opportunityUnsavedOnly) {
       phase = "isolated opportunity unsaved-changes browser tests";
+    } else if (microsoftOAuthOnly) {
+      phase = "isolated Microsoft OAuth route tests";
+      runCommand("isolated Microsoft OAuth redirect, scope, callback, and retry tests", "pnpm", [
+        "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/workspace.test.ts",
+      ], testEnv);
     }
 
     const webOrigin = `http://localhost:${webPort}`;

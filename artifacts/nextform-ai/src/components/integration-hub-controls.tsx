@@ -238,7 +238,7 @@ export function IntegrationHubControls({
             </div>}
             {(provider.id === 'email' || provider.id === 'outlook_calendar') && provider.requiredSecrets.length > 0 && <MicrosoftOAuthSetupNotice
               missingSecrets={provider.requiredSecrets}
-              testId="microsoft-oauth-setup-email"
+              testId={`microsoft-oauth-setup-${provider.id}`}
             />}
             {oauthStartError?.providerId === provider.id && ((oauthStartError.code === 'INTEGRATION_NOT_CONFIGURED' || oauthStartError.code === 'MICROSOFT_REDIRECT_URI_MISMATCH') && (provider.id === 'email' || provider.id === 'outlook_calendar')
               ? <MicrosoftOAuthSetupNotice
@@ -246,10 +246,7 @@ export function IntegrationHubControls({
                   testId="microsoft-oauth-start-error"
                 />
               : <p className="mt-2 text-xs text-destructive" role="alert" data-testid="oauth-start-error">
-                {t(
-                  'Microsoft non ha avviato l’autorizzazione. Verifica la registrazione dell’app e riprova con «Connetti».',
-                  'Microsoft no inició la autorización. Revisa el registro de la aplicación y vuelve a intentarlo con «Conectar».',
-                )}
+                {errorMessage(oauthStartError.code)}
               </p>)}
             {provider.callbackUri && <details className="mt-2 text-xs">
               <summary className="cursor-pointer text-muted-foreground">{t('Permessi e configurazione', 'Permisos y configuración')}</summary>

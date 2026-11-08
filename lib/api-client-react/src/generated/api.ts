@@ -6455,6 +6455,104 @@ export function useGetIntegrationHub<TData = Awaited<ReturnType<typeof getIntegr
 
 
 
+export const getNavigateIntegrationOAuthUrl = (provider: 'email' | 'outlook_calendar',) => {
+
+
+
+
+  return `/api/integration-hub/${provider}/oauth/authorize`
+}
+
+/**
+ * Starts Microsoft Email or Outlook Calendar OAuth as a top-level browser navigation and redirects to the provider.
+ */
+export const navigateIntegrationOAuth = async (provider: 'email' | 'outlook_calendar', options?: Parameters<typeof customFetch>[1]): Promise<unknown> => {
+
+  return customFetch<unknown>(getNavigateIntegrationOAuthUrl(provider),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getNavigateIntegrationOAuthQueryKey = (provider: 'email' | 'outlook_calendar',) => {
+    return [
+    `/api/integration-hub/${provider}/oauth/authorize`
+    ] as const;
+    }
+
+
+export const getNavigateIntegrationOAuthQueryOptions = <TData = Awaited<ReturnType<typeof navigateIntegrationOAuth>>, TError = ErrorType<void>>(provider: 'email' | 'outlook_calendar', options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof navigateIntegrationOAuth>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getNavigateIntegrationOAuthQueryKey(provider);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof navigateIntegrationOAuth>>> = ({ signal }) => navigateIntegrationOAuth(provider, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: provider !== null && provider !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof navigateIntegrationOAuth>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type NavigateIntegrationOAuthQueryResult = NonNullable<Awaited<ReturnType<typeof navigateIntegrationOAuth>>>
+export type NavigateIntegrationOAuthQueryError = ErrorType<void>
+
+
+export function useNavigateIntegrationOAuth<TData = Awaited<ReturnType<typeof navigateIntegrationOAuth>>, TError = ErrorType<void>>(
+ provider: 'email' | 'outlook_calendar', options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof navigateIntegrationOAuth>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof navigateIntegrationOAuth>>,
+          TError,
+          Awaited<ReturnType<typeof navigateIntegrationOAuth>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useNavigateIntegrationOAuth<TData = Awaited<ReturnType<typeof navigateIntegrationOAuth>>, TError = ErrorType<void>>(
+ provider: 'email' | 'outlook_calendar', options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof navigateIntegrationOAuth>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof navigateIntegrationOAuth>>,
+          TError,
+          Awaited<ReturnType<typeof navigateIntegrationOAuth>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useNavigateIntegrationOAuth<TData = Awaited<ReturnType<typeof navigateIntegrationOAuth>>, TError = ErrorType<void>>(
+ provider: 'email' | 'outlook_calendar', options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof navigateIntegrationOAuth>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useNavigateIntegrationOAuth<TData = Awaited<ReturnType<typeof navigateIntegrationOAuth>>, TError = ErrorType<void>>(
+ provider: 'email' | 'outlook_calendar', options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof navigateIntegrationOAuth>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getNavigateIntegrationOAuthQueryOptions(provider,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
 export const getStartIntegrationOAuthUrl = (provider: OAuthIntegrationProviderId,) => {
 
 
