@@ -4,7 +4,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import {
   acquisitionStrategies, agentChatMessages, db, opportunityActivities, opportunityStageHistory, pool, socialAccounts, socialConnectionStates, socialOAuthStates,
   socialQueueItems, workRecords, workSettings, workUsage, integrationConnections, integrationOAuthStates,
-  integrationAuditLogs, integrationAutomationRuns, integrationAutomationRules, leadInbox, leadInboxMessages,
+  integrationAuditLogs, integrationAutomationRuns, integrationAutomationRules, integrationCapabilityStates, leadInbox, leadInboxMessages,
 } from "@workspace/db";
 import { saveRecord, records, record, validateInput } from "../src/lib/workspace";
 import { csvOpportunities } from "../src/lib/csvImport";
@@ -28,6 +28,7 @@ import openclawRouter from "../src/routes/openclaw";
 import socialRouter from "../src/routes/social";
 import integrationHubRouter from "../src/routes/integration-hub";
 import integrationOAuthRouter from "../src/routes/integration-oauth";
+import integrationCalendarRouter from "../src/routes/integration-calendar";
 import integrationAutomationsRouter from "../src/routes/integration-automations";
 import { encryptProviderToken } from "../src/lib/integrationProviders";
 import { decryptInstagramToken } from "../src/lib/metaInstagram";
@@ -55,7 +56,19 @@ async function invoke(router: any, path: string, method: string, uid: string, bo
   const layer = router.stack.find((l: any) => l.route?.path === path && l.route?.methods[method]);
   assert.ok(layer, `${method} ${path} handler exists`);
   const { res, state } = response();
-  await layer.route.stack[0].handle(request(uid, body, params, query), res, (() => {}) as NextFunction);
+  try {
+    await layer.route.stack[0].handle(request(uid, body, params, query), res, (() => {}) as NextFunction);
+  } catch (error) {
+    const issues = (error as { issues?: Array<{ path?: unknown[]; code?: string; expected?: string; received?: string }> })?.issues;
+    const summary = issues?.map(({ path, code, expected, received }) => ({ path, code, expected, received }));
+    if (summary) {
+      throw Object.assign(
+        new Error(`Route ${method.toUpperCase()} ${path} validation: ${JSON.stringify(summary)}`, { cause: error }),
+        { code: (error as { code?: string }).code },
+      );
+    }
+    throw error;
+  }
   return state;
 }
 
@@ -990,6 +1003,7 @@ async function main() {
     process.env.GOOGLE_REDIRECT_URI = "https://oauth.test/api/integration-hub/oauth/callback";
     let failOAuthTokenExchange = false;
     let outlookPermissionFailure = false;
+    let calendarGraphWrites = 0;
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url === "https://oauth2.googleapis.com/token") {
@@ -1014,6 +1028,7 @@ async function main() {
           access_token: "unit-test-ms-access-token",
           refresh_token: "unit-test-ms-refresh-token",
           expires_in: 3600,
+          scope: "openid profile email offline_access User.Read Mail.Read Calendars.ReadWrite",
         }), { status: 200, headers: { "Content-Type": "application/json" } });
       }
       if (url.startsWith("https://graph.microsoft.com/v1.0/me?")) {
@@ -1021,6 +1036,14 @@ async function main() {
         return new Response(JSON.stringify({ id: "ms-account-fixture", displayName: "Microsoft test fixture" }), {
           status: 200, headers: { "Content-Type": "application/json" },
         });
+      }
+      if (url === "https://graph.microsoft.com/v1.0/me/mailFolders/inbox?$select=id") {
+        assert.equal(init?.method ?? "GET", "GET");
+        return new Response(JSON.stringify({ id: "fixture-inbox" }), { status: 200 });
+      }
+      if (url === "https://graph.microsoft.com/v1.0/me/calendar?$select=id,name") {
+        assert.equal(init?.method ?? "GET", "GET");
+        return new Response(JSON.stringify({ id: "fixture-calendar", name: "Calendar" }), { status: 200 });
       }
       if (url.startsWith("https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages?")) {
         assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer fixture-outlook-token");
@@ -1051,6 +1074,32 @@ async function main() {
             receivedDateTime: "2026-11-01T09:30:00Z",
           },
         ] }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.startsWith("https://graph.microsoft.com/v1.0/me/calendarView?")) {
+        assert.equal(init?.method ?? "GET", "GET", "Calendar availability checks never create or modify events");
+        assert.equal(init?.body, undefined);
+        return new Response(JSON.stringify({ value: [{
+          id: "fixture-calendar-event-1",
+          subject: "Fixture consultation",
+          start: { dateTime: "2026-11-09T10:00:00.0000000", timeZone: "UTC" },
+          end: { dateTime: "2026-11-09T10:30:00.0000000", timeZone: "UTC" },
+          showAs: "busy",
+          isAllDay: false,
+          location: { displayName: "Online" },
+        }] }), { status: 200 });
+      }
+      if (url === "https://graph.microsoft.com/v1.0/me/events") {
+        assert.equal(init?.method, "POST");
+        calendarGraphWrites += 1;
+        const eventBody = JSON.parse(String(init?.body));
+        assert.equal(eventBody.transactionId, "2da6df3f-2c55-4759-83c3-d25aaee77f2c");
+        assert.equal(eventBody.subject, "Confirmed fixture appointment");
+        return new Response(JSON.stringify({
+          id: "fixture-created-event-1",
+          subject: eventBody.subject,
+          start: { dateTime: eventBody.start.dateTime, timeZone: "UTC" },
+          end: { dateTime: eventBody.end.dateTime, timeZone: "UTC" },
+        }), { status: 201 });
       }
       if (url === "https://oauth2.googleapis.com/revoke") return new Response(null, { status: 200 });
       throw new Error("Unexpected provider request in isolated test");
@@ -1098,6 +1147,8 @@ async function main() {
       assert.equal(emailAuthorization.origin, "https://login.microsoftonline.com");
       assert.equal(emailAuthorization.searchParams.get("redirect_uri"), process.env.MS_REDIRECT_URI);
       assert.ok(emailAuthorization.searchParams.get("scope")?.split(" ").includes("Mail.Read"));
+      assert.ok(emailAuthorization.searchParams.get("scope")?.split(" ").includes("Calendars.ReadWrite"),
+        "Microsoft consent requests Calendar write/read capability only for the calendar workflow");
       assert.equal(emailAuthorization.searchParams.get("scope")?.includes("Mail.Send"), false);
       assert.match(emailOAuthState, /\.email$/, "one-time state binds the logical Email entry point");
       const emailCallback = await invoke(integrationOAuthRouter, "/integration-hub/oauth/callback", "get", a, {}, {}, {
@@ -1117,9 +1168,13 @@ async function main() {
       assert.equal(savedEmailProvider.status, "connected",
         "The Email integration remains connected in the persisted Integration Hub state");
       assert.equal(savedEmailProvider.accountName, "Microsoft test fixture");
+      const savedCalendarProvider = hubAfterEmailOAuth.body.providers.find((item: { id: string }) => item.id === "outlook_calendar");
+      assert.equal(savedCalendarProvider.status, "connected", "Calendar gets its own state after read permission probe and granted-scope check");
+      assert.ok(savedCalendarProvider.grantedScopes.includes("Calendars.ReadWrite"));
       await db.delete(integrationConnections).where(and(
         eq(integrationConnections.userId, a), eq(integrationConnections.provider, "microsoft_graph"),
       ));
+      await db.delete(integrationCapabilityStates).where(eq(integrationCapabilityStates.userId, a));
 
       const connectionTest = await invoke(integrationOAuthRouter, "/integration-hub/:provider/test", "post", a, {}, { provider: "google_calendar" });
       assert.equal(connectionTest.body.status, "connected");
@@ -1176,6 +1231,7 @@ async function main() {
         userId: a,
         provider: "microsoft_graph",
         status: "connected",
+        scopes: ["User.Read", "Mail.Read", "Calendars.ReadWrite"],
         accessTokenCiphertext: outlookToken.ciphertext,
         accessTokenIv: outlookToken.iv,
         accessTokenTag: outlookToken.tag,
@@ -1185,6 +1241,77 @@ async function main() {
         target: [integrationConnections.userId, integrationConnections.provider],
         set: { status: "connected", accessTokenCiphertext: outlookToken.ciphertext, accessTokenIv: outlookToken.iv, accessTokenTag: outlookToken.tag },
       });
+      await db.insert(integrationCapabilityStates).values({
+        userId: a,
+        capability: "email",
+        status: "connected",
+        updatedAt: new Date(),
+      }).onConflictDoUpdate({
+        target: [integrationCapabilityStates.userId, integrationCapabilityStates.capability],
+        set: { status: "connected", updatedAt: new Date() },
+      });
+      await db.insert(integrationCapabilityStates).values({
+        userId: a,
+        capability: "outlook_calendar",
+        status: "connected",
+        updatedAt: new Date(),
+      }).onConflictDoUpdate({
+        target: [integrationCapabilityStates.userId, integrationCapabilityStates.capability],
+        set: { status: "connected", updatedAt: new Date() },
+      });
+      const calendarQuery = {
+        startDateTime: "2026-11-09T00:00:00.000Z",
+        endDateTime: "2026-11-16T00:00:00.000Z",
+      };
+      const calendarRead = await invoke(
+        integrationCalendarRouter,
+        "/integration-hub/outlook-calendar/events",
+        "get",
+        a,
+        {},
+        {},
+        calendarQuery,
+      );
+      assert.equal(calendarRead.body.events.length, 1, "Calendar reads only a bounded, user-requested calendar view");
+      assert.equal(calendarRead.body.events[0].showAs, "busy");
+      await assert.rejects(
+        () => invoke(integrationCalendarRouter, "/integration-hub/outlook-calendar/events", "get", b, {}, {}, calendarQuery),
+        { code: "INTEGRATION_NOT_CONNECTED" },
+        "Calendar events are isolated to the authorized account",
+      );
+      await assert.rejects(
+        () => invoke(integrationCalendarRouter, "/integration-hub/outlook-calendar/events", "post", a, {
+          subject: "Unconfirmed",
+          startDateTime: "2026-11-09T10:00:00.000Z",
+          endDateTime: "2026-11-09T10:30:00.000Z",
+          timeZone: "UTC",
+          confirmed: false,
+          idempotencyKey: "2da6df3f-2c55-4759-83c3-d25aaee77f2c",
+        }),
+        "Creation route rejects calls without explicit confirmation",
+      );
+      assert.equal(calendarGraphWrites, 0, "Unconfirmed event proposals never reach Microsoft Graph");
+      const createdCalendarEvent = await invoke(
+        integrationCalendarRouter,
+        "/integration-hub/outlook-calendar/events",
+        "post",
+        a,
+        {
+          subject: "Confirmed fixture appointment",
+          startDateTime: "2026-11-09T10:00:00.000Z",
+          endDateTime: "2026-11-09T10:30:00.000Z",
+          timeZone: "UTC",
+          confirmed: true,
+          idempotencyKey: "2da6df3f-2c55-4759-83c3-d25aaee77f2c",
+        },
+      );
+      assert.equal(createdCalendarEvent.status, 201);
+      assert.equal(createdCalendarEvent.body.id, "fixture-created-event-1");
+      assert.equal(calendarGraphWrites, 1, "Only the confirmed event is sent to the Graph fixture");
+      const calendarAudit = (await db.select().from(integrationAuditLogs).where(and(
+        eq(integrationAuditLogs.userId, a), eq(integrationAuditLogs.action, "calendar_event_create"),
+      )))[0];
+      assert.equal(calendarAudit.status, "success");
       const strategyId = randomUUID();
       await db.insert(acquisitionStrategies).values({
         userId: a,
@@ -1320,12 +1447,13 @@ async function main() {
       globalThis.fetch = previousFetch;
     }
 
-    console.log("PASS: workspace/chat, provider OAuth/PKCE, Outlook read-only inbox preview/approval/deduplication, explicit strategy provenance, sanitized errors, revocation, and tenant isolation.");
+    console.log("PASS: workspace/chat, provider OAuth/PKCE, independently verified Outlook Email/Calendar permissions, read-only email/calendar access, explicit calendar event confirmation, inbox lead approval/deduplication, and tenant isolation.");
   } finally {
     await db.delete(integrationAutomationRuns).where(inArray(integrationAutomationRuns.userId, [a, b]));
     await db.delete(integrationAutomationRules).where(inArray(integrationAutomationRules.userId, [a, b]));
     await db.delete(integrationAuditLogs).where(inArray(integrationAuditLogs.userId, [a, b]));
     await db.delete(integrationOAuthStates).where(inArray(integrationOAuthStates.userId, [a, b]));
+    await db.delete(integrationCapabilityStates).where(inArray(integrationCapabilityStates.userId, [a, b]));
     await db.delete(integrationConnections).where(inArray(integrationConnections.userId, [a, b]));
     await db.delete(leadInboxMessages).where(inArray(leadInboxMessages.userId, [a, b]));
     await db.delete(leadInbox).where(inArray(leadInbox.userId, [a, b]));

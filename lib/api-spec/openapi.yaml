@@ -1192,6 +1192,42 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/IntegrationEmailSyncResult" }
+  /integration-hub/outlook-calendar/events:
+    get:
+      operationId: listOutlookCalendarEvents
+      parameters:
+        - name: startDateTime
+          in: query
+          required: true
+          description: Inclusive ISO 8601 start timestamp.
+          schema: { type: string }
+        - name: endDateTime
+          in: query
+          required: true
+          description: Exclusive ISO 8601 end timestamp.
+          schema: { type: string }
+      responses:
+        "200":
+          description: Read-only Microsoft calendar view for a bounded time range
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OutlookCalendarEventList" }
+        "409": { description: Calendar permission or connection requires reconnection }
+    post:
+      operationId: createOutlookCalendarEvent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OutlookCalendarEventInput" }
+      responses:
+        "201":
+          description: Event created only after explicit confirmation
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OutlookCalendarEventCreated" }
+        "400": { description: Invalid event or missing explicit confirmation }
+        "409": { description: Calendar permission or connection requires reconnection }
   /integration-hub/audit:
     get:
       operationId: listIntegrationAudit
@@ -2540,12 +2576,13 @@ components:
       enum: [email, outlook_calendar, google_calendar, whatsapp, instagram, tiktok]
     IntegrationProvider:
       type: object
-      required: [id, status, authMethod, scopes, lastSync, lastError, revocable, requiredSecrets, callbackUri, features, limitations, accountName]
+      required: [id, status, authMethod, scopes, grantedScopes, lastSync, lastError, revocable, requiredSecrets, callbackUri, features, limitations, accountName]
       properties:
         id: { $ref: "#/components/schemas/IntegrationProviderId" }
-        status: { type: string, enum: [connected, configured, not_connected, not_configured, connecting, in_configuration, error, available] }
+        status: { type: string, enum: [connected, configured, not_connected, not_configured, connecting, in_configuration, reconnect_required, error, available] }
         authMethod: { type: string, enum: [secret, oauth, api_key, local_api, none, public_api] }
         scopes: { type: array, items: { type: string } }
+        grantedScopes: { type: array, items: { type: string } }
         lastSync: { type: string, format: date-time, nullable: true }
         lastError: { type: string, nullable: true }
         revocable: { type: boolean }
@@ -2582,6 +2619,47 @@ components:
         previewsCreated: { type: integer, minimum: 0, maximum: 20 }
         duplicates: { type: integer, minimum: 0, maximum: 20 }
         syncedAt: { type: string, format: date-time }
+    OutlookCalendarEvent:
+      type: object
+      required: [id, subject, startDateTime, endDateTime, timeZone, showAs, isAllDay]
+      properties:
+        id: { type: string }
+        subject: { type: string }
+        startDateTime: { type: string, format: date-time }
+        endDateTime: { type: string, format: date-time }
+        timeZone: { type: string }
+        showAs: { type: string, enum: [free, tentative, busy, oof, workingElsewhere, unknown] }
+        isAllDay: { type: boolean }
+        location: { type: string, nullable: true }
+    OutlookCalendarEventList:
+      type: object
+      required: [events, startDateTime, endDateTime, checkedAt]
+      properties:
+        events: { type: array, items: { $ref: "#/components/schemas/OutlookCalendarEvent" } }
+        startDateTime: { type: string, format: date-time }
+        endDateTime: { type: string, format: date-time }
+        checkedAt: { type: string, format: date-time }
+    OutlookCalendarEventInput:
+      type: object
+      required: [subject, startDateTime, endDateTime, timeZone, confirmed, idempotencyKey]
+      properties:
+        subject: { type: string, minLength: 1, maxLength: 255 }
+        description: { type: string, maxLength: 4000 }
+        startDateTime: { type: string, format: date-time }
+        endDateTime: { type: string, format: date-time }
+        timeZone: { type: string, minLength: 1, maxLength: 100 }
+        location: { type: string, maxLength: 300 }
+        confirmed: { type: boolean, enum: [true] }
+        idempotencyKey: { type: string, format: uuid }
+    OutlookCalendarEventCreated:
+      type: object
+      required: [id, subject, startDateTime, endDateTime, createdAt]
+      properties:
+        id: { type: string }
+        subject: { type: string }
+        startDateTime: { type: string, format: date-time }
+        endDateTime: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
     IntegrationAuditLog:
       type: object
       required: [id, provider, action, status, errorCode, createdAt]

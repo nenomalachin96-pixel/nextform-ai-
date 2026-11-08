@@ -30,4 +30,5 @@ export * from "./lead-acquisition-provenance";
 export * from "./acquisition-strategies";
 export * from "./business-scraper";
 export * from "./integrations";
+export * from "./integration-capabilities";
 export * from "./test-data";

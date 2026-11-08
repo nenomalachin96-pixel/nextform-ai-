@@ -7,7 +7,7 @@ export const INTEGRATION_PROVIDER_CONFIG = {
     label: "Microsoft Graph",
     env: ["MS_CLIENT_ID", "MS_CLIENT_SECRET", "MS_REDIRECT_URI"],
     redirectPath: "/api/integration-hub/oauth/callback",
-    scopes: ["openid", "profile", "email", "offline_access", "User.Read", "Mail.Read", "Calendars.Read"],
+    scopes: ["openid", "profile", "email", "offline_access", "User.Read", "Mail.Read", "Calendars.ReadWrite"],
     authUrl: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
     tokenUrl: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
     usesPkce: true,
@@ -122,6 +122,7 @@ export type OAuthTokenResponse = {
   expiresAt: Date | null;
   externalAccountId: string | null;
   accountName: string | null;
+  grantedScopes: string[];
 };
 
 type Fetcher = typeof fetch;
@@ -240,12 +241,17 @@ export async function exchangeIntegrationCode(
   const profile = await probeIntegrationConnection(provider, accessToken, fetcher);
   const refreshValue = tokenValue(token, "refresh_token");
   const refreshToken = typeof refreshValue === "string" ? refreshValue : null;
+  const scopeValue = tokenValue(token, "scope");
+  const grantedScopes = typeof scopeValue === "string"
+    ? [...new Set(scopeValue.split(/\s+/).map((scope) => scope.trim()).filter(Boolean))]
+    : [];
   return {
     accessToken,
     refreshToken,
     expiresAt: parseExpiry(tokenValue(token, "expires_in")),
     externalAccountId: profile.externalAccountId,
     accountName: profile.accountName,
+    grantedScopes,
   };
 }
 

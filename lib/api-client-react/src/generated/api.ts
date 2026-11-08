@@ -107,6 +107,7 @@ import type {
   ListBusinessScraperScansParams,
   ListDocumentsParams,
   ListLeadInboxParams,
+  ListOutlookCalendarEventsParams,
   ListRecordsParams,
   OAuthIntegrationProviderId,
   OpenClawHealthState,
@@ -114,6 +115,9 @@ import type {
   OpportunityConversion,
   OpportunityStageHistory,
   OpportunityTimelineEntry,
+  OutlookCalendarEventCreated,
+  OutlookCalendarEventInput,
+  OutlookCalendarEventList,
   ReadApiEventsParams,
   RecordInput,
   SettingsInput,
@@ -6755,6 +6759,190 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
         TContext
       > => {
       return useMutation(getSyncOutlookInboxPreviewsMutationOptions(options), queryClient);
+    }
+
+export const getListOutlookCalendarEventsUrl = (params: ListOutlookCalendarEventsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/integration-hub/outlook-calendar/events?${stringifiedParams}` : `/api/integration-hub/outlook-calendar/events`
+}
+
+export const listOutlookCalendarEvents = async (params: ListOutlookCalendarEventsParams, options?: Parameters<typeof customFetch>[1]): Promise<OutlookCalendarEventList> => {
+
+  return customFetch<OutlookCalendarEventList>(getListOutlookCalendarEventsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListOutlookCalendarEventsQueryKey = (params?: ListOutlookCalendarEventsParams,) => {
+    return [
+    `/api/integration-hub/outlook-calendar/events`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListOutlookCalendarEventsQueryOptions = <TData = Awaited<ReturnType<typeof listOutlookCalendarEvents>>, TError = ErrorType<void>>(params: ListOutlookCalendarEventsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOutlookCalendarEvents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListOutlookCalendarEventsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listOutlookCalendarEvents>>> = ({ signal }) => listOutlookCalendarEvents(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listOutlookCalendarEvents>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListOutlookCalendarEventsQueryResult = NonNullable<Awaited<ReturnType<typeof listOutlookCalendarEvents>>>
+export type ListOutlookCalendarEventsQueryError = ErrorType<void>
+
+
+export function useListOutlookCalendarEvents<TData = Awaited<ReturnType<typeof listOutlookCalendarEvents>>, TError = ErrorType<void>>(
+ params: ListOutlookCalendarEventsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOutlookCalendarEvents>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listOutlookCalendarEvents>>,
+          TError,
+          Awaited<ReturnType<typeof listOutlookCalendarEvents>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListOutlookCalendarEvents<TData = Awaited<ReturnType<typeof listOutlookCalendarEvents>>, TError = ErrorType<void>>(
+ params: ListOutlookCalendarEventsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOutlookCalendarEvents>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listOutlookCalendarEvents>>,
+          TError,
+          Awaited<ReturnType<typeof listOutlookCalendarEvents>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListOutlookCalendarEvents<TData = Awaited<ReturnType<typeof listOutlookCalendarEvents>>, TError = ErrorType<void>>(
+ params: ListOutlookCalendarEventsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOutlookCalendarEvents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useListOutlookCalendarEvents<TData = Awaited<ReturnType<typeof listOutlookCalendarEvents>>, TError = ErrorType<void>>(
+ params: ListOutlookCalendarEventsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOutlookCalendarEvents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListOutlookCalendarEventsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateOutlookCalendarEventUrl = () => {
+
+
+
+
+  return `/api/integration-hub/outlook-calendar/events`
+}
+
+export const createOutlookCalendarEvent = async (outlookCalendarEventInput: OutlookCalendarEventInput, options?: Parameters<typeof customFetch>[1]): Promise<OutlookCalendarEventCreated> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<OutlookCalendarEventCreated>(getCreateOutlookCalendarEventUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(outlookCalendarEventInput)
+  }
+);}
+
+
+
+
+
+export const getCreateOutlookCalendarEventMutationKey = () => ['createOutlookCalendarEvent'] as const;
+
+export const getCreateOutlookCalendarEventMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOutlookCalendarEvent>>, TError,CreateOutlookCalendarEventMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createOutlookCalendarEvent>>, TError,CreateOutlookCalendarEventMutationVariables, TContext> => {
+
+const mutationKey = getCreateOutlookCalendarEventMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createOutlookCalendarEvent>>, CreateOutlookCalendarEventMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createOutlookCalendarEvent(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateOutlookCalendarEventMutationResult = NonNullable<Awaited<ReturnType<typeof createOutlookCalendarEvent>>>
+    export type CreateOutlookCalendarEventMutationBody = BodyType<OutlookCalendarEventInput>
+    export type CreateOutlookCalendarEventMutationError = ErrorType<void>
+    export type CreateOutlookCalendarEventMutationVariables = {data: BodyType<OutlookCalendarEventInput>}
+
+    export const useCreateOutlookCalendarEvent = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOutlookCalendarEvent>>, TError,CreateOutlookCalendarEventMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createOutlookCalendarEvent>>,
+        TError,
+        CreateOutlookCalendarEventMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateOutlookCalendarEventMutationOptions(options), queryClient);
     }
 
 export const getListIntegrationAuditUrl = () => {

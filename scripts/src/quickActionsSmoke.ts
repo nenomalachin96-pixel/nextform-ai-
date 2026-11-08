@@ -756,6 +756,7 @@ async function exerciseLeadInboxOpportunityFlow(page: Page, webOrigin: string, m
   assert.equal(new URL(page.url()).searchParams.get("open"), result.opportunity.id);
   await exerciseOutlookInboxReview(page, webOrigin, mark, linkedLead.id);
   await exerciseMicrosoftOAuthEntryPoints(page, webOrigin, mark);
+  await exerciseOutlookCalendarFlow(page, webOrigin, mark);
   console.log("PASS: lead card, explicit open action, linked-opportunity preview/confirmation, duplicate 409, and automatic navigation.");
 }
 
@@ -903,6 +904,7 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
       status: connectionMode === "missing" ? "not_configured" : "not_connected",
       authMethod: "oauth",
       scopes: ["Mail.Read", "User.Read"],
+      grantedScopes: connectionMode === "connected" ? ["Mail.Read", "User.Read"] : [],
       lastSync: null,
       lastError: null,
       revocable: false,
@@ -1051,6 +1053,99 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
     await page.unroute(startUrl, startHandler);
     await page.unroute("https://login.microsoftonline.com/**", mockAuthorizationPage);
     await page.goto(`${webOrigin}/lead-inbox`);
+  }
+}
+
+async function exerciseOutlookCalendarFlow(page: Page, webOrigin: string, mark: (step: string) => void) {
+  let eventCreates = 0;
+  const hubHandler = async (route: Route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const provider = {
+      id: "outlook_calendar",
+      status: "connected",
+      authMethod: "oauth",
+      scopes: ["Calendars.ReadWrite"],
+      grantedScopes: ["User.Read", "Mail.Read", "Calendars.ReadWrite"],
+      lastSync: new Date().toISOString(),
+      lastError: null,
+      revocable: true,
+      requiredSecrets: [],
+      callbackUri: "/api/integration-hub/oauth/callback",
+      features: ["calendar_events_read", "calendar_event_create_manual_confirmation"],
+      limitations: ["manual_confirmation_required"],
+      accountName: "Calendar fixture",
+    };
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ providers: [provider] }) });
+  };
+  const eventsHandler = async (route: Route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          events: [{
+            id: "browser-calendar-event",
+            subject: "Consultation fixture",
+            startDateTime: "2030-01-02T10:00:00.000Z",
+            endDateTime: "2030-01-02T10:30:00.000Z",
+            timeZone: "UTC",
+            showAs: "busy",
+            isAllDay: false,
+            location: "Online",
+          }],
+          startDateTime: "2030-01-01T00:00:00.000Z",
+          endDateTime: "2030-01-08T00:00:00.000Z",
+          checkedAt: new Date().toISOString(),
+        }),
+      });
+      return;
+    }
+    eventCreates += 1;
+    const request = route.request().postDataJSON();
+    assert.equal(request.confirmed, true);
+    assert.ok(request.idempotencyKey);
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({
+        id: "browser-created-event",
+        subject: request.subject,
+        startDateTime: request.startDateTime,
+        endDateTime: request.endDateTime,
+        createdAt: new Date().toISOString(),
+      }),
+    });
+  };
+  await page.route("**/api/integration-hub", hubHandler);
+  await page.route("**/api/integration-hub/outlook-calendar/events**", eventsHandler);
+  try {
+    mark("Outlook Calendar reads events only after user request and creates only after preview confirmation");
+    await page.goto(`${webOrigin}/connections`);
+    await page.getByTestId("panel-integration-hub").locator("summary").first().click();
+    await visible(page.getByTestId("integration-outlook_calendar"));
+    await visible(page.getByTestId("button-read-outlook-calendar"));
+    assert.equal(eventCreates, 0, "Opening Connections does not create calendar events");
+    await page.getByTestId("button-read-outlook-calendar").click();
+    await visible(page.getByTestId("outlook-calendar-events"));
+    assert.match(await page.getByTestId("outlook-calendar-events").innerText(), /Consultation fixture/);
+
+    await page.locator("aside").getByTestId("button-lang-es").click();
+    await page.getByTestId("button-create-outlook-event").click();
+    await visible(page.getByTestId("dialog-outlook-calendar-event"));
+    assert.match(await page.getByTestId("dialog-outlook-calendar-event").innerText(), /Preparar evento de Outlook/);
+    await page.getByLabel("Título").fill("Cita confirmada de prueba");
+    await page.getByLabel("Inicio").fill("2030-01-02T11:00");
+    await page.getByLabel("Fin").fill("2030-01-02T11:30");
+    await page.getByTestId("button-preview-outlook-event").click();
+    await visible(page.getByTestId("outlook-event-preview"));
+    assert.equal(eventCreates, 0, "Preview does not call the create endpoint");
+    await page.getByTestId("button-confirm-create-outlook-event").click();
+    await visible(page.getByText("Evento creado en Outlook Calendar"));
+    assert.equal(eventCreates, 1, "Only the explicit final confirmation creates an event");
+    await page.locator("aside").getByTestId("button-lang-it").click();
+  } finally {
+    await page.unroute("**/api/integration-hub", hubHandler);
+    await page.unroute("**/api/integration-hub/outlook-calendar/events**", eventsHandler);
   }
 }
 
@@ -2021,6 +2116,13 @@ async function runBrowserSmoke(
       assert.deepEqual(pageErrors, [], "the activity delete flow should not trigger browser errors");
       return;
     }
+    if (process.env.NEXTFORM_OUTLOOK_CALENDAR_ONLY === "1") {
+      mark("targeted authenticated Outlook Calendar read and confirmed creation");
+      await exerciseOutlookCalendarFlow(page, webOrigin, mark);
+      assert.deepEqual(pageErrors, [], "the Outlook Calendar flow should not trigger browser errors");
+      console.log("PASS: Outlook Calendar read preview, bilingual UI, no Graph write before confirmation, and confirmed event creation.");
+      return;
+    }
     if (process.env.NEXTFORM_OPPORTUNITY_UNSAVED_ONLY === "1") {
       mark("targeted authenticated opportunity unsaved-changes protection");
       await exerciseOpportunityUnsavedChanges(page, webOrigin, mark);
@@ -2563,7 +2665,8 @@ async function main() {
   const activityDeleteOnly = process.env.NEXTFORM_ACTIVITY_DELETE_ONLY === "1";
   const opportunityUnsavedOnly = process.env.NEXTFORM_OPPORTUNITY_UNSAVED_ONLY === "1";
   const agentCrmOnly = process.env.NEXTFORM_AGENT_CRM_ONLY === "1";
-  const focusedFlowOnly = messageEditOnly || activityDeleteOnly || opportunityUnsavedOnly || agentCrmOnly;
+  const outlookCalendarOnly = process.env.NEXTFORM_OUTLOOK_CALENDAR_ONLY === "1";
+  const focusedFlowOnly = messageEditOnly || activityDeleteOnly || opportunityUnsavedOnly || agentCrmOnly || outlookCalendarOnly;
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), "nextform-quick-actions-e2e-"));
   const pgData = path.join(tempRoot, "postgres");
   const pgSocket = path.join(tempRoot, "socket");

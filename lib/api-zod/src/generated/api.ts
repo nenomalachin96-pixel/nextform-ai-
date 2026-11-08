@@ -5112,9 +5112,10 @@ export const ListAiModelsResponse = zod.object({
 export const GetIntegrationHubResponse = zod.object({
   "providers": zod.array(zod.object({
   "id": zod.enum(['openai', 'email', 'outlook_calendar', 'google_calendar', 'whatsapp', 'instagram', 'tiktok', 'api_webhook', 'openstreetmap', 'google_places']),
-  "status": zod.enum(['connected', 'configured', 'not_connected', 'not_configured', 'connecting', 'in_configuration', 'error', 'available']),
+  "status": zod.enum(['connected', 'configured', 'not_connected', 'not_configured', 'connecting', 'in_configuration', 'reconnect_required', 'error', 'available']),
   "authMethod": zod.enum(['secret', 'oauth', 'api_key', 'local_api', 'none', 'public_api']),
   "scopes": zod.array(zod.string()),
+  "grantedScopes": zod.array(zod.string()),
   "lastSync": zod.coerce.date().nullable(),
   "lastError": zod.string().nullable(),
   "revocable": zod.boolean(),
@@ -5187,6 +5188,58 @@ export const SyncOutlookInboxPreviewsResponse = zod.object({
 })
 
 
+export const ListOutlookCalendarEventsQueryParams = zod.object({
+  "startDateTime": zod.coerce.string().describe('Inclusive ISO 8601 start timestamp.'),
+  "endDateTime": zod.coerce.string().describe('Exclusive ISO 8601 end timestamp.')
+})
+
+export const ListOutlookCalendarEventsResponse = zod.object({
+  "events": zod.array(zod.object({
+  "id": zod.string(),
+  "subject": zod.string(),
+  "startDateTime": zod.coerce.date(),
+  "endDateTime": zod.coerce.date(),
+  "timeZone": zod.string(),
+  "showAs": zod.enum(['free', 'tentative', 'busy', 'oof', 'workingElsewhere', 'unknown']),
+  "isAllDay": zod.boolean(),
+  "location": zod.string().nullish()
+})),
+  "startDateTime": zod.coerce.date(),
+  "endDateTime": zod.coerce.date(),
+  "checkedAt": zod.coerce.date()
+})
+
+
+export const createOutlookCalendarEventBodySubjectMax = 255;
+
+export const createOutlookCalendarEventBodyDescriptionMax = 4000;
+
+export const createOutlookCalendarEventBodyTimeZoneMax = 100;
+
+export const createOutlookCalendarEventBodyLocationMax = 300;
+
+
+
+export const CreateOutlookCalendarEventBody = zod.object({
+  "subject": zod.string().min(1).max(createOutlookCalendarEventBodySubjectMax),
+  "description": zod.string().max(createOutlookCalendarEventBodyDescriptionMax).optional(),
+  "startDateTime": zod.coerce.date(),
+  "endDateTime": zod.coerce.date(),
+  "timeZone": zod.string().min(1).max(createOutlookCalendarEventBodyTimeZoneMax),
+  "location": zod.string().max(createOutlookCalendarEventBodyLocationMax).optional(),
+  "confirmed": zod.literal(true),
+  "idempotencyKey": zod.string().uuid()
+})
+
+export const CreateOutlookCalendarEventResponse = zod.object({
+  "id": zod.string(),
+  "subject": zod.string(),
+  "startDateTime": zod.coerce.date(),
+  "endDateTime": zod.coerce.date(),
+  "createdAt": zod.coerce.date()
+})
+
+
 export const ListIntegrationAuditResponseItem = zod.object({
   "id": zod.string(),
   "provider": zod.string(),
@@ -5204,9 +5257,10 @@ export const RevokeIntegrationParams = zod.object({
 
 export const RevokeIntegrationResponse = zod.object({
   "id": zod.enum(['openai', 'email', 'outlook_calendar', 'google_calendar', 'whatsapp', 'instagram', 'tiktok', 'api_webhook', 'openstreetmap', 'google_places']),
-  "status": zod.enum(['connected', 'configured', 'not_connected', 'not_configured', 'connecting', 'in_configuration', 'error', 'available']),
+  "status": zod.enum(['connected', 'configured', 'not_connected', 'not_configured', 'connecting', 'in_configuration', 'reconnect_required', 'error', 'available']),
   "authMethod": zod.enum(['secret', 'oauth', 'api_key', 'local_api', 'none', 'public_api']),
   "scopes": zod.array(zod.string()),
+  "grantedScopes": zod.array(zod.string()),
   "lastSync": zod.coerce.date().nullable(),
   "lastError": zod.string().nullable(),
   "revocable": zod.boolean(),

@@ -8,6 +8,11 @@ import {
   revokeIntegrationProviderToken,
   startIntegrationAuthorization,
 } from "../src/lib/integrationProviders";
+import {
+  createMicrosoftCalendarEvent,
+  listMicrosoftCalendarEvents,
+  verifyMicrosoftCapability,
+} from "../src/lib/microsoftCalendar";
 import type { AppIntegrationProvider } from "@workspace/db";
 
 const providers = Object.keys(INTEGRATION_PROVIDER_CONFIG) as AppIntegrationProvider[];
@@ -38,6 +43,7 @@ async function main() {
       assert.equal(authorization.searchParams.get("redirect_uri"), `https://oauth.fixture.invalid${config.redirectPath}`);
       const scopes = authorization.searchParams.get("scope")?.split(" ") ?? [];
       assert.ok(scopes.includes("Mail.Read"), "Outlook authorization includes read-only Mail.Read");
+      assert.ok(scopes.includes("Calendars.ReadWrite"), "Calendar OAuth requests the actual read/write permission");
       assert.equal(scopes.includes("Mail.Send"), false, "Outlook authorization never requests send permission");
     }
     if (config.usesPkce) {
@@ -65,6 +71,7 @@ async function main() {
           access_token: `fixture-access-${provider}`,
           refresh_token: `fixture-refresh-${provider}`,
           expires_in: 3600,
+          ...(provider === "microsoft_graph" ? { scope: "User.Read Mail.Read Calendars.ReadWrite" } : {}),
         }), { status: 200, headers: { "content-type": "application/json" } });
       }
       if (url.startsWith("https://graph.microsoft.com/v1.0/me?")) {
@@ -93,6 +100,9 @@ async function main() {
     assert.ok(token.externalAccountId);
     assert.ok(token.accountName);
     assert.ok(token.expiresAt);
+    if (provider === "microsoft_graph") {
+      assert.deepEqual(token.grantedScopes, ["User.Read", "Mail.Read", "Calendars.ReadWrite"]);
+    }
     const encrypted = encryptProviderToken(token.accessToken, provider);
     assert.notEqual(encrypted.ciphertext, token.accessToken);
     assert.equal(decryptProviderToken(encrypted.ciphertext, encrypted.iv, encrypted.tag, provider), token.accessToken);
@@ -109,6 +119,72 @@ async function main() {
       assert.ok(calls.length >= 3, `${provider} authorization, profile, and revocation use the mocked transport`);
     }
   }
+
+  const calendarFetch: typeof fetch = async (input, init) => {
+    const url = String(input);
+    assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer fixture-calendar-token");
+    if (url === "https://graph.microsoft.com/v1.0/me/calendar?$select=id,name") {
+      assert.equal(init?.method, "GET");
+      assert.equal(init?.body, undefined);
+      return new Response(JSON.stringify({ id: "calendar-fixture" }), { status: 200 });
+    }
+    if (url.startsWith("https://graph.microsoft.com/v1.0/me/calendarView?")) {
+      assert.equal(init?.method, "GET");
+      assert.equal(init?.body, undefined);
+      return new Response(JSON.stringify({ value: [{
+        id: "event-fixture",
+        subject: "Calendar read fixture",
+        start: { dateTime: "2026-11-09T10:00:00", timeZone: "UTC" },
+        end: { dateTime: "2026-11-09T10:30:00", timeZone: "UTC" },
+        showAs: "busy",
+        isAllDay: false,
+        location: { displayName: "Online" },
+      }] }), { status: 200 });
+    }
+    if (url === "https://graph.microsoft.com/v1.0/me/events") {
+      assert.equal(init?.method, "POST");
+      const payload = JSON.parse(String(init?.body));
+      assert.equal(payload.transactionId, "860e24f3-3a9a-4d7e-8990-2f52addc7890");
+      return new Response(JSON.stringify({
+        id: "created-fixture",
+        subject: payload.subject,
+        start: { dateTime: payload.start.dateTime, timeZone: "UTC" },
+        end: { dateTime: payload.end.dateTime, timeZone: "UTC" },
+      }), { status: 201 });
+    }
+    throw new Error(`Unexpected calendar fixture URL: ${url}`);
+  };
+  const calendarCheck = await verifyMicrosoftCapability(
+    "fixture-calendar-token",
+    "outlook_calendar",
+    ["Calendars.ReadWrite"],
+    calendarFetch,
+  );
+  assert.equal(calendarCheck.status, "connected", "Calendar requires granted scope plus a successful Graph read probe");
+  const deniedCheck = await verifyMicrosoftCapability(
+    "fixture-calendar-token",
+    "outlook_calendar",
+    ["Calendars.Read"],
+    calendarFetch,
+  );
+  assert.equal(deniedCheck.status, "reconnect_required");
+  assert.equal(deniedCheck.errorCode, "OUTLOOK_CALENDAR_PERMISSION_REQUIRED");
+  const calendarEvents = await listMicrosoftCalendarEvents(
+    "fixture-calendar-token",
+    "2026-11-09T00:00:00.000Z",
+    "2026-11-16T00:00:00.000Z",
+    calendarFetch,
+  );
+  assert.equal(calendarEvents[0]?.showAs, "busy");
+  assert.equal(calendarEvents[0]?.startDateTime, "2026-11-09T10:00:00.000Z");
+  const createdCalendarEvent = await createMicrosoftCalendarEvent("fixture-calendar-token", {
+    subject: "Confirmed calendar fixture",
+    startDateTime: "2026-11-09T10:00:00.000Z",
+    endDateTime: "2026-11-09T10:30:00.000Z",
+    timeZone: "UTC",
+    idempotencyKey: "860e24f3-3a9a-4d7e-8990-2f52addc7890",
+  }, calendarFetch);
+  assert.equal(createdCalendarEvent.id, "created-fixture");
 
   for (const name of INTEGRATION_PROVIDER_CONFIG.microsoft_graph.env) delete process.env[name];
   assert.deepEqual(

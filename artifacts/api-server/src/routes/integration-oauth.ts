@@ -7,6 +7,7 @@ import {
   integrationAutomationRules,
   integrationAutomationRuns,
   integrationAuditLogs,
+  integrationCapabilityStates,
   integrationConnections,
   integrationOAuthStates,
   type AppIntegrationProvider,
@@ -25,6 +26,7 @@ import {
   refreshIntegrationAccessToken,
   startIntegrationAuthorization,
 } from "../lib/integrationProviders";
+import { verifyMicrosoftCapability, type MicrosoftCapability } from "../lib/microsoftCalendar";
 import { encryptIntegrationValue, hashIntegrationState } from "../lib/integrationSecurity";
 
 const router: IRouter = Router();
@@ -73,6 +75,60 @@ async function audit(
   });
 }
 
+async function saveMicrosoftCapability(
+  uid: string,
+  capability: MicrosoftCapability,
+  status: "connected" | "configured" | "not_connected" | "reconnect_required" | "error",
+  errorCode: string | null,
+  checkedAt: Date = new Date(),
+) {
+  await db.insert(integrationCapabilityStates).values({
+    userId: uid,
+    capability,
+    status,
+    lastError: errorCode,
+    lastCheckedAt: checkedAt,
+    updatedAt: checkedAt,
+  }).onConflictDoUpdate({
+    target: [integrationCapabilityStates.userId, integrationCapabilityStates.capability],
+    set: { status, lastError: errorCode, lastCheckedAt: checkedAt, updatedAt: checkedAt },
+  });
+}
+
+async function preserveMicrosoftCapabilityOnAuthFailure(
+  uid: string,
+  capability: MicrosoftCapability,
+  errorCode: string,
+) {
+  const [[saved], [connection]] = await Promise.all([
+    db.select().from(integrationCapabilityStates).where(and(
+      eq(integrationCapabilityStates.userId, uid),
+      eq(integrationCapabilityStates.capability, capability),
+    )).limit(1),
+    db.select().from(integrationConnections).where(and(
+      eq(integrationConnections.userId, uid),
+      eq(integrationConnections.provider, "microsoft_graph"),
+    )).limit(1),
+  ]);
+  const keepWorkingState = Boolean(connection?.accessTokenCiphertext)
+    && (saved?.status === "connected" || saved?.status === "reconnect_required");
+  await saveMicrosoftCapability(
+    uid,
+    capability,
+    keepWorkingState ? saved!.status : connection?.accessTokenCiphertext ? "error" : "not_connected",
+    errorCode,
+    new Date(),
+  );
+  if (!connection?.accessTokenCiphertext) {
+    await db.insert(integrationConnections).values({
+      userId: uid, provider: "microsoft_graph", status: "error", lastError: errorCode, updatedAt: new Date(),
+    }).onConflictDoUpdate({
+      target: [integrationConnections.userId, integrationConnections.provider],
+      set: { status: "error", lastError: errorCode, updatedAt: new Date() },
+    });
+  }
+}
+
 router.post("/integration-hub/:provider/oauth/start", async (req, res): Promise<void> => {
   const providerId = req.params.provider;
   const provider = providerMap[providerId];
@@ -97,15 +153,17 @@ router.post("/integration-hub/:provider/oauth/start", async (req, res): Promise<
     verifierTag: encryptedVerifier?.tag ?? null,
     expiresAt,
   });
-  await db.insert(integrationConnections).values({
-    userId: uid,
-    provider,
-    status: "connecting",
-    updatedAt: new Date(),
-  }).onConflictDoUpdate({
-    target: [integrationConnections.userId, integrationConnections.provider],
-    set: { status: "connecting", lastError: null, updatedAt: new Date() },
-  });
+  if (provider !== "microsoft_graph") {
+    await db.insert(integrationConnections).values({
+      userId: uid,
+      provider,
+      status: "connecting",
+      updatedAt: new Date(),
+    }).onConflictDoUpdate({
+      target: [integrationConnections.userId, integrationConnections.provider],
+      set: { status: "connecting", lastError: null, updatedAt: new Date() },
+    });
+  }
   await audit(uid, provider, "oauth_start", "started");
   res.json({ authorizationUrl, expiresAt: expiresAt.toISOString() });
 });
@@ -158,6 +216,13 @@ router.get("/integration-hub/oauth/callback", async (req, res): Promise<void> =>
     eq(integrationOAuthStates.id, stateRow.id),
   ));
   if (providerError || !code) {
+    if (provider === "microsoft_graph") {
+      const capability: MicrosoftCapability = providerId === "email" ? "email" : "outlook_calendar";
+      await preserveMicrosoftCapabilityOnAuthFailure(uid, capability, "OAUTH_AUTHORIZATION_DENIED");
+      await audit(uid, provider, "oauth_callback", "failed", "OAUTH_AUTHORIZATION_DENIED");
+      redirectToConnections(res, providerId, providerError === "access_denied" ? "cancelled" : "error");
+      return;
+    }
     await db.insert(integrationConnections).values({
       userId: uid,
       provider,
@@ -177,17 +242,31 @@ router.get("/integration-hub/oauth/callback", async (req, res): Promise<void> =>
       ? decryptOAuthVerifier(stateRow.verifierCiphertext, stateRow.verifierIv, stateRow.verifierTag, provider)
       : null;
     const token = await exchangeIntegrationCode(provider, code, verifier);
+    const microsoftCapabilityChecks = provider === "microsoft_graph"
+      ? await Promise.all((["email", "outlook_calendar"] as const).map(async (capability) => [
+          capability,
+          await verifyMicrosoftCapability(token.accessToken, capability, token.grantedScopes),
+        ] as const))
+      : [];
     const encryptedAccess = encryptProviderToken(token.accessToken, provider);
     const encryptedRefresh = token.refreshToken ? encryptProviderToken(token.refreshToken, provider) : null;
     const now = new Date();
-    const status = provider === "whatsapp_cloud" ? "in_configuration" : "connected";
+    const status = provider === "whatsapp_cloud" ? "in_configuration"
+      : provider === "microsoft_graph" && !microsoftCapabilityChecks.some(([, check]) => check.status === "connected")
+        ? "error" : "connected";
+    if (provider === "microsoft_graph") {
+      for (const [capability, check] of microsoftCapabilityChecks) {
+        await saveMicrosoftCapability(uid, capability, check.status, check.errorCode, check.checkedAt);
+        await audit(uid, provider, `${capability}_permission_check`, check.status, check.errorCode);
+      }
+    }
     await db.insert(integrationConnections).values({
       userId: uid,
       provider,
       status,
       externalAccountId: token.externalAccountId,
       accountName: token.accountName,
-      scopes: [...INTEGRATION_PROVIDER_CONFIG[provider].scopes],
+      scopes: provider === "microsoft_graph" ? token.grantedScopes : [...INTEGRATION_PROVIDER_CONFIG[provider].scopes],
       accessTokenCiphertext: encryptedAccess.ciphertext,
       accessTokenIv: encryptedAccess.iv,
       accessTokenTag: encryptedAccess.tag,
@@ -205,7 +284,7 @@ router.get("/integration-hub/oauth/callback", async (req, res): Promise<void> =>
         status,
         externalAccountId: token.externalAccountId,
         accountName: token.accountName,
-        scopes: [...INTEGRATION_PROVIDER_CONFIG[provider].scopes],
+        scopes: provider === "microsoft_graph" ? token.grantedScopes : [...INTEGRATION_PROVIDER_CONFIG[provider].scopes],
         accessTokenCiphertext: encryptedAccess.ciphertext,
         accessTokenIv: encryptedAccess.iv,
         accessTokenTag: encryptedAccess.tag,
@@ -220,9 +299,24 @@ router.get("/integration-hub/oauth/callback", async (req, res): Promise<void> =>
       },
     });
     await audit(uid, provider, "oauth_callback", status);
-    redirectToConnections(res, providerId, status);
+    const requestedCapabilityStatus = provider === "microsoft_graph"
+      ? microsoftCapabilityChecks.find(([capability]) => capability === (providerId === "email" ? "email" : "outlook_calendar"))?.[1].status
+      : undefined;
+    redirectToConnections(res, providerId, requestedCapabilityStatus
+      ? requestedCapabilityStatus === "connected" ? "connected" : "error"
+      : status);
   } catch (caught) {
     const errorCode = safeCode(caught);
+    if (provider === "microsoft_graph") {
+      await preserveMicrosoftCapabilityOnAuthFailure(
+        uid,
+        providerId === "email" ? "email" : "outlook_calendar",
+        errorCode,
+      );
+      await audit(uid, provider, "oauth_callback", "failed", errorCode);
+      redirectToConnections(res, providerId, "error");
+      return;
+    }
     await db.insert(integrationConnections).values({
       userId: uid,
       provider,
@@ -278,6 +372,26 @@ router.post("/integration-hub/:provider/test", async (req, res): Promise<void> =
     }
     const profile = await probeIntegrationConnection(provider, accessToken);
     const testedAt = new Date();
+    if (provider === "microsoft_graph") {
+      const capability: MicrosoftCapability = providerId === "email" ? "email" : "outlook_calendar";
+      const check = await verifyMicrosoftCapability(accessToken, capability, connection.scopes ?? []);
+      await saveMicrosoftCapability(uid, capability, check.status, check.errorCode, testedAt);
+      await db.update(integrationConnections).set({
+        externalAccountId: profile.externalAccountId,
+        accountName: profile.accountName,
+        lastSyncedAt: testedAt,
+        updatedAt: testedAt,
+      }).where(and(eq(integrationConnections.userId, uid), eq(integrationConnections.provider, provider)));
+      await audit(uid, provider, `${capability}_permission_check`, check.status, check.errorCode);
+      res.json({
+        provider: providerId,
+        status: check.status === "connected" ? "connected" : "error",
+        testedAt: testedAt.toISOString(),
+        accountName: profile.accountName,
+        errorCode: check.errorCode,
+      });
+      return;
+    }
     await db.update(integrationConnections).set({
       status: provider === "whatsapp_cloud" ? "in_configuration" : "connected",
       externalAccountId: profile.externalAccountId,
@@ -297,6 +411,22 @@ router.post("/integration-hub/:provider/test", async (req, res): Promise<void> =
   } catch (caught) {
     const errorCode = safeCode(caught);
     const testedAt = new Date();
+    if (provider === "microsoft_graph") {
+      const capability: MicrosoftCapability = providerId === "email" ? "email" : "outlook_calendar";
+      const status = errorCode === "OUTLOOK_PERMISSION_REQUIRED"
+        || errorCode === "OUTLOOK_CALENDAR_PERMISSION_REQUIRED"
+        || errorCode === "OUTLOOK_TOKEN_REJECTED" ? "reconnect_required" : "error";
+      await saveMicrosoftCapability(uid, capability, status, errorCode, testedAt);
+      await audit(uid, provider, `${capability}_permission_check`, "failed", errorCode);
+      res.json({
+        provider: providerId,
+        status: "error",
+        testedAt: testedAt.toISOString(),
+        accountName: connection.accountName,
+        errorCode,
+      });
+      return;
+    }
     await db.update(integrationConnections).set({
       status: "error",
       lastError: errorCode,
@@ -321,6 +451,14 @@ router.post("/integration-hub/email/sync", async (req, res): Promise<void> => {
     eq(integrationConnections.status, "connected"),
   )).limit(1);
   if (!connection?.accessTokenCiphertext) fail(409, "INTEGRATION_NOT_CONNECTED");
+  const [emailCapability] = await db.select().from(integrationCapabilityStates).where(and(
+    eq(integrationCapabilityStates.userId, uid),
+    eq(integrationCapabilityStates.capability, "email"),
+  )).limit(1);
+  if (emailCapability && emailCapability.status !== "connected") {
+    fail(409, emailCapability.lastError ?? "OUTLOOK_PERMISSION_REQUIRED");
+  }
+  if (!(connection.scopes ?? []).includes("Mail.Read")) fail(409, "OUTLOOK_PERMISSION_REQUIRED");
   if (connection.lastEmailSyncAt && Date.now() - connection.lastEmailSyncAt.getTime() < 60_000) {
     fail(429, "OUTLOOK_SYNC_RATE_LIMIT");
   }
@@ -354,7 +492,8 @@ router.post("/integration-hub/email/sync", async (req, res): Promise<void> => {
     }
   } catch (caught) {
     const errorCode = safeCode(caught);
-    await db.update(integrationConnections).set({ status: "error", lastError: errorCode, updatedAt: new Date() })
+    await saveMicrosoftCapability(uid, "email", "error", errorCode);
+    await db.update(integrationConnections).set({ lastError: errorCode, updatedAt: new Date() })
       .where(and(eq(integrationConnections.userId, uid), eq(integrationConnections.provider, "microsoft_graph")));
     await audit(uid, "microsoft_graph", "email_preview_sync", "failed", errorCode);
     res.status(502).json({ error: errorCode });
@@ -374,7 +513,10 @@ router.post("/integration-hub/email/sync", async (req, res): Promise<void> => {
     if (!response.ok) {
       const errorCode = response.status === 401 ? "OUTLOOK_TOKEN_REJECTED"
         : response.status === 403 ? "OUTLOOK_PERMISSION_REQUIRED" : "OUTLOOK_PROVIDER_ERROR";
-      await db.update(integrationConnections).set({ status: "error", lastError: errorCode, updatedAt: new Date() })
+      await saveMicrosoftCapability(uid, "email",
+        response.status === 401 || response.status === 403 ? "reconnect_required" : "error",
+        errorCode);
+      await db.update(integrationConnections).set({ lastError: errorCode, updatedAt: new Date() })
         .where(and(eq(integrationConnections.userId, uid), eq(integrationConnections.provider, "microsoft_graph")));
       await audit(uid, "microsoft_graph", "email_preview_sync", "failed", errorCode);
       res.status(502).json({ error: errorCode });
@@ -383,7 +525,8 @@ router.post("/integration-hub/email/sync", async (req, res): Promise<void> => {
     body = await response.json() as Record<string, unknown>;
   } catch {
     const errorCode = "OUTLOOK_PROVIDER_ERROR";
-    await db.update(integrationConnections).set({ status: "error", lastError: errorCode, updatedAt: new Date() })
+    await saveMicrosoftCapability(uid, "email", "error", errorCode);
+    await db.update(integrationConnections).set({ lastError: errorCode, updatedAt: new Date() })
       .where(and(eq(integrationConnections.userId, uid), eq(integrationConnections.provider, "microsoft_graph")));
     await audit(uid, "microsoft_graph", "email_preview_sync", "failed", errorCode);
     res.status(502).json({ error: errorCode });
@@ -444,6 +587,7 @@ router.post("/integration-hub/email/sync", async (req, res): Promise<void> => {
     lastError: null,
     updatedAt: now,
   }).where(and(eq(integrationConnections.userId, uid), eq(integrationConnections.provider, "microsoft_graph")));
+  await saveMicrosoftCapability(uid, "email", "connected", null, now);
   await audit(uid, "microsoft_graph", "email_preview_sync", "success");
   res.json({ scanned: messages.length, previewsCreated, duplicates, syncedAt: now.toISOString() });
 });

@@ -10,6 +10,7 @@ import {
   type IntegrationProvider,
   type OAuthIntegrationProviderId,
 } from '@workspace/api-client-react';
+import { OutlookCalendarControls } from '@/components/outlook-calendar-controls';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/lib/i18n';
 import { toast } from '@/hooks/use-toast';
@@ -54,11 +55,11 @@ export function IntegrationHubControls({
   const start = useMutation({
     mutationFn: (provider: OAuthIntegrationProviderId) => startIntegrationOAuth(provider),
     onSuccess: ({ authorizationUrl }, providerId) => {
-      if (providerId === 'email' && !hasExpectedMicrosoftOAuthCallback(authorizationUrl)) {
+      if ((providerId === 'email' || providerId === 'outlook_calendar') && !hasExpectedMicrosoftOAuthCallback(authorizationUrl)) {
         setOauthStartError({ providerId, code: 'MICROSOFT_REDIRECT_URI_MISMATCH' });
         toast({
           title: t('URI di reindirizzamento Microsoft non corrispondente', 'La URI de redirección de Microsoft no coincide'),
-          description: t('Correggi MS_REDIRECT_URI usando la URI mostrata nella scheda Email.', 'Corrige MS_REDIRECT_URI usando la URI que aparece en la tarjeta Email.'),
+          description: t('Correggi MS_REDIRECT_URI usando la URI di callback Microsoft mostrata nei dettagli.', 'Corrige MS_REDIRECT_URI usando la URI de callback de Microsoft indicada en los detalles.'),
           variant: 'destructive',
         });
         return;
@@ -76,8 +77,10 @@ export function IntegrationHubControls({
           ? t('Configurazione Microsoft OAuth necessaria', 'Se necesita configurar Microsoft OAuth')
           : t('Non è stato possibile avviare il collegamento', 'No se pudo iniciar la conexión'),
         description: code === 'INTEGRATION_NOT_CONFIGURED'
-          ? t('Controlla i Secrets e la URI di reindirizzamento indicati nella scheda Email.', 'Revisa los Secrets y la URI de redirección indicados en la tarjeta Email.')
-          : t('Riprova. Se il problema continua, verifica la configurazione Microsoft nella scheda Email.', 'Vuelve a intentarlo. Si el problema continúa, revisa la configuración de Microsoft en la tarjeta Email.'),
+          ? providerId === 'outlook_calendar'
+            ? t('Controlla i Secrets Microsoft e la URI di callback, poi avvia di nuovo il collegamento Calendar.', 'Revisa los Secrets de Microsoft y la URI de callback; después, vuelve a conectar Calendar.')
+            : t('Controlla i Secrets e la URI di callback Microsoft nella scheda Email.', 'Revisa los Secrets y la URI de callback de Microsoft en la tarjeta Email.')
+          : t('Riprova. Se il problema continua, verifica la configurazione Microsoft mostrata nei dettagli.', 'Vuelve a intentarlo. Si continúa, revisa la configuración de Microsoft indicada en los detalles.'),
         variant: 'destructive',
       });
     },
@@ -149,7 +152,8 @@ export function IntegrationHubControls({
       : provider.status === 'connecting' ? t('Collegamento in corso', 'Conectando')
         : provider.status === 'in_configuration' ? t('Completa configurazione', 'Completa la configuración')
           : provider.status === 'not_configured' ? t('Da configurare', 'Por configurar')
-            : provider.status === 'error' ? t('Errore', 'Error')
+              : provider.status === 'reconnect_required' ? t('Riconnessione richiesta', 'Se requiere reconexión')
+                : provider.status === 'error' ? t('Errore', 'Error')
               : provider.status === 'available' ? t('Disponibile', 'Disponible')
                 : t('Non collegato', 'Sin conectar');
 
@@ -171,7 +175,9 @@ export function IntegrationHubControls({
       profile_connection: ['Collega solo il profilo; non abilita messaggi.', 'Conecta solo el perfil; no habilita mensajes.'],
       inbound_email_read: ['Lettura email autorizzata; nessun invio.', 'Lectura de correo autorizada; no se envían mensajes.'],
       manual_lead_preview: ['I lead restano in anteprima fino alla conferma.', 'Los leads quedan en vista previa hasta confirmarlos.'],
-      calendar_slot_proposals: ['Prepara proposte locali; non crea appuntamenti automaticamente.', 'Prepara propuestas locales; no crea citas automáticamente.'],
+      calendar_events_read: ['Legge eventi e disponibilità su richiesta.', 'Lee eventos y disponibilidad cuando lo solicitas.'],
+      calendar_event_create_manual_confirmation: ['Crea eventi solo dopo anteprima e conferma esplicita.', 'Crea eventos solo tras vista previa y confirmación explícita.'],
+      write_permission_verified_by_oauth_scope: ['Verifica Calendars.ReadWrite tramite il permesso Microsoft concesso; nessun evento di prova.', 'Verifica Calendars.ReadWrite mediante el permiso concedido por Microsoft; no crea eventos de prueba.'],
       inbound_message_lead_preview: ['I messaggi diventano lead solo dopo conferma.', 'Los mensajes se convierten en leads solo tras confirmarlos.'],
       profile_metrics: ['Profilo e metriche, senza accesso ai messaggi.', 'Perfil y métricas, sin acceso a mensajes.'],
       signed_api: ['Endpoint protetti e chiavi revocabili.', 'Endpoints protegidos y claves revocables.'],
@@ -187,6 +193,9 @@ export function IntegrationHubControls({
   const errorMessage = (code: string) => {
     if (code.includes('NOT_CONFIGURED')) return t('Configurazione mancante. Aggiungi i Secrets indicati e riconnetti.', 'Falta configuración. Añade los Secrets indicados y vuelve a conectar.');
     if (code.includes('EXPIRED')) return t('Token scaduto. Riconnetti il provider.', 'Token caducado. Vuelve a conectar el proveedor.');
+    if (code.includes('CALENDAR') && (code.includes('PERMISSION') || code.includes('REAUTH'))) {
+      return t('Riconnetti Outlook Calendar e concedi Calendars.ReadWrite.', 'Reconecta Outlook Calendar y concede Calendars.ReadWrite.');
+    }
     if (code.includes('OAUTH_FAILED') || code.includes('AUTHORIZATION_DENIED')) return t('Autorizzazione rifiutata o non completata.', 'Autorización rechazada o incompleta.');
     if (code.includes('REVOCATION_PENDING') || code.includes('REVOKE_MANUAL')) return t('Token rimosso localmente; completa la revoca nelle impostazioni del provider.', 'Token eliminado localmente; completa la revocación en los ajustes del proveedor.');
     return t('Provider non raggiungibile o richiesta rifiutata. Riprova o riconnetti.', 'Proveedor no disponible o solicitud rechazada. Reintenta o vuelve a conectar.');
@@ -221,11 +230,11 @@ export function IntegrationHubControls({
               {provider.requiredSecrets.map((secret) => <code className="mr-1 rounded bg-muted px-1" key={secret}>{secret}</code>)}
               <span className="block text-muted-foreground">{t('Aggiungili nei Secrets di Replit; i valori non sono mostrati in questa pagina.', 'Añádelos en Secrets de Replit; esta página no muestra sus valores.')}</span>
             </div>}
-            {provider.id === 'email' && provider.requiredSecrets.length > 0 && <MicrosoftOAuthSetupNotice
+            {(provider.id === 'email' || provider.id === 'outlook_calendar') && provider.requiredSecrets.length > 0 && <MicrosoftOAuthSetupNotice
               missingSecrets={provider.requiredSecrets}
               testId="microsoft-oauth-setup-email"
             />}
-            {oauthStartError?.providerId === provider.id && ((oauthStartError.code === 'INTEGRATION_NOT_CONFIGURED' || oauthStartError.code === 'MICROSOFT_REDIRECT_URI_MISMATCH') && provider.id === 'email'
+            {oauthStartError?.providerId === provider.id && ((oauthStartError.code === 'INTEGRATION_NOT_CONFIGURED' || oauthStartError.code === 'MICROSOFT_REDIRECT_URI_MISMATCH') && (provider.id === 'email' || provider.id === 'outlook_calendar')
               ? <MicrosoftOAuthSetupNotice
                   missingSecrets={oauthStartError.code === 'MICROSOFT_REDIRECT_URI_MISMATCH' ? ['MS_REDIRECT_URI'] : provider.requiredSecrets}
                   testId="microsoft-oauth-start-error"
@@ -240,6 +249,10 @@ export function IntegrationHubControls({
               <summary className="cursor-pointer text-muted-foreground">{t('Permessi e configurazione', 'Permisos y configuración')}</summary>
               <p className="mt-2 text-muted-foreground">{t('URI di callback da registrare nel portale del provider:', 'URI de callback que debes registrar en el portal del proveedor:')} <code className="break-all">{provider.callbackUri}</code></p>
               <div className="mt-2 flex flex-wrap gap-1">{provider.scopes.map((scope) => <code key={scope} className="rounded border border-border px-1.5 py-1 text-[10px]">{scope}</code>)}</div>
+              {!!provider.grantedScopes.length && <div className="mt-2">
+                <p className="mb-1 text-muted-foreground">{t('Permessi concessi effettivamente', 'Permisos concedidos')}</p>
+                <div className="flex flex-wrap gap-1">{provider.grantedScopes.map((scope) => <code key={scope} className="rounded border border-primary/30 px-1.5 py-1 text-[10px]">{scope}</code>)}</div>
+              </div>}
               {!!provider.features.length && <ul className="mt-2 list-disc pl-4 text-muted-foreground">{provider.features.map((item) => <li key={item}>{detailLabel(item)}</li>)}</ul>}
               {!!provider.limitations.length && <ul className="mt-2 list-disc pl-4 text-muted-foreground">{provider.limitations.map((item) => <li key={item}>{detailLabel(item)}</li>)}</ul>}
             </details>}
@@ -266,13 +279,13 @@ export function IntegrationHubControls({
               : provider.id === 'email' && requiresSecret
                 ? t('Configura Outlook', 'Configurar Outlook')
                 : provider.revocable ? t('Riconnetti', 'Reconectar') : t('Connetti', 'Conectar')}</Button>}
-            {oauthId && connected && <Button
+            {oauthId && (connected || provider.status === 'configured') && <Button
               size="sm"
               variant="outline"
               disabled={busy}
               onClick={() => test.mutate(oauthId)}
               data-testid={`button-test-${provider.id}`}
-            >{t('Testa', 'Probar')}</Button>}
+            >{provider.status === 'configured' ? t('Verifica permessi', 'Verificar permisos') : t('Testa', 'Probar')}</Button>}
             {provider.id === 'email' && provider.status === 'connected' && <Button
               size="sm"
               variant="outline"
@@ -285,13 +298,17 @@ export function IntegrationHubControls({
               variant="ghost"
               disabled={busy}
               onClick={() => {
-                if (window.confirm(t('Scollegare questo provider e rimuovere i token salvati? I dati CRM restano invariati.', '¿Desconectar este proveedor y eliminar los tokens guardados? Los datos del CRM no cambian.'))) {
+                const confirmation = provider.id === 'email' || provider.id === 'outlook_calendar'
+                  ? t('Scollegare Microsoft? Email e Calendario verranno disconnessi insieme; i dati CRM restano invariati.', '¿Desconectar Microsoft? Email y Calendar se desconectarán juntos; los datos del CRM no cambiarán.')
+                  : t('Scollegare questo provider e rimuovere i token salvati? I dati CRM restano invariati.', '¿Desconectar este proveedor y eliminar los tokens guardados? Los datos del CRM no cambian.');
+                if (window.confirm(confirmation)) {
                   disconnect.mutate(provider.id);
                 }
               }}
               data-testid={`button-disconnect-${provider.id}`}
             >{t('Disconnetti', 'Desconectar')}</Button>}
           </div>
+          {provider.id === 'outlook_calendar' && <OutlookCalendarControls provider={provider} />}
         </article>;
       })}
     </div>

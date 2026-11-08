@@ -1,7 +1,15 @@
 import { and, desc, eq } from "drizzle-orm";
 import { Router, type IRouter } from "express";
 import { GetIntegrationHubResponse } from "@workspace/api-zod";
-import { db, integrationConnections, socialAccounts, socialConnectionStates, type AppIntegrationProvider } from "@workspace/db";
+import {
+  db,
+  integrationCapabilityStates,
+  integrationConnections,
+  socialAccounts,
+  socialConnectionStates,
+  type AppIntegrationProvider,
+  type IntegrationCapabilityId,
+} from "@workspace/db";
 import { privateAccess, userId } from "../middlewares/privateAccess";
 import { openAIProvider } from "../lib/aiProvider";
 import { AI_MODELS } from "../lib/aiModels";
@@ -34,7 +42,7 @@ router.get("/ai/models", async (_req, res): Promise<void> => {
 
 router.get("/integration-hub", async (req, res): Promise<void> => {
   const uid = userId(req);
-  const [prefs, instagramState, instagramAccounts, tiktokState, connections] = await Promise.all([
+  const [prefs, instagramState, instagramAccounts, tiktokState, connections, capabilityStates] = await Promise.all([
     settings(uid),
     db.select().from(socialConnectionStates).where(and(
       eq(socialConnectionStates.userId, uid),
@@ -47,6 +55,7 @@ router.get("/integration-hub", async (req, res): Promise<void> => {
       eq(socialConnectionStates.platform, "tiktok"),
     )),
     db.select().from(integrationConnections).where(eq(integrationConnections.userId, uid)),
+    db.select().from(integrationCapabilityStates).where(eq(integrationCapabilityStates.userId, uid)),
   ]);
   const instagram = instagramState[0];
   const instagramAccountsForProvider = instagramAccounts.filter((account) => account.platform === "instagram");
@@ -70,9 +79,31 @@ router.get("/integration-hub", async (req, res): Promise<void> => {
       lastError: safeProviderError(connection?.lastError),
       revocable: Boolean(connection?.accessTokenCiphertext),
       accountName: connection?.accountName ?? null,
+      grantedScopes: connection?.scopes ?? [],
     };
   };
   const ms = providerStatus("microsoft_graph");
+  const microsoftCapability = (capability: IntegrationCapabilityId) => {
+    const saved = capabilityStates.find((item) => item.capability === capability);
+    const requiredScope = capability === "email" ? "Mail.Read" : "Calendars.ReadWrite";
+    const status = saved?.status ?? (!ms.revocable
+      ? ms.status === "error" ? "error" : "not_connected"
+      : ms.status !== "connected" ? ms.status
+        : !ms.grantedScopes.includes(requiredScope) ? "reconnect_required"
+          : capability === "email" && connections.find((item) => item.provider === "microsoft_graph")?.lastEmailSyncAt
+            ? "connected" : "configured");
+    return {
+      status,
+      lastSync: capability === "email"
+        ? connections.find((item) => item.provider === "microsoft_graph")?.lastEmailSyncAt?.toISOString()
+          ?? saved?.lastCheckedAt?.toISOString() ?? null
+        : saved?.lastCheckedAt?.toISOString() ?? null,
+      lastError: safeProviderError(saved?.lastError ?? (status === "error" ? ms.lastError : null)),
+      grantedScopes: ms.grantedScopes,
+    };
+  };
+  const emailCapability = microsoftCapability("email");
+  const calendarCapability = microsoftCapability("outlook_calendar");
   const google = providerStatus("google_calendar");
   const whatsapp = providerStatus("whatsapp_cloud");
   const instagramMessages = providerStatus("instagram_graph");
@@ -84,6 +115,7 @@ router.get("/integration-hub", async (req, res): Promise<void> => {
       status: openAIStatus,
       authMethod: "secret",
       scopes: ["OPENAI_API_KEY"],
+      grantedScopes: [],
       lastSync: prefs.lastTest.startsWith("ok:") ? prefs.lastTest.slice(3) : null,
       lastError: safeProviderError(prefs.lastTestError),
       revocable: false,
@@ -95,11 +127,12 @@ router.get("/integration-hub", async (req, res): Promise<void> => {
     },
     {
       id: "email",
-      status: ms.status,
+      status: emailCapability.status,
       authMethod: "oauth",
       scopes: ["Mail.Read", "User.Read"],
-      lastSync: ms.lastSync,
-      lastError: ms.lastError,
+      grantedScopes: emailCapability.grantedScopes,
+      lastSync: emailCapability.lastSync,
+      lastError: emailCapability.lastError,
       revocable: ms.revocable,
       requiredSecrets: ms.requiredSecrets,
       callbackUri: INTEGRATION_PROVIDER_CONFIG.microsoft_graph.redirectPath,
@@ -109,16 +142,17 @@ router.get("/integration-hub", async (req, res): Promise<void> => {
     },
     {
       id: "outlook_calendar",
-      status: ms.status,
+      status: calendarCapability.status,
       authMethod: "oauth",
       scopes: ["Calendars.ReadWrite"],
-      lastSync: ms.lastSync,
-      lastError: ms.lastError,
+      grantedScopes: calendarCapability.grantedScopes,
+      lastSync: calendarCapability.lastSync,
+      lastError: calendarCapability.lastError,
       revocable: ms.revocable,
       requiredSecrets: ms.requiredSecrets,
       callbackUri: INTEGRATION_PROVIDER_CONFIG.microsoft_graph.redirectPath,
-      features: ["calendar_slot_proposals"],
-      limitations: ["manual_confirmation_required"],
+      features: ["calendar_events_read", "calendar_event_create_manual_confirmation"],
+      limitations: ["manual_confirmation_required", "write_permission_verified_by_oauth_scope"],
       accountName: ms.accountName,
     },
     {
@@ -126,6 +160,7 @@ router.get("/integration-hub", async (req, res): Promise<void> => {
       status: google.status,
       authMethod: "oauth",
       scopes: [...INTEGRATION_PROVIDER_CONFIG.google_calendar.scopes],
+      grantedScopes: [],
       lastSync: google.lastSync,
       lastError: google.lastError,
       revocable: google.revocable,
@@ -140,6 +175,7 @@ router.get("/integration-hub", async (req, res): Promise<void> => {
       status: whatsapp.status,
       authMethod: "oauth",
       scopes: [...INTEGRATION_PROVIDER_CONFIG.whatsapp_cloud.scopes],
+      grantedScopes: [],
       lastSync: whatsapp.lastSync,
       lastError: whatsapp.lastError,
       revocable: whatsapp.revocable,
@@ -154,6 +190,7 @@ router.get("/integration-hub", async (req, res): Promise<void> => {
       status: instagramMessages.status,
       authMethod: "oauth",
       scopes: [...INTEGRATION_PROVIDER_CONFIG.instagram_graph.scopes],
+      grantedScopes: [],
       lastSync: instagramMessages.lastSync ?? (connectedInstagram
         ? instagram?.lastSyncedAt?.toISOString() ?? instagramAccountsForProvider[0]?.lastSyncedAt?.toISOString() ?? null
         : null),
@@ -170,6 +207,7 @@ router.get("/integration-hub", async (req, res): Promise<void> => {
       status: tiktokBusiness.status,
       authMethod: "oauth",
       scopes: [...INTEGRATION_PROVIDER_CONFIG.tiktok_business.scopes],
+      grantedScopes: [],
       lastSync: tiktokBusiness.lastSync ?? tiktok?.lastSyncedAt?.toISOString() ?? null,
       lastError: tiktokBusiness.lastError ?? safeProviderError(tiktok?.lastError),
       revocable: tiktokBusiness.revocable || tiktok?.status === "connected",
@@ -184,6 +222,7 @@ router.get("/integration-hub", async (req, res): Promise<void> => {
       status: openStreetMapHealth.availability === "unavailable" ? "error" : "available",
       authMethod: "public_api",
       scopes: ["Nominatim geocoding", "Overpass public business data", "ODbL attribution required"],
+      grantedScopes: [],
       lastSync: openStreetMapHealth.checkedAt,
       lastError: safeProviderError(openStreetMapHealth.errorCode),
       revocable: false,
@@ -198,6 +237,7 @@ router.get("/integration-hub", async (req, res): Promise<void> => {
       status: "not_connected",
       authMethod: "api_key",
       scopes: ["No provider requests are made"],
+      grantedScopes: [],
       lastSync: null,
       lastError: null,
       revocable: false,
@@ -212,6 +252,7 @@ router.get("/integration-hub", async (req, res): Promise<void> => {
       status: "available",
       authMethod: "api_key",
       scopes: ["events:read", "leads:write"],
+      grantedScopes: [],
       lastSync: null,
       lastError: null,
       revocable: false,
@@ -292,6 +333,9 @@ router.post("/integration-hub/:provider/revoke", async (req, res): Promise<void>
       eq(integrationConnections.userId, uid),
       eq(integrationConnections.provider, internalProvider),
     ));
+    if (internalProvider === "microsoft_graph") {
+      await tx.delete(integrationCapabilityStates).where(eq(integrationCapabilityStates.userId, uid));
+    }
     await tx.insert(integrationAuditLogs).values({
       id: randomUUID(),
       userId: uid,

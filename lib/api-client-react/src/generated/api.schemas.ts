@@ -2193,6 +2193,7 @@ export const IntegrationProviderStatus = {
   not_configured: 'not_configured',
   connecting: 'connecting',
   in_configuration: 'in_configuration',
+  reconnect_required: 'reconnect_required',
   error: 'error',
   available: 'available',
 } as const;
@@ -2214,6 +2215,7 @@ export interface IntegrationProvider {
   status: IntegrationProviderStatus;
   authMethod: IntegrationProviderAuthMethod;
   scopes: string[];
+  grantedScopes: string[];
   /** @nullable */
   lastSync: string | null;
   /** @nullable */
@@ -2272,6 +2274,66 @@ export interface IntegrationEmailSyncResult {
      */
   duplicates: number;
   syncedAt: string;
+}
+
+export type OutlookCalendarEventShowAs = typeof OutlookCalendarEventShowAs[keyof typeof OutlookCalendarEventShowAs];
+
+
+export const OutlookCalendarEventShowAs = {
+  free: 'free',
+  tentative: 'tentative',
+  busy: 'busy',
+  oof: 'oof',
+  workingElsewhere: 'workingElsewhere',
+  unknown: 'unknown',
+} as const;
+
+export interface OutlookCalendarEvent {
+  id: string;
+  subject: string;
+  startDateTime: string;
+  endDateTime: string;
+  timeZone: string;
+  showAs: OutlookCalendarEventShowAs;
+  isAllDay: boolean;
+  /** @nullable */
+  location?: string | null;
+}
+
+export interface OutlookCalendarEventList {
+  events: OutlookCalendarEvent[];
+  startDateTime: string;
+  endDateTime: string;
+  checkedAt: string;
+}
+
+export interface OutlookCalendarEventInput {
+  /**
+     * @minLength 1
+     * @maxLength 255
+     */
+  subject: string;
+  /** @maxLength 4000 */
+  description?: string;
+  startDateTime: string;
+  endDateTime: string;
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  timeZone: string;
+  /** @maxLength 300 */
+  location?: string;
+  confirmed: true;
+  idempotencyKey: string;
+}
+
+export interface OutlookCalendarEventCreated {
+  id: string;
+  subject: string;
+  startDateTime: string;
+  endDateTime: string;
+  createdAt: string;
 }
 
 export interface IntegrationAuditLog {
@@ -2777,6 +2839,17 @@ state?: string;
  * @maxLength 100
  */
 error?: string;
+};
+
+export type ListOutlookCalendarEventsParams = {
+/**
+ * Inclusive ISO 8601 start timestamp.
+ */
+startDateTime: string;
+/**
+ * Exclusive ISO 8601 end timestamp.
+ */
+endDateTime: string;
 };
 
 export type ReadApiEventsParams = {

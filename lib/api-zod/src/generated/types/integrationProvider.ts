@@ -14,6 +14,7 @@ export interface IntegrationProvider {
   status: IntegrationProviderStatus;
   authMethod: IntegrationProviderAuthMethod;
   scopes: string[];
+  grantedScopes: string[];
   /** @nullable */
   lastSync: Date | null;
   /** @nullable */

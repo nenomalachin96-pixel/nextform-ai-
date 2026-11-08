@@ -16,6 +16,7 @@ export const IntegrationProviderStatus = {
   not_configured: 'not_configured',
   connecting: 'connecting',
   in_configuration: 'in_configuration',
+  reconnect_required: 'reconnect_required',
   error: 'error',
   available: 'available',
 } as const;
