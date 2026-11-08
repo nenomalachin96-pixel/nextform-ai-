@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, desc, eq } from "drizzle-orm";
-import { Router, type IRouter, type Response as ExpressResponse } from "express";
+import { Router, type IRouter, type Request, type Response as ExpressResponse } from "express";
 import { z } from "zod";
 import {
   db,
@@ -53,8 +53,10 @@ function safeCode(error: unknown): string {
     ? code : "INTEGRATION_PROVIDER_ERROR";
 }
 
-function redirectToConnections(res: ExpressResponse, provider: string, result: string) {
-  res.redirect(303, `/connections?integration=${encodeURIComponent(provider)}&status=${encodeURIComponent(result)}`);
+function redirectToConnections(res: ExpressResponse, provider: string, result: string, reason?: string) {
+  const query = new URLSearchParams({ integration: provider, status: result });
+  if (reason && /^[A-Z0-9_]{2,80}$/.test(reason)) query.set("reason", reason);
+  res.redirect(303, `/connections?${query.toString()}`);
 }
 
 async function audit(
@@ -129,16 +131,7 @@ async function preserveMicrosoftCapabilityOnAuthFailure(
   }
 }
 
-router.post("/integration-hub/:provider/oauth/start", async (req, res): Promise<void> => {
-  const providerId = req.params.provider;
-  const provider = providerMap[providerId];
-  if (!provider) fail(404, "INTEGRATION_PROVIDER_NOT_FOUND");
-  const missing = integrationConfigMissing(provider);
-  if (missing.length) fail(409, "INTEGRATION_NOT_CONFIGURED");
-  const uid = userId(req);
-  // Bind the logical UI provider (email vs. calendar) to the one-time state.
-  // Microsoft does not return our provider query parameter, so the signed-by-DB
-  // state must preserve which entry point started the shared Graph OAuth flow.
+async function createOAuthAuthorization(uid: string, providerId: string, provider: AppIntegrationProvider) {
   const state = `${randomBytes(32).toString("base64url")}.${providerId}`;
   const { authorizationUrl, verifier } = startIntegrationAuthorization(provider, state);
   const expiresAt = new Date(Date.now() + 10 * 60_000);
@@ -165,7 +158,58 @@ router.post("/integration-hub/:provider/oauth/start", async (req, res): Promise<
     });
   }
   await audit(uid, provider, "oauth_start", "started");
-  res.json({ authorizationUrl, expiresAt: expiresAt.toISOString() });
+  return { authorizationUrl, expiresAt };
+}
+
+function expectedMicrosoftCallbackForRequest(req: Request) {
+  const forwardedProto = req.get("x-forwarded-proto")?.split(",")[0]?.trim();
+  const forwardedHost = req.get("x-forwarded-host")?.split(",")[0]?.trim();
+  const protocol = forwardedProto || req.protocol;
+  const host = forwardedHost || req.get("host");
+  return host ? `${protocol}://${host}${INTEGRATION_PROVIDER_CONFIG.microsoft_graph.redirectPath}` : null;
+}
+
+router.get("/integration-hub/:provider/oauth/authorize", async (req, res): Promise<void> => {
+  const providerId = req.params.provider;
+  if (providerId !== "email" && providerId !== "outlook_calendar") {
+    res.status(404).json({ error: "INTEGRATION_PROVIDER_NOT_FOUND" });
+    return;
+  }
+  const provider = providerMap[providerId];
+  const missing = integrationConfigMissing(provider);
+  if (missing.length) {
+    redirectToConnections(res, providerId, "error", "INTEGRATION_NOT_CONFIGURED");
+    return;
+  }
+  const configuredCallback = process.env.MS_REDIRECT_URI?.trim();
+  const expectedCallback = expectedMicrosoftCallbackForRequest(req);
+  if (!configuredCallback || !expectedCallback || configuredCallback !== expectedCallback) {
+    redirectToConnections(res, providerId, "error", "MICROSOFT_REDIRECT_URI_MISMATCH");
+    return;
+  }
+
+  try {
+    const { authorizationUrl } = await createOAuthAuthorization(userId(req), providerId, provider);
+    // Browser navigation to this endpoint happens at the top level from the
+    // Replit Preview frame. Microsoft therefore never loads inside the iframe.
+    res.redirect(302, authorizationUrl);
+  } catch (caught) {
+    redirectToConnections(res, providerId, "error", safeCode(caught));
+  }
+});
+
+router.post("/integration-hub/:provider/oauth/start", async (req, res): Promise<void> => {
+  const providerId = req.params.provider;
+  const provider = providerMap[providerId];
+  if (!provider) fail(404, "INTEGRATION_PROVIDER_NOT_FOUND");
+  const missing = integrationConfigMissing(provider);
+  if (missing.length) fail(409, "INTEGRATION_NOT_CONFIGURED");
+  const uid = userId(req);
+  // Bind the logical UI provider (email vs. calendar) to the one-time state.
+  // Microsoft does not return our provider query parameter, so the signed-by-DB
+  // state must preserve which entry point started the shared Graph OAuth flow.
+  const started = await createOAuthAuthorization(uid, providerId, provider);
+  res.json({ authorizationUrl: started.authorizationUrl, expiresAt: started.expiresAt.toISOString() });
 });
 
 router.get("/integration-hub/oauth/callback", async (req, res): Promise<void> => {

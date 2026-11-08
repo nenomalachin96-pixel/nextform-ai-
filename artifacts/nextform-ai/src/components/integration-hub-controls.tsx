@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   getGetIntegrationHubQueryKey,
@@ -15,7 +15,6 @@ import { Button } from '@/components/ui/button';
 import { useI18n } from '@/lib/i18n';
 import { toast } from '@/hooks/use-toast';
 import {
-  hasExpectedMicrosoftOAuthCallback,
   MicrosoftOAuthSetupNotice,
 } from '@/components/microsoft-oauth-setup-notice';
 
@@ -52,22 +51,15 @@ export function IntegrationHubControls({
   const { t, locale } = useI18n();
   const queryClient = useQueryClient();
   const [oauthStartError, setOauthStartError] = useState<{ providerId: string; code: string } | null>(null);
+  const [navigatingProviderId, setNavigatingProviderId] = useState<string | null>(null);
+  const oauthNavigationStarted = useRef(false);
+  const oauthNavigationTimer = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (oauthNavigationTimer.current !== null) window.clearTimeout(oauthNavigationTimer.current);
+  }, []);
   const start = useMutation({
     mutationFn: (provider: OAuthIntegrationProviderId) => startIntegrationOAuth(provider),
-    onSuccess: ({ authorizationUrl }, providerId) => {
-      if ((providerId === 'email' || providerId === 'outlook_calendar') && !hasExpectedMicrosoftOAuthCallback(authorizationUrl)) {
-        setOauthStartError({ providerId, code: 'MICROSOFT_REDIRECT_URI_MISMATCH' });
-        toast({
-          title: t('URI di reindirizzamento Microsoft non corrispondente', 'La URI de redirección de Microsoft no coincide'),
-          description: t('Correggi MS_REDIRECT_URI usando la URI di callback Microsoft mostrata nei dettagli.', 'Corrige MS_REDIRECT_URI usando la URI de callback de Microsoft indicada en los detalles.'),
-          variant: 'destructive',
-        });
-        return;
-      }
-      setOauthStartError(null);
-      // OAuth runs in this tab, so browser popup blockers cannot silently block it.
-      window.location.assign(authorizationUrl);
-    },
+    onSuccess: ({ authorizationUrl }) => window.location.assign(authorizationUrl),
     onError: (error, providerId) => {
       const code = oauthStartErrorCode(error);
       setOauthStartError({ providerId, code });
@@ -192,6 +184,8 @@ export function IntegrationHubControls({
   };
   const errorMessage = (code: string) => {
     if (code.includes('NOT_CONFIGURED')) return t('Configurazione mancante. Aggiungi i Secrets indicati e riconnetti.', 'Falta configuración. Añade los Secrets indicados y vuelve a conectar.');
+    if (code.includes('REDIRECT_URI_MISMATCH')) return t('La URI di callback Microsoft non coincide con questa app. Controlla MS_REDIRECT_URI e riprova.', 'La URI de retorno de Microsoft no coincide con esta aplicación. Revisa MS_REDIRECT_URI e inténtalo de nuevo.');
+    if (code === 'OAUTH_TOP_LEVEL_NAVIGATION_BLOCKED') return t('La navigazione Microsoft non è partita. Riprova da questa pagina.', 'No se inició la navegación a Microsoft. Vuelve a intentarlo desde esta página.');
     if (code.includes('EXPIRED')) return t('Token scaduto. Riconnetti il provider.', 'Token caducado. Vuelve a conectar el proveedor.');
     if (code.includes('CALENDAR') && (code.includes('PERMISSION') || code.includes('REAUTH'))) {
       return t('Riconnetti Outlook Calendar e concedi Calendars.ReadWrite.', 'Reconecta Outlook Calendar y concede Calendars.ReadWrite.');
@@ -199,6 +193,17 @@ export function IntegrationHubControls({
     if (code.includes('OAUTH_FAILED') || code.includes('AUTHORIZATION_DENIED')) return t('Autorizzazione rifiutata o non completata.', 'Autorización rechazada o incompleta.');
     if (code.includes('REVOCATION_PENDING') || code.includes('REVOKE_MANUAL')) return t('Token rimosso localmente; completa la revoca nelle impostazioni del provider.', 'Token eliminado localmente; completa la revocación en los ajustes del proveedor.');
     return t('Provider non raggiungibile o richiesta rifiutata. Riprova o riconnetti.', 'Proveedor no disponible o solicitud rechazada. Reintenta o vuelve a conectar.');
+  };
+  const beginMicrosoftOAuthNavigation = (providerId: string) => {
+    if (oauthNavigationStarted.current) return;
+    oauthNavigationStarted.current = true;
+    setOauthStartError(null);
+    setNavigatingProviderId(providerId);
+    oauthNavigationTimer.current = window.setTimeout(() => {
+      oauthNavigationStarted.current = false;
+      setNavigatingProviderId(null);
+      setOauthStartError({ providerId, code: 'OAUTH_TOP_LEVEL_NAVIGATION_BLOCKED' });
+    }, 8_000);
   };
 
   return <>
@@ -208,7 +213,8 @@ export function IntegrationHubControls({
         const requiresSecret = provider.requiredSecrets.length > 0;
         const connected = provider.status === 'connected' || provider.status === 'in_configuration';
         const oauthId = canConnect ? provider.id as OAuthIntegrationProviderId : null;
-        const busy = start.isPending || test.isPending || syncEmail.isPending || disconnect.isPending;
+        const busy = start.isPending || navigatingProviderId !== null || test.isPending || syncEmail.isPending || disconnect.isPending;
+        const isMicrosoftProvider = provider.id === 'email' || provider.id === 'outlook_calendar';
         return <article key={provider.id} id={`integration-${provider.id}`} className="grid gap-3 p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start" data-testid={`integration-${provider.id}`}>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -268,7 +274,35 @@ export function IntegrationHubControls({
             </details>}
           </div>
           <div className="flex flex-wrap gap-2 sm:justify-end">
-            {oauthId && !connected && <Button
+            {oauthId && !connected && isMicrosoftProvider && requiresSecret && <Button
+              size="sm"
+              variant="outline"
+              disabled
+              data-testid={`button-connect-${provider.id}`}
+            >{provider.id === 'email' ? t('Configura Outlook', 'Configurar Outlook') : t('Configura Calendar', 'Configurar Calendar')}</Button>}
+            {oauthId && !connected && isMicrosoftProvider && !requiresSecret && <Button
+              asChild
+              size="sm"
+              variant="outline"
+              data-testid={`button-connect-${provider.id}`}
+            >
+              <a
+                href={`/api/integration-hub/${oauthId}/oauth/authorize`}
+                target="_top"
+                rel="noreferrer"
+                aria-busy={navigatingProviderId === provider.id}
+                onClick={(event) => {
+                  if (oauthNavigationStarted.current || busy) {
+                    event.preventDefault();
+                    return;
+                  }
+                  beginMicrosoftOAuthNavigation(provider.id);
+                }}
+              >{navigatingProviderId === provider.id
+                ? t('Apertura autorizzazione…', 'Abriendo autorización…')
+                : provider.revocable ? t('Riconnetti', 'Reconectar') : t('Connetti', 'Conectar')}</a>
+            </Button>}
+            {oauthId && !connected && !isMicrosoftProvider && <Button
               size="sm"
               variant="outline"
               disabled={busy || requiresSecret}
@@ -276,9 +310,7 @@ export function IntegrationHubControls({
               data-testid={`button-connect-${provider.id}`}
             >{start.isPending && start.variables === oauthId
               ? t('Apertura autorizzazione…', 'Abriendo autorización…')
-              : provider.id === 'email' && requiresSecret
-                ? t('Configura Outlook', 'Configurar Outlook')
-                : provider.revocable ? t('Riconnetti', 'Reconectar') : t('Connetti', 'Conectar')}</Button>}
+              : provider.revocable ? t('Riconnetti', 'Reconectar') : t('Connetti', 'Conectar')}</Button>}
             {oauthId && (connected || provider.status === 'configured') && <Button
               size="sm"
               variant="outline"

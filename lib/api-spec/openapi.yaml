@@ -1131,6 +1131,21 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/IntegrationHub" }
+  /integration-hub/{provider}/oauth/authorize:
+    get:
+      operationId: navigateIntegrationOAuth
+      description: Starts Microsoft Email or Outlook Calendar OAuth as a top-level browser navigation and redirects to the provider.
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [email, outlook_calendar]
+      responses:
+        "302": { description: Redirect to Microsoft authorization }
+        "303": { description: Redirect back to Connections with a sanitized setup or authorization result }
+        "401": { description: Authenticated app session is required }
   /integration-hub/{provider}/oauth/start:
     post:
       operationId: startIntegrationOAuth

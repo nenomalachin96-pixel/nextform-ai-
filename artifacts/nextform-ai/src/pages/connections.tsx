@@ -81,8 +81,12 @@ export default function Connections() {
   const [diagnosticResult, setDiagnosticResult] = useState<AiDiagnosticRun | null>(null);
   const [diagnosticError, setDiagnosticError] = useState('');
   const [quotaNow, setQuotaNow] = useState(Date.now());
-  const [microsoftOAuthReturn, setMicrosoftOAuthReturn] = useState<'connected' | 'cancelled' | 'error' | null>(null);
-  const [focusEmailIntegration, setFocusEmailIntegration] = useState(false);
+  const [microsoftOAuthReturn, setMicrosoftOAuthReturn] = useState<{
+    provider: 'email' | 'outlook_calendar';
+    status: 'connected' | 'cancelled' | 'error';
+    reason: string;
+  } | null>(null);
+  const [focusMicrosoftIntegration, setFocusMicrosoftIntegration] = useState<'email' | 'outlook_calendar' | null>(null);
   const init = useRef(false);
   useEffect(() => { if (q.data && !init.current) { init.current = true; setModel(q.data.model); setMax(String(q.data.maxTokens)); } }, [q.data]);
   useEffect(() => {
@@ -91,25 +95,31 @@ export default function Connections() {
   }, []);
   useEffect(() => {
     const url = new URL(window.location.href);
-    if (url.searchParams.get('integration') !== 'email') return;
-    setFocusEmailIntegration(true);
+    const integration = url.searchParams.get('integration');
+    if (integration !== 'email' && integration !== 'outlook_calendar') return;
+    setFocusMicrosoftIntegration(integration);
     const status = url.searchParams.get('status');
     if (status === 'connected' || status === 'cancelled' || status === 'error') {
-      setMicrosoftOAuthReturn(status);
+      setMicrosoftOAuthReturn({
+        provider: integration,
+        status,
+        reason: url.searchParams.get('reason') ?? '',
+      });
     }
     url.searchParams.delete('integration');
     url.searchParams.delete('status');
+    url.searchParams.delete('reason');
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
   }, []);
   useEffect(() => {
-    if (!focusEmailIntegration || hub.isLoading || !hub.data) return;
+    if (!focusMicrosoftIntegration || hub.isLoading || !hub.data) return;
     const panel = document.getElementById('panel-integration-hub') as HTMLDetailsElement | null;
     if (panel) panel.open = true;
     window.setTimeout(() => {
-      document.getElementById('integration-email')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      document.getElementById(`integration-${focusMicrosoftIntegration}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 50);
-    setFocusEmailIntegration(false);
-  }, [focusEmailIntegration, hub.data, hub.isLoading]);
+    setFocusMicrosoftIntegration(null);
+  }, [focusMicrosoftIntegration, hub.data, hub.isLoading]);
   useEffect(() => {
     const resetAt = diagnostics.data?.quota.resetAt;
     if (!resetAt) return;
@@ -256,16 +266,36 @@ export default function Connections() {
     <div>
       <PageHeader kicker={t('Sistema', 'Sistema')} title={t('Connessioni', 'Conexiones')} desc={t('Stato servizi e integrazioni.', 'Estado de servicios e integraciones.')} />
       {microsoftOAuthReturn && <div
-        className={`mb-4 rounded-md border px-3 py-2 text-sm ${microsoftOAuthReturn === 'connected' ? 'border-primary/35 bg-primary/5' : 'border-destructive/30 bg-destructive/5'}`}
-        role={microsoftOAuthReturn === 'connected' ? 'status' : 'alert'}
+        className={`mb-4 rounded-md border px-3 py-2 text-sm ${microsoftOAuthReturn.status === 'connected' ? 'border-primary/35 bg-primary/5' : 'border-destructive/30 bg-destructive/5'}`}
+        role={microsoftOAuthReturn.status === 'connected' ? 'status' : 'alert'}
         data-testid="microsoft-oauth-return-notice"
       >
-        {microsoftOAuthReturn === 'connected'
-          ? t('Microsoft autorizzato. Apri «Inbox contatti» e premi «Leggi email in arrivo» per caricare le anteprime.', 'Microsoft autorizado. Abre «Bandeja de contactos» y pulsa «Leer correo recibido» para cargar las vistas previas.')
-          : microsoftOAuthReturn === 'cancelled'
-            ? t('Autorizzazione Microsoft annullata. Non è stata letta alcuna email; puoi riprovare con «Conectar».', 'Autorización de Microsoft cancelada. No se ha leído ningún correo; puedes volver a intentarlo con «Conectar».')
-            : t('Autorizzazione Microsoft non completata. Verifica la configurazione o riprova con «Conectar».', 'No se completó la autorización de Microsoft. Revisa la configuración o vuelve a intentarlo con «Conectar».')}
+        {microsoftOAuthReturn.provider === 'outlook_calendar'
+          ? microsoftOAuthReturn.status === 'connected'
+            ? t('Outlook Calendar autorizzato e verificato con Calendars.ReadWrite. Gli eventi si leggono solo su richiesta; la creazione richiede conferma.', 'Outlook Calendar autorizado y verificado con Calendars.ReadWrite. Los eventos solo se leen cuando lo solicitas; crear uno requiere confirmación.')
+            : microsoftOAuthReturn.status === 'cancelled'
+              ? t('Autorizzazione Outlook Calendar annullata. Nessun evento è stato creato; puoi riprovare con «Riconnetti».', 'Se canceló la autorización de Outlook Calendar. No se creó ningún evento; puedes volver a intentarlo con «Reconectar».')
+              : microsoftOAuthReturn.reason === 'INTEGRATION_NOT_CONFIGURED'
+                ? t('Configurazione Microsoft OAuth mancante. Controlla i Secrets e la URI di callback mostrati nella scheda Outlook Calendar.', 'Falta configurar Microsoft OAuth. Revisa los Secrets y la URI de retorno indicados en la tarjeta Outlook Calendar.')
+                : microsoftOAuthReturn.reason === 'MICROSOFT_REDIRECT_URI_MISMATCH'
+                  ? t('La URI di callback Microsoft non corrisponde a questa app. Correggi MS_REDIRECT_URI e riprova.', 'La URI de retorno de Microsoft no coincide con esta aplicación. Corrige MS_REDIRECT_URI e inténtalo de nuevo.')
+                  : microsoftOAuthReturn.reason === 'OUTLOOK_CALENDAR_PERMISSION_REQUIRED'
+                    ? t('Microsoft non ha concesso o verificato Calendars.ReadWrite. Premi «Riconnetti» e concedi questo permesso.', 'Microsoft no concedió o verificó Calendars.ReadWrite. Pulsa «Reconectar» y concede este permiso.')
+                    : t('Autorizzazione Outlook Calendar non completata. Il permesso Calendar non è stato confermato; puoi riprovare.', 'No se completó la autorización de Outlook Calendar. No se confirmó el permiso Calendar; puedes volver a intentarlo.')
+          : microsoftOAuthReturn.status === 'connected'
+            ? t('Email Outlook autorizzata e verificata con Mail.Read. Apri «Inbox contatti» per leggere le anteprime solo su richiesta.', 'Correo de Outlook autorizado y verificado con Mail.Read. Abre «Bandeja de contactos» para leer vistas previas cuando lo solicites.')
+            : microsoftOAuthReturn.status === 'cancelled'
+              ? t('Autorizzazione Email Outlook annullata. Nessuna email è stata letta; puoi riprovare con «Riconnetti».', 'Se canceló la autorización del correo de Outlook. No se leyó ningún correo; puedes volver a intentarlo con «Reconectar».')
+              : microsoftOAuthReturn.reason === 'INTEGRATION_NOT_CONFIGURED'
+                ? t('Configurazione Microsoft OAuth mancante. Controlla i Secrets e la URI di callback mostrati nella scheda Email.', 'Falta configurar Microsoft OAuth. Revisa los Secrets y la URI de retorno indicados en la tarjeta Email.')
+                : microsoftOAuthReturn.reason === 'MICROSOFT_REDIRECT_URI_MISMATCH'
+                  ? t('La URI di callback Microsoft non corrisponde a questa app. Correggi MS_REDIRECT_URI e riprova.', 'La URI de retorno de Microsoft no coincide con esta aplicación. Corrige MS_REDIRECT_URI e inténtalo de nuevo.')
+                  : t('Autorizzazione Email Outlook non completata. Verifica Mail.Read nella scheda Email e riprova.', 'No se completó la autorización del correo de Outlook. Comprueba Mail.Read en la tarjeta Email y vuelve a intentarlo.')}
       </div>}
+      {microsoftOAuthReturn?.reason === 'MICROSOFT_REDIRECT_URI_MISMATCH' && <MicrosoftOAuthSetupNotice
+        missingSecrets={['MS_REDIRECT_URI']}
+        testId="microsoft-oauth-return-setup"
+      />}
       <section className="mb-5 grid gap-2 sm:grid-cols-3" data-testid="connections-status-summary" aria-label={t('Riepilogo connessioni', 'Resumen de conexiones')}>
         <div className="panel flex min-w-0 items-center justify-between gap-3 p-3">
           <span className="text-xs font-medium">OpenAI</span>

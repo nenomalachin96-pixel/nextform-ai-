@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   confirmIntegrationAutomationRun,
@@ -8,16 +8,12 @@ import {
   getGetIntegrationHubQueryKey,
   listAcquisitionStrategies,
   retryIntegrationAutomationRun,
-  startIntegrationOAuth,
   syncOutlookInboxPreviews,
   type IntegrationProvider,
 } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/lib/i18n';
-import {
-  hasExpectedMicrosoftOAuthCallback,
-  MicrosoftOAuthSetupNotice,
-} from '@/components/microsoft-oauth-setup-notice';
+import { MicrosoftOAuthSetupNotice } from '@/components/microsoft-oauth-setup-notice';
 
 function errorCode(error: unknown) {
   const data = (error as { data?: { error?: unknown } })?.data;
@@ -51,6 +47,9 @@ function oauthErrorMessage(code: string, t: (it: string, es: string) => string) 
   if (code === 'INTEGRATION_NOT_CONFIGURED') {
     return t('Configurazione Microsoft OAuth mancante o non valida. Segui i requisiti indicati sotto.', 'Falta la configuración de Microsoft OAuth o no es válida. Sigue los requisitos indicados abajo.');
   }
+  if (code === 'OAUTH_TOP_LEVEL_NAVIGATION_BLOCKED') {
+    return t('La navigazione Microsoft non è partita. Riprova da questa pagina o da Connessioni.', 'No se inició la navegación a Microsoft. Vuelve a intentarlo desde esta página o desde Conexiones.');
+  }
   return t('Microsoft non ha avviato l’autorizzazione. Riprova o controlla la configurazione in Connessioni.', 'Microsoft no inició la autorización. Vuelve a intentarlo o revisa la configuración en Conexiones.');
 }
 
@@ -79,6 +78,12 @@ export function OutlookInboxReview({
   const [syncError, setSyncError] = useState('');
   const [syncResult, setSyncResult] = useState<{ scanned: number; previewsCreated: number; duplicates: number } | null>(null);
   const [connectError, setConnectError] = useState('');
+  const [connecting, setConnecting] = useState(false);
+  const oauthNavigationStarted = useRef(false);
+  const oauthNavigationTimer = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (oauthNavigationTimer.current !== null) window.clearTimeout(oauthNavigationTimer.current);
+  }, []);
 
   const runsQuery = useQuery({
     queryKey: ['integration-automations'],
@@ -104,22 +109,6 @@ export function OutlookInboxReview({
     onError: async (error) => {
       setSyncResult(null);
       setSyncError(errorCode(error));
-      await queryClient.invalidateQueries({ queryKey: getGetIntegrationHubQueryKey() });
-    },
-  });
-  const connect = useMutation({
-    mutationFn: () => startIntegrationOAuth('email'),
-    onSuccess: ({ authorizationUrl }) => {
-      if (!hasExpectedMicrosoftOAuthCallback(authorizationUrl)) {
-        setConnectError('MICROSOFT_REDIRECT_URI_MISMATCH');
-        return;
-      }
-      setConnectError('');
-      // Same-tab navigation avoids popup-blocker failures.
-      window.location.assign(authorizationUrl);
-    },
-    onError: async (error) => {
-      setConnectError(oauthErrorCode(error));
       await queryClient.invalidateQueries({ queryKey: getGetIntegrationHubQueryKey() });
     },
   });
@@ -191,9 +180,21 @@ export function OutlookInboxReview({
     setConnectError('');
     if (!provider || loadingProvider || providerError || configurationRequired) {
       onConnect();
+    }
+  };
+  const beginOAuthNavigation = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (oauthNavigationStarted.current || connecting) {
+      event.preventDefault();
       return;
     }
-    connect.mutate();
+    oauthNavigationStarted.current = true;
+    setConnectError('');
+    setConnecting(true);
+    oauthNavigationTimer.current = window.setTimeout(() => {
+      oauthNavigationStarted.current = false;
+      setConnecting(false);
+      setConnectError('OAUTH_TOP_LEVEL_NAVIGATION_BLOCKED');
+    }, 8_000);
   };
 
   return <section className="panel mb-4 p-4" data-testid="outlook-inbox-review">
@@ -221,14 +222,21 @@ export function OutlookInboxReview({
           disabled={sync.isPending} data-testid="button-sync-outlook-inbox">
           {sync.isPending ? t('Lettura email…', 'Leyendo correo…') : t('Leggi email in arrivo', 'Leer correo recibido')}
         </Button>
-        : <Button size="sm" variant="outline" onClick={beginConnection}
-          disabled={loadingProvider || connect.isPending}
-          aria-busy={connect.isPending}
-          data-testid="button-connect-outlook-inbox">
-          {connect.isPending ? t('Apertura autorizzazione…', 'Abriendo autorización…')
-            : configurationRequired ? t('Configura Outlook', 'Configurar Outlook')
-              : t('Connetti Outlook', 'Conectar Outlook')}
-        </Button>}
+        : configurationRequired || providerError || !provider
+          ? <Button size="sm" variant="outline" onClick={beginConnection}
+            disabled={loadingProvider}
+            data-testid="button-connect-outlook-inbox">
+            {configurationRequired ? t('Configura Outlook', 'Configurar Outlook') : t('Apri Connessioni', 'Abrir Conexiones')}
+          </Button>
+          : <Button asChild size="sm" variant="outline" data-testid="button-connect-outlook-inbox">
+            <a
+              href="/api/integration-hub/email/oauth/authorize"
+              target="_top"
+              rel="noreferrer"
+              aria-busy={connecting}
+              onClick={beginOAuthNavigation}
+            >{connecting ? t('Apertura autorizzazione…', 'Abriendo autorización…') : t('Connetti Outlook', 'Conectar Outlook')}</a>
+          </Button>}
     </div>
     {configurationRequired && <MicrosoftOAuthSetupNotice
       missingSecrets={connectError === 'MICROSOFT_REDIRECT_URI_MISMATCH' ? ['MS_REDIRECT_URI'] : provider?.requiredSecrets ?? []}

@@ -35,10 +35,12 @@ import { decryptInstagramToken } from "../src/lib/metaInstagram";
 import type { Request, Response, NextFunction } from "express";
 
 // Route handlers are invoked directly here; auth.test.ts exercises real session middleware.
-function request(uid: string | null, body: unknown = {}, params: object = {}, query: object = {}): Request {
+function request(uid: string | null, body: unknown = {}, params: object = {}, query: object = {}, method = "POST"): Request {
   return {
     authUserId: uid ?? undefined, cookies: {},
-    body, params, query, method: "POST", get: () => undefined,
+    body, params, query, method, protocol: "https",
+    get: (name: string) => name.toLowerCase() === "host" ? "oauth.test"
+      : name.toLowerCase() === "x-forwarded-proto" ? "https" : undefined,
   } as unknown as Request;
 }
 function response() {
@@ -57,7 +59,7 @@ async function invoke(router: any, path: string, method: string, uid: string, bo
   assert.ok(layer, `${method} ${path} handler exists`);
   const { res, state } = response();
   try {
-    await layer.route.stack[0].handle(request(uid, body, params, query), res, (() => {}) as NextFunction);
+    await layer.route.stack[0].handle(request(uid, body, params, query, method.toUpperCase()), res, (() => {}) as NextFunction);
   } catch (error) {
     const issues = (error as { issues?: Array<{ path?: unknown[]; code?: string; expected?: string; received?: string }> })?.issues;
     const summary = issues?.map(({ path, code, expected, received }) => ({ path, code, expected, received }));
