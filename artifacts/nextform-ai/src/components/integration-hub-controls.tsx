@@ -52,11 +52,25 @@ export function IntegrationHubControls({
   const queryClient = useQueryClient();
   const [oauthStartError, setOauthStartError] = useState<{ providerId: string; code: string } | null>(null);
   const [navigatingProviderId, setNavigatingProviderId] = useState<string | null>(null);
-  const oauthNavigationStarted = useRef(false);
-  const oauthNavigationTimer = useRef<number | null>(null);
+  const [oauthLaunchNoticeProviderId, setOauthLaunchNoticeProviderId] = useState<string | null>(null);
+  const oauthClickGuard = useRef(false);
+  const oauthClickGuardTimer = useRef<number | null>(null);
   useEffect(() => () => {
-    if (oauthNavigationTimer.current !== null) window.clearTimeout(oauthNavigationTimer.current);
+    if (oauthClickGuardTimer.current !== null) window.clearTimeout(oauthClickGuardTimer.current);
   }, []);
+  useEffect(() => {
+    const refreshWhenReturning = () => {
+      if (document.visibilityState === 'visible') {
+        void queryClient.invalidateQueries({ queryKey: getGetIntegrationHubQueryKey() });
+      }
+    };
+    window.addEventListener('focus', refreshWhenReturning);
+    document.addEventListener('visibilitychange', refreshWhenReturning);
+    return () => {
+      window.removeEventListener('focus', refreshWhenReturning);
+      document.removeEventListener('visibilitychange', refreshWhenReturning);
+    };
+  }, [queryClient]);
   const start = useMutation({
     mutationFn: (provider: OAuthIntegrationProviderId) => startIntegrationOAuth(provider),
     onSuccess: ({ authorizationUrl }) => window.location.assign(authorizationUrl),
@@ -185,7 +199,6 @@ export function IntegrationHubControls({
   const errorMessage = (code: string) => {
     if (code.includes('NOT_CONFIGURED')) return t('Configurazione mancante. Aggiungi i Secrets indicati e riconnetti.', 'Falta configuración. Añade los Secrets indicados y vuelve a conectar.');
     if (code.includes('REDIRECT_URI_MISMATCH')) return t('La URI di callback Microsoft non coincide con questa app. Controlla MS_REDIRECT_URI e riprova.', 'La URI de retorno de Microsoft no coincide con esta aplicación. Revisa MS_REDIRECT_URI e inténtalo de nuevo.');
-    if (code === 'OAUTH_TOP_LEVEL_NAVIGATION_BLOCKED') return t('La navigazione Microsoft non è partita. Riprova da questa pagina.', 'No se inició la navegación a Microsoft. Vuelve a intentarlo desde esta página.');
     if (code.includes('EXPIRED')) return t('Token scaduto. Riconnetti il provider.', 'Token caducado. Vuelve a conectar el proveedor.');
     if (code.includes('CALENDAR') && (code.includes('PERMISSION') || code.includes('REAUTH'))) {
       return t('Riconnetti Outlook Calendar e concedi Calendars.ReadWrite.', 'Reconecta Outlook Calendar y concede Calendars.ReadWrite.');
@@ -195,15 +208,15 @@ export function IntegrationHubControls({
     return t('Provider non raggiungibile o richiesta rifiutata. Riprova o riconnetti.', 'Proveedor no disponible o solicitud rechazada. Reintenta o vuelve a conectar.');
   };
   const beginMicrosoftOAuthNavigation = (providerId: string) => {
-    if (oauthNavigationStarted.current) return;
-    oauthNavigationStarted.current = true;
+    oauthClickGuard.current = true;
     setOauthStartError(null);
     setNavigatingProviderId(providerId);
-    oauthNavigationTimer.current = window.setTimeout(() => {
-      oauthNavigationStarted.current = false;
+    setOauthLaunchNoticeProviderId(providerId);
+    if (oauthClickGuardTimer.current !== null) window.clearTimeout(oauthClickGuardTimer.current);
+    oauthClickGuardTimer.current = window.setTimeout(() => {
+      oauthClickGuard.current = false;
       setNavigatingProviderId(null);
-      setOauthStartError({ providerId, code: 'OAUTH_TOP_LEVEL_NAVIGATION_BLOCKED' });
-    }, 8_000);
+    }, 700);
   };
 
   return <>
@@ -285,20 +298,26 @@ export function IntegrationHubControls({
             >
               <a
                 href={`/api/integration-hub/${oauthId}/oauth/authorize`}
-                target="_top"
-                rel="noreferrer"
+                target="_blank"
+                rel="noopener noreferrer"
                 aria-busy={navigatingProviderId === provider.id}
                 onClick={(event) => {
-                  if (oauthNavigationStarted.current || busy) {
+                  if (oauthClickGuard.current || busy) {
                     event.preventDefault();
                     return;
                   }
                   beginMicrosoftOAuthNavigation(provider.id);
                 }}
               >{navigatingProviderId === provider.id
-                ? t('Apertura autorizzazione…', 'Abriendo autorización…')
+                ? t('Apertura scheda…', 'Abriendo pestaña…')
                 : provider.revocable ? t('Riconnetti', 'Reconectar') : t('Connetti', 'Conectar')}</a>
             </Button>}
+            {oauthLaunchNoticeProviderId === provider.id && <p className="w-full text-xs text-muted-foreground sm:text-right" role="status" data-testid={`oauth-new-tab-notice-${provider.id}`}>
+              {t(
+                'Microsoft si apre in una nuova scheda. Se non compare, consenti l’apertura di schede e fai clic di nuovo; eventuali errori o annullamenti sono mostrati in Connessioni.',
+                'Microsoft se abre en una pestaña nueva. Si no aparece, permite abrir pestañas y vuelve a hacer clic; los errores o cancelaciones se muestran en Conexiones.',
+              )}
+            </p>}
             {oauthId && !connected && !isMicrosoftProvider && <Button
               size="sm"
               variant="outline"

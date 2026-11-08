@@ -37,16 +37,6 @@ export function outlookErrorMessage(code: string, t: (it: string, es: string) =>
   return t('La lettura Outlook non è riuscita. Riprova o riconnetti l’account.', 'No se pudo leer Outlook. Reintenta o vuelve a conectar la cuenta.');
 }
 
-function oauthErrorMessage(code: string, t: (it: string, es: string) => string) {
-  if (code === 'INTEGRATION_NOT_CONFIGURED') {
-    return t('Configurazione Microsoft OAuth mancante o non valida. Segui i requisiti indicati sotto.', 'Falta la configuración de Microsoft OAuth o no es válida. Sigue los requisitos indicados abajo.');
-  }
-  if (code === 'OAUTH_TOP_LEVEL_NAVIGATION_BLOCKED') {
-    return t('La navigazione Microsoft non è partita. Riprova da questa pagina o da Connessioni.', 'No se inició la navegación a Microsoft. Vuelve a intentarlo desde esta página o desde Conexiones.');
-  }
-  return t('Microsoft non ha avviato l’autorizzazione. Riprova o controlla la configurazione in Connessioni.', 'Microsoft no inició la autorización. Vuelve a intentarlo o revisa la configuración en Conexiones.');
-}
-
 export function OutlookInboxReview({
   provider,
   loadingProvider,
@@ -71,13 +61,26 @@ export function OutlookInboxReview({
   const [actionError, setActionError] = useState<{ runId: string; code: string } | null>(null);
   const [syncError, setSyncError] = useState('');
   const [syncResult, setSyncResult] = useState<{ scanned: number; previewsCreated: number; duplicates: number } | null>(null);
-  const [connectError, setConnectError] = useState('');
   const [connecting, setConnecting] = useState(false);
-  const oauthNavigationStarted = useRef(false);
-  const oauthNavigationTimer = useRef<number | null>(null);
+  const [oauthLaunchNotice, setOauthLaunchNotice] = useState(false);
+  const oauthClickGuard = useRef(false);
+  const oauthClickGuardTimer = useRef<number | null>(null);
   useEffect(() => () => {
-    if (oauthNavigationTimer.current !== null) window.clearTimeout(oauthNavigationTimer.current);
+    if (oauthClickGuardTimer.current !== null) window.clearTimeout(oauthClickGuardTimer.current);
   }, []);
+  useEffect(() => {
+    const refreshWhenReturning = () => {
+      if (document.visibilityState === 'visible') {
+        void queryClient.invalidateQueries({ queryKey: getGetIntegrationHubQueryKey() });
+      }
+    };
+    window.addEventListener('focus', refreshWhenReturning);
+    document.addEventListener('visibilitychange', refreshWhenReturning);
+    return () => {
+      window.removeEventListener('focus', refreshWhenReturning);
+      document.removeEventListener('visibilitychange', refreshWhenReturning);
+    };
+  }, [queryClient]);
 
   const runsQuery = useQuery({
     queryKey: ['integration-automations'],
@@ -148,9 +151,7 @@ export function OutlookInboxReview({
   ), [runsQuery.data?.runs]);
   const connected = provider?.status === 'connected';
   const missingConfiguration = provider?.status === 'not_configured' || !!provider?.requiredSecrets.length;
-  const configurationRequired = missingConfiguration
-    || connectError === 'INTEGRATION_NOT_CONFIGURED'
-    || connectError === 'MICROSOFT_REDIRECT_URI_MISMATCH';
+  const configurationRequired = missingConfiguration;
   const currentError = syncError || actionError?.code || provider?.lastError || '';
   const visibleError = currentError ? outlookErrorMessage(currentError, t) : '';
   const pendingCount = candidates.filter((run) => run.status === 'awaiting_confirmation').length;
@@ -171,24 +172,23 @@ export function OutlookInboxReview({
     });
   };
   const beginConnection = () => {
-    setConnectError('');
     if (!provider || loadingProvider || providerError || configurationRequired) {
       onConnect();
     }
   };
   const beginOAuthNavigation = (event: React.MouseEvent<HTMLAnchorElement>) => {
-    if (oauthNavigationStarted.current || connecting) {
+    if (oauthClickGuard.current) {
       event.preventDefault();
       return;
     }
-    oauthNavigationStarted.current = true;
-    setConnectError('');
+    oauthClickGuard.current = true;
     setConnecting(true);
-    oauthNavigationTimer.current = window.setTimeout(() => {
-      oauthNavigationStarted.current = false;
+    setOauthLaunchNotice(true);
+    if (oauthClickGuardTimer.current !== null) window.clearTimeout(oauthClickGuardTimer.current);
+    oauthClickGuardTimer.current = window.setTimeout(() => {
+      oauthClickGuard.current = false;
       setConnecting(false);
-      setConnectError('OAUTH_TOP_LEVEL_NAVIGATION_BLOCKED');
-    }, 8_000);
+    }, 700);
   };
 
   return <section className="panel mb-4 p-4" data-testid="outlook-inbox-review">
@@ -225,19 +225,22 @@ export function OutlookInboxReview({
           : <Button asChild size="sm" variant="outline" data-testid="button-connect-outlook-inbox">
             <a
               href="/api/integration-hub/email/oauth/authorize"
-              target="_top"
-              rel="noreferrer"
+              target="_blank"
+              rel="noopener noreferrer"
               aria-busy={connecting}
               onClick={beginOAuthNavigation}
-            >{connecting ? t('Apertura autorizzazione…', 'Abriendo autorización…') : t('Connetti Outlook', 'Conectar Outlook')}</a>
+            >{connecting ? t('Apertura scheda…', 'Abriendo pestaña…') : t('Connetti Outlook', 'Conectar Outlook')}</a>
           </Button>}
     </div>
     {configurationRequired && <MicrosoftOAuthSetupNotice
-      missingSecrets={connectError === 'MICROSOFT_REDIRECT_URI_MISMATCH' ? ['MS_REDIRECT_URI'] : provider?.requiredSecrets ?? []}
+      missingSecrets={provider?.requiredSecrets ?? []}
       testId="microsoft-oauth-setup-inbox"
     />}
-    {connectError && connectError !== 'INTEGRATION_NOT_CONFIGURED' && connectError !== 'MICROSOFT_REDIRECT_URI_MISMATCH' && <p className="mt-2 text-xs text-destructive" role="alert" data-testid="outlook-oauth-start-error">
-      {oauthErrorMessage(connectError, t)}
+    {oauthLaunchNotice && <p className="mt-2 text-xs text-muted-foreground" role="status" data-testid="outlook-oauth-new-tab-notice">
+      {t(
+        'Microsoft si apre in una nuova scheda. Se non compare, consenti l’apertura di schede e fai clic di nuovo; eventuali errori o annullamenti sono mostrati in Connessioni.',
+        'Microsoft se abre en una pestaña nueva. Si no aparece, permite abrir pestañas y vuelve a hacer clic; los errores o cancelaciones se muestran en Conexiones.',
+      )}
     </p>}
     {providerError && <div className="mt-3 flex items-center justify-between gap-2 rounded border border-destructive/30 px-3 py-2 text-xs text-destructive" role="alert">
       <span>{t('Stato Outlook non disponibile.', 'Estado de Outlook no disponible.')}</span>
