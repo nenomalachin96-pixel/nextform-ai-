@@ -897,6 +897,7 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
   let connectionMode: ConnectionMode = "configured";
   let startMode: StartMode = "success";
   let startCount = 0;
+  const authorizeRequestPaths: string[] = [];
   let calendarReconnectRequired = false;
   let switchedToSpanish = false;
   const requiredSecrets = ["MS_CLIENT_ID", "MS_CLIENT_SECRET", "MS_REDIRECT_URI"];
@@ -938,7 +939,10 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
   };
   const startHandler = async (route: Route) => {
     startCount += 1;
-    const providerId = new URL(route.request().url()).pathname.split("/")[3] as "email" | "outlook_calendar";
+    const authorizeRequest = new URL(route.request().url());
+    authorizeRequestPaths.push(authorizeRequest.pathname);
+    assert.equal(route.request().method(), "GET", "OAuth begins with an ordinary navigation request");
+    const providerId = authorizeRequest.pathname.split("/")[3] as "email" | "outlook_calendar";
     if (startMode === "missing") {
       await route.fulfill({
         status: 303,
@@ -972,71 +976,87 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
     contentType: "text/html",
     body: "<!doctype html><title>Microsoft OAuth fixture</title><p>Mock authorization only</p>",
   });
+  const browserContext = page.context();
+  const openedAuthPages: Page[] = [];
+  const openMicrosoftAuthorizationTab = async (connectLink: ReturnType<Page["getByTestId"]>) => {
+    const newPage = browserContext.waitForEvent("page", { timeout: 10_000 });
+    await connectLink.click();
+    const authPage = await newPage;
+    openedAuthPages.push(authPage);
+    return authPage;
+  };
 
-  await page.route(hubUrl, hubHandler);
-  await page.route(startUrl, startHandler);
-  await page.route("https://login.microsoftonline.com/**", mockAuthorizationPage);
+  await browserContext.route(hubUrl, hubHandler);
+  await browserContext.route(startUrl, startHandler);
+  await browserContext.route("https://login.microsoftonline.com/**", mockAuthorizationPage);
   try {
-    mark("Connections Email starts top-level Microsoft OAuth");
+    mark("Connections Email opens Microsoft OAuth in a new tab");
     await page.goto(`${webOrigin}/connections`);
     await page.getByTestId("panel-integration-hub").locator("summary").first().click();
     const connectFromHub = page.getByTestId("button-connect-email");
     await visible(connectFromHub);
-    assert.equal(await connectFromHub.getAttribute("target"), "_top");
-    const hubNavigation = page.waitForURL((url) => url.hostname === "login.microsoftonline.com", { timeout: 10_000 });
-    await connectFromHub.click();
-    await hubNavigation;
-    const hubAuthorization = new URL(page.url());
+    assert.equal(await connectFromHub.getAttribute("target"), "_blank");
+    const hubAuthPage = await openMicrosoftAuthorizationTab(connectFromHub);
+    await hubAuthPage.waitForURL((url) => url.hostname === "login.microsoftonline.com", { timeout: 10_000 });
+    const hubAuthorization = new URL(hubAuthPage.url());
     assert.equal(hubAuthorization.searchParams.get("redirect_uri"), `${webOrigin}/api/integration-hub/oauth/callback`);
     assert.ok(hubAuthorization.searchParams.get("scope")?.split(" ").includes("Mail.Read"));
     assert.equal(hubAuthorization.searchParams.get("scope")?.includes("Mail.Send"), false);
     assert.match(hubAuthorization.searchParams.get("state") ?? "", /\.email$/);
+    await visible(page.getByTestId("oauth-new-tab-notice-email"));
+    assert.equal(new URL(page.url()).pathname, "/connections", "the Preview page stays open while OAuth uses a separate tab");
+    await hubAuthPage.close();
     assert.equal(startCount, 1);
 
-    mark("Inbox Conectar Outlook starts top-level OAuth");
+    mark("Inbox Conectar Outlook starts OAuth in a new top-level tab");
     await page.goto(`${webOrigin}/lead-inbox`);
     const connectFromInbox = page.getByTestId("button-connect-outlook-inbox");
     await visible(connectFromInbox);
-    assert.equal(await connectFromInbox.getAttribute("target"), "_top");
-    const inboxNavigation = page.waitForURL((url) => url.hostname === "login.microsoftonline.com", { timeout: 10_000 });
-    await connectFromInbox.click();
-    await inboxNavigation;
-    const inboxAuthorization = new URL(page.url());
+    assert.equal(await connectFromInbox.getAttribute("target"), "_blank");
+    const inboxAuthPage = await openMicrosoftAuthorizationTab(connectFromInbox);
+    await inboxAuthPage.waitForURL((url) => url.hostname === "login.microsoftonline.com", { timeout: 10_000 });
+    const inboxAuthorization = new URL(inboxAuthPage.url());
     assert.equal(inboxAuthorization.searchParams.get("redirect_uri"), `${webOrigin}/api/integration-hub/oauth/callback`);
     assert.match(inboxAuthorization.searchParams.get("state") ?? "", /\.email$/);
+    await visible(page.getByTestId("outlook-oauth-new-tab-notice"));
+    await inboxAuthPage.close();
     assert.equal(startCount, 2);
 
     mark("Outlook provider failure is visible and retryable");
     startMode = "provider_error";
     await page.goto(`${webOrigin}/lead-inbox`);
-    await page.getByTestId("button-connect-outlook-inbox").click();
-    await page.waitForURL((url) => url.pathname === "/connections" && url.searchParams.get("reason") === "MICROSOFT_OAUTH_PROVIDER_ERROR");
-    await visible(page.getByTestId("microsoft-oauth-return-notice"));
-    const errorHubPanel = page.getByTestId("panel-integration-hub");
-    if (!(await page.getByTestId("button-connect-email").isVisible().catch(() => false))) {
+    const providerErrorPage = await openMicrosoftAuthorizationTab(page.getByTestId("button-connect-outlook-inbox"));
+    await providerErrorPage.waitForURL((url) => url.pathname === "/connections" && url.searchParams.get("reason") === "MICROSOFT_OAUTH_PROVIDER_ERROR");
+    await visible(providerErrorPage.getByTestId("microsoft-oauth-return-notice"));
+    const errorHubPanel = providerErrorPage.getByTestId("panel-integration-hub");
+    if (!(await providerErrorPage.getByTestId("button-connect-email").isVisible().catch(() => false))) {
       await errorHubPanel.locator("summary").first().click();
     }
-    await visible(page.getByTestId("button-connect-email"));
+    await visible(providerErrorPage.getByTestId("button-connect-email"));
     startMode = "success";
-    const retryNavigation = page.waitForURL((url) => url.hostname === "login.microsoftonline.com", { timeout: 10_000 });
-    await page.getByTestId("button-connect-email").click();
-    await retryNavigation;
+    const retryPage = await openMicrosoftAuthorizationTab(providerErrorPage.getByTestId("button-connect-email"));
+    await retryPage.waitForURL((url) => url.hostname === "login.microsoftonline.com", { timeout: 10_000 });
+    assert.ok(new URL(retryPage.url()).searchParams.get("scope")?.split(" ").includes("Mail.Read"));
+    await retryPage.close();
+    await providerErrorPage.close();
 
     mark("missing OAuth setup returns to Connections instead of a failed external frame");
     startMode = "missing";
     await page.goto(`${webOrigin}/lead-inbox`);
-    await page.getByTestId("button-connect-outlook-inbox").click();
-    await page.waitForURL((url) => url.pathname === "/connections" && url.searchParams.get("reason") === "INTEGRATION_NOT_CONFIGURED");
-    await visible(page.getByTestId("microsoft-oauth-return-notice"));
+    const missingSetupPage = await openMicrosoftAuthorizationTab(page.getByTestId("button-connect-outlook-inbox"));
+    await missingSetupPage.waitForURL((url) => url.pathname === "/connections" && url.searchParams.get("reason") === "INTEGRATION_NOT_CONFIGURED");
+    await visible(missingSetupPage.getByTestId("microsoft-oauth-return-notice"));
+    await missingSetupPage.close();
     startMode = "success";
 
     mark("wrong Microsoft redirect URI returns a bilingual actionable error");
     startMode = "redirect_mismatch";
     await page.goto(`${webOrigin}/lead-inbox`);
-    await page.getByTestId("button-connect-outlook-inbox").click();
-    await page.waitForURL((url) => url.pathname === "/connections" && url.searchParams.get("reason") === "MICROSOFT_REDIRECT_URI_MISMATCH");
-    await visible(page.getByTestId("microsoft-oauth-return-setup"));
-    assert.ok((await page.getByTestId("microsoft-oauth-return-setup").innerText()).includes("MS_REDIRECT_URI"));
+    const mismatchPage = await openMicrosoftAuthorizationTab(page.getByTestId("button-connect-outlook-inbox"));
+    await mismatchPage.waitForURL((url) => url.pathname === "/connections" && url.searchParams.get("reason") === "MICROSOFT_REDIRECT_URI_MISMATCH");
+    await visible(mismatchPage.getByTestId("microsoft-oauth-return-setup"));
+    assert.ok((await mismatchPage.getByTestId("microsoft-oauth-return-setup").innerText()).includes("MS_REDIRECT_URI"));
+    await mismatchPage.close();
     startMode = "success";
 
     mark("connected OAuth return resolves to root Connections and shows the saved Email state");
@@ -1086,6 +1106,13 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
     const retryCalendar = page.getByTestId("button-connect-outlook_calendar");
     await visible(retryCalendar);
     assert.match(await retryCalendar.innerText(), /Reconectar/);
+    const spanishCalendarAuthPage = await openMicrosoftAuthorizationTab(retryCalendar);
+    await spanishCalendarAuthPage.waitForURL((url) => url.hostname === "login.microsoftonline.com", { timeout: 10_000 });
+    assert.ok(new URL(spanishCalendarAuthPage.url()).searchParams.get("scope")?.split(" ").includes("Calendars.ReadWrite"));
+    const spanishPopupNotice = page.getByTestId("oauth-new-tab-notice-outlook_calendar");
+    await visible(spanishPopupNotice);
+    assert.match(await spanishPopupNotice.innerText(), /permite abrir pestañas/i);
+    await spanishCalendarAuthPage.close();
     const italianSave = page.waitForResponse((response) =>
       new URL(response.url()).pathname === "/api/settings"
       && response.request().method() === "PUT"
@@ -1095,23 +1122,57 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
     switchedToSpanish = false;
     calendarReconnectRequired = false;
 
-    mark("embedded Preview Calendar link targets the top-level browser window");
+    mark("sandbox without popup permission reports guidance without a false timeout error");
     connectionMode = "configured";
     await page.goto(`${webOrigin}/connections`);
-    await page.setContent(`<main><iframe title="Embedded Preview" style="display:block;width:1200px;height:900px;border:0" src="${webOrigin}/connections"></iframe></main>`);
+    await page.setContent(`<main><iframe title="Blocked Preview" sandbox="allow-scripts allow-same-origin allow-forms" style="display:block;width:1200px;height:900px;border:0" src="${webOrigin}/connections"></iframe></main>`);
+    const blockedFrame = page.frameLocator('iframe[title="Blocked Preview"]');
+    await visible(blockedFrame.getByTestId("panel-integration-hub"));
+    await blockedFrame.getByTestId("panel-integration-hub").locator("summary").first().click();
+    const blockedCalendarLink = blockedFrame.getByTestId("button-connect-outlook_calendar");
+    await visible(blockedCalendarLink);
+    assert.equal(await blockedCalendarLink.getAttribute("target"), "_blank");
+    const startsBeforeBlockedClick = startCount;
+    const blockedPopupPromise = browserContext.waitForEvent("page", { timeout: 800 }).catch(() => null);
+    await blockedCalendarLink.click();
+    assert.equal(await blockedPopupPromise, null, "a sandbox without allow-popups blocks the new tab");
+    await visible(blockedFrame.getByTestId("oauth-new-tab-notice-outlook_calendar"));
+    await page.waitForTimeout(800);
+    assert.equal(startCount, startsBeforeBlockedClick, "blocked popup does not reach the authorize endpoint");
+    assert.equal(await blockedFrame.getByTestId("oauth-start-error").count(), 0, "blocked popup does not show the old false timeout error");
+
+    mark("retry after allowing new tabs reaches the Microsoft authorize endpoint");
+    await page.locator('iframe[title="Blocked Preview"]').evaluate((iframe, src) => {
+      iframe.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox");
+      iframe.setAttribute("src", src);
+    }, `${webOrigin}/connections?popupRetry=1`);
+    await visible(blockedFrame.getByTestId("panel-integration-hub"));
+    await blockedFrame.getByTestId("panel-integration-hub").locator("summary").first().click();
+    const retryAfterBlockLink = blockedFrame.getByTestId("button-connect-outlook_calendar");
+    const retryAfterBlockPage = await openMicrosoftAuthorizationTab(retryAfterBlockLink);
+    await retryAfterBlockPage.waitForURL((url) => url.hostname === "login.microsoftonline.com", { timeout: 10_000 });
+    assert.ok(new URL(retryAfterBlockPage.url()).searchParams.get("scope")?.split(" ").includes("Calendars.ReadWrite"));
+    await retryAfterBlockPage.close();
+
+    mark("sandbox with popup escape opens OAuth in a separate top-level page");
+    connectionMode = "configured";
+    await page.goto(`${webOrigin}/connections`);
+    await page.setContent(`<main><iframe title="Embedded Preview" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox" style="display:block;width:1200px;height:900px;border:0" src="${webOrigin}/connections"></iframe></main>`);
     const embedded = page.frameLocator('iframe[title="Embedded Preview"]');
     await visible(embedded.getByTestId("panel-integration-hub"));
     await embedded.getByTestId("panel-integration-hub").locator("summary").first().click();
     const embeddedCalendarConnect = embedded.getByTestId("button-connect-outlook_calendar");
     await visible(embeddedCalendarConnect);
-    assert.equal(await embeddedCalendarConnect.getAttribute("target"), "_top");
-    const topLevelCalendarAuthorization = page.waitForURL((url) => url.hostname === "login.microsoftonline.com", { timeout: 10_000 });
-    await embeddedCalendarConnect.click();
-    await topLevelCalendarAuthorization;
-    const calendarAuthorization = new URL(page.url());
+    assert.equal(await embeddedCalendarConnect.getAttribute("target"), "_blank");
+    const calendarAuthPage = await openMicrosoftAuthorizationTab(embeddedCalendarConnect);
+    await calendarAuthPage.waitForURL((url) => url.hostname === "login.microsoftonline.com", { timeout: 10_000 });
+    const calendarAuthorization = new URL(calendarAuthPage.url());
     assert.ok(calendarAuthorization.searchParams.get("scope")?.split(" ").includes("Calendars.ReadWrite"));
     assert.match(calendarAuthorization.searchParams.get("state") ?? "", /\.outlook_calendar$/);
-    assert.equal(page.mainFrame().url(), page.url(), "Microsoft authorization is the top-level page, not an embedded External page");
+    assert.equal(new URL(page.url()).pathname, "/connections", "the original Preview remains open while Microsoft authorization uses a separate page");
+    assert.equal(authorizeRequestPaths.at(-1), "/api/integration-hub/outlook_calendar/oauth/authorize",
+      "the new tab requests the existing authenticated Calendar authorize endpoint");
+    await calendarAuthPage.close();
     connectionMode = "configured";
 
     mark("missing Microsoft Secrets show exact keys and redirect URI from both entry points");
@@ -1134,11 +1195,12 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
     await page.waitForURL((url) => url.pathname === "/connections", { timeout: 10_000 });
     await visible(page.getByTestId("microsoft-oauth-setup-email"));
     assert.equal(startCount, startsBeforeMissingSecrets, "missing configuration never starts an OAuth request");
-    console.log("PASS: Outlook Email/Calendar OAuth uses top-level navigation, distinct callback states, actionable errors, and retry.");
+    console.log("PASS: Outlook Email/Calendar OAuth opens in new top-level tabs, distinct return states work, and blocked popup guidance is retryable.");
   } finally {
-    await page.unroute(hubUrl, hubHandler);
-    await page.unroute(startUrl, startHandler);
-    await page.unroute("https://login.microsoftonline.com/**", mockAuthorizationPage);
+    await Promise.all(openedAuthPages.filter((authPage) => !authPage.isClosed()).map((authPage) => authPage.close()));
+    await browserContext.unroute(hubUrl, hubHandler);
+    await browserContext.unroute(startUrl, startHandler);
+    await browserContext.unroute("https://login.microsoftonline.com/**", mockAuthorizationPage);
     await page.goto(`${webOrigin}/lead-inbox`);
   }
 }
@@ -2211,10 +2273,10 @@ async function runBrowserSmoke(
       return;
     }
     if (process.env.NEXTFORM_MICROSOFT_OAUTH_ONLY === "1") {
-      mark("targeted authenticated Microsoft OAuth top-level navigation and callback UX");
+      mark("targeted authenticated Microsoft OAuth new-tab navigation and callback UX");
       await exerciseMicrosoftOAuthEntryPoints(page, webOrigin, mark);
       assert.deepEqual(pageErrors, [], "the Microsoft OAuth navigation flow should not trigger browser errors");
-      console.log("PASS: Outlook OAuth top-level navigation, separate Email/Calendar return states, retry, and setup messaging.");
+      console.log("PASS: Outlook OAuth new-tab navigation, separate Email/Calendar return states, retry, and setup messaging.");
       return;
     }
     if (process.env.NEXTFORM_OPPORTUNITY_UNSAVED_ONLY === "1") {

@@ -6,4 +6,4 @@
 - [API router auth boundaries](api-router-auth-boundaries.md) — bearer-token endpoints must not be shadowed by earlier session-protected routers; assert composed HTTP 401/403 behavior.
 - [Controlled confirmations](controlled-confirmations.md) — programmatic destructive dialogs must restore keyboard focus to their invoking control.
 - [Lead inbox response contracts](lead-inbox-contracts.md) — legacy lead details may have zero messages; keep API schemas compatible with that state.
-- [OAuth callback identity](oauth-provider-state.md) — bind shared-provider OAuth state to the initiating UI provider so callbacks return to the correct workflow.
+- [OAuth callback and Preview navigation](oauth-provider-state.md) — bind shared-provider state and use retryable new-tab OAuth from embedded Preview without false timeout errors.
