@@ -888,7 +888,7 @@ async function exerciseOutlookInboxReview(
 }
 
 async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, mark: (step: string) => void) {
-  type ConnectionMode = "configured" | "missing";
+  type ConnectionMode = "configured" | "missing" | "connected";
   type StartMode = "success" | "missing" | "provider_error" | "redirect_mismatch";
   let connectionMode: ConnectionMode = "configured";
   let startMode: StartMode = "success";
@@ -910,8 +910,9 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
       callbackUri: "/api/integration-hub/oauth/callback",
       features: ["inbound_email_read", "manual_lead_preview"],
       limitations: ["no_automatic_sends"],
-      accountName: null,
+      accountName: connectionMode === "connected" ? "Microsoft test fixture" : null,
     };
+    if (connectionMode === "connected") emailProvider.status = "connected";
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -1006,6 +1007,18 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
     assert.ok((await page.getByTestId("microsoft-oauth-setup-inbox").innerText()).includes("MS_REDIRECT_URI"));
     assert.equal(new URL(page.url()).pathname, "/lead-inbox");
     startMode = "success";
+
+    mark("connected OAuth return resolves to root Connections and shows the saved Email state");
+    connectionMode = "connected";
+    await page.goto(`${webOrigin}/connections?integration=email&status=connected`);
+    const connectedNotice = page.getByTestId("microsoft-oauth-return-notice");
+    await visible(connectedNotice);
+    assert.match(await connectedNotice.innerText(), /Microsoft autorizzato/i);
+    await visible(page.getByTestId("integration-email"));
+    assert.match(await page.getByTestId("summary-hub-status").innerText(), /1\/1/);
+    assert.match(await page.getByTestId("integration-email").innerText(), /Microsoft test fixture/);
+    await page.waitForURL((url) => url.pathname === "/connections" && !url.searchParams.has("integration"));
+    connectionMode = "configured";
 
     mark("Microsoft consent cancellation is explained and the connection can be retried");
     await page.goto(`${webOrigin}/connections?integration=email&status=cancelled`);

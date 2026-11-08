@@ -1116,7 +1116,7 @@ async function main() {
       const savedEmailProvider = hubAfterEmailOAuth.body.providers.find((item: { id: string }) => item.id === "email");
       assert.equal(savedEmailProvider.status, "connected",
         "The Email integration remains connected in the persisted Integration Hub state");
-      assert.equal(savedEmailProvider.accountName, "test-ms@example.test");
+      assert.equal(savedEmailProvider.accountName, "Microsoft test fixture");
       await db.delete(integrationConnections).where(and(
         eq(integrationConnections.userId, a), eq(integrationConnections.provider, "microsoft_graph"),
       ));
@@ -1131,7 +1131,7 @@ async function main() {
       const failedCallback = await invoke(integrationOAuthRouter, "/integration-hub/oauth/callback", "get", a, {}, {}, {
         provider: "google_calendar", code: "invalid-fixture-code", state: failedState,
       });
-      assert.match(failedCallback.location ?? "", /status=error/);
+      assert.equal(failedCallback.location, "/connections?integration=google_calendar&status=error");
       const failedConnection = (await db.select().from(integrationConnections).where(and(
         eq(integrationConnections.userId, a), eq(integrationConnections.provider, "google_calendar"),
       )))[0];
