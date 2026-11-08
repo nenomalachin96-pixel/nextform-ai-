@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   getGetIntegrationHubQueryKey,
@@ -12,6 +13,13 @@ import {
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/lib/i18n';
 import { toast } from '@/hooks/use-toast';
+import { MicrosoftOAuthSetupNotice } from '@/components/microsoft-oauth-setup-notice';
+
+function oauthStartErrorCode(error: unknown) {
+  const data = (error as { data?: { error?: unknown } })?.data;
+  return typeof data?.error === 'string' && /^[A-Z0-9_]{2,80}$/.test(data.error)
+    ? data.error : 'OAUTH_START_FAILED';
+}
 
 const oauthProviderIds = new Set(['email', 'outlook_calendar', 'google_calendar', 'whatsapp', 'instagram', 'tiktok']);
 
@@ -39,10 +47,28 @@ export function IntegrationHubControls({
 }) {
   const { t, locale } = useI18n();
   const queryClient = useQueryClient();
+  const [oauthStartError, setOauthStartError] = useState<{ providerId: string; code: string } | null>(null);
   const start = useMutation({
     mutationFn: (provider: OAuthIntegrationProviderId) => startIntegrationOAuth(provider),
-    onSuccess: ({ authorizationUrl }) => window.location.assign(authorizationUrl),
-    onError: () => toast({ title: t('Configurazione OAuth incompleta', 'Configuración OAuth incompleta'), description: t('Aggiungi i Secrets richiesti in Replit e riprova.', 'Añade los Secrets necesarios en Replit y vuelve a intentarlo.'), variant: 'destructive' }),
+    onSuccess: ({ authorizationUrl }) => {
+      setOauthStartError(null);
+      // OAuth runs in this tab, so browser popup blockers cannot silently block it.
+      window.location.assign(authorizationUrl);
+    },
+    onError: (error, providerId) => {
+      const code = oauthStartErrorCode(error);
+      setOauthStartError({ providerId, code });
+      void onRefresh();
+      toast({
+        title: code === 'INTEGRATION_NOT_CONFIGURED'
+          ? t('Configurazione Microsoft OAuth necessaria', 'Se necesita configurar Microsoft OAuth')
+          : t('Non è stato possibile avviare il collegamento', 'No se pudo iniciar la conexión'),
+        description: code === 'INTEGRATION_NOT_CONFIGURED'
+          ? t('Controlla i Secrets e la URI di reindirizzamento indicati nella scheda Email.', 'Revisa los Secrets y la URI de redirección indicados en la tarjeta Email.')
+          : t('Riprova. Se il problema continua, verifica la configurazione Microsoft nella scheda Email.', 'Vuelve a intentarlo. Si el problema continúa, revisa la configuración de Microsoft en la tarjeta Email.'),
+        variant: 'destructive',
+      });
+    },
   });
   const test = useMutation({
     mutationFn: (provider: OAuthIntegrationProviderId) => testIntegrationProvider(provider),
@@ -162,7 +188,7 @@ export function IntegrationHubControls({
         const connected = provider.status === 'connected' || provider.status === 'in_configuration';
         const oauthId = canConnect ? provider.id as OAuthIntegrationProviderId : null;
         const busy = start.isPending || test.isPending || syncEmail.isPending || disconnect.isPending;
-        return <article key={provider.id} className="grid gap-3 p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start" data-testid={`integration-${provider.id}`}>
+        return <article key={provider.id} id={`integration-${provider.id}`} className="grid gap-3 p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start" data-testid={`integration-${provider.id}`}>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-medium">{providerName(provider.id)}</span>
@@ -183,6 +209,18 @@ export function IntegrationHubControls({
               {provider.requiredSecrets.map((secret) => <code className="mr-1 rounded bg-muted px-1" key={secret}>{secret}</code>)}
               <span className="block text-muted-foreground">{t('Aggiungili nei Secrets di Replit; i valori non sono mostrati in questa pagina.', 'Añádelos en Secrets de Replit; esta página no muestra sus valores.')}</span>
             </div>}
+            {provider.id === 'email' && provider.requiredSecrets.length > 0 && <MicrosoftOAuthSetupNotice
+              missingSecrets={provider.requiredSecrets}
+              testId="microsoft-oauth-setup-email"
+            />}
+            {oauthStartError?.providerId === provider.id && (oauthStartError.code === 'INTEGRATION_NOT_CONFIGURED' && provider.id === 'email'
+              ? <MicrosoftOAuthSetupNotice missingSecrets={provider.requiredSecrets} testId="microsoft-oauth-start-error" />
+              : <p className="mt-2 text-xs text-destructive" role="alert" data-testid="oauth-start-error">
+                {t(
+                  'Microsoft non ha avviato l’autorizzazione. Verifica la registrazione dell’app e riprova con «Connetti».',
+                  'Microsoft no inició la autorización. Revisa el registro de la aplicación y vuelve a intentarlo con «Conectar».',
+                )}
+              </p>)}
             {provider.callbackUri && <details className="mt-2 text-xs">
               <summary className="cursor-pointer text-muted-foreground">{t('Permessi e configurazione', 'Permisos y configuración')}</summary>
               <p className="mt-2 text-muted-foreground">{t('URI di callback da registrare nel portale del provider:', 'URI de callback que debes registrar en el portal del proveedor:')} <code className="break-all">{provider.callbackUri}</code></p>
@@ -206,9 +244,13 @@ export function IntegrationHubControls({
               size="sm"
               variant="outline"
               disabled={busy || requiresSecret}
-              onClick={() => start.mutate(oauthId)}
+              onClick={() => { setOauthStartError(null); start.mutate(oauthId); }}
               data-testid={`button-connect-${provider.id}`}
-            >{provider.revocable ? t('Riconnetti', 'Reconectar') : t('Connetti', 'Conectar')}</Button>}
+            >{start.isPending && start.variables === oauthId
+              ? t('Apertura autorizzazione…', 'Abriendo autorización…')
+              : provider.id === 'email' && requiresSecret
+                ? t('Configura Outlook', 'Configurar Outlook')
+                : provider.revocable ? t('Riconnetti', 'Reconectar') : t('Connetti', 'Conectar')}</Button>}
             {oauthId && connected && <Button
               size="sm"
               variant="outline"

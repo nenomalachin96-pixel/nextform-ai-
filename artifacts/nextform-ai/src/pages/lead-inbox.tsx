@@ -364,7 +364,7 @@ export default function LeadInbox() {
       providerError={hub.isError}
       onRetryProvider={() => { void hub.refetch(); }}
       signedIn={signedIn}
-      onConnect={() => setLocation('/connections')}
+      onConnect={() => setLocation('/connections?integration=email')}
       onOpenLead={(leadId) => {
         setRequestedLeadId(leadId);
         setLocation(`/lead-inbox?open=${encodeURIComponent(leadId)}`);

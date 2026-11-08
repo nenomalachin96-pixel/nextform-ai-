@@ -8,11 +8,13 @@ import {
   getGetIntegrationHubQueryKey,
   listAcquisitionStrategies,
   retryIntegrationAutomationRun,
+  startIntegrationOAuth,
   syncOutlookInboxPreviews,
   type IntegrationProvider,
 } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/lib/i18n';
+import { MicrosoftOAuthSetupNotice } from '@/components/microsoft-oauth-setup-notice';
 
 function errorCode(error: unknown) {
   const data = (error as { data?: { error?: unknown } })?.data;
@@ -34,6 +36,19 @@ export function outlookErrorMessage(code: string, t: (it: string, es: string) =>
     return t('È attivo un limite temporaneo. Attendi un minuto prima di riprovare.', 'Hay un límite temporal activo. Espera un minuto antes de volver a intentarlo.');
   }
   return t('La lettura Outlook non è riuscita. Riprova o riconnetti l’account.', 'No se pudo leer Outlook. Reintenta o vuelve a conectar la cuenta.');
+}
+
+function oauthErrorCode(error: unknown) {
+  const data = (error as { data?: { error?: unknown } })?.data;
+  return typeof data?.error === 'string' && /^[A-Z0-9_]{2,80}$/.test(data.error)
+    ? data.error : 'OAUTH_START_FAILED';
+}
+
+function oauthErrorMessage(code: string, t: (it: string, es: string) => string) {
+  if (code === 'INTEGRATION_NOT_CONFIGURED') {
+    return t('Configurazione Microsoft OAuth mancante o non valida. Segui i requisiti indicati sotto.', 'Falta la configuración de Microsoft OAuth o no es válida. Sigue los requisitos indicados abajo.');
+  }
+  return t('Microsoft non ha avviato l’autorizzazione. Riprova o controlla la configurazione in Connessioni.', 'Microsoft no inició la autorización. Vuelve a intentarlo o revisa la configuración en Conexiones.');
 }
 
 export function OutlookInboxReview({
@@ -60,6 +75,7 @@ export function OutlookInboxReview({
   const [actionError, setActionError] = useState<{ runId: string; code: string } | null>(null);
   const [syncError, setSyncError] = useState('');
   const [syncResult, setSyncResult] = useState<{ scanned: number; previewsCreated: number; duplicates: number } | null>(null);
+  const [connectError, setConnectError] = useState('');
 
   const runsQuery = useQuery({
     queryKey: ['integration-automations'],
@@ -85,6 +101,18 @@ export function OutlookInboxReview({
     onError: async (error) => {
       setSyncResult(null);
       setSyncError(errorCode(error));
+      await queryClient.invalidateQueries({ queryKey: getGetIntegrationHubQueryKey() });
+    },
+  });
+  const connect = useMutation({
+    mutationFn: () => startIntegrationOAuth('email'),
+    onSuccess: ({ authorizationUrl }) => {
+      setConnectError('');
+      // Same-tab navigation avoids popup-blocker failures.
+      window.location.assign(authorizationUrl);
+    },
+    onError: async (error) => {
+      setConnectError(oauthErrorCode(error));
       await queryClient.invalidateQueries({ queryKey: getGetIntegrationHubQueryKey() });
     },
   });
@@ -130,6 +158,7 @@ export function OutlookInboxReview({
   ), [runsQuery.data?.runs]);
   const connected = provider?.status === 'connected';
   const missingConfiguration = provider?.status === 'not_configured' || !!provider?.requiredSecrets.length;
+  const configurationRequired = missingConfiguration || connectError === 'INTEGRATION_NOT_CONFIGURED';
   const currentError = syncError || actionError?.code || provider?.lastError || '';
   const visibleError = currentError ? outlookErrorMessage(currentError, t) : '';
   const pendingCount = candidates.filter((run) => run.status === 'awaiting_confirmation').length;
@@ -148,6 +177,14 @@ export function OutlookInboxReview({
       runId,
       ...(strategyByRun[runId] ? { acquisitionStrategyId: strategyByRun[runId] } : {}),
     });
+  };
+  const beginConnection = () => {
+    setConnectError('');
+    if (!provider || loadingProvider || providerError || configurationRequired) {
+      onConnect();
+      return;
+    }
+    connect.mutate();
   };
 
   return <section className="panel mb-4 p-4" data-testid="outlook-inbox-review">
@@ -175,10 +212,22 @@ export function OutlookInboxReview({
           disabled={sync.isPending} data-testid="button-sync-outlook-inbox">
           {sync.isPending ? t('Lettura email…', 'Leyendo correo…') : t('Leggi email in arrivo', 'Leer correo recibido')}
         </Button>
-        : <Button size="sm" variant="outline" onClick={onConnect} data-testid="button-connect-outlook-inbox">
-          {missingConfiguration ? t('Configura Outlook', 'Configurar Outlook') : t('Connetti Outlook', 'Conectar Outlook')}
+        : <Button size="sm" variant="outline" onClick={beginConnection}
+          disabled={loadingProvider || connect.isPending}
+          aria-busy={connect.isPending}
+          data-testid="button-connect-outlook-inbox">
+          {connect.isPending ? t('Apertura autorizzazione…', 'Abriendo autorización…')
+            : configurationRequired ? t('Configura Outlook', 'Configurar Outlook')
+              : t('Connetti Outlook', 'Conectar Outlook')}
         </Button>}
     </div>
+    {configurationRequired && <MicrosoftOAuthSetupNotice
+      missingSecrets={provider?.requiredSecrets ?? []}
+      testId="microsoft-oauth-setup-inbox"
+    />}
+    {connectError && connectError !== 'INTEGRATION_NOT_CONFIGURED' && <p className="mt-2 text-xs text-destructive" role="alert" data-testid="outlook-oauth-start-error">
+      {oauthErrorMessage(connectError, t)}
+    </p>}
     {providerError && <div className="mt-3 flex items-center justify-between gap-2 rounded border border-destructive/30 px-3 py-2 text-xs text-destructive" role="alert">
       <span>{t('Stato Outlook non disponibile.', 'Estado de Outlook no disponible.')}</span>
       <Button size="sm" variant="outline" onClick={onRetryProvider}>{t('Riprova', 'Reintentar')}</Button>
