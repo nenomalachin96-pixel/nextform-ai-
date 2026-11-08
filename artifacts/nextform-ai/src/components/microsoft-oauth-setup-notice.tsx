@@ -3,6 +3,21 @@ import { useI18n } from '@/lib/i18n';
 const REQUIRED_SECRETS = ['MS_CLIENT_ID', 'MS_CLIENT_SECRET', 'MS_REDIRECT_URI'] as const;
 const CALLBACK_PATH = '/api/integration-hub/oauth/callback';
 
+export function expectedMicrosoftOAuthCallbackUrl() {
+  return typeof window === 'undefined'
+    ? CALLBACK_PATH
+    : new URL(CALLBACK_PATH, window.location.origin).toString();
+}
+
+export function hasExpectedMicrosoftOAuthCallback(authorizationUrl: string) {
+  try {
+    const authorization = new URL(authorizationUrl);
+    return authorization.searchParams.get('redirect_uri') === expectedMicrosoftOAuthCallbackUrl();
+  } catch {
+    return false;
+  }
+}
+
 export function MicrosoftOAuthSetupNotice({
   missingSecrets = [],
   testId = 'microsoft-oauth-setup-notice',
@@ -14,9 +29,7 @@ export function MicrosoftOAuthSetupNotice({
   const missing = new Set(missingSecrets.filter((name) =>
     (REQUIRED_SECRETS as readonly string[]).includes(name),
   ));
-  const callbackUri = typeof window === 'undefined'
-    ? CALLBACK_PATH
-    : new URL(CALLBACK_PATH, window.location.origin).toString();
+  const callbackUri = expectedMicrosoftOAuthCallbackUrl();
 
   return <div
     className="mt-3 rounded-md border border-amber-500/35 bg-amber-500/5 p-3 text-xs"

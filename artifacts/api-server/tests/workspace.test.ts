@@ -1007,6 +1007,21 @@ async function main() {
           status: 200, headers: { "Content-Type": "application/json" },
         });
       }
+      if (url === "https://login.microsoftonline.com/common/oauth2/v2.0/token") {
+        assert.equal(String(init?.body).includes("test-ms-client-secret"), true,
+          "Microsoft OAuth secret is exchanged server-side only");
+        return new Response(JSON.stringify({
+          access_token: "unit-test-ms-access-token",
+          refresh_token: "unit-test-ms-refresh-token",
+          expires_in: 3600,
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.startsWith("https://graph.microsoft.com/v1.0/me?")) {
+        assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer unit-test-ms-access-token");
+        return new Response(JSON.stringify({ id: "ms-account-fixture", displayName: "Microsoft test fixture" }), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        });
+      }
       if (url.startsWith("https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages?")) {
         assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer fixture-outlook-token");
         assert.equal(init?.method ?? "GET", "GET", "Outlook mailbox access is read-only");
@@ -1069,6 +1084,38 @@ async function main() {
       const hubForOther = await invoke(integrationHubRouter, "/integration-hub", "get", b);
       assert.equal(hubForOther.body.providers.find((item: { id: string }) => item.id === "google_calendar").status, "not_connected");
 
+      await assert.rejects(
+        () => invoke(integrationOAuthRouter, "/integration-hub/:provider/oauth/start", "post", a, {}, { provider: "email" }),
+        { code: "INTEGRATION_NOT_CONFIGURED" },
+        "Email OAuth fails explicitly when Microsoft Secrets are absent",
+      );
+      process.env.MS_CLIENT_ID = "test-ms-client";
+      process.env.MS_CLIENT_SECRET = "test-ms-client-secret";
+      process.env.MS_REDIRECT_URI = "https://oauth.test/api/integration-hub/oauth/callback";
+      const emailOAuthStart = await invoke(integrationOAuthRouter, "/integration-hub/:provider/oauth/start", "post", a, {}, { provider: "email" });
+      const emailAuthorization = new URL(emailOAuthStart.body.authorizationUrl);
+      const emailOAuthState = emailAuthorization.searchParams.get("state")!;
+      assert.equal(emailAuthorization.origin, "https://login.microsoftonline.com");
+      assert.equal(emailAuthorization.searchParams.get("redirect_uri"), process.env.MS_REDIRECT_URI);
+      assert.ok(emailAuthorization.searchParams.get("scope")?.split(" ").includes("Mail.Read"));
+      assert.equal(emailAuthorization.searchParams.get("scope")?.includes("Mail.Send"), false);
+      assert.match(emailOAuthState, /\.email$/, "one-time state binds the logical Email entry point");
+      const emailCallback = await invoke(integrationOAuthRouter, "/integration-hub/oauth/callback", "get", a, {}, {}, {
+        code: "fixture-ms-code",
+        state: emailOAuthState,
+      });
+      assert.equal(emailCallback.status, 303);
+      assert.match(emailCallback.location ?? "", /integration=email&status=connected/,
+        "Microsoft callback returns to the Email/Inbox flow even without a provider query parameter");
+      const msConnection = (await db.select().from(integrationConnections).where(and(
+        eq(integrationConnections.userId, a), eq(integrationConnections.provider, "microsoft_graph"),
+      )))[0];
+      assert.equal(msConnection.status, "connected");
+      assert.equal(msConnection.accessTokenCiphertext?.includes("unit-test-ms-access-token"), false);
+      await db.delete(integrationConnections).where(and(
+        eq(integrationConnections.userId, a), eq(integrationConnections.provider, "microsoft_graph"),
+      ));
+
       const connectionTest = await invoke(integrationOAuthRouter, "/integration-hub/:provider/test", "post", a, {}, { provider: "google_calendar" });
       assert.equal(connectionTest.body.status, "connected");
       assert.equal(connectionTest.body.accountName, "test-owner@example.test");
@@ -1085,6 +1132,18 @@ async function main() {
       )))[0];
       assert.equal(failedConnection.lastError, "GOOGLE_CALENDAR_OAUTH_FAILED");
       assert.equal(failedConnection.lastError?.includes("raw-provider-error-secret"), false);
+
+      const cancelledStart = await invoke(integrationOAuthRouter, "/integration-hub/:provider/oauth/start", "post", a, {}, { provider: "email" });
+      const cancelledState = new URL(cancelledStart.body.authorizationUrl).searchParams.get("state")!;
+      const cancelledCallback = await invoke(integrationOAuthRouter, "/integration-hub/oauth/callback", "get", a, {}, {}, {
+        error: "access_denied",
+        state: cancelledState,
+      });
+      assert.match(cancelledCallback.location ?? "", /integration=email&status=cancelled/,
+        "Microsoft consent cancellation returns an actionable cancelled status");
+      await db.delete(integrationConnections).where(and(
+        eq(integrationConnections.userId, a), eq(integrationConnections.provider, "microsoft_graph"),
+      ));
 
       failOAuthTokenExchange = false;
       const disconnected = await invoke(integrationHubRouter, "/integration-hub/:provider/revoke", "post", a, {}, { provider: "google_calendar" });

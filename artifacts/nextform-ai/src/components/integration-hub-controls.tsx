@@ -13,7 +13,10 @@ import {
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/lib/i18n';
 import { toast } from '@/hooks/use-toast';
-import { MicrosoftOAuthSetupNotice } from '@/components/microsoft-oauth-setup-notice';
+import {
+  hasExpectedMicrosoftOAuthCallback,
+  MicrosoftOAuthSetupNotice,
+} from '@/components/microsoft-oauth-setup-notice';
 
 function oauthStartErrorCode(error: unknown) {
   const data = (error as { data?: { error?: unknown } })?.data;
@@ -50,7 +53,16 @@ export function IntegrationHubControls({
   const [oauthStartError, setOauthStartError] = useState<{ providerId: string; code: string } | null>(null);
   const start = useMutation({
     mutationFn: (provider: OAuthIntegrationProviderId) => startIntegrationOAuth(provider),
-    onSuccess: ({ authorizationUrl }) => {
+    onSuccess: ({ authorizationUrl }, providerId) => {
+      if (providerId === 'email' && !hasExpectedMicrosoftOAuthCallback(authorizationUrl)) {
+        setOauthStartError({ providerId, code: 'MICROSOFT_REDIRECT_URI_MISMATCH' });
+        toast({
+          title: t('URI di reindirizzamento Microsoft non corrispondente', 'La URI de redirección de Microsoft no coincide'),
+          description: t('Correggi MS_REDIRECT_URI usando la URI mostrata nella scheda Email.', 'Corrige MS_REDIRECT_URI usando la URI que aparece en la tarjeta Email.'),
+          variant: 'destructive',
+        });
+        return;
+      }
       setOauthStartError(null);
       // OAuth runs in this tab, so browser popup blockers cannot silently block it.
       window.location.assign(authorizationUrl);
@@ -99,7 +111,7 @@ export function IntegrationHubControls({
     },
     onError: () => toast({
       title: t('Sincronizzazione email non riuscita', 'No se pudo sincronizar el correo'),
-      description: t('Verifica Mail.Read, la connessione Outlook e che la regola sia abilitata.', 'Revisa Mail.Read, la conexión de Outlook y que la regla esté activada.'),
+        description: t('Verifica Mail.Read e la connessione Outlook, poi riprova.', 'Revisa Mail.Read y la conexión de Outlook; después, vuelve a intentarlo.'),
       variant: 'destructive',
     }),
   });
@@ -213,8 +225,11 @@ export function IntegrationHubControls({
               missingSecrets={provider.requiredSecrets}
               testId="microsoft-oauth-setup-email"
             />}
-            {oauthStartError?.providerId === provider.id && (oauthStartError.code === 'INTEGRATION_NOT_CONFIGURED' && provider.id === 'email'
-              ? <MicrosoftOAuthSetupNotice missingSecrets={provider.requiredSecrets} testId="microsoft-oauth-start-error" />
+            {oauthStartError?.providerId === provider.id && ((oauthStartError.code === 'INTEGRATION_NOT_CONFIGURED' || oauthStartError.code === 'MICROSOFT_REDIRECT_URI_MISMATCH') && provider.id === 'email'
+              ? <MicrosoftOAuthSetupNotice
+                  missingSecrets={oauthStartError.code === 'MICROSOFT_REDIRECT_URI_MISMATCH' ? ['MS_REDIRECT_URI'] : provider.requiredSecrets}
+                  testId="microsoft-oauth-start-error"
+                />
               : <p className="mt-2 text-xs text-destructive" role="alert" data-testid="oauth-start-error">
                 {t(
                   'Microsoft non ha avviato l’autorizzazione. Verifica la registrazione dell’app e riprova con «Connetti».',

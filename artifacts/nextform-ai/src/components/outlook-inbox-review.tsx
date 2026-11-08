@@ -14,7 +14,10 @@ import {
 } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/lib/i18n';
-import { MicrosoftOAuthSetupNotice } from '@/components/microsoft-oauth-setup-notice';
+import {
+  hasExpectedMicrosoftOAuthCallback,
+  MicrosoftOAuthSetupNotice,
+} from '@/components/microsoft-oauth-setup-notice';
 
 function errorCode(error: unknown) {
   const data = (error as { data?: { error?: unknown } })?.data;
@@ -107,6 +110,10 @@ export function OutlookInboxReview({
   const connect = useMutation({
     mutationFn: () => startIntegrationOAuth('email'),
     onSuccess: ({ authorizationUrl }) => {
+      if (!hasExpectedMicrosoftOAuthCallback(authorizationUrl)) {
+        setConnectError('MICROSOFT_REDIRECT_URI_MISMATCH');
+        return;
+      }
       setConnectError('');
       // Same-tab navigation avoids popup-blocker failures.
       window.location.assign(authorizationUrl);
@@ -158,7 +165,9 @@ export function OutlookInboxReview({
   ), [runsQuery.data?.runs]);
   const connected = provider?.status === 'connected';
   const missingConfiguration = provider?.status === 'not_configured' || !!provider?.requiredSecrets.length;
-  const configurationRequired = missingConfiguration || connectError === 'INTEGRATION_NOT_CONFIGURED';
+  const configurationRequired = missingConfiguration
+    || connectError === 'INTEGRATION_NOT_CONFIGURED'
+    || connectError === 'MICROSOFT_REDIRECT_URI_MISMATCH';
   const currentError = syncError || actionError?.code || provider?.lastError || '';
   const visibleError = currentError ? outlookErrorMessage(currentError, t) : '';
   const pendingCount = candidates.filter((run) => run.status === 'awaiting_confirmation').length;
@@ -222,10 +231,10 @@ export function OutlookInboxReview({
         </Button>}
     </div>
     {configurationRequired && <MicrosoftOAuthSetupNotice
-      missingSecrets={provider?.requiredSecrets ?? []}
+      missingSecrets={connectError === 'MICROSOFT_REDIRECT_URI_MISMATCH' ? ['MS_REDIRECT_URI'] : provider?.requiredSecrets ?? []}
       testId="microsoft-oauth-setup-inbox"
     />}
-    {connectError && connectError !== 'INTEGRATION_NOT_CONFIGURED' && <p className="mt-2 text-xs text-destructive" role="alert" data-testid="outlook-oauth-start-error">
+    {connectError && connectError !== 'INTEGRATION_NOT_CONFIGURED' && connectError !== 'MICROSOFT_REDIRECT_URI_MISMATCH' && <p className="mt-2 text-xs text-destructive" role="alert" data-testid="outlook-oauth-start-error">
       {oauthErrorMessage(connectError, t)}
     </p>}
     {providerError && <div className="mt-3 flex items-center justify-between gap-2 rounded border border-destructive/30 px-3 py-2 text-xs text-destructive" role="alert">

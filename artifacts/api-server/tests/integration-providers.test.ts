@@ -32,6 +32,14 @@ async function main() {
     assert.equal(authorization.searchParams.get("state"), state);
     assert.ok(authorization.searchParams.has("scope"));
     assert.equal(authorization.searchParams.has("client_secret"), false, "client secrets never appear in the browser redirect");
+    if (provider === "microsoft_graph") {
+      assert.equal(authorization.origin, "https://login.microsoftonline.com");
+      assert.equal(authorization.pathname, "/common/oauth2/v2.0/authorize");
+      assert.equal(authorization.searchParams.get("redirect_uri"), `https://oauth.fixture.invalid${config.redirectPath}`);
+      const scopes = authorization.searchParams.get("scope")?.split(" ") ?? [];
+      assert.ok(scopes.includes("Mail.Read"), "Outlook authorization includes read-only Mail.Read");
+      assert.equal(scopes.includes("Mail.Send"), false, "Outlook authorization never requests send permission");
+    }
     if (config.usesPkce) {
       assert.ok(verifier, `${provider} returns a server-side PKCE verifier`);
       assert.ok(authorization.searchParams.get("code_challenge"));
@@ -101,6 +109,18 @@ async function main() {
       assert.ok(calls.length >= 3, `${provider} authorization, profile, and revocation use the mocked transport`);
     }
   }
+
+  for (const name of INTEGRATION_PROVIDER_CONFIG.microsoft_graph.env) delete process.env[name];
+  assert.deepEqual(
+    integrationConfigMissing("microsoft_graph"),
+    ["MS_CLIENT_ID", "MS_CLIENT_SECRET", "MS_REDIRECT_URI"],
+    "Microsoft OAuth reports the exact Replit Secret names without values",
+  );
+  process.env.MS_CLIENT_ID = "fixture-client";
+  process.env.MS_CLIENT_SECRET = "fixture-client-secret";
+  process.env.MS_REDIRECT_URI = "https://oauth.fixture.invalid/wrong-callback";
+  assert.deepEqual(integrationConfigMissing("microsoft_graph"), ["MS_REDIRECT_URI"],
+    "a malformed redirect URI is treated as missing configuration");
 
   const previousFetch = globalThis.fetch;
   globalThis.fetch = (async () => new Response(JSON.stringify({ error: "raw-provider-secret" }), { status: 401 })) as typeof fetch;

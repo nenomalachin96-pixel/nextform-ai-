@@ -755,6 +755,7 @@ async function exerciseLeadInboxOpportunityFlow(page: Page, webOrigin: string, m
   await waitForPathname(page, "/opportunities");
   assert.equal(new URL(page.url()).searchParams.get("open"), result.opportunity.id);
   await exerciseOutlookInboxReview(page, webOrigin, mark, linkedLead.id);
+  await exerciseMicrosoftOAuthEntryPoints(page, webOrigin, mark);
   console.log("PASS: lead card, explicit open action, linked-opportunity preview/confirmation, duplicate 409, and automatic navigation.");
 }
 
@@ -883,6 +884,160 @@ async function exerciseOutlookInboxReview(
     page.off("response", noteDirectLeadResponse);
     await page.unroute(automationUrl, automationsHandler);
     await page.unroute(approvalUrl, approvalHandler);
+  }
+}
+
+async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, mark: (step: string) => void) {
+  type ConnectionMode = "configured" | "missing";
+  type StartMode = "success" | "missing" | "provider_error" | "redirect_mismatch";
+  let connectionMode: ConnectionMode = "configured";
+  let startMode: StartMode = "success";
+  let startCount = 0;
+  const requiredSecrets = ["MS_CLIENT_ID", "MS_CLIENT_SECRET", "MS_REDIRECT_URI"];
+  const hubUrl = (url: URL) => url.pathname === "/api/integration-hub";
+  const startUrl = (url: URL) => url.pathname === "/api/integration-hub/email/oauth/start";
+  const hubHandler = async (route: Route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const emailProvider = {
+      id: "email",
+      status: connectionMode === "missing" ? "not_configured" : "not_connected",
+      authMethod: "oauth",
+      scopes: ["Mail.Read", "User.Read"],
+      lastSync: null,
+      lastError: null,
+      revocable: false,
+      requiredSecrets: connectionMode === "missing" ? requiredSecrets : [],
+      callbackUri: "/api/integration-hub/oauth/callback",
+      features: ["inbound_email_read", "manual_lead_preview"],
+      limitations: ["no_automatic_sends"],
+      accountName: null,
+    };
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ providers: [emailProvider] }),
+    });
+  };
+  const startHandler = async (route: Route) => {
+    startCount += 1;
+    if (startMode === "missing") {
+      await route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "INTEGRATION_NOT_CONFIGURED" }) });
+      return;
+    }
+    if (startMode === "provider_error") {
+      await route.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ error: "MICROSOFT_OAUTH_PROVIDER_ERROR" }) });
+      return;
+    }
+    const authorization = new URL("https://login.microsoftonline.com/common/oauth2/v2.0/authorize");
+    authorization.searchParams.set("client_id", "browser-test-client");
+    authorization.searchParams.set("redirect_uri", startMode === "redirect_mismatch"
+      ? "https://wrong-origin.example/api/integration-hub/oauth/callback"
+      : `${webOrigin}/api/integration-hub/oauth/callback`);
+    authorization.searchParams.set("response_type", "code");
+    authorization.searchParams.set("scope", "openid profile email offline_access User.Read Mail.Read");
+    authorization.searchParams.set("state", `browser-test-state-${startCount}.email`);
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ authorizationUrl: authorization.toString(), expiresAt: new Date(Date.now() + 600_000).toISOString() }),
+    });
+  };
+  const mockAuthorizationPage = (route: Route) => route.fulfill({
+    status: 200,
+    contentType: "text/html",
+    body: "<!doctype html><title>Microsoft OAuth fixture</title><p>Mock authorization only</p>",
+  });
+
+  await page.route(hubUrl, hubHandler);
+  await page.route(startUrl, startHandler);
+  await page.route("https://login.microsoftonline.com/**", mockAuthorizationPage);
+  try {
+    mark("Connections Email starts configured Microsoft OAuth in the same tab");
+    await page.goto(`${webOrigin}/connections`);
+    await page.getByTestId("panel-integration-hub").locator("summary").first().click();
+    const connectFromHub = page.getByTestId("button-connect-email");
+    await visible(connectFromHub);
+    const hubNavigation = page.waitForURL((url) => url.hostname === "login.microsoftonline.com", { timeout: 10_000 });
+    await connectFromHub.click();
+    await hubNavigation;
+    const hubAuthorization = new URL(page.url());
+    assert.equal(hubAuthorization.searchParams.get("redirect_uri"), `${webOrigin}/api/integration-hub/oauth/callback`);
+    assert.ok(hubAuthorization.searchParams.get("scope")?.split(" ").includes("Mail.Read"));
+    assert.equal(hubAuthorization.searchParams.get("scope")?.includes("Mail.Send"), false);
+    assert.match(hubAuthorization.searchParams.get("state") ?? "", /\.email$/);
+    assert.equal(startCount, 1);
+
+    mark("Inbox Conectar Outlook starts the same OAuth flow");
+    await page.goto(`${webOrigin}/lead-inbox`);
+    const connectFromInbox = page.getByTestId("button-connect-outlook-inbox");
+    await visible(connectFromInbox);
+    const inboxNavigation = page.waitForURL((url) => url.hostname === "login.microsoftonline.com", { timeout: 10_000 });
+    await connectFromInbox.click();
+    await inboxNavigation;
+    const inboxAuthorization = new URL(page.url());
+    assert.equal(inboxAuthorization.searchParams.get("redirect_uri"), `${webOrigin}/api/integration-hub/oauth/callback`);
+    assert.match(inboxAuthorization.searchParams.get("state") ?? "", /\.email$/);
+    assert.equal(startCount, 2);
+
+    mark("Outlook provider failure is visible and retryable");
+    startMode = "provider_error";
+    await page.goto(`${webOrigin}/lead-inbox`);
+    await page.getByTestId("button-connect-outlook-inbox").click();
+    await visible(page.getByTestId("outlook-oauth-start-error"));
+    assert.equal(await page.getByTestId("button-connect-outlook-inbox").isDisabled(), false);
+    startMode = "success";
+    const retryNavigation = page.waitForURL((url) => url.hostname === "login.microsoftonline.com", { timeout: 10_000 });
+    await page.getByTestId("button-connect-outlook-inbox").click();
+    await retryNavigation;
+
+    mark("missing-config API response shows actionable Secrets guidance");
+    startMode = "missing";
+    await page.goto(`${webOrigin}/lead-inbox`);
+    await page.getByTestId("button-connect-outlook-inbox").click();
+    await visible(page.getByTestId("microsoft-oauth-setup-inbox"));
+    assert.ok((await page.getByTestId("microsoft-oauth-setup-inbox").innerText()).includes("MS_CLIENT_ID"));
+    startMode = "success";
+
+    mark("wrong Microsoft redirect URI is stopped before leaving the app");
+    startMode = "redirect_mismatch";
+    await page.goto(`${webOrigin}/lead-inbox`);
+    await page.getByTestId("button-connect-outlook-inbox").click();
+    await visible(page.getByTestId("microsoft-oauth-setup-inbox"));
+    assert.ok((await page.getByTestId("microsoft-oauth-setup-inbox").innerText()).includes("MS_REDIRECT_URI"));
+    assert.equal(new URL(page.url()).pathname, "/lead-inbox");
+    startMode = "success";
+
+    mark("Microsoft consent cancellation is explained and the connection can be retried");
+    await page.goto(`${webOrigin}/connections?integration=email&status=cancelled`);
+    await visible(page.getByTestId("microsoft-oauth-return-notice"));
+    assert.match(await page.getByTestId("microsoft-oauth-return-notice").innerText(), /annullata/i);
+    await visible(page.getByTestId("button-connect-email"));
+
+    mark("missing Microsoft Secrets show exact keys and redirect URI from both entry points");
+    connectionMode = "missing";
+    await page.goto(`${webOrigin}/connections`);
+    await page.getByTestId("panel-integration-hub").locator("summary").first().click();
+    await visible(page.getByTestId("microsoft-oauth-setup-email"));
+    const expectedCallback = `${webOrigin}/api/integration-hub/oauth/callback`;
+    assert.equal(await page.getByTestId("microsoft-oauth-setup-email-callback-uri").innerText(), expectedCallback);
+    const connectionSetupText = await page.getByTestId("microsoft-oauth-setup-email").innerText();
+    for (const name of requiredSecrets) {
+      assert.ok(connectionSetupText.includes(name), `Microsoft setup guidance lists ${name}`);
+    }
+    assert.equal(await page.getByTestId("button-connect-email").isDisabled(), true);
+    await page.goto(`${webOrigin}/lead-inbox`);
+    await visible(page.getByTestId("microsoft-oauth-setup-inbox"));
+    assert.equal(await page.getByTestId("microsoft-oauth-setup-inbox-callback-uri").innerText(), expectedCallback);
+    await page.getByTestId("button-connect-outlook-inbox").click();
+    await page.waitForURL((url) => url.pathname === "/connections", { timeout: 10_000 });
+    await visible(page.getByTestId("microsoft-oauth-setup-email"));
+    assert.equal(startCount, 6, "missing configuration never starts an OAuth request");
+    console.log("PASS: both Outlook connect entry points, exact redirect/state, missing configuration guidance, cancellation, and retry.");
+  } finally {
+    await page.unroute(hubUrl, hubHandler);
+    await page.unroute(startUrl, startHandler);
+    await page.unroute("https://login.microsoftonline.com/**", mockAuthorizationPage);
+    await page.goto(`${webOrigin}/lead-inbox`);
   }
 }
 

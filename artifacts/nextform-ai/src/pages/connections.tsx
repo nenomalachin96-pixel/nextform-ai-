@@ -81,12 +81,35 @@ export default function Connections() {
   const [diagnosticResult, setDiagnosticResult] = useState<AiDiagnosticRun | null>(null);
   const [diagnosticError, setDiagnosticError] = useState('');
   const [quotaNow, setQuotaNow] = useState(Date.now());
+  const [microsoftOAuthReturn, setMicrosoftOAuthReturn] = useState<'connected' | 'cancelled' | 'error' | null>(null);
+  const [focusEmailIntegration, setFocusEmailIntegration] = useState(false);
   const init = useRef(false);
   useEffect(() => { if (q.data && !init.current) { init.current = true; setModel(q.data.model); setMax(String(q.data.maxTokens)); } }, [q.data]);
   useEffect(() => {
     const timer = window.setInterval(() => setQuotaNow(Date.now()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('integration') !== 'email') return;
+    setFocusEmailIntegration(true);
+    const status = url.searchParams.get('status');
+    if (status === 'connected' || status === 'cancelled' || status === 'error') {
+      setMicrosoftOAuthReturn(status);
+    }
+    url.searchParams.delete('integration');
+    url.searchParams.delete('status');
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+  }, []);
+  useEffect(() => {
+    if (!focusEmailIntegration || hub.isLoading || !hub.data) return;
+    const panel = document.getElementById('panel-integration-hub') as HTMLDetailsElement | null;
+    if (panel) panel.open = true;
+    window.setTimeout(() => {
+      document.getElementById('integration-email')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 50);
+    setFocusEmailIntegration(false);
+  }, [focusEmailIntegration, hub.data, hub.isLoading]);
   useEffect(() => {
     const resetAt = diagnostics.data?.quota.resetAt;
     if (!resetAt) return;
@@ -232,6 +255,17 @@ export default function Connections() {
   return (
     <div>
       <PageHeader kicker={t('Sistema', 'Sistema')} title={t('Connessioni', 'Conexiones')} desc={t('Stato servizi e integrazioni.', 'Estado de servicios e integraciones.')} />
+      {microsoftOAuthReturn && <div
+        className={`mb-4 rounded-md border px-3 py-2 text-sm ${microsoftOAuthReturn === 'connected' ? 'border-primary/35 bg-primary/5' : 'border-destructive/30 bg-destructive/5'}`}
+        role={microsoftOAuthReturn === 'connected' ? 'status' : 'alert'}
+        data-testid="microsoft-oauth-return-notice"
+      >
+        {microsoftOAuthReturn === 'connected'
+          ? t('Microsoft autorizzato. Apri «Inbox contatti» e premi «Leggi email in arrivo» per caricare le anteprime.', 'Microsoft autorizado. Abre «Bandeja de contactos» y pulsa «Leer correo recibido» para cargar las vistas previas.')
+          : microsoftOAuthReturn === 'cancelled'
+            ? t('Autorizzazione Microsoft annullata. Non è stata letta alcuna email; puoi riprovare con «Conectar».', 'Autorización de Microsoft cancelada. No se ha leído ningún correo; puedes volver a intentarlo con «Conectar».')
+            : t('Autorizzazione Microsoft non completata. Verifica la configurazione o riprova con «Conectar».', 'No se completó la autorización de Microsoft. Revisa la configuración o vuelve a intentarlo con «Conectar».')}
+      </div>}
       <section className="mb-5 grid gap-2 sm:grid-cols-3" data-testid="connections-status-summary" aria-label={t('Riepilogo connessioni', 'Resumen de conexiones')}>
         <div className="panel flex min-w-0 items-center justify-between gap-3 p-3">
           <span className="text-xs font-medium">OpenAI</span>
@@ -246,7 +280,7 @@ export default function Connections() {
           <span className="truncate text-right text-xs text-muted-foreground" data-testid="summary-ai-diagnostics-status">{diagnostics.isLoading ? t('Verifica…', 'Comprobando…') : diagnostics.isError ? t('Non disponibile', 'No disponible') : diagnosticKeyStatusText}</span>
         </div>
       </section>
-      <details className="panel mb-5 p-5" data-testid="panel-integration-hub">
+      <details id="panel-integration-hub" className="panel mb-5 p-5" data-testid="panel-integration-hub">
         <summary className="cursor-pointer font-semibold">{t('Integration Hub', 'Integration Hub')} <span className="ml-2 text-xs font-normal text-muted-foreground">{hub.isLoading ? t('Verifica…', 'Comprobando…') : hub.data ? `${hub.data.providers.filter((provider) => provider.status === 'connected').length} ${t('collegati', 'conectados')}` : t('Stato non disponibile', 'Estado no disponible')}</span></summary>
         <div className="mt-4">
         <div className="flex flex-wrap items-start justify-between gap-3">

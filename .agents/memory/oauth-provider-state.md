@@ -1,0 +1,10 @@
+---
+name: OAuth callback identity
+description: Preserve the initiating capability when multiple UI integrations share one OAuth provider.
+---
+
+Bind OAuth state to the logical provider selected in the UI, not only to the underlying identity provider. For example, Microsoft Graph can be started from Email or Calendar, and the callback must return to the capability that initiated the flow.
+
+**Why:** OAuth providers do not necessarily echo application-specific query parameters on the callback. Without a trusted binding, a shared provider can complete successfully but return the user to the wrong integration screen.
+
+**How to apply:** Include the logical provider identifier in the server-validated, one-time state (while storing only its hash), verify it matches the underlying provider and user at callback, and use it to choose the return route. Keep state expiry, replay protection, and session ownership checks.

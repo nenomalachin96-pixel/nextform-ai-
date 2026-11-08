@@ -80,7 +80,10 @@ router.post("/integration-hub/:provider/oauth/start", async (req, res): Promise<
   const missing = integrationConfigMissing(provider);
   if (missing.length) fail(409, "INTEGRATION_NOT_CONFIGURED");
   const uid = userId(req);
-  const state = randomBytes(32).toString("base64url");
+  // Bind the logical UI provider (email vs. calendar) to the one-time state.
+  // Microsoft does not return our provider query parameter, so the signed-by-DB
+  // state must preserve which entry point started the shared Graph OAuth flow.
+  const state = `${randomBytes(32).toString("base64url")}.${providerId}`;
   const { authorizationUrl, verifier } = startIntegrationAuthorization(provider, state);
   const expiresAt = new Date(Date.now() + 10 * 60_000);
   const encryptedVerifier = verifier ? encryptOAuthVerifier(verifier, provider) : null;
@@ -133,11 +136,15 @@ router.get("/integration-hub/oauth/callback", async (req, res): Promise<void> =>
     return;
   }
   const provider = stateRow.provider;
-  const providerId = requestedProviderId ?? (provider === "microsoft_graph" ? "outlook_calendar"
+  const stateProviderId = state.includes(".") ? state.slice(state.lastIndexOf(".") + 1) : undefined;
+  const stateProviderIsValid = stateProviderId && providerMap[stateProviderId] === provider;
+  const providerId = (stateProviderIsValid ? stateProviderId : undefined) ?? requestedProviderId ?? (provider === "microsoft_graph" ? "outlook_calendar"
     : provider === "google_calendar" ? "google_calendar"
       : provider === "whatsapp_cloud" ? "whatsapp"
         : provider === "instagram_graph" ? "instagram" : "tiktok");
-  if (requestedProviderId && providerMap[requestedProviderId] !== provider) {
+  if ((stateProviderId && !stateProviderIsValid)
+    || (requestedProviderId && providerMap[requestedProviderId] !== provider)
+    || (requestedProviderId && stateProviderIsValid && requestedProviderId !== stateProviderId)) {
     await db.delete(integrationOAuthStates).where(and(
       eq(integrationOAuthStates.userId, uid), eq(integrationOAuthStates.id, stateRow.id),
     ));
@@ -162,7 +169,7 @@ router.get("/integration-hub/oauth/callback", async (req, res): Promise<void> =>
       set: { status: "error", lastError: "OAUTH_AUTHORIZATION_DENIED", updatedAt: new Date() },
     });
     await audit(uid, provider, "oauth_callback", "failed", "OAUTH_AUTHORIZATION_DENIED");
-    redirectToConnections(res, providerId, "error");
+    redirectToConnections(res, providerId, providerError === "access_denied" ? "cancelled" : "error");
     return;
   }
   try {
