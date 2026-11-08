@@ -52,7 +52,7 @@ function safeCode(error: unknown): string {
 }
 
 function redirectToConnections(res: ExpressResponse, provider: string, result: string) {
-  res.redirect(303, `/nextform-ai/connections?integration=${encodeURIComponent(provider)}&status=${encodeURIComponent(result)}`);
+  res.redirect(303, `/connections?integration=${encodeURIComponent(provider)}&status=${encodeURIComponent(result)}`);
 }
 
 async function audit(

@@ -1105,13 +1105,18 @@ async function main() {
         state: emailOAuthState,
       });
       assert.equal(emailCallback.status, 303);
-      assert.match(emailCallback.location ?? "", /integration=email&status=connected/,
-        "Microsoft callback returns to the Email/Inbox flow even without a provider query parameter");
+      assert.equal(emailCallback.location, "/connections?integration=email&status=connected",
+        "Microsoft callback returns to the real root Connections route and preserves the Email/Inbox status");
       const msConnection = (await db.select().from(integrationConnections).where(and(
         eq(integrationConnections.userId, a), eq(integrationConnections.provider, "microsoft_graph"),
       )))[0];
       assert.equal(msConnection.status, "connected");
       assert.equal(msConnection.accessTokenCiphertext?.includes("unit-test-ms-access-token"), false);
+      const hubAfterEmailOAuth = await invoke(integrationHubRouter, "/integration-hub", "get", a);
+      const savedEmailProvider = hubAfterEmailOAuth.body.providers.find((item: { id: string }) => item.id === "email");
+      assert.equal(savedEmailProvider.status, "connected",
+        "The Email integration remains connected in the persisted Integration Hub state");
+      assert.equal(savedEmailProvider.accountName, "test-ms@example.test");
       await db.delete(integrationConnections).where(and(
         eq(integrationConnections.userId, a), eq(integrationConnections.provider, "microsoft_graph"),
       ));
@@ -1139,7 +1144,7 @@ async function main() {
         error: "access_denied",
         state: cancelledState,
       });
-      assert.match(cancelledCallback.location ?? "", /integration=email&status=cancelled/,
+      assert.equal(cancelledCallback.location, "/connections?integration=email&status=cancelled",
         "Microsoft consent cancellation returns an actionable cancelled status");
       await db.delete(integrationConnections).where(and(
         eq(integrationConnections.userId, a), eq(integrationConnections.provider, "microsoft_graph"),
