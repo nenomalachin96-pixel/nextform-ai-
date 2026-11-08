@@ -27,4 +27,6 @@ export interface IntegrationProvider {
   limitations: string[];
   /** @nullable */
   accountName: string | null;
+  /** @minimum 0 */
+  pendingCandidates?: number;
 }

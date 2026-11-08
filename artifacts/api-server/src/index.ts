@@ -3,9 +3,11 @@ import { logger } from "./lib/logger";
 import { startWebhookWorker } from "./lib/webhookDelivery";
 import { recoverInterruptedBusinessScans } from "./routes/business-scraper";
 import { cleanupExpiredTestSessions } from "./lib/testData";
+import { startOutlookEmailSyncWorker } from "./lib/outlookEmailSync";
 
 await recoverInterruptedBusinessScans();
 startWebhookWorker();
+startOutlookEmailSyncWorker();
 const testDataCleanupTimer = setInterval(() => {
   void cleanupExpiredTestSessions().catch(() => {
     logger.warn({ code: "TEST_DATA_CLEANUP_RETRY_DEFERRED" }, "test namespace cleanup will retry");

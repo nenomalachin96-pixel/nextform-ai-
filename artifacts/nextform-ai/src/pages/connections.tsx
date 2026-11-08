@@ -59,7 +59,13 @@ export default function Connections() {
   const qc = useQueryClient();
   const refresh = useInvalidateSettings();
   const q = useGetSettings({ query: { enabled: signedIn, queryKey: getGetSettingsQueryKey() } });
-  const hub = useGetIntegrationHub({ query: { enabled: signedIn, queryKey: getGetIntegrationHubQueryKey() } });
+  const hub = useGetIntegrationHub({
+    query: {
+      enabled: signedIn,
+      queryKey: getGetIntegrationHubQueryKey(),
+      refetchInterval: signedIn ? 60_000 : false,
+    },
+  });
   const openClaw = useGetOpenClawHealth({
     query: { enabled: signedIn, refetchOnWindowFocus: false, staleTime: 30_000 },
   });

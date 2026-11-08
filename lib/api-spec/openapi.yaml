@@ -2606,6 +2606,7 @@ components:
         features: { type: array, items: { type: string } }
         limitations: { type: array, items: { type: string } }
         accountName: { type: string, nullable: true }
+        pendingCandidates: { type: integer, minimum: 0 }
     IntegrationHub:
       type: object
       required: [providers]
@@ -2628,11 +2629,16 @@ components:
         errorCode: { type: string, nullable: true }
     IntegrationEmailSyncResult:
       type: object
-      required: [scanned, previewsCreated, duplicates, syncedAt]
+      required: [scanned, previewsCreated, candidatesCreated, duplicates, excluded, pendingCandidates, pagesProcessed, hasMore, syncedAt]
       properties:
-        scanned: { type: integer, minimum: 0, maximum: 20 }
-        previewsCreated: { type: integer, minimum: 0, maximum: 20 }
-        duplicates: { type: integer, minimum: 0, maximum: 20 }
+        scanned: { type: integer, minimum: 0, maximum: 150 }
+        previewsCreated: { type: integer, minimum: 0, maximum: 150 }
+        candidatesCreated: { type: integer, minimum: 0, maximum: 150 }
+        duplicates: { type: integer, minimum: 0, maximum: 150 }
+        excluded: { type: integer, minimum: 0, maximum: 150 }
+        pendingCandidates: { type: integer, minimum: 0 }
+        pagesProcessed: { type: integer, minimum: 0, maximum: 3 }
+        hasMore: { type: boolean }
         syncedAt: { type: string, format: date-time }
     OutlookCalendarEvent:
       type: object

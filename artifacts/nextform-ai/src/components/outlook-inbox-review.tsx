@@ -34,6 +34,21 @@ export function outlookErrorMessage(code: string, t: (it: string, es: string) =>
   if (code === 'OUTLOOK_SYNC_RATE_LIMIT') {
     return t('È attivo un limite temporaneo. Attendi un minuto prima di riprovare.', 'Hay un límite temporal activo. Espera un minuto antes de volver a intentarlo.');
   }
+  if (code === 'OUTLOOK_SYNC_IN_PROGRESS') {
+    return t('La sincronizzazione è già in corso. Attendi il completamento.', 'La sincronización ya está en curso. Espera a que termine.');
+  }
+  if (code === 'OUTLOOK_DELTA_CURSOR_EXPIRED' || code === 'OUTLOOK_DELTA_CURSOR_INVALID') {
+    return t('Il cursore Outlook è stato reimpostato. Riprova per riprendere la sincronizzazione.', 'Se restableció el cursor de Outlook. Vuelve a intentarlo para reanudar la sincronización.');
+  }
+  if (code === 'OUTLOOK_DELTA_CURSOR_EXPIRED') {
+    return t('Il cursore Outlook è scaduto. È stato reimpostato: riprova per riprendere la sincronizzazione.', 'El cursor de Outlook ha caducado. Se restableció; vuelve a intentarlo para reanudar la sincronización.');
+  }
+  if (code === 'OUTLOOK_TOKEN_REJECTED' || code === 'INTEGRATION_TOKEN_EXPIRED') {
+    return t('La sessione Microsoft è scaduta. Riconnetti Outlook in Connessioni.', 'La sesión de Microsoft ha caducado. Vuelve a conectar Outlook en Conexiones.');
+  }
+  if (code === 'OUTLOOK_PERMISSION_REQUIRED') {
+    return t('Manca Mail.Read. Riconnetti Outlook concedendo il permesso di sola lettura della posta.', 'Falta Mail.Read. Vuelve a conectar Outlook y concede permiso de solo lectura del correo.');
+  }
   return t('La lettura Outlook non è riuscita. Riprova o riconnetti l’account.', 'No se pudo leer Outlook. Reintenta o vuelve a conectar la cuenta.');
 }
 
@@ -60,7 +75,16 @@ export function OutlookInboxReview({
   const [strategyByRun, setStrategyByRun] = useState<Record<string, string>>({});
   const [actionError, setActionError] = useState<{ runId: string; code: string } | null>(null);
   const [syncError, setSyncError] = useState('');
-  const [syncResult, setSyncResult] = useState<{ scanned: number; previewsCreated: number; duplicates: number } | null>(null);
+  const [syncResult, setSyncResult] = useState<{
+    scanned: number;
+    previewsCreated: number;
+    candidatesCreated: number;
+    duplicates: number;
+    excluded: number;
+    pendingCandidates: number;
+    pagesProcessed: number;
+    hasMore: boolean;
+  } | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [oauthLaunchNotice, setOauthLaunchNotice] = useState(false);
   const oauthClickGuard = useRef(false);
@@ -86,7 +110,15 @@ export function OutlookInboxReview({
     queryKey: ['integration-automations'],
     queryFn: () => getIntegrationAutomations(),
     enabled: signedIn,
+    refetchInterval: signedIn ? 60_000 : false,
   });
+  useEffect(() => {
+    if (!signedIn) return;
+    const timer = window.setInterval(() => {
+      void queryClient.invalidateQueries({ queryKey: getGetIntegrationHubQueryKey() });
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [signedIn, queryClient]);
   const strategyQuery = useQuery({
     queryKey: getListAcquisitionStrategiesQueryKey(),
     queryFn: () => listAcquisitionStrategies(),
@@ -150,11 +182,14 @@ export function OutlookInboxReview({
     (run.status === 'awaiting_confirmation' || run.status === 'failed'),
   ), [runsQuery.data?.runs]);
   const connected = provider?.status === 'connected';
+  const canRetrySync = provider?.status === 'error' && provider.revocable &&
+    provider.grantedScopes.includes('Mail.Read');
+  const canSync = connected || canRetrySync;
   const missingConfiguration = provider?.status === 'not_configured' || !!provider?.requiredSecrets.length;
   const configurationRequired = missingConfiguration;
   const currentError = syncError || actionError?.code || provider?.lastError || '';
   const visibleError = currentError ? outlookErrorMessage(currentError, t) : '';
-  const pendingCount = candidates.filter((run) => run.status === 'awaiting_confirmation').length;
+  const pendingCount = provider?.pendingCandidates ?? candidates.filter((run) => run.status === 'awaiting_confirmation').length;
 
   const toggleSelected = (runId: string) => {
     setSelected((current) => {
@@ -206,15 +241,15 @@ export function OutlookInboxReview({
         </div>
         <p className="mt-1 text-xs text-muted-foreground">
           {t(
-            'Lettura manuale della posta in arrivo. Nessuna email viene inviata, modificata o eliminata; i lead si creano solo dopo la tua conferma.',
-            'Lectura manual de la bandeja de entrada. No se envían, modifican ni eliminan correos; los leads solo se crean tras tu confirmación.',
+            'Sincronizzazione incrementale ogni 5 minuti e lettura manuale. Solo anteprime; il lead viene creato dopo la tua conferma.',
+            'Sincronización incremental cada 5 minutos y lectura manual. Solo vistas previas; el lead se crea tras tu confirmación.',
           )}
         </p>
       </div>
-      {connected
+      {canSync
         ? <Button size="sm" variant="outline" onClick={() => { setSyncError(''); setSyncResult(null); sync.mutate(); }}
           disabled={sync.isPending} data-testid="button-sync-outlook-inbox">
-          {sync.isPending ? t('Lettura email…', 'Leyendo correo…') : t('Leggi email in arrivo', 'Leer correo recibido')}
+          {sync.isPending ? t('Lettura email…', 'Leyendo correo…') : t('Sincronizza email', 'Sincronizar correo')}
         </Button>
         : configurationRequired || providerError || !provider
           ? <Button size="sm" variant="outline" onClick={beginConnection}
@@ -247,11 +282,14 @@ export function OutlookInboxReview({
       <Button size="sm" variant="outline" onClick={onRetryProvider}>{t('Riprova', 'Reintentar')}</Button>
     </div>}
     {provider?.lastSync && <p className="mt-2 text-[10px] text-muted-foreground">{t('Ultima lettura confermata:', 'Última lectura confirmada:')} {new Date(provider.lastSync).toLocaleString(locale)}</p>}
+    {canSync && <p className="mt-1 text-[10px] text-muted-foreground" data-testid="outlook-pending-candidate-count">
+      {t(`${pendingCount} candidati email in attesa di revisione`, `${pendingCount} candidatos de correo pendientes de revisión`)}
+    </p>}
     {syncError && <p className="mt-2 text-xs text-destructive" role="alert" data-testid="text-outlook-sync-error">{visibleError}</p>}
     {syncResult && <p className="mt-2 text-xs text-primary" role="status" data-testid="text-outlook-sync-result">
       {t(
-        `Controllo confermato: ${syncResult.scanned} email lette, ${syncResult.previewsCreated} anteprime nuove, ${syncResult.duplicates} già viste.`,
-        `Lectura confirmada: ${syncResult.scanned} correos, ${syncResult.previewsCreated} vistas previas nuevas, ${syncResult.duplicates} ya vistos.`,
+        `${syncResult.scanned} email controllate · ${syncResult.candidatesCreated} candidati · ${syncResult.duplicates} già viste · ${syncResult.excluded} escluse · ${syncResult.pendingCandidates} in revisione${syncResult.hasMore ? ' · continua al prossimo ciclo' : ''}`,
+        `${syncResult.scanned} correos revisados · ${syncResult.candidatesCreated} candidatos · ${syncResult.duplicates} repetidos · ${syncResult.excluded} excluidos · ${syncResult.pendingCandidates} pendientes${syncResult.hasMore ? ' · continuará en el siguiente ciclo' : ''}`,
       )}
     </p>}
     {runsQuery.isLoading ? <p className="mt-3 text-xs text-muted-foreground">{t('Caricamento anteprime…', 'Cargando vistas previas…')}</p>
@@ -260,7 +298,7 @@ export function OutlookInboxReview({
         <Button size="sm" variant="outline" onClick={() => runsQuery.refetch()}>{t('Riprova', 'Reintentar')}</Button>
       </div>
         : candidates.length === 0 ? <p className="mt-3 text-xs text-muted-foreground" data-testid="outlook-empty-candidates">
-          {connected
+          {canSync
             ? t('Nessuna richiesta in attesa di revisione.', 'No hay solicitudes pendientes de revisión.')
             : t('Collega Outlook per visualizzare le richieste in arrivo.', 'Conecta Outlook para ver las solicitudes recibidas.')}
         </p>
@@ -274,6 +312,8 @@ export function OutlookInboxReview({
               const email = typeof preview.email === 'string' ? preview.email : '';
               const subject = typeof preview.subject === 'string' ? preview.subject : '';
               const message = typeof preview.message === 'string' ? preview.message : '';
+              const classification = preview.classification && typeof preview.classification === 'object'
+                ? preview.classification as Record<string, unknown> : null;
               const strategyId = strategyByRun[run.id] ?? '';
               const messageReference = run.messageReference;
               return <article key={run.id} className="rounded-md border border-border p-3" data-testid={`outlook-candidate-${run.id}`}>
@@ -291,6 +331,11 @@ export function OutlookInboxReview({
                     </div>
                     {subject && <p className="mt-2 text-xs font-medium">{subject}</p>}
                     {message && <p className="mt-1 max-h-28 overflow-y-auto whitespace-pre-wrap break-words rounded bg-muted/30 p-2 text-xs">{message}</p>}
+                    {classification?.method === 'local_rules' && classification.reason === 'commercial_request' && (
+                        <p className="mt-1 text-[10px] text-primary">
+                          {t('Candidato rilevato con regole locali; nessun contenuto è stato inviato a servizi IA.', 'Candidato detectado con reglas locales; no se envió contenido a servicios de IA.')}
+                        </p>
+                      )}
                     {messageReference && <p className="mt-1 truncate text-[10px] text-muted-foreground" title={messageReference}>
                       {t('Riferimento messaggio:', 'Referencia del mensaje:')} <code>{messageReference}</code>
                     </p>}

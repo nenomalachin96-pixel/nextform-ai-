@@ -5,7 +5,6 @@ import { z } from "zod";
 import {
   db,
   integrationAutomationRules,
-  integrationAutomationRuns,
   integrationAuditLogs,
   integrationCapabilityStates,
   integrationConnections,
@@ -27,7 +26,8 @@ import {
   startIntegrationAuthorization,
 } from "../lib/integrationProviders";
 import { verifyMicrosoftCapability, type MicrosoftCapability } from "../lib/microsoftCalendar";
-import { encryptIntegrationValue, hashIntegrationState } from "../lib/integrationSecurity";
+import { hashIntegrationState } from "../lib/integrationSecurity";
+import { OutlookEmailSyncError, syncOutlookInboxForUser } from "../lib/outlookEmailSync";
 
 const router: IRouter = Router();
 router.use(privateAccess);
@@ -295,6 +295,16 @@ router.get("/integration-hub/oauth/callback", async (req, res): Promise<void> =>
     const encryptedAccess = encryptProviderToken(token.accessToken, provider);
     const encryptedRefresh = token.refreshToken ? encryptProviderToken(token.refreshToken, provider) : null;
     const now = new Date();
+    const [existingConnection] = provider === "microsoft_graph"
+      ? await db.select({ externalAccountId: integrationConnections.externalAccountId })
+        .from(integrationConnections).where(and(
+          eq(integrationConnections.userId, uid),
+          eq(integrationConnections.provider, provider),
+        )).limit(1)
+      : [];
+    const mailboxChanged = provider === "microsoft_graph" &&
+      !!existingConnection?.externalAccountId && !!token.externalAccountId &&
+      existingConnection.externalAccountId !== token.externalAccountId;
     const status = provider === "whatsapp_cloud" ? "in_configuration"
       : provider === "microsoft_graph" && !microsoftCapabilityChecks.some(([, check]) => check.status === "connected")
         ? "error" : "connected";
@@ -339,6 +349,14 @@ router.get("/integration-hub/oauth/callback", async (req, res): Promise<void> =>
         connectedAt: now,
         lastSyncedAt: now,
         lastError: null,
+        ...(mailboxChanged ? {
+          lastEmailSyncAt: null,
+          lastEmailManualSyncAt: null,
+          emailSyncBaselineAt: null,
+          emailDeltaCursorCiphertext: null,
+          emailDeltaCursorIv: null,
+          emailDeltaCursorTag: null,
+        } : {}),
         updatedAt: now,
       },
     });
@@ -494,151 +512,14 @@ router.post("/integration-hub/:provider/test", async (req, res): Promise<void> =
 
 router.post("/integration-hub/email/sync", async (req, res): Promise<void> => {
   const uid = userId(req);
-  const [connection] = await db.select().from(integrationConnections).where(and(
-    eq(integrationConnections.userId, uid),
-    eq(integrationConnections.provider, "microsoft_graph"),
-    eq(integrationConnections.status, "connected"),
-  )).limit(1);
-  if (!connection?.accessTokenCiphertext) fail(409, "INTEGRATION_NOT_CONNECTED");
-  const [emailCapability] = await db.select().from(integrationCapabilityStates).where(and(
-    eq(integrationCapabilityStates.userId, uid),
-    eq(integrationCapabilityStates.capability, "email"),
-  )).limit(1);
-  if (emailCapability && emailCapability.status !== "connected") {
-    fail(409, emailCapability.lastError ?? "OUTLOOK_PERMISSION_REQUIRED");
-  }
-  if (!(connection.scopes ?? []).includes("Mail.Read")) fail(409, "OUTLOOK_PERMISSION_REQUIRED");
-  if (connection.lastEmailSyncAt && Date.now() - connection.lastEmailSyncAt.getTime() < 60_000) {
-    fail(429, "OUTLOOK_SYNC_RATE_LIMIT");
-  }
-  let token: string;
   try {
-    token = decryptProviderToken(connection.accessTokenCiphertext, connection.accessTokenIv, connection.accessTokenTag, "microsoft_graph");
-    if (connection.tokenExpiresAt && connection.tokenExpiresAt.getTime() <= Date.now()) {
-      if (!connection.refreshTokenCiphertext) fail(409, "INTEGRATION_TOKEN_EXPIRED");
-      const refreshToken = decryptProviderToken(
-        connection.refreshTokenCiphertext,
-        connection.refreshTokenIv,
-        connection.refreshTokenTag,
-        "microsoft_graph",
-      );
-      const refreshed = await refreshIntegrationAccessToken("microsoft_graph", refreshToken);
-      const encrypted = encryptProviderToken(refreshed.accessToken, "microsoft_graph");
-      const encryptedRefresh = refreshed.refreshToken ? encryptProviderToken(refreshed.refreshToken, "microsoft_graph") : null;
-      await db.update(integrationConnections).set({
-        accessTokenCiphertext: encrypted.ciphertext,
-        accessTokenIv: encrypted.iv,
-        accessTokenTag: encrypted.tag,
-        ...(encryptedRefresh ? {
-          refreshTokenCiphertext: encryptedRefresh.ciphertext,
-          refreshTokenIv: encryptedRefresh.iv,
-          refreshTokenTag: encryptedRefresh.tag,
-        } : {}),
-        tokenExpiresAt: refreshed.expiresAt,
-        updatedAt: new Date(),
-      }).where(and(eq(integrationConnections.userId, uid), eq(integrationConnections.provider, "microsoft_graph")));
-      token = refreshed.accessToken;
-    }
+    const result = await syncOutlookInboxForUser(uid, "manual");
+    res.json(result);
   } catch (caught) {
-    const errorCode = safeCode(caught);
-    await saveMicrosoftCapability(uid, "email", "error", errorCode);
-    await db.update(integrationConnections).set({ lastError: errorCode, updatedAt: new Date() })
-      .where(and(eq(integrationConnections.userId, uid), eq(integrationConnections.provider, "microsoft_graph")));
-    await audit(uid, "microsoft_graph", "email_preview_sync", "failed", errorCode);
-    res.status(502).json({ error: errorCode });
-    return;
+    const code = caught instanceof OutlookEmailSyncError ? caught.code : safeCode(caught);
+    const status = caught instanceof OutlookEmailSyncError ? caught.status : 502;
+    res.status(status).json({ error: code });
   }
-  const url = new URL("https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages");
-  url.searchParams.set("$top", "20");
-  url.searchParams.set("$select", "id,subject,from,bodyPreview,receivedDateTime");
-  url.searchParams.set("$orderby", "receivedDateTime desc");
-  let response: Response;
-  let body: Record<string, unknown>;
-  try {
-    response = await fetch(url, {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(12_000),
-    });
-    if (!response.ok) {
-      const errorCode = response.status === 401 ? "OUTLOOK_TOKEN_REJECTED"
-        : response.status === 403 ? "OUTLOOK_PERMISSION_REQUIRED" : "OUTLOOK_PROVIDER_ERROR";
-      await saveMicrosoftCapability(uid, "email",
-        response.status === 401 || response.status === 403 ? "reconnect_required" : "error",
-        errorCode);
-      await db.update(integrationConnections).set({ lastError: errorCode, updatedAt: new Date() })
-        .where(and(eq(integrationConnections.userId, uid), eq(integrationConnections.provider, "microsoft_graph")));
-      await audit(uid, "microsoft_graph", "email_preview_sync", "failed", errorCode);
-      res.status(502).json({ error: errorCode });
-      return;
-    }
-    body = await response.json() as Record<string, unknown>;
-  } catch {
-    const errorCode = "OUTLOOK_PROVIDER_ERROR";
-    await saveMicrosoftCapability(uid, "email", "error", errorCode);
-    await db.update(integrationConnections).set({ lastError: errorCode, updatedAt: new Date() })
-      .where(and(eq(integrationConnections.userId, uid), eq(integrationConnections.provider, "microsoft_graph")));
-    await audit(uid, "microsoft_graph", "email_preview_sync", "failed", errorCode);
-    res.status(502).json({ error: errorCode });
-    return;
-  }
-  const messages = Array.isArray(body.value) ? body.value.slice(0, 20) : [];
-  const now = new Date();
-  let previewsCreated = 0;
-  let duplicates = 0;
-  for (const item of messages) {
-    if (!item || typeof item !== "object") continue;
-    const message = item as Record<string, unknown>;
-    if (typeof message.id !== "string" || !message.id) continue;
-    const from = message.from && typeof message.from === "object"
-      ? (message.from as Record<string, unknown>).emailAddress : undefined;
-    const sender = from && typeof from === "object" ? from as Record<string, unknown> : {};
-    const senderName = typeof sender.name === "string" ? sender.name.slice(0, 160) : "";
-    const senderEmail = typeof sender.address === "string" ? sender.address.slice(0, 254) : "";
-    if (!senderEmail) continue;
-    const subject = typeof message.subject === "string" ? message.subject.slice(0, 300) : "";
-    const bodyPreview = typeof message.bodyPreview === "string" ? message.bodyPreview.slice(0, 7000) : "";
-    const originalMessage = [subject, bodyPreview].filter(Boolean).join("\n").slice(0, 8000);
-    if (!originalMessage) continue;
-    const payload = {
-      name: senderName || senderEmail,
-      email: senderEmail,
-      subject,
-      originalMessage,
-      receivedAt: typeof message.receivedDateTime === "string" ? message.receivedDateTime : now.toISOString(),
-    };
-    const encryptedPayload = encryptIntegrationValue(
-      JSON.stringify(payload),
-      `automation-payload:${uid}:email:email_request_to_lead`,
-    );
-    const inserted = await db.insert(integrationAutomationRuns).values({
-      id: randomUUID(),
-      userId: uid,
-      ruleKey: "email_request_to_lead",
-      provider: "email",
-      externalEventId: message.id,
-      eventType: "email.received",
-      status: "awaiting_confirmation",
-      preview: {},
-      payloadCiphertext: encryptedPayload.ciphertext,
-      payloadIv: encryptedPayload.iv,
-      payloadTag: encryptedPayload.tag,
-      receivedAt: typeof message.receivedDateTime === "string" && !Number.isNaN(Date.parse(message.receivedDateTime))
-        ? new Date(message.receivedDateTime) : now,
-      updatedAt: now,
-    }).onConflictDoNothing().returning({ id: integrationAutomationRuns.id });
-    if (inserted.length) previewsCreated += 1;
-    else duplicates += 1;
-  }
-  await db.update(integrationConnections).set({
-    status: "connected",
-    lastSyncedAt: now,
-    lastEmailSyncAt: now,
-    lastError: null,
-    updatedAt: now,
-  }).where(and(eq(integrationConnections.userId, uid), eq(integrationConnections.provider, "microsoft_graph")));
-  await saveMicrosoftCapability(uid, "email", "connected", null, now);
-  await audit(uid, "microsoft_graph", "email_preview_sync", "success");
-  res.json({ scanned: messages.length, previewsCreated, duplicates, syncedAt: now.toISOString() });
 });
 
 router.get("/integration-hub/audit", async (req, res): Promise<void> => {

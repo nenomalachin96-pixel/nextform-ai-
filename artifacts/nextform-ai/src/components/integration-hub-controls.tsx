@@ -24,6 +24,12 @@ function oauthStartErrorCode(error: unknown) {
     ? data.error : 'OAUTH_START_FAILED';
 }
 
+function syncErrorCode(error: unknown) {
+  const data = (error as { data?: { error?: unknown } })?.data;
+  return typeof data?.error === 'string' && /^[A-Z0-9_]{2,80}$/.test(data.error)
+    ? data.error : 'OUTLOOK_PROVIDER_ERROR';
+}
+
 const oauthProviderIds = new Set(['email', 'outlook_calendar', 'google_calendar', 'whatsapp', 'instagram', 'tiktok']);
 
 function providerName(id: string) {
@@ -111,18 +117,31 @@ export function IntegrationHubControls({
         queryClient.invalidateQueries({ queryKey: ['integration-automations'] }),
       ]);
       toast({
-        title: t('Controllo email completato', 'Revisión de correo completada'),
+        title: t('Sincronizzazione email completata', 'Sincronización de correo completada'),
         description: t(
-          `${result.scanned} email lette · ${result.previewsCreated} anteprime create · ${result.duplicates} duplicate`,
-          `${result.scanned} correos leídos · ${result.previewsCreated} vistas previas creadas · ${result.duplicates} duplicados`,
+          `${result.scanned} email controllate · ${result.candidatesCreated} candidati · ${result.duplicates} già viste · ${result.excluded} escluse`,
+          `${result.scanned} correos revisados · ${result.candidatesCreated} candidatos · ${result.duplicates} repetidos · ${result.excluded} excluidos`,
         ),
       });
     },
-    onError: () => toast({
-      title: t('Sincronizzazione email non riuscita', 'No se pudo sincronizar el correo'),
-        description: t('Verifica Mail.Read e la connessione Outlook, poi riprova.', 'Revisa Mail.Read y la conexión de Outlook; después, vuelve a intentarlo.'),
-      variant: 'destructive',
-    }),
+    onError: async (error) => {
+      const code = syncErrorCode(error);
+      await Promise.all([
+        onRefresh(),
+        queryClient.invalidateQueries({ queryKey: ['integration-audit'] }),
+      ]);
+      toast({
+        title: t('Sincronizzazione email non riuscita', 'No se pudo sincronizar el correo'),
+        description: code === 'OUTLOOK_SYNC_RATE_LIMIT'
+          ? t('Limite Microsoft raggiunto: attendi prima di riprovare.', 'Se alcanzó el límite de Microsoft: espera antes de reintentar.')
+          : code === 'OUTLOOK_PERMISSION_REQUIRED' || code === 'OUTLOOK_TOKEN_REJECTED' || code === 'INTEGRATION_TOKEN_EXPIRED'
+            ? t('Riconnetti Outlook e verifica il permesso Mail.Read.', 'Vuelve a conectar Outlook y comprueba el permiso Mail.Read.')
+            : code === 'OUTLOOK_SYNC_IN_PROGRESS'
+              ? t('Una sincronizzazione è già in corso.', 'Ya hay una sincronización en curso.')
+              : t('Controlla stato e dettaglio tecnico nella scheda Email, poi riprova.', 'Revisa el estado y el detalle técnico de la tarjeta Email y vuelve a intentarlo.'),
+        variant: 'destructive',
+      });
+    },
   });
   const disconnect = useMutation({
     mutationFn: (provider: IntegrationProvider['id']) => revokeIntegration(provider as OAuthIntegrationProviderId),
@@ -181,6 +200,9 @@ export function IntegrationHubControls({
       profile_connection: ['Collega solo il profilo; non abilita messaggi.', 'Conecta solo el perfil; no habilita mensajes.'],
       inbound_email_read: ['Lettura email autorizzata; nessun invio.', 'Lectura de correo autorizada; no se envían mensajes.'],
       manual_lead_preview: ['I lead restano in anteprima fino alla conferma.', 'Los leads quedan en vista previa hasta confirmarlos.'],
+      incremental_inbox_sync: ['Nuove email controllate in modo incrementale ogni 5 minuti.', 'El correo nuevo se revisa de forma incremental cada 5 minutos.'],
+      local_commercial_filter: ['Criteri locali; il contenuto non viene inviato a servizi IA.', 'Criterios locales; el contenido no se envía a servicios de IA.'],
+      lead_creation_requires_confirmation: ['Nessun lead viene creato senza conferma.', 'No se crea ningún lead sin confirmación.'],
       calendar_events_read: ['Legge eventi e disponibilità su richiesta.', 'Lee eventos y disponibilidad cuando lo solicitas.'],
       calendar_event_create_manual_confirmation: ['Crea eventi solo dopo anteprima e conferma esplicita.', 'Crea eventos solo tras vista previa y confirmación explícita.'],
       write_permission_verified_by_oauth_scope: ['Verifica Calendars.ReadWrite tramite il permesso Microsoft concesso; nessun evento di prova.', 'Verifica Calendars.ReadWrite mediante el permiso concedido por Microsoft; no crea eventos de prueba.'],
@@ -200,6 +222,10 @@ export function IntegrationHubControls({
     if (code.includes('NOT_CONFIGURED')) return t('Configurazione mancante. Aggiungi i Secrets indicati e riconnetti.', 'Falta configuración. Añade los Secrets indicados y vuelve a conectar.');
     if (code.includes('REDIRECT_URI_MISMATCH')) return t('La URI di callback Microsoft non coincide con questa app. Controlla MS_REDIRECT_URI e riprova.', 'La URI de retorno de Microsoft no coincide con esta aplicación. Revisa MS_REDIRECT_URI e inténtalo de nuevo.');
     if (code.includes('EXPIRED')) return t('Token scaduto. Riconnetti il provider.', 'Token caducado. Vuelve a conectar el proveedor.');
+    if (code === 'OUTLOOK_SYNC_RATE_LIMIT') return t('Limite temporaneo Microsoft; attendi e riprova.', 'Límite temporal de Microsoft; espera y vuelve a intentarlo.');
+    if (code === 'OUTLOOK_SYNC_IN_PROGRESS') return t('Sincronizzazione email in corso.', 'Sincronización del correo en curso.');
+    if (code === 'OUTLOOK_DELTA_CURSOR_EXPIRED' || code === 'OUTLOOK_DELTA_CURSOR_INVALID') return t('Cursore di sincronizzazione reimpostato; riprova.', 'Cursor de sincronización restablecido; vuelve a intentarlo.');
+    if (code === 'OUTLOOK_PERMISSION_REQUIRED' || code === 'OUTLOOK_TOKEN_REJECTED') return t('Riconnetti Outlook e verifica Mail.Read.', 'Vuelve a conectar Outlook y comprueba Mail.Read.');
     if (code.includes('CALENDAR') && (code.includes('PERMISSION') || code.includes('REAUTH'))) {
       return t('Riconnetti Outlook Calendar e concedi Calendars.ReadWrite.', 'Reconecta Outlook Calendar y concede Calendars.ReadWrite.');
     }
@@ -225,6 +251,9 @@ export function IntegrationHubControls({
         const canConnect = oauthProviderIds.has(provider.id);
         const requiresSecret = provider.requiredSecrets.length > 0;
         const connected = provider.status === 'connected' || provider.status === 'in_configuration';
+        const canSyncEmail = provider.id === 'email' &&
+          (provider.status === 'connected' ||
+            provider.status === 'error' && provider.revocable && provider.grantedScopes.includes('Mail.Read'));
         const oauthId = canConnect ? provider.id as OAuthIntegrationProviderId : null;
         const busy = start.isPending || navigatingProviderId !== null || test.isPending || syncEmail.isPending || disconnect.isPending;
         const isMicrosoftProvider = provider.id === 'email' || provider.id === 'outlook_calendar';
@@ -244,6 +273,12 @@ export function IntegrationHubControls({
                     : provider.authMethod === 'secret' ? t('Secret server', 'Secret del servidor') : provider.authMethod}
               {provider.lastSync && <> · {t('Ultimo sync', 'Última sincronización')}: {new Date(provider.lastSync).toLocaleString(locale)}</>}
             </div>
+            {provider.id === 'email' && <p className="mt-1 text-xs text-muted-foreground" data-testid="integration-email-pending-count">
+              {t(
+                `Candidati in attesa: ${provider.pendingCandidates ?? 0} · controllo automatico ogni 5 minuti`,
+                `Candidatos pendientes: ${provider.pendingCandidates ?? 0} · revisión automática cada 5 minutos`,
+              )}
+            </p>}
             {provider.requiredSecrets.length > 0 && <div className="mt-1 text-xs" data-testid={`missing-secrets-${provider.id}`}>
               <span className="text-muted-foreground">{t('Secrets mancanti:', 'Secrets pendientes:')} </span>
               {provider.requiredSecrets.map((secret) => <code className="mr-1 rounded bg-muted px-1" key={secret}>{secret}</code>)}
@@ -334,7 +369,7 @@ export function IntegrationHubControls({
               onClick={() => test.mutate(oauthId)}
               data-testid={`button-test-${provider.id}`}
             >{provider.status === 'configured' ? t('Verifica permessi', 'Verificar permisos') : t('Testa', 'Probar')}</Button>}
-            {provider.id === 'email' && provider.status === 'connected' && <Button
+            {canSyncEmail && <Button
               size="sm"
               variant="outline"
               disabled={busy}

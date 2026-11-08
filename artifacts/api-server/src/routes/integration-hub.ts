@@ -1,10 +1,11 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq } from "drizzle-orm";
 import { Router, type IRouter } from "express";
 import { GetIntegrationHubResponse } from "@workspace/api-zod";
 import {
   db,
   integrationCapabilityStates,
   integrationConnections,
+  integrationAutomationRuns,
   socialAccounts,
   socialConnectionStates,
   type AppIntegrationProvider,
@@ -104,6 +105,12 @@ router.get("/integration-hub", async (req, res): Promise<void> => {
   };
   const emailCapability = microsoftCapability("email");
   const calendarCapability = microsoftCapability("outlook_calendar");
+  const [pendingEmailCount] = await db.select({ value: count() }).from(integrationAutomationRuns).where(and(
+    eq(integrationAutomationRuns.userId, uid),
+    eq(integrationAutomationRuns.provider, "email"),
+    eq(integrationAutomationRuns.ruleKey, "email_request_to_lead"),
+    eq(integrationAutomationRuns.status, "awaiting_confirmation"),
+  ));
   const google = providerStatus("google_calendar");
   const whatsapp = providerStatus("whatsapp_cloud");
   const instagramMessages = providerStatus("instagram_graph");
@@ -136,9 +143,10 @@ router.get("/integration-hub", async (req, res): Promise<void> => {
       revocable: ms.revocable,
       requiredSecrets: ms.requiredSecrets,
       callbackUri: INTEGRATION_PROVIDER_CONFIG.microsoft_graph.redirectPath,
-      features: ["inbound_email_read", "manual_lead_preview"],
-      limitations: ["no_automatic_sends"],
+      features: ["inbound_email_read", "incremental_inbox_sync", "local_commercial_filter", "manual_lead_preview"],
+      limitations: ["lead_creation_requires_confirmation", "no_automatic_sends"],
       accountName: ms.accountName,
+      pendingCandidates: Number(pendingEmailCount?.value ?? 0),
     },
     {
       id: "outlook_calendar",

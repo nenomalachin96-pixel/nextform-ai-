@@ -5109,6 +5109,10 @@ export const ListAiModelsResponse = zod.object({
 })
 
 
+export const getIntegrationHubResponseProvidersItemPendingCandidatesMin = 0;
+
+
+
 export const GetIntegrationHubResponse = zod.object({
   "providers": zod.array(zod.object({
   "id": zod.enum(['openai', 'email', 'outlook_calendar', 'google_calendar', 'whatsapp', 'instagram', 'tiktok', 'api_webhook', 'openstreetmap', 'google_places']),
@@ -5123,7 +5127,8 @@ export const GetIntegrationHubResponse = zod.object({
   "callbackUri": zod.string().nullable(),
   "features": zod.array(zod.string()),
   "limitations": zod.array(zod.string()),
-  "accountName": zod.string().nullable()
+  "accountName": zod.string().nullable(),
+  "pendingCandidates": zod.number().int().min(getIntegrationHubResponseProvidersItemPendingCandidatesMin).optional()
 }))
 })
 
@@ -5180,20 +5185,36 @@ export const TestIntegrationProviderResponse = zod.object({
 
 
 export const syncOutlookInboxPreviewsResponseScannedMin = 0;
-export const syncOutlookInboxPreviewsResponseScannedMax = 20;
+export const syncOutlookInboxPreviewsResponseScannedMax = 150;
 
 export const syncOutlookInboxPreviewsResponsePreviewsCreatedMin = 0;
-export const syncOutlookInboxPreviewsResponsePreviewsCreatedMax = 20;
+export const syncOutlookInboxPreviewsResponsePreviewsCreatedMax = 150;
+
+export const syncOutlookInboxPreviewsResponseCandidatesCreatedMin = 0;
+export const syncOutlookInboxPreviewsResponseCandidatesCreatedMax = 150;
 
 export const syncOutlookInboxPreviewsResponseDuplicatesMin = 0;
-export const syncOutlookInboxPreviewsResponseDuplicatesMax = 20;
+export const syncOutlookInboxPreviewsResponseDuplicatesMax = 150;
+
+export const syncOutlookInboxPreviewsResponseExcludedMin = 0;
+export const syncOutlookInboxPreviewsResponseExcludedMax = 150;
+
+export const syncOutlookInboxPreviewsResponsePendingCandidatesMin = 0;
+
+export const syncOutlookInboxPreviewsResponsePagesProcessedMin = 0;
+export const syncOutlookInboxPreviewsResponsePagesProcessedMax = 3;
 
 
 
 export const SyncOutlookInboxPreviewsResponse = zod.object({
   "scanned": zod.number().int().min(syncOutlookInboxPreviewsResponseScannedMin).max(syncOutlookInboxPreviewsResponseScannedMax),
   "previewsCreated": zod.number().int().min(syncOutlookInboxPreviewsResponsePreviewsCreatedMin).max(syncOutlookInboxPreviewsResponsePreviewsCreatedMax),
+  "candidatesCreated": zod.number().int().min(syncOutlookInboxPreviewsResponseCandidatesCreatedMin).max(syncOutlookInboxPreviewsResponseCandidatesCreatedMax),
   "duplicates": zod.number().int().min(syncOutlookInboxPreviewsResponseDuplicatesMin).max(syncOutlookInboxPreviewsResponseDuplicatesMax),
+  "excluded": zod.number().int().min(syncOutlookInboxPreviewsResponseExcludedMin).max(syncOutlookInboxPreviewsResponseExcludedMax),
+  "pendingCandidates": zod.number().int().min(syncOutlookInboxPreviewsResponsePendingCandidatesMin),
+  "pagesProcessed": zod.number().int().min(syncOutlookInboxPreviewsResponsePagesProcessedMin).max(syncOutlookInboxPreviewsResponsePagesProcessedMax),
+  "hasMore": zod.boolean(),
   "syncedAt": zod.coerce.date()
 })
 
@@ -5265,6 +5286,10 @@ export const RevokeIntegrationParams = zod.object({
   "provider": zod.enum(['email', 'outlook_calendar', 'google_calendar', 'whatsapp', 'instagram', 'tiktok'])
 })
 
+export const revokeIntegrationResponsePendingCandidatesMin = 0;
+
+
+
 export const RevokeIntegrationResponse = zod.object({
   "id": zod.enum(['openai', 'email', 'outlook_calendar', 'google_calendar', 'whatsapp', 'instagram', 'tiktok', 'api_webhook', 'openstreetmap', 'google_places']),
   "status": zod.enum(['connected', 'configured', 'not_connected', 'not_configured', 'connecting', 'in_configuration', 'reconnect_required', 'error', 'available']),
@@ -5278,7 +5303,8 @@ export const RevokeIntegrationResponse = zod.object({
   "callbackUri": zod.string().nullable(),
   "features": zod.array(zod.string()),
   "limitations": zod.array(zod.string()),
-  "accountName": zod.string().nullable()
+  "accountName": zod.string().nullable(),
+  "pendingCandidates": zod.number().int().min(revokeIntegrationResponsePendingCandidatesMin).optional()
 })
 
 

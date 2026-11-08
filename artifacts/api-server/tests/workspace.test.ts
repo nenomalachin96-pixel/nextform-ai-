@@ -1006,6 +1006,8 @@ async function main() {
     let microsoftGrantedScopes = "openid profile email offline_access User.Read Mail.Read Calendars.ReadWrite";
     let failOAuthTokenExchange = false;
     let outlookPermissionFailure = false;
+    let outlookNewEmailPending = false;
+    let outlookDeltaCalls = 0;
     let calendarGraphWrites = 0;
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -1048,14 +1050,16 @@ async function main() {
         assert.equal(init?.method ?? "GET", "GET");
         return new Response(JSON.stringify({ id: "fixture-calendar", name: "Calendar" }), { status: 200 });
       }
-      if (url.startsWith("https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages?")) {
+      if (url.startsWith("https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta")) {
         assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer fixture-outlook-token");
         assert.equal(init?.method ?? "GET", "GET", "Outlook mailbox access is read-only");
         assert.equal(init?.body, undefined, "Outlook mailbox access never sends a write body");
+        assert.match(new Headers(init?.headers).get("Prefer") ?? "", /ImmutableId/);
         if (outlookPermissionFailure) {
           return new Response(JSON.stringify({ error: { code: "ErrorAccessDenied" } }), { status: 403 });
         }
-        return new Response(JSON.stringify({ value: [
+        outlookDeltaCalls += 1;
+        const messages = [
           {
             id: "fixture-outlook-message-1",
             subject: "Richiesta preventivo",
@@ -1076,7 +1080,44 @@ async function main() {
             bodyPreview: "Vorrei una demo.",
             receivedDateTime: "2026-11-01T09:30:00Z",
           },
-        ] }), { status: 200, headers: { "Content-Type": "application/json" } });
+          {
+            id: "fixture-outlook-spam-1",
+            subject: "Newsletter e offerte speciali",
+            from: { emailAddress: { name: "News", address: "news@example.test" } },
+            bodyPreview: "Richiesta preventivo. Clicca unsubscribe.",
+            categories: ["Marketing"],
+            receivedDateTime: "2026-11-02T09:30:00Z",
+          },
+        ];
+        if (url.includes("$skiptoken=fixture-page-2")) {
+          return new Response(JSON.stringify({
+            value: [messages[2], messages[3]],
+            "@odata.deltaLink": "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=fixture-delta-1",
+          }), { status: 200, headers: { "Content-Type": "application/json" } });
+        }
+        if (url.includes("$deltatoken=fixture-delta-1")) {
+          if (outlookNewEmailPending) {
+            outlookNewEmailPending = false;
+            return new Response(JSON.stringify({
+              value: [{
+                id: "fixture-outlook-message-4",
+                subject: "Consulta comercial",
+                from: { emailAddress: { name: "Nuevo Lead", address: "new-lead@example.test" } },
+                bodyPreview: "Me gustaría solicitar presupuesto.",
+                receivedDateTime: new Date().toISOString(),
+              }],
+              "@odata.deltaLink": "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=fixture-delta-2",
+            }), { status: 200, headers: { "Content-Type": "application/json" } });
+          }
+          return new Response(JSON.stringify({
+            value: [messages[0], messages[2]],
+            "@odata.deltaLink": "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=fixture-delta-1",
+          }), { status: 200, headers: { "Content-Type": "application/json" } });
+        }
+        return new Response(JSON.stringify({
+          value: [messages[0], messages[1]],
+          "@odata.nextLink": "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$skiptoken=fixture-page-2",
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
       }
       if (url.startsWith("https://graph.microsoft.com/v1.0/me/calendarView?")) {
         assert.equal(init?.method ?? "GET", "GET", "Calendar availability checks never create or modify events");
@@ -1300,11 +1341,10 @@ async function main() {
         ],
       });
       assert.equal(ruleUpdate.body.rules.find((rule: { id: string }) => rule.id === "social_message_to_lead_inbox").requireConfirmation, true);
-      await assert.rejects(
-        () => invoke(integrationOAuthRouter, "/integration-hub/email/sync", "post", a),
-        { code: "INTEGRATION_NOT_CONNECTED" },
-        "A disconnected mailbox never reports a successful sync",
-      );
+      const disconnectedEmailSync = await invoke(integrationOAuthRouter, "/integration-hub/email/sync", "post", a);
+      assert.equal(disconnectedEmailSync.status, 409);
+      assert.equal(disconnectedEmailSync.body.error, "INTEGRATION_NOT_CONNECTED",
+        "A disconnected mailbox never reports a successful sync");
       const outlookToken = encryptProviderToken("fixture-outlook-token", "microsoft_graph");
       await db.insert(integrationConnections).values({
         userId: a,
@@ -1315,6 +1355,7 @@ async function main() {
         accessTokenIv: outlookToken.iv,
         accessTokenTag: outlookToken.tag,
         tokenExpiresAt: new Date(Date.now() + 60 * 60_000),
+        emailSyncBaselineAt: new Date("2026-10-01T00:00:00.000Z"),
         updatedAt: new Date(),
       }).onConflictDoUpdate({
         target: [integrationConnections.userId, integrationConnections.provider],
@@ -1407,9 +1448,19 @@ async function main() {
         eq(workRecords.userId, a), eq(workRecords.kind, "opportunity"),
       ))).length;
       const emailSync = await invoke(integrationOAuthRouter, "/integration-hub/email/sync", "post", a);
-      assert.equal(emailSync.body.scanned, 3);
+      assert.equal(emailSync.body.scanned, 4);
       assert.equal(emailSync.body.previewsCreated, 2, "Only inbox messages with sender and content become previews");
+      assert.equal(emailSync.body.candidatesCreated, 2);
       assert.equal(emailSync.body.duplicates, 0);
+      assert.equal(emailSync.body.excluded, 2, "Spam and messages without a sender are excluded by local rules");
+      assert.equal(emailSync.body.pagesProcessed, 2, "Delta pagination continues across Graph next links");
+      assert.equal(emailSync.body.hasMore, false);
+      const savedCursor = (await db.select().from(integrationConnections).where(and(
+        eq(integrationConnections.userId, a), eq(integrationConnections.provider, "microsoft_graph"),
+      )))[0]!;
+      assert.ok(savedCursor.emailDeltaCursorCiphertext);
+      assert.equal(savedCursor.emailDeltaCursorCiphertext.includes("fixture-delta-1"), false, "The Graph delta cursor is encrypted at rest");
+      assert.equal(outlookDeltaCalls, 2);
       assert.equal((await db.select().from(leadInbox).where(eq(leadInbox.userId, a))).length, leadCountBeforeOutlook, "Email sync does not create CRM leads automatically");
       const emailPreviewList = await invoke(integrationAutomationsRouter, "/integration-automations", "get", a);
       const outlookRuns = emailPreviewList.body.runs.filter((run: { provider: string; messageReference: string | null }) =>
@@ -1424,6 +1475,9 @@ async function main() {
       assert.equal(noStrategyPreview.preview.subject, "Richiesta preventivo");
       assert.equal(noStrategyPreview.receivedAt, "2026-10-31T10:00:00.000Z");
       assert.equal(noStrategyPreview.messageReference, "fixture-outlook-message-1");
+      assert.deepEqual(noStrategyPreview.preview.classification, {
+        method: "local_rules", reason: "commercial_request",
+      }, "Email candidates are classified locally without an external AI call");
       assert.equal((await db.select().from(leadInbox).where(eq(leadInbox.userId, a))).length, leadCountBeforeOutlook, "Preview remains non-writing until explicit approval");
       await assert.rejects(
         () => invoke(integrationAutomationsRouter, "/integration-automations/runs/:runId/confirm", "post", b, { confirmed: true }, { runId: noStrategyPreview.id }),
@@ -1453,7 +1507,7 @@ async function main() {
       assert.equal((await db.select().from(workRecords).where(and(
         eq(workRecords.userId, a), eq(workRecords.kind, "opportunity"),
       ))).length, opportunityCountBeforeOutlook, "Outlook approval never auto-creates opportunities");
-      await db.update(integrationConnections).set({ lastEmailSyncAt: new Date(Date.now() - 61_000) })
+      await db.update(integrationConnections).set({ lastEmailManualSyncAt: new Date(Date.now() - 61_000) })
         .where(and(eq(integrationConnections.userId, a), eq(integrationConnections.provider, "microsoft_graph")));
       const emailSyncAgain = await invoke(integrationOAuthRouter, "/integration-hub/email/sync", "post", a);
       assert.equal(emailSyncAgain.body.previewsCreated, 0);
@@ -1461,14 +1515,23 @@ async function main() {
       const approvedAgain = await invoke(integrationAutomationsRouter, "/integration-automations/runs/:runId/confirm", "post", a,
         { confirmed: true }, { runId: noStrategyPreview.id });
       assert.equal(approvedAgain.body.resultRecordId, noStrategyLead.id, "Repeated approval is idempotent");
-      await db.update(integrationConnections).set({ lastEmailSyncAt: new Date(Date.now() - 61_000) })
+      outlookNewEmailPending = true;
+      await db.update(integrationConnections).set({ lastEmailManualSyncAt: new Date(Date.now() - 61_000) })
+        .where(and(eq(integrationConnections.userId, a), eq(integrationConnections.provider, "microsoft_graph")));
+      const incrementalEmailSync = await invoke(integrationOAuthRouter, "/integration-hub/email/sync", "post", a);
+      assert.equal(incrementalEmailSync.body.scanned, 1);
+      assert.equal(incrementalEmailSync.body.candidatesCreated, 1, "Subsequent delta sync only creates previews for new commercial mail");
+      assert.equal(incrementalEmailSync.body.pendingCandidates, 1);
+      const hubWithPendingEmail = await invoke(integrationHubRouter, "/integration-hub", "get", a);
+      assert.equal(hubWithPendingEmail.body.providers.find((item: { id: string }) => item.id === "email").pendingCandidates, 1);
+      await db.update(integrationConnections).set({ lastEmailManualSyncAt: new Date(Date.now() - 61_000) })
         .where(and(eq(integrationConnections.userId, a), eq(integrationConnections.provider, "microsoft_graph")));
       outlookPermissionFailure = true;
       const outlookError = await invoke(integrationOAuthRouter, "/integration-hub/email/sync", "post", a);
-      assert.equal(outlookError.status, 502);
+      assert.equal(outlookError.status, 409);
       assert.equal(outlookError.body.error, "OUTLOOK_PERMISSION_REQUIRED");
-      const outlookErrorState = (await db.select().from(integrationConnections).where(and(
-        eq(integrationConnections.userId, a), eq(integrationConnections.provider, "microsoft_graph"),
+      const outlookErrorState = (await db.select().from(integrationCapabilityStates).where(and(
+        eq(integrationCapabilityStates.userId, a), eq(integrationCapabilityStates.capability, "email"),
       )))[0]!;
       assert.equal(outlookErrorState.lastError, "OUTLOOK_PERMISSION_REQUIRED");
       const eventBody = {

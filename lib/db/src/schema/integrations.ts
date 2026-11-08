@@ -41,6 +41,13 @@ export const integrationConnections = pgTable("nextform_integration_connections"
   connectedAt: timestamp("connected_at", { withTimezone: true }),
   lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
   lastEmailSyncAt: timestamp("last_email_sync_at", { withTimezone: true }),
+  lastEmailManualSyncAt: timestamp("last_email_manual_sync_at", { withTimezone: true }),
+  emailSyncBaselineAt: timestamp("email_sync_baseline_at", { withTimezone: true }),
+  emailDeltaCursorCiphertext: text("email_delta_cursor_ciphertext"),
+  emailDeltaCursorIv: text("email_delta_cursor_iv"),
+  emailDeltaCursorTag: text("email_delta_cursor_tag"),
+  emailSyncLeaseId: text("email_sync_lease_id"),
+  emailSyncLeaseUntil: timestamp("email_sync_lease_until", { withTimezone: true }),
   lastError: text("last_error"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [

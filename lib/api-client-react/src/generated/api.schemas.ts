@@ -2228,6 +2228,8 @@ export interface IntegrationProvider {
   limitations: string[];
   /** @nullable */
   accountName: string | null;
+  /** @minimum 0 */
+  pendingCandidates?: number;
 }
 
 export interface IntegrationHub {
@@ -2260,19 +2262,37 @@ export interface IntegrationTestResult {
 export interface IntegrationEmailSyncResult {
   /**
      * @minimum 0
-     * @maximum 20
+     * @maximum 150
      */
   scanned: number;
   /**
      * @minimum 0
-     * @maximum 20
+     * @maximum 150
      */
   previewsCreated: number;
   /**
      * @minimum 0
-     * @maximum 20
+     * @maximum 150
+     */
+  candidatesCreated: number;
+  /**
+     * @minimum 0
+     * @maximum 150
      */
   duplicates: number;
+  /**
+     * @minimum 0
+     * @maximum 150
+     */
+  excluded: number;
+  /** @minimum 0 */
+  pendingCandidates: number;
+  /**
+     * @minimum 0
+     * @maximum 3
+     */
+  pagesProcessed: number;
+  hasMore: boolean;
   syncedAt: string;
 }
 

@@ -88,6 +88,8 @@ function safePreview(payload: Record<string, unknown>, eventType: string) {
     const value = payload[key];
     return typeof value === "string" ? value.trim().slice(0, max) : null;
   };
+  const classification = payload.classification && typeof payload.classification === "object"
+    ? payload.classification as Record<string, unknown> : null;
   return {
     name: text("name", 160),
     companyName: text("companyName", 200),
@@ -99,6 +101,8 @@ function safePreview(payload: Record<string, unknown>, eventType: string) {
     need: text("need", 1000),
     service: text("interestedService", 300),
     eventType,
+    ...(classification?.method === "local_rules" && classification.reason === "commercial_request"
+      ? { classification: { method: "local_rules", reason: "commercial_request" } } : {}),
   };
 }
 
