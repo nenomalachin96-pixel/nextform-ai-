@@ -240,10 +240,12 @@ export function OutlookInboxReview({
           </span>
         </div>
         <p className="mt-1 text-xs text-muted-foreground">
-          {t(
-            'Sincronizzazione incrementale ogni 5 minuti e lettura manuale. Solo anteprime; il lead viene creato dopo la tua conferma.',
-            'Sincronización incremental cada 5 minutos y lectura manual. Solo vistas previas; el lead se crea tras tu confirmación.',
-          )}
+          {canSync
+            ? t(
+              'Sincronizzazione incrementale ogni 5 minuti e lettura manuale. Solo anteprime; il lead viene creato dopo la tua conferma.',
+              'Sincronización incremental cada 5 minutos y lectura manual. Solo vistas previas; el lead se crea tras tu confirmación.',
+            )
+            : t('Collega Outlook per attivare la sincronizzazione automatica. Nessun lead viene creato senza conferma.', 'Conecta Outlook para activar la sincronización automática. No se crea ningún lead sin confirmación.')}
         </p>
       </div>
       {canSync

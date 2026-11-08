@@ -1203,7 +1203,7 @@ paths:
       operationId: syncOutlookInboxPreviews
       responses:
         "200":
-          description: Explicit metadata-only inbox read; results remain encrypted previews until confirmation
+          description: Manual incremental Outlook mailbox read; results remain encrypted previews until confirmation
           content:
             application/json:
               schema: { $ref: "#/components/schemas/IntegrationEmailSyncResult" }

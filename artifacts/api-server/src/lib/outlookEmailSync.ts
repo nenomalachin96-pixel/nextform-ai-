@@ -222,7 +222,12 @@ async function getAccessToken(userId: string, connection: typeof integrationConn
       connection.refreshTokenTag,
       "microsoft_graph",
     );
-    const refreshed = await refreshIntegrationAccessToken("microsoft_graph", refreshToken);
+    let refreshed: Awaited<ReturnType<typeof refreshIntegrationAccessToken>>;
+    try {
+      refreshed = await refreshIntegrationAccessToken("microsoft_graph", refreshToken);
+    } catch {
+      throw new OutlookEmailSyncError("INTEGRATION_TOKEN_EXPIRED", 409);
+    }
     const encrypted = encryptProviderToken(refreshed.accessToken, "microsoft_graph");
     const encryptedRefresh = refreshed.refreshToken ? encryptProviderToken(refreshed.refreshToken, "microsoft_graph") : null;
     await db.update(integrationConnections).set({
@@ -302,7 +307,6 @@ export async function syncOutlookInboxForUser(userId: string, mode: SyncMode): P
     emailSyncLeaseId: leaseId,
     emailSyncLeaseUntil: new Date(now.getTime() + LEASE_MS),
     emailSyncBaselineAt: baselineAt,
-    ...(mode === "manual" ? { lastEmailManualSyncAt: now } : {}),
     updatedAt: now,
   }).where(and(
     eq(integrationConnections.userId, userId),
@@ -420,6 +424,7 @@ export async function syncOutlookInboxForUser(userId: string, mode: SyncMode): P
       status: "connected",
       lastSyncedAt: completedAt,
       lastEmailSyncAt: completedAt,
+      ...(mode === "manual" ? { lastEmailManualSyncAt: completedAt } : {}),
       updatedAt: completedAt,
     }).where(and(eq(integrationConnections.userId, userId), eq(integrationConnections.provider, "microsoft_graph")));
     await saveEmailCapability(userId, "connected", null, completedAt);

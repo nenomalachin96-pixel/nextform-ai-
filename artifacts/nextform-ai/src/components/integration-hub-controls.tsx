@@ -221,11 +221,11 @@ export function IntegrationHubControls({
   const errorMessage = (code: string) => {
     if (code.includes('NOT_CONFIGURED')) return t('Configurazione mancante. Aggiungi i Secrets indicati e riconnetti.', 'Falta configuración. Añade los Secrets indicados y vuelve a conectar.');
     if (code.includes('REDIRECT_URI_MISMATCH')) return t('La URI di callback Microsoft non coincide con questa app. Controlla MS_REDIRECT_URI e riprova.', 'La URI de retorno de Microsoft no coincide con esta aplicación. Revisa MS_REDIRECT_URI e inténtalo de nuevo.');
-    if (code.includes('EXPIRED')) return t('Token scaduto. Riconnetti il provider.', 'Token caducado. Vuelve a conectar el proveedor.');
     if (code === 'OUTLOOK_SYNC_RATE_LIMIT') return t('Limite temporaneo Microsoft; attendi e riprova.', 'Límite temporal de Microsoft; espera y vuelve a intentarlo.');
     if (code === 'OUTLOOK_SYNC_IN_PROGRESS') return t('Sincronizzazione email in corso.', 'Sincronización del correo en curso.');
     if (code === 'OUTLOOK_DELTA_CURSOR_EXPIRED' || code === 'OUTLOOK_DELTA_CURSOR_INVALID') return t('Cursore di sincronizzazione reimpostato; riprova.', 'Cursor de sincronización restablecido; vuelve a intentarlo.');
     if (code === 'OUTLOOK_PERMISSION_REQUIRED' || code === 'OUTLOOK_TOKEN_REJECTED') return t('Riconnetti Outlook e verifica Mail.Read.', 'Vuelve a conectar Outlook y comprueba Mail.Read.');
+    if (code.includes('EXPIRED')) return t('Token scaduto. Riconnetti il provider.', 'Token caducado. Vuelve a conectar el proveedor.');
     if (code.includes('CALENDAR') && (code.includes('PERMISSION') || code.includes('REAUTH'))) {
       return t('Riconnetti Outlook Calendar e concedi Calendars.ReadWrite.', 'Reconecta Outlook Calendar y concede Calendars.ReadWrite.');
     }
@@ -274,10 +274,12 @@ export function IntegrationHubControls({
               {provider.lastSync && <> · {t('Ultimo sync', 'Última sincronización')}: {new Date(provider.lastSync).toLocaleString(locale)}</>}
             </div>
             {provider.id === 'email' && <p className="mt-1 text-xs text-muted-foreground" data-testid="integration-email-pending-count">
-              {t(
-                `Candidati in attesa: ${provider.pendingCandidates ?? 0} · controllo automatico ogni 5 minuti`,
-                `Candidatos pendientes: ${provider.pendingCandidates ?? 0} · revisión automática cada 5 minutos`,
-              )}
+              {canSyncEmail
+                ? t(
+                  `Candidati in attesa: ${provider.pendingCandidates ?? 0} · controllo automatico ogni 5 minuti`,
+                  `Candidatos pendientes: ${provider.pendingCandidates ?? 0} · revisión automática cada 5 minutos`,
+                )
+                : t('Collega Outlook per attivare la sincronizzazione automatica.', 'Conecta Outlook para activar la sincronización automática.')}
             </p>}
             {provider.requiredSecrets.length > 0 && <div className="mt-1 text-xs" data-testid={`missing-secrets-${provider.id}`}>
               <span className="text-muted-foreground">{t('Secrets mancanti:', 'Secrets pendientes:')} </span>
