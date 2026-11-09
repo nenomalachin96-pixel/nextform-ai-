@@ -2154,6 +2154,64 @@ export interface LeadInboxOpportunityInput {
   notes?: string;
 }
 
+export type LeadInboxProposalType = typeof LeadInboxProposalType[keyof typeof LeadInboxProposalType];
+
+
+export const LeadInboxProposalType = {
+  opportunity: 'opportunity',
+  follow_up: 'follow_up',
+} as const;
+
+export type LeadInboxProposalStatus = typeof LeadInboxProposalStatus[keyof typeof LeadInboxProposalStatus];
+
+
+export const LeadInboxProposalStatus = {
+  draft: 'draft',
+  accepted: 'accepted',
+  rejected: 'rejected',
+} as const;
+
+export type LeadInboxProposalPayload = { [key: string]: unknown };
+
+export interface LeadInboxProposal {
+  id: string;
+  leadId: string;
+  type: LeadInboxProposalType;
+  status: LeadInboxProposalStatus;
+  payload: LeadInboxProposalPayload;
+  /** @minimum 1 */
+  version: number;
+  /** @nullable */
+  linkedRecordId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LeadInboxProposalEnsureInput { [key: string]: unknown }
+
+export type LeadInboxProposalUpdateInputPayload = { [key: string]: unknown };
+
+export interface LeadInboxProposalUpdateInput {
+  /** @minimum 1 */
+  version: number;
+  payload: LeadInboxProposalUpdateInputPayload;
+}
+
+export interface LeadInboxProposalTransitionInput {
+  /** @minimum 1 */
+  version: number;
+}
+
+export interface LeadInboxProposalAcceptInput {
+  /** @minimum 1 */
+  version: number;
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  linkedRecordId: string;
+}
+
 export interface LeadInboxOpportunityResult {
   lead: LeadInboxItem;
   opportunity: WorkRecord;
@@ -2370,7 +2428,16 @@ export interface OutlookCalendarEventInput {
   location?: string;
   confirmed: true;
   idempotencyKey: string;
+  /** @maxLength 200 */
+  activityId?: string;
 }
+
+export type OutlookCalendarEventCreatedOperationStatus = typeof OutlookCalendarEventCreatedOperationStatus[keyof typeof OutlookCalendarEventCreatedOperationStatus];
+
+
+export const OutlookCalendarEventCreatedOperationStatus = {
+  saved: 'saved',
+} as const;
 
 export interface OutlookCalendarEventCreated {
   id: string;
@@ -2378,6 +2445,45 @@ export interface OutlookCalendarEventCreated {
   startDateTime: string;
   endDateTime: string;
   createdAt: string;
+  operationStatus?: OutlookCalendarEventCreatedOperationStatus;
+  idempotencyKey?: string;
+  /** @nullable */
+  activityId?: string | null;
+}
+
+export type OutlookCalendarEventOperationStatus = typeof OutlookCalendarEventOperationStatus[keyof typeof OutlookCalendarEventOperationStatus];
+
+
+export const OutlookCalendarEventOperationStatus = {
+  pending: 'pending',
+  saved: 'saved',
+  failed: 'failed',
+} as const;
+
+export type OutlookCalendarEventOperationRequestPayload = {
+  subject: string;
+  description?: string;
+  startDateTime: string;
+  endDateTime: string;
+  timeZone: string;
+  location?: string;
+};
+
+export interface OutlookCalendarEventOperation {
+  id: string;
+  idempotencyKey: string;
+  /** @nullable */
+  activityId: string | null;
+  status: OutlookCalendarEventOperationStatus;
+  /** @nullable */
+  graphEventId: string | null;
+  requestPayload: OutlookCalendarEventOperationRequestPayload;
+  /** @nullable */
+  errorCode: string | null;
+  /** @minimum 0 */
+  attemptCount: number;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface IntegrationAuditLog {

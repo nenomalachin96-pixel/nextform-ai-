@@ -3253,6 +3253,140 @@ export const CreateLeadOpportunityResponse = zod.object({
 })
 
 
+export const ListLeadInboxProposalsParams = zod.object({
+  "leadId": zod.coerce.string()
+})
+
+
+
+
+export const ListLeadInboxProposalsResponseItem = zod.object({
+  "id": zod.string(),
+  "leadId": zod.string(),
+  "type": zod.enum(['opportunity', 'follow_up']),
+  "status": zod.enum(['draft', 'accepted', 'rejected']),
+  "payload": zod.record(zod.string(), zod.unknown()),
+  "version": zod.number().int().min(1),
+  "linkedRecordId": zod.string().nullable(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+export const ListLeadInboxProposalsResponse = zod.array(ListLeadInboxProposalsResponseItem)
+
+
+export const EnsureLeadInboxProposalParams = zod.object({
+  "leadId": zod.coerce.string(),
+  "proposalType": zod.enum(['opportunity', 'follow_up'])
+})
+
+export const EnsureLeadInboxProposalBody = zod.object({
+
+})
+
+
+
+
+export const EnsureLeadInboxProposalResponse = zod.object({
+  "id": zod.string(),
+  "leadId": zod.string(),
+  "type": zod.enum(['opportunity', 'follow_up']),
+  "status": zod.enum(['draft', 'accepted', 'rejected']),
+  "payload": zod.record(zod.string(), zod.unknown()),
+  "version": zod.number().int().min(1),
+  "linkedRecordId": zod.string().nullable(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+export const UpdateLeadInboxProposalParams = zod.object({
+  "leadId": zod.coerce.string(),
+  "proposalType": zod.enum(['opportunity', 'follow_up'])
+})
+
+
+
+
+export const UpdateLeadInboxProposalBody = zod.object({
+  "version": zod.number().int().min(1),
+  "payload": zod.record(zod.string(), zod.unknown())
+})
+
+
+
+
+export const UpdateLeadInboxProposalResponse = zod.object({
+  "id": zod.string(),
+  "leadId": zod.string(),
+  "type": zod.enum(['opportunity', 'follow_up']),
+  "status": zod.enum(['draft', 'accepted', 'rejected']),
+  "payload": zod.record(zod.string(), zod.unknown()),
+  "version": zod.number().int().min(1),
+  "linkedRecordId": zod.string().nullable(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+export const RejectLeadInboxProposalParams = zod.object({
+  "leadId": zod.coerce.string(),
+  "proposalType": zod.enum(['opportunity', 'follow_up'])
+})
+
+
+
+
+export const RejectLeadInboxProposalBody = zod.object({
+  "version": zod.number().int().min(1)
+})
+
+
+
+
+export const RejectLeadInboxProposalResponse = zod.object({
+  "id": zod.string(),
+  "leadId": zod.string(),
+  "type": zod.enum(['opportunity', 'follow_up']),
+  "status": zod.enum(['draft', 'accepted', 'rejected']),
+  "payload": zod.record(zod.string(), zod.unknown()),
+  "version": zod.number().int().min(1),
+  "linkedRecordId": zod.string().nullable(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+export const AcceptLeadInboxProposalParams = zod.object({
+  "leadId": zod.coerce.string(),
+  "proposalType": zod.enum(['opportunity', 'follow_up'])
+})
+
+
+export const acceptLeadInboxProposalBodyLinkedRecordIdMax = 200;
+
+
+
+export const AcceptLeadInboxProposalBody = zod.object({
+  "version": zod.number().int().min(1),
+  "linkedRecordId": zod.string().min(1).max(acceptLeadInboxProposalBodyLinkedRecordIdMax)
+})
+
+
+
+
+export const AcceptLeadInboxProposalResponse = zod.object({
+  "id": zod.string(),
+  "leadId": zod.string(),
+  "type": zod.enum(['opportunity', 'follow_up']),
+  "status": zod.enum(['draft', 'accepted', 'rejected']),
+  "payload": zod.record(zod.string(), zod.unknown()),
+  "version": zod.number().int().min(1),
+  "linkedRecordId": zod.string().nullable(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
 export const GetOpportunityHistoryParams = zod.object({
   "opportunityId": zod.coerce.string()
 })
@@ -5249,6 +5383,68 @@ export const ListOutlookCalendarEventsResponse = zod.object({
 })
 
 
+export const GetOutlookCalendarActivityOperationParams = zod.object({
+  "activityId": zod.coerce.string()
+})
+
+export const getOutlookCalendarActivityOperationResponseAttemptCountMin = 0;
+
+
+
+export const GetOutlookCalendarActivityOperationResponse = zod.object({
+  "id": zod.string(),
+  "idempotencyKey": zod.string().uuid(),
+  "activityId": zod.string().nullable(),
+  "status": zod.enum(['pending', 'saved', 'failed']),
+  "graphEventId": zod.string().nullable(),
+  "requestPayload": zod.object({
+  "subject": zod.string(),
+  "description": zod.string().optional(),
+  "startDateTime": zod.coerce.date(),
+  "endDateTime": zod.coerce.date(),
+  "timeZone": zod.string(),
+  "location": zod.string().optional()
+}),
+  "errorCode": zod.string().nullable(),
+  "attemptCount": zod.number().int().min(getOutlookCalendarActivityOperationResponseAttemptCountMin),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+export const GetOutlookCalendarEventOperationParams = zod.object({
+  "idempotencyKey": zod.coerce.string().uuid()
+})
+
+export const getOutlookCalendarEventOperationResponseAttemptCountMin = 0;
+
+
+
+export const GetOutlookCalendarEventOperationResponse = zod.object({
+  "id": zod.string(),
+  "idempotencyKey": zod.string().uuid(),
+  "activityId": zod.string().nullable(),
+  "status": zod.enum(['pending', 'saved', 'failed']),
+  "graphEventId": zod.string().nullable(),
+  "requestPayload": zod.object({
+  "subject": zod.string(),
+  "description": zod.string().optional(),
+  "startDateTime": zod.coerce.date(),
+  "endDateTime": zod.coerce.date(),
+  "timeZone": zod.string(),
+  "location": zod.string().optional()
+}),
+  "errorCode": zod.string().nullable(),
+  "attemptCount": zod.number().int().min(getOutlookCalendarEventOperationResponseAttemptCountMin),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+export const CreateOutlookCalendarEventParams = zod.object({
+  "idempotencyKey": zod.coerce.string().uuid()
+})
+
 export const createOutlookCalendarEventBodySubjectMax = 255;
 
 export const createOutlookCalendarEventBodyDescriptionMax = 4000;
@@ -5256,6 +5452,8 @@ export const createOutlookCalendarEventBodyDescriptionMax = 4000;
 export const createOutlookCalendarEventBodyTimeZoneMax = 100;
 
 export const createOutlookCalendarEventBodyLocationMax = 300;
+
+export const createOutlookCalendarEventBodyActivityIdMax = 200;
 
 
 
@@ -5267,7 +5465,8 @@ export const CreateOutlookCalendarEventBody = zod.object({
   "timeZone": zod.string().min(1).max(createOutlookCalendarEventBodyTimeZoneMax),
   "location": zod.string().max(createOutlookCalendarEventBodyLocationMax).optional(),
   "confirmed": zod.literal(true),
-  "idempotencyKey": zod.string().uuid()
+  "idempotencyKey": zod.string().uuid(),
+  "activityId": zod.string().max(createOutlookCalendarEventBodyActivityIdMax).optional()
 })
 
 export const CreateOutlookCalendarEventResponse = zod.object({
@@ -5275,7 +5474,10 @@ export const CreateOutlookCalendarEventResponse = zod.object({
   "subject": zod.string(),
   "startDateTime": zod.coerce.date(),
   "endDateTime": zod.coerce.date(),
-  "createdAt": zod.coerce.date()
+  "createdAt": zod.coerce.date(),
+  "operationStatus": zod.enum(['saved']).optional(),
+  "idempotencyKey": zod.string().uuid().optional(),
+  "activityId": zod.string().nullish()
 })
 
 

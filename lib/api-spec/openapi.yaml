@@ -470,6 +470,117 @@ paths:
               schema: { $ref: "#/components/schemas/LeadInboxOpportunityResult" }
         "409":
           description: Equivalent opportunity already exists or the lead cannot be linked
+  /lead-inbox/{leadId}/proposals:
+    parameters:
+      - in: path
+        name: leadId
+        required: true
+        schema: { type: string }
+    get:
+      operationId: listLeadInboxProposals
+      responses:
+        "200":
+          description: User-owned resumable CRM proposals for the lead
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/LeadInboxProposal" }
+        "404": { description: Lead not found for this user }
+  /lead-inbox/{leadId}/proposals/{proposalType}:
+    parameters:
+      - in: path
+        name: leadId
+        required: true
+        schema: { type: string }
+      - in: path
+        name: proposalType
+        required: true
+        schema: { $ref: "#/components/schemas/LeadInboxProposalType" }
+    put:
+      operationId: ensureLeadInboxProposal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LeadInboxProposalEnsureInput" }
+      responses:
+        "200":
+          description: Existing proposal returned without overwriting edits
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LeadInboxProposal" }
+        "201":
+          description: Draft proposal created from current lead data
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LeadInboxProposal" }
+        "404": { description: Lead not found for this user }
+    patch:
+      operationId: updateLeadInboxProposal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LeadInboxProposalUpdateInput" }
+      responses:
+        "200":
+          description: Draft edits persisted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LeadInboxProposal" }
+        "404": { description: Draft proposal not found for this user }
+        "409": { description: Proposal changed or is no longer editable }
+  /lead-inbox/{leadId}/proposals/{proposalType}/reject:
+    parameters:
+      - in: path
+        name: leadId
+        required: true
+        schema: { type: string }
+      - in: path
+        name: proposalType
+        required: true
+        schema: { $ref: "#/components/schemas/LeadInboxProposalType" }
+    post:
+      operationId: rejectLeadInboxProposal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LeadInboxProposalTransitionInput" }
+      responses:
+        "200":
+          description: Proposal rejection persisted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LeadInboxProposal" }
+        "404": { description: Proposal not found for this user }
+        "409": { description: Proposal changed or is no longer editable }
+  /lead-inbox/{leadId}/proposals/{proposalType}/accept:
+    parameters:
+      - in: path
+        name: leadId
+        required: true
+        schema: { type: string }
+      - in: path
+        name: proposalType
+        required: true
+        schema: { $ref: "#/components/schemas/LeadInboxProposalType" }
+    post:
+      operationId: acceptLeadInboxProposal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LeadInboxProposalAcceptInput" }
+      responses:
+        "200":
+          description: Proposal linked to the already-saved user-owned CRM record
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LeadInboxProposal" }
+        "404": { description: Proposal or linked CRM record not found for this user }
+        "409": { description: Proposal changed or linked record does not match its type }
   /opportunities/{opportunityId}/history:
     parameters:
       - in: path
@@ -1228,6 +1339,36 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/OutlookCalendarEventList" }
         "409": { description: Calendar permission or connection requires reconnection }
+  /integration-hub/outlook-calendar/activities/{activityId}/operation:
+    parameters:
+      - in: path
+        name: activityId
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getOutlookCalendarActivityOperation
+      responses:
+        "200":
+          description: Saved calendar event operation for this user-owned CRM activity, if present
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OutlookCalendarEventOperation" }
+        "404": { description: No event operation exists for this activity }
+  /integration-hub/outlook-calendar/operations/{idempotencyKey}:
+    parameters:
+      - in: path
+        name: idempotencyKey
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: getOutlookCalendarEventOperation
+      responses:
+        "200":
+          description: User-owned persisted event operation state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OutlookCalendarEventOperation" }
+        "404": { description: Event operation not found }
     post:
       operationId: createOutlookCalendarEvent
       requestBody:
@@ -2577,6 +2718,49 @@ components:
         nextAction: { type: string, minLength: 1, maxLength: 2000 }
         nextActionDate: { type: string, format: date }
         notes: { type: string, maxLength: 20000 }
+    LeadInboxProposalType:
+      type: string
+      enum: [opportunity, follow_up]
+    LeadInboxProposalStatus:
+      type: string
+      enum: [draft, accepted, rejected]
+    LeadInboxProposal:
+      type: object
+      required: [id, leadId, type, status, payload, version, linkedRecordId, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        leadId: { type: string }
+        type: { $ref: "#/components/schemas/LeadInboxProposalType" }
+        status: { $ref: "#/components/schemas/LeadInboxProposalStatus" }
+        payload:
+          type: object
+          additionalProperties: true
+        version: { type: integer, minimum: 1 }
+        linkedRecordId: { type: ["string", "null"] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    LeadInboxProposalEnsureInput:
+      type: object
+      additionalProperties: false
+    LeadInboxProposalUpdateInput:
+      type: object
+      required: [version, payload]
+      properties:
+        version: { type: integer, minimum: 1 }
+        payload:
+          type: object
+          additionalProperties: true
+    LeadInboxProposalTransitionInput:
+      type: object
+      required: [version]
+      properties:
+        version: { type: integer, minimum: 1 }
+    LeadInboxProposalAcceptInput:
+      type: object
+      required: [version, linkedRecordId]
+      properties:
+        version: { type: integer, minimum: 1 }
+        linkedRecordId: { type: string, minLength: 1, maxLength: 200 }
     LeadInboxOpportunityResult:
       type: object
       required: [lead, opportunity, alreadyLinked]
@@ -2678,6 +2862,7 @@ components:
         location: { type: string, maxLength: 300 }
         confirmed: { type: boolean, enum: [true] }
         idempotencyKey: { type: string, format: uuid }
+        activityId: { type: string, maxLength: 200 }
     OutlookCalendarEventCreated:
       type: object
       required: [id, subject, startDateTime, endDateTime, createdAt]
@@ -2687,6 +2872,35 @@ components:
         startDateTime: { type: string, format: date-time }
         endDateTime: { type: string, format: date-time }
         createdAt: { type: string, format: date-time }
+        operationStatus: { type: string, enum: [saved] }
+        idempotencyKey: { type: string, format: uuid }
+        activityId: { type: ["string", "null"] }
+    OutlookCalendarEventOperationStatus:
+      type: string
+      enum: [pending, saved, failed]
+    OutlookCalendarEventOperation:
+      type: object
+      required: [id, idempotencyKey, activityId, status, graphEventId, requestPayload, errorCode, attemptCount, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        idempotencyKey: { type: string, format: uuid }
+        activityId: { type: ["string", "null"] }
+        status: { $ref: "#/components/schemas/OutlookCalendarEventOperationStatus" }
+        graphEventId: { type: ["string", "null"] }
+        requestPayload:
+          type: object
+          required: [subject, startDateTime, endDateTime, timeZone]
+          properties:
+            subject: { type: string }
+            description: { type: string }
+            startDateTime: { type: string, format: date-time }
+            endDateTime: { type: string, format: date-time }
+            timeZone: { type: string }
+            location: { type: string }
+        errorCode: { type: ["string", "null"] }
+        attemptCount: { type: integer, minimum: 0 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
     IntegrationAuditLog:
       type: object
       required: [id, provider, action, status, errorCode, createdAt]
