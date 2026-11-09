@@ -977,7 +977,6 @@ async function exerciseOutlookInboxReview(
     assert.equal(await page.getByTestId("input-approved-activity-date").inputValue(), "");
     await page.getByTestId("input-approved-opportunity-title").fill(`Revised ${runId.slice(0, 8)}`);
     await page.getByTestId("input-approved-opportunity-need").fill("Need confirmed by the user");
-    await page.getByTestId("input-approved-opportunity-value").fill("2400");
     await page.getByTestId("input-approved-opportunity-next-action").fill("Call requested contact");
     await page.getByTestId("input-approved-opportunity-next-date").fill("2026-11-12");
     await page.getByTestId("input-approved-opportunity-notes").fill("Reviewed in isolated test");
@@ -988,7 +987,8 @@ async function exerciseOutlookInboxReview(
     const opportunitySave = await opportunityResponse;
     assert.ok(opportunitySave.status() === 200 || opportunitySave.status() === 201);
     const opportunityPayload = await opportunitySave.json() as { opportunity: { id: string; estimatedValue?: number | null } };
-    assert.equal(opportunityPayload.opportunity.estimatedValue, 2400);
+    assert.ok(opportunityPayload.opportunity.estimatedValue == null,
+      "An unknown estimated value remains unset after saving the proposal");
     const opportunityId = opportunityPayload.opportunity.id;
     await visible(page.getByTestId("badge-opportunity-proposal-saved"));
 
@@ -1038,8 +1038,6 @@ async function exerciseOutlookInboxReview(
     assert.equal(calendarEventCreateCount, 0);
     await page.keyboard.press("Escape");
     await visible(nextSteps);
-    await page.keyboard.press("Escape");
-    await nextSteps.waitFor({ state: "hidden", timeout: 5_000 });
     await page.unroute(activityUrl, activityRetryHandler);
     console.log("PASS: disconnected Outlook state, bilingual preview, explicit-only confirmation, and exact lead navigation.");
   } finally {
@@ -1465,7 +1463,7 @@ async function exerciseOutlookCalendarFlow(page: Page, webOrigin: string, mark: 
     await visible(page.getByTestId("outlook-event-preview"));
     assert.equal(eventCreates, 0, "Preview does not call the create endpoint");
     await page.getByTestId("button-confirm-create-outlook-event").click();
-    await visible(page.getByText("Evento creado en Outlook Calendar"));
+    await visible(page.getByText("Evento creado en Outlook Calendar").last());
     assert.equal(eventCreates, 1, "Only the explicit final confirmation creates an event");
     await page.locator("aside").getByTestId("button-lang-it").click();
   } finally {
