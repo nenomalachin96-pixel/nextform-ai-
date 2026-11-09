@@ -2230,6 +2230,14 @@ export interface IntegrationProvider {
   accountName: string | null;
   /** @minimum 0 */
   pendingCandidates?: number;
+  /** @nullable */
+  lastAttemptAt?: string | null;
+  /** @nullable */
+  lastErrorAt?: string | null;
+  /** @nullable */
+  lastErrorContext?: string | null;
+  /** @nullable */
+  retryAfterAt?: string | null;
 }
 
 export interface IntegrationHub {
@@ -2258,6 +2266,16 @@ export interface IntegrationTestResult {
   /** @nullable */
   errorCode: string | null;
 }
+
+export type IntegrationEmailSyncResultCursorRecovery = typeof IntegrationEmailSyncResultCursorRecovery[keyof typeof IntegrationEmailSyncResultCursorRecovery];
+
+
+export const IntegrationEmailSyncResultCursorRecovery = {
+  none: 'none',
+  graph_expired: 'graph_expired',
+  graph_invalid: 'graph_invalid',
+  local_corrupt: 'local_corrupt',
+} as const;
 
 export interface IntegrationEmailSyncResult {
   /**
@@ -2293,6 +2311,7 @@ export interface IntegrationEmailSyncResult {
      */
   pagesProcessed: number;
   hasMore: boolean;
+  cursorRecovery: IntegrationEmailSyncResultCursorRecovery;
   syncedAt: string;
 }
 

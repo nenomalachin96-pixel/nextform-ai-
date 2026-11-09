@@ -29,4 +29,12 @@ export interface IntegrationProvider {
   accountName: string | null;
   /** @minimum 0 */
   pendingCandidates?: number;
+  /** @nullable */
+  lastAttemptAt?: Date | null;
+  /** @nullable */
+  lastErrorAt?: Date | null;
+  /** @nullable */
+  lastErrorContext?: string | null;
+  /** @nullable */
+  retryAfterAt?: Date | null;
 }

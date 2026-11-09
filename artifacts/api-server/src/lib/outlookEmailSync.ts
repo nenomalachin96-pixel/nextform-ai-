@@ -22,6 +22,9 @@ const LEASE_MS = 4 * 60_000;
 const PAGE_SIZE = 50;
 const MAX_PAGES_PER_RUN = 3;
 const MAX_ATTEMPTS = 3;
+const CURSOR_RECOVERY_DELAY_MS = 1_000;
+const BASE_FAILURE_BACKOFF_MS = 30_000;
+const MAX_FAILURE_BACKOFF_MS = 5 * 60_000;
 const INITIAL_LOOKBACK_MS = 30 * 24 * 60 * 60_000;
 const CURSOR_PURPOSE = (userId: string, accountId: string | null) =>
   `outlook-email-delta:${userId}:${accountId ?? "microsoft-account"}`;
@@ -48,19 +51,29 @@ export type OutlookEmailSyncResult = {
   pendingCandidates: number;
   pagesProcessed: number;
   hasMore: boolean;
+  cursorRecovery: "none" | "graph_expired" | "graph_invalid" | "local_corrupt";
   syncedAt: string;
 };
 
 export class OutlookEmailSyncError extends Error {
   readonly code: string;
   readonly status: number;
+  readonly recoverySourceCode?: string;
+  readonly recoveryDiagnostic?: string;
 
-  constructor(code: string, status = 502) {
+  constructor(code: string, status = 502, recoverySourceCode?: string, recoveryDiagnostic?: string) {
     super(code);
     this.name = "OutlookEmailSyncError";
     this.code = code;
     this.status = status;
+    this.recoverySourceCode = recoverySourceCode;
+    this.recoveryDiagnostic = recoveryDiagnostic;
   }
+}
+
+export function outlookSyncBackoffMs(failureCount: number): number {
+  const attempt = Math.max(1, Math.min(5, Math.floor(failureCount)));
+  return Math.min(BASE_FAILURE_BACKOFF_MS * 2 ** (attempt - 1), MAX_FAILURE_BACKOFF_MS);
 }
 
 export function classifyOutlookMessage(message: {
@@ -109,16 +122,21 @@ function normalizeText(value: string): string {
   return value.normalize("NFKD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase().replace(/\s+/g, " ").trim();
 }
 
-function graphUrl(value: string): URL {
+function graphUrl(value: string, source: "local" | "graph" = "graph"): URL {
+  const errorCode = source === "local" ? "OUTLOOK_LOCAL_CURSOR_CORRUPT" : "OUTLOOK_GRAPH_DELTA_LINK_INVALID";
   let url: URL;
   try {
     url = new URL(value);
   } catch {
-    throw new OutlookEmailSyncError("OUTLOOK_DELTA_CURSOR_INVALID", 502);
+    throw new OutlookEmailSyncError(errorCode, 502, undefined, "malformed_url");
   }
-  if (url.protocol !== "https:" || url.hostname !== "graph.microsoft.com" ||
-    !url.pathname.startsWith("/v1.0/me/mailFolders/inbox/messages/delta")) {
-    throw new OutlookEmailSyncError("OUTLOOK_DELTA_CURSOR_INVALID", 502);
+  if (url.protocol !== "https:" || url.hostname !== "graph.microsoft.com") {
+    throw new OutlookEmailSyncError(errorCode, 502, undefined, "untrusted_origin");
+  }
+  const inboxPath = url.pathname === "/v1.0/me/mailFolders/inbox/messages/delta";
+  const canonicalFolderPath = /^\/v1\.0\/me\/mailFolders\('(inbox|[A-Za-z0-9+_=~-]{1,512})'\)\/messages\/delta$/.test(url.pathname);
+  if (!inboxPath && !canonicalFolderPath) {
+    throw new OutlookEmailSyncError(errorCode, 502, undefined, "unexpected_resource_path");
   }
   return url;
 }
@@ -128,9 +146,9 @@ function retryDelay(response: Response | null, attempt: number): number {
   if (retryAfter) {
     const seconds = Number(retryAfter);
     const dateDelay = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(retryAfter) - Date.now();
-    if (Number.isFinite(dateDelay) && dateDelay > 0) return Math.min(dateDelay, 1_500);
+    if (Number.isFinite(dateDelay) && dateDelay > 0) return Math.min(dateDelay, 2_000);
   }
-  return Math.min(250 * 2 ** attempt, 1_000);
+  return Math.min(500 * 2 ** attempt, 2_000);
 }
 
 export async function fetchOutlookGraphPage(
@@ -158,7 +176,7 @@ export async function fetchOutlookGraphPage(
       }
       if (response.status === 401) throw new OutlookEmailSyncError("OUTLOOK_TOKEN_REJECTED", 409);
       if (response.status === 403) throw new OutlookEmailSyncError("OUTLOOK_PERMISSION_REQUIRED", 409);
-      if (response.status === 410) throw new OutlookEmailSyncError("OUTLOOK_DELTA_CURSOR_EXPIRED", 409);
+      if (response.status === 410) throw new OutlookEmailSyncError("OUTLOOK_GRAPH_DELTA_LINK_EXPIRED", 409);
       if (response.status === 429 && attempt === MAX_ATTEMPTS - 1) {
         throw new OutlookEmailSyncError("OUTLOOK_SYNC_RATE_LIMIT", 429);
       }
@@ -177,17 +195,34 @@ export async function fetchOutlookGraphPage(
   throw new OutlookEmailSyncError("OUTLOOK_PROVIDER_ERROR", 502);
 }
 
-async function saveEmailCapability(userId: string, status: "connected" | "reconnect_required" | "error", errorCode: string | null, at = new Date()) {
+async function saveEmailCapability(
+  userId: string,
+  status: "connected" | "reconnect_required" | "error",
+  errorCode: string | null,
+  at = new Date(),
+  errorContext: string | null = null,
+) {
   await db.insert(integrationCapabilityStates).values({
     userId,
     capability: "email",
     status,
     lastError: errorCode,
+    lastErrorContext: errorContext,
+    lastErrorAt: errorCode ? at : null,
     lastCheckedAt: at,
     updatedAt: at,
   }).onConflictDoUpdate({
     target: [integrationCapabilityStates.userId, integrationCapabilityStates.capability],
-    set: { status, lastError: errorCode, lastCheckedAt: at, updatedAt: at },
+    set: {
+      status,
+      ...(errorCode ? {
+        lastError: errorCode,
+        lastErrorContext: errorContext,
+        lastErrorAt: at,
+      } : {}),
+      lastCheckedAt: at,
+      updatedAt: at,
+    },
   });
 }
 
@@ -295,12 +330,15 @@ export async function syncOutlookInboxForUser(userId: string, mode: SyncMode): P
   )).limit(1);
   if (!current?.accessTokenCiphertext) throw new OutlookEmailSyncError("INTEGRATION_NOT_CONNECTED", 409);
   if (!(current.scopes ?? []).includes("Mail.Read")) throw new OutlookEmailSyncError("OUTLOOK_PERMISSION_REQUIRED", 409);
+  const now = new Date();
+  if (current.emailSyncRetryAfterAt && current.emailSyncRetryAfterAt > now) {
+    throw new OutlookEmailSyncError("OUTLOOK_SYNC_BACKOFF", 429);
+  }
   if (mode === "manual" && current.lastEmailManualSyncAt &&
     Date.now() - current.lastEmailManualSyncAt.getTime() < MANUAL_COOLDOWN_MS) {
     throw new OutlookEmailSyncError("OUTLOOK_SYNC_RATE_LIMIT", 429);
   }
 
-  const now = new Date();
   const leaseId = randomUUID();
   const baselineAt = current.emailSyncBaselineAt ?? new Date(now.getTime() - INITIAL_LOOKBACK_MS);
   const [connection] = await db.update(integrationConnections).set({
@@ -322,6 +360,28 @@ export async function syncOutlookInboxForUser(userId: string, mode: SyncMode): P
   let pagesProcessed = 0;
   let hasMore = false;
   let cursor = initialDeltaUrl();
+  let cursorRecoveryUsed = false;
+  let cursorRecoverySourceCode: string | null = null;
+  let cursorRecoveryDiagnostic: string | undefined;
+
+  const resetCursorAndRestart = async (sourceCode: string, diagnostic?: string): Promise<void> => {
+    if (cursorRecoveryUsed) {
+      throw new OutlookEmailSyncError(
+        "OUTLOOK_DELTA_RECOVERY_FAILED",
+        502,
+        cursorRecoverySourceCode ?? sourceCode,
+        cursorRecoveryDiagnostic ?? diagnostic,
+      );
+    }
+    cursorRecoveryUsed = true;
+    cursorRecoverySourceCode = sourceCode;
+    cursorRecoveryDiagnostic = diagnostic;
+    await saveAudit(userId, "failed", sourceCode);
+    await persistPageCursor(userId, connection.externalAccountId, null, leaseId);
+    await new Promise<void>((resolve) => setTimeout(resolve, CURSOR_RECOVERY_DELAY_MS));
+    cursor = initialDeltaUrl();
+    hasMore = false;
+  };
 
   try {
     if (connection.emailDeltaCursorCiphertext) {
@@ -332,14 +392,46 @@ export async function syncOutlookInboxForUser(userId: string, mode: SyncMode): P
           connection.emailDeltaCursorTag,
           CURSOR_PURPOSE(userId, connection.externalAccountId),
         );
-        graphUrl(cursor);
-      } catch {
-        throw new OutlookEmailSyncError("OUTLOOK_DELTA_CURSOR_INVALID", 409);
+        graphUrl(cursor, "local");
+      } catch (caught) {
+        const diagnostic = caught instanceof OutlookEmailSyncError
+          ? caught.recoveryDiagnostic ?? "local_cursor_unreadable"
+          : "local_cursor_decrypt_failed";
+        await resetCursorAndRestart("OUTLOOK_LOCAL_CURSOR_CORRUPT", diagnostic);
       }
     }
     const token = await getAccessToken(userId, connection);
-    for (let pageIndex = 0; pageIndex < MAX_PAGES_PER_RUN; pageIndex += 1) {
-      const page = await fetchOutlookGraphPage(cursor, token);
+    while (pagesProcessed < MAX_PAGES_PER_RUN) {
+      let page: Record<string, unknown>;
+      try {
+        page = await fetchOutlookGraphPage(cursor, token);
+      } catch (caught) {
+        const pageError = caught instanceof OutlookEmailSyncError
+          ? caught : new OutlookEmailSyncError("OUTLOOK_PROVIDER_ERROR", 502);
+        if (
+          pageError.code === "OUTLOOK_GRAPH_DELTA_LINK_EXPIRED" ||
+          pageError.code === "OUTLOOK_GRAPH_DELTA_LINK_INVALID" ||
+          pageError.code === "OUTLOOK_LOCAL_CURSOR_CORRUPT"
+        ) {
+          await resetCursorAndRestart(pageError.code, pageError.recoveryDiagnostic);
+          continue;
+        }
+        if (
+          cursorRecoveryUsed &&
+          pageError.code !== "OUTLOOK_TOKEN_REJECTED" &&
+          pageError.code !== "OUTLOOK_PERMISSION_REQUIRED" &&
+          pageError.code !== "INTEGRATION_TOKEN_EXPIRED" &&
+          pageError.code !== "OUTLOOK_SYNC_RATE_LIMIT"
+        ) {
+          throw new OutlookEmailSyncError(
+            "OUTLOOK_DELTA_RECOVERY_FAILED",
+            pageError.status,
+            cursorRecoverySourceCode ?? undefined,
+            cursorRecoveryDiagnostic,
+          );
+        }
+        throw pageError;
+      }
       const values = Array.isArray(page.value) ? page.value as GraphMessage[] : [];
       const syncedAt = new Date();
       for (const message of values) {
@@ -381,6 +473,7 @@ export async function syncOutlookInboxForUser(userId: string, mode: SyncMode): P
         const inserted = await db.insert(integrationAutomationRuns).values({
           id: randomUUID(),
           userId,
+          externalAccountId: connection.externalAccountId,
           ruleKey: "email_request_to_lead",
           provider: "email",
           externalEventId: message.id,
@@ -399,14 +492,28 @@ export async function syncOutlookInboxForUser(userId: string, mode: SyncMode): P
 
       const nextLink = typeof page["@odata.nextLink"] === "string" ? page["@odata.nextLink"] : null;
       const deltaLink = typeof page["@odata.deltaLink"] === "string" ? page["@odata.deltaLink"] : null;
-      if (nextLink) {
-        cursor = graphUrl(nextLink).toString();
-        hasMore = true;
-      } else if (deltaLink) {
-        cursor = graphUrl(deltaLink).toString();
-        hasMore = false;
-      } else {
-        throw new OutlookEmailSyncError("OUTLOOK_INVALID_RESPONSE", 502);
+      try {
+        if (nextLink) {
+          cursor = graphUrl(nextLink, "graph").toString();
+          hasMore = true;
+        } else if (deltaLink) {
+          cursor = graphUrl(deltaLink, "graph").toString();
+          hasMore = false;
+        } else {
+          throw new OutlookEmailSyncError("OUTLOOK_GRAPH_DELTA_LINK_INVALID", 502, undefined, "missing_delta_link");
+        }
+      } catch (caught) {
+        const linkError = caught instanceof OutlookEmailSyncError
+          ? caught : new OutlookEmailSyncError("OUTLOOK_GRAPH_DELTA_LINK_INVALID", 502, undefined, "unrecognized_link_error");
+        if (
+          linkError.code === "OUTLOOK_GRAPH_DELTA_LINK_INVALID" ||
+          linkError.code === "OUTLOOK_GRAPH_DELTA_LINK_EXPIRED" ||
+          linkError.code === "OUTLOOK_LOCAL_CURSOR_CORRUPT"
+        ) {
+          await resetCursorAndRestart(linkError.code, linkError.recoveryDiagnostic);
+          continue;
+        }
+        throw linkError;
       }
       await persistPageCursor(userId, connection.externalAccountId, cursor, leaseId);
       pagesProcessed += 1;
@@ -425,10 +532,17 @@ export async function syncOutlookInboxForUser(userId: string, mode: SyncMode): P
       lastSyncedAt: completedAt,
       lastEmailSyncAt: completedAt,
       ...(mode === "manual" ? { lastEmailManualSyncAt: completedAt } : {}),
+      emailSyncFailureCount: 0,
+      emailSyncRetryAfterAt: null,
       updatedAt: completedAt,
     }).where(and(eq(integrationConnections.userId, userId), eq(integrationConnections.provider, "microsoft_graph")));
     await saveEmailCapability(userId, "connected", null, completedAt);
-    await saveAudit(userId, "success", null, completedAt);
+    await saveAudit(
+      userId,
+      "success",
+      cursorRecoverySourceCode ? "OUTLOOK_CURSOR_RECOVERED" : null,
+      completedAt,
+    );
     return {
       scanned,
       previewsCreated,
@@ -438,20 +552,45 @@ export async function syncOutlookInboxForUser(userId: string, mode: SyncMode): P
       pendingCandidates: Number(pending?.value ?? 0),
       pagesProcessed,
       hasMore,
+      cursorRecovery: cursorRecoverySourceCode === "OUTLOOK_GRAPH_DELTA_LINK_EXPIRED" ? "graph_expired"
+        : cursorRecoverySourceCode === "OUTLOOK_GRAPH_DELTA_LINK_INVALID" ? "graph_invalid"
+          : cursorRecoverySourceCode === "OUTLOOK_LOCAL_CURSOR_CORRUPT" ? "local_corrupt" : "none",
       syncedAt: completedAt.toISOString(),
     };
   } catch (caught) {
     let error = caught instanceof OutlookEmailSyncError
       ? caught
       : new OutlookEmailSyncError("OUTLOOK_PROVIDER_ERROR", 502);
-    if (error.code === "OUTLOOK_DELTA_CURSOR_EXPIRED" || error.code === "OUTLOOK_DELTA_CURSOR_INVALID") {
+    if (
+      error.code === "OUTLOOK_GRAPH_DELTA_LINK_EXPIRED" ||
+      error.code === "OUTLOOK_GRAPH_DELTA_LINK_INVALID" ||
+      error.code === "OUTLOOK_LOCAL_CURSOR_CORRUPT"
+    ) {
       await persistPageCursor(userId, connection.externalAccountId, null, leaseId);
-      error = new OutlookEmailSyncError("OUTLOOK_DELTA_CURSOR_EXPIRED", 409);
+      error = new OutlookEmailSyncError(
+        "OUTLOOK_DELTA_RECOVERY_FAILED",
+        502,
+        cursorRecoverySourceCode ?? error.code,
+        cursorRecoveryDiagnostic ?? error.recoveryDiagnostic,
+      );
     }
     const status = error.code === "OUTLOOK_TOKEN_REJECTED" || error.code === "OUTLOOK_PERMISSION_REQUIRED" ||
       error.code === "INTEGRATION_TOKEN_EXPIRED" ? "reconnect_required" : "error";
-    await saveEmailCapability(userId, status, error.code);
-    await saveAudit(userId, "failed", error.code);
+    const failedAt = new Date();
+    const requiresReconnect = status === "reconnect_required";
+    const nextFailureCount = Math.min((connection.emailSyncFailureCount ?? 0) + 1, 5);
+    const retryDelay = outlookSyncBackoffMs(nextFailureCount);
+    await db.update(integrationConnections).set({
+      emailSyncFailureCount: requiresReconnect ? 0 : nextFailureCount,
+      emailSyncRetryAfterAt: requiresReconnect ? null : new Date(failedAt.getTime() + retryDelay),
+      updatedAt: failedAt,
+    }).where(and(
+      eq(integrationConnections.userId, userId),
+      eq(integrationConnections.provider, "microsoft_graph"),
+      eq(integrationConnections.emailSyncLeaseId, leaseId),
+    ));
+    await saveEmailCapability(userId, status, error.code, failedAt, error.recoverySourceCode ?? null);
+    await saveAudit(userId, "failed", error.code, failedAt);
     throw error;
   } finally {
     await db.update(integrationConnections).set({
@@ -482,11 +621,22 @@ export function startOutlookEmailSyncWorker(): void {
       for (const connection of connections) {
         if (!(connection.scopes ?? []).includes("Mail.Read")) continue;
         try {
-          await syncOutlookInboxForUser(connection.userId, "scheduled");
+          const result = await syncOutlookInboxForUser(connection.userId, "scheduled");
+          logger.info({
+            provider: "microsoft_graph",
+            action: "email_incremental_sync",
+            cursorRecovery: result.cursorRecovery,
+            pagesProcessed: result.pagesProcessed,
+          }, "scheduled Outlook email sync completed");
         } catch (error) {
-          if (!(error instanceof OutlookEmailSyncError && error.code === "OUTLOOK_SYNC_IN_PROGRESS")) {
+          if (!(error instanceof OutlookEmailSyncError &&
+            (error.code === "OUTLOOK_SYNC_IN_PROGRESS" || error.code === "OUTLOOK_SYNC_BACKOFF"))) {
             logger.warn({
               code: error instanceof OutlookEmailSyncError ? error.code : "OUTLOOK_PROVIDER_ERROR",
+              ...(error instanceof OutlookEmailSyncError && error.recoverySourceCode
+                ? { recoverySourceCode: error.recoverySourceCode } : {}),
+              ...(error instanceof OutlookEmailSyncError && error.recoveryDiagnostic
+                ? { recoveryDiagnostic: error.recoveryDiagnostic } : {}),
             }, "scheduled Outlook email sync did not complete");
           }
         }

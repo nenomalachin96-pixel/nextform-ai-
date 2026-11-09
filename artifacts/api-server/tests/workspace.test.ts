@@ -31,6 +31,7 @@ import integrationOAuthRouter from "../src/routes/integration-oauth";
 import integrationCalendarRouter from "../src/routes/integration-calendar";
 import integrationAutomationsRouter from "../src/routes/integration-automations";
 import { encryptProviderToken } from "../src/lib/integrationProviders";
+import { encryptIntegrationValue } from "../src/lib/integrationSecurity";
 import { decryptInstagramToken } from "../src/lib/metaInstagram";
 import type { Request, Response, NextFunction } from "express";
 
@@ -1007,6 +1008,8 @@ async function main() {
     let failOAuthTokenExchange = false;
     let outlookPermissionFailure = false;
     let outlookNewEmailPending = false;
+    let outlookExpireNextDeltaLink = false;
+    let outlookRecoveryTransportFailure = false;
     let outlookDeltaCalls = 0;
     let calendarGraphWrites = 0;
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -1059,6 +1062,13 @@ async function main() {
           return new Response(JSON.stringify({ error: { code: "ErrorAccessDenied" } }), { status: 403 });
         }
         outlookDeltaCalls += 1;
+        if (outlookExpireNextDeltaLink && url.includes("$deltatoken=")) {
+          outlookExpireNextDeltaLink = false;
+          return new Response("", { status: 410 });
+        }
+        if (outlookRecoveryTransportFailure && !url.includes("$deltatoken=") && !url.includes("$skiptoken=")) {
+          return new Response("", { status: 503 });
+        }
         const messages = [
           {
             id: "fixture-outlook-message-1",
@@ -1112,6 +1122,12 @@ async function main() {
           return new Response(JSON.stringify({
             value: [messages[0], messages[2]],
             "@odata.deltaLink": "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=fixture-delta-1",
+          }), { status: 200, headers: { "Content-Type": "application/json" } });
+        }
+        if (url.includes("$deltatoken=fixture-delta-2")) {
+          return new Response(JSON.stringify({
+            value: [],
+            "@odata.deltaLink": "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=fixture-delta-2",
           }), { status: 200, headers: { "Content-Type": "application/json" } });
         }
         return new Response(JSON.stringify({
@@ -1350,6 +1366,7 @@ async function main() {
         userId: a,
         provider: "microsoft_graph",
         status: "connected",
+        externalAccountId: "ms-account-fixture",
         scopes: ["User.Read", "Mail.Read", "Calendars.ReadWrite"],
         accessTokenCiphertext: outlookToken.ciphertext,
         accessTokenIv: outlookToken.iv,
@@ -1522,8 +1539,114 @@ async function main() {
       assert.equal(incrementalEmailSync.body.scanned, 1);
       assert.equal(incrementalEmailSync.body.candidatesCreated, 1, "Subsequent delta sync only creates previews for new commercial mail");
       assert.equal(incrementalEmailSync.body.pendingCandidates, 1);
+      const newEmailRun = (await db.select().from(integrationAutomationRuns).where(and(
+        eq(integrationAutomationRuns.userId, a),
+        eq(integrationAutomationRuns.provider, "email"),
+        eq(integrationAutomationRuns.externalEventId, "fixture-outlook-message-4"),
+      )))[0]!;
+      assert.equal(newEmailRun.externalAccountId, "ms-account-fixture",
+        "Message deduplication is scoped to the connected Microsoft account");
       const hubWithPendingEmail = await invoke(integrationHubRouter, "/integration-hub", "get", a);
       assert.equal(hubWithPendingEmail.body.providers.find((item: { id: string }) => item.id === "email").pendingCandidates, 1);
+
+      const leadsBeforeCursorRecovery = (await db.select().from(leadInbox).where(eq(leadInbox.userId, a))).length;
+      outlookExpireNextDeltaLink = true;
+      await db.update(integrationConnections).set({ lastEmailManualSyncAt: new Date(Date.now() - 61_000) })
+        .where(and(eq(integrationConnections.userId, a), eq(integrationConnections.provider, "microsoft_graph")));
+      const syncAfterExpiredDelta = await invoke(integrationOAuthRouter, "/integration-hub/email/sync", "post", a);
+      assert.equal(syncAfterExpiredDelta.status, 200, "An expired Graph deltaLink restarts from a fresh delta read");
+      assert.equal(syncAfterExpiredDelta.body.cursorRecovery, "graph_expired");
+      assert.equal(syncAfterExpiredDelta.body.pagesProcessed, 2, "Recovery preserves bounded pagination");
+      assert.equal(syncAfterExpiredDelta.body.candidatesCreated, 0, "Already imported previews remain deduplicated after reset");
+      assert.equal(syncAfterExpiredDelta.body.duplicates, 2);
+      assert.equal((await db.select().from(leadInbox).where(eq(leadInbox.userId, a))).length, leadsBeforeCursorRecovery,
+        "Cursor recovery does not create or delete CRM leads");
+      const recoveredCursorRun = (await db.select().from(integrationAutomationRuns).where(and(
+        eq(integrationAutomationRuns.userId, a),
+        eq(integrationAutomationRuns.provider, "email"),
+        eq(integrationAutomationRuns.externalEventId, "fixture-outlook-message-4"),
+      )))[0]!;
+      assert.equal(recoveredCursorRun.status, "awaiting_confirmation", "Existing pending email previews survive cursor reset");
+
+      await db.update(integrationConnections).set({
+        emailDeltaCursorCiphertext: "corrupted-local-cursor",
+      }).where(and(eq(integrationConnections.userId, a), eq(integrationConnections.provider, "microsoft_graph")));
+      await db.update(integrationConnections).set({ lastEmailManualSyncAt: new Date(Date.now() - 61_000) })
+        .where(and(eq(integrationConnections.userId, a), eq(integrationConnections.provider, "microsoft_graph")));
+      const syncAfterLocalCursorCorruption = await invoke(integrationOAuthRouter, "/integration-hub/email/sync", "post", a);
+      assert.equal(syncAfterLocalCursorCorruption.status, 200);
+      assert.equal(syncAfterLocalCursorCorruption.body.cursorRecovery, "local_corrupt",
+        "A locally corrupted encrypted cursor is distinguished from an expired Graph deltaLink");
+      assert.equal(syncAfterLocalCursorCorruption.body.duplicates, 2);
+
+      outlookExpireNextDeltaLink = true;
+      outlookRecoveryTransportFailure = true;
+      await db.update(integrationConnections).set({ lastEmailManualSyncAt: new Date(Date.now() - 61_000) })
+        .where(and(eq(integrationConnections.userId, a), eq(integrationConnections.provider, "microsoft_graph")));
+      const recoveryFailure = await invoke(integrationOAuthRouter, "/integration-hub/email/sync", "post", a);
+      assert.equal(recoveryFailure.status, 502);
+      assert.equal(recoveryFailure.body.error, "OUTLOOK_DELTA_RECOVERY_FAILED");
+      const failedRecoveryCalls = outlookDeltaCalls;
+      const hubAfterRecoveryFailure = await invoke(integrationHubRouter, "/integration-hub", "get", a);
+      const failedEmailProvider = hubAfterRecoveryFailure.body.providers.find((item: { id: string }) => item.id === "email");
+      assert.equal(failedEmailProvider.status, "error", "Cursor recovery failure is not mislabeled as a permission error");
+      assert.equal(failedEmailProvider.lastError, "OUTLOOK_DELTA_RECOVERY_FAILED");
+      assert.equal(failedEmailProvider.lastErrorContext, "OUTLOOK_GRAPH_DELTA_LINK_EXPIRED",
+        "The UI can distinguish Graph deltaLink expiry from a corrupt local cursor");
+      assert.ok(failedEmailProvider.lastErrorAt);
+      assert.ok(failedEmailProvider.lastAttemptAt);
+      assert.ok(failedEmailProvider.retryAfterAt);
+      const blockedRapidRetry = await invoke(integrationOAuthRouter, "/integration-hub/email/sync", "post", a);
+      assert.equal(blockedRapidRetry.status, 429);
+      assert.equal(blockedRapidRetry.body.error, "OUTLOOK_SYNC_BACKOFF");
+      assert.equal(outlookDeltaCalls, failedRecoveryCalls, "Persistent backoff prevents rapid retry loops");
+
+      outlookRecoveryTransportFailure = false;
+      await db.update(integrationConnections).set({ emailSyncRetryAfterAt: new Date(Date.now() - 1_000) })
+        .where(and(eq(integrationConnections.userId, a), eq(integrationConnections.provider, "microsoft_graph")));
+      await db.update(integrationConnections).set({ lastEmailManualSyncAt: new Date(Date.now() - 61_000) })
+        .where(and(eq(integrationConnections.userId, a), eq(integrationConnections.provider, "microsoft_graph")));
+      const recoveredAfterBackoff = await invoke(integrationOAuthRouter, "/integration-hub/email/sync", "post", a);
+      assert.equal(recoveredAfterBackoff.status, 200, "The next scheduled/manual window resumes successfully from a fresh delta read");
+      assert.equal(recoveredAfterBackoff.body.cursorRecovery, "none");
+      const hubAfterRecoverySuccess = await invoke(integrationHubRouter, "/integration-hub", "get", a);
+      const recoveredEmailProvider = hubAfterRecoverySuccess.body.providers.find((item: { id: string }) => item.id === "email");
+      assert.equal(recoveredEmailProvider.status, "connected");
+      assert.equal(recoveredEmailProvider.lastError, "OUTLOOK_DELTA_RECOVERY_FAILED",
+        "The last sanitized error remains visible with its original timestamp after recovery");
+      assert.equal(recoveredEmailProvider.lastErrorContext, "OUTLOOK_GRAPH_DELTA_LINK_EXPIRED");
+      assert.ok(recoveredEmailProvider.lastErrorAt);
+      assert.ok(recoveredEmailProvider.lastSync, "Last successful sync is tracked separately from the last error");
+      assert.equal(recoveredEmailProvider.retryAfterAt, null);
+
+      const sharedMessageReference = "fixture-message-id-shared-between-mailboxes";
+      const accountScopedPayload = encryptIntegrationValue(
+        JSON.stringify({ name: "Isolated test", email: "account-test@example.test", subject: "Fixture", originalMessage: "Fixture" }),
+        `automation-payload:${a}:email:email_request_to_lead`,
+      );
+      const insertAccountScopedRun = (externalAccountId: string) => db.insert(integrationAutomationRuns).values({
+        id: randomUUID(),
+        userId: a,
+        externalAccountId,
+        ruleKey: "email_request_to_lead",
+        provider: "email",
+        externalEventId: sharedMessageReference,
+        eventType: "email.received",
+        status: "awaiting_confirmation",
+        preview: {},
+        payloadCiphertext: accountScopedPayload.ciphertext,
+        payloadIv: accountScopedPayload.iv,
+        payloadTag: accountScopedPayload.tag,
+        receivedAt: new Date(),
+        updatedAt: new Date(),
+      }).onConflictDoNothing().returning({ id: integrationAutomationRuns.id });
+      const accountScopedFirst = await insertAccountScopedRun("mailbox-fixture-a");
+      const accountScopedSecond = await insertAccountScopedRun("mailbox-fixture-b");
+      const accountScopedDuplicate = await insertAccountScopedRun("mailbox-fixture-a");
+      assert.equal(accountScopedFirst.length, 1);
+      assert.equal(accountScopedSecond.length, 1, "The same Graph message ID in another mailbox remains a separate candidate");
+      assert.equal(accountScopedDuplicate.length, 0, "Repeated delivery for one account and message ID is idempotent");
+
       await db.update(integrationConnections).set({ lastEmailManualSyncAt: new Date(Date.now() - 61_000) })
         .where(and(eq(integrationConnections.userId, a), eq(integrationConnections.provider, "microsoft_graph")));
       outlookPermissionFailure = true;

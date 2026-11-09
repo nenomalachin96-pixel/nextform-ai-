@@ -136,6 +136,7 @@ export * from './integrationAutomationRunPreview';
 export * from './integrationAutomationRunStatus';
 export * from './integrationAutomationSettings';
 export * from './integrationEmailSyncResult';
+export * from './integrationEmailSyncResultCursorRecovery';
 export * from './integrationHub';
 export * from './integrationOAuthStartResponse';
 export * from './integrationProvider';

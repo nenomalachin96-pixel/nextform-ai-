@@ -119,8 +119,8 @@ export function IntegrationHubControls({
       toast({
         title: t('Sincronizzazione email completata', 'Sincronización de correo completada'),
         description: t(
-          `${result.scanned} email controllate · ${result.candidatesCreated} candidati · ${result.duplicates} già viste · ${result.excluded} escluse`,
-          `${result.scanned} correos revisados · ${result.candidatesCreated} candidatos · ${result.duplicates} repetidos · ${result.excluded} excluidos`,
+          `${result.scanned} email controllate · ${result.candidatesCreated} candidati · ${result.duplicates} già viste · ${result.excluded} escluse${result.cursorRecovery !== 'none' ? ' · cursore ripristinato' : ''}`,
+          `${result.scanned} correos revisados · ${result.candidatesCreated} candidatos · ${result.duplicates} repetidos · ${result.excluded} excluidos${result.cursorRecovery !== 'none' ? ' · cursor restablecido' : ''}`,
         ),
       });
     },
@@ -134,6 +134,10 @@ export function IntegrationHubControls({
         title: t('Sincronizzazione email non riuscita', 'No se pudo sincronizar el correo'),
         description: code === 'OUTLOOK_SYNC_RATE_LIMIT'
           ? t('Limite Microsoft raggiunto: attendi prima di riprovare.', 'Se alcanzó el límite de Microsoft: espera antes de reintentar.')
+          : code === 'OUTLOOK_GRAPH_DELTA_LINK_EXPIRED' || code === 'OUTLOOK_GRAPH_DELTA_LINK_INVALID' || code === 'OUTLOOK_LOCAL_CURSOR_CORRUPT'
+            ? t('Cursore reimpostato; il server riprende la lettura senza cancellare candidati né richiedere una riconnessione.', 'Cursor restablecido; el servidor reanuda la lectura sin borrar candidatos ni pedir reconexión.')
+            : code === 'OUTLOOK_DELTA_RECOVERY_FAILED' || code === 'OUTLOOK_SYNC_BACKOFF'
+              ? t('Il server ritenterà dopo l’attesa indicata. Questo errore non richiede riconnessione.', 'El servidor volverá a intentarlo tras la espera indicada. Este error no requiere reconectar.')
           : code === 'OUTLOOK_PERMISSION_REQUIRED' || code === 'OUTLOOK_TOKEN_REJECTED' || code === 'INTEGRATION_TOKEN_EXPIRED'
             ? t('Riconnetti Outlook e verifica il permesso Mail.Read.', 'Vuelve a conectar Outlook y comprueba el permiso Mail.Read.')
             : code === 'OUTLOOK_SYNC_IN_PROGRESS'
@@ -218,9 +222,20 @@ export function IntegrationHubControls({
     };
     return details[detail] ? t(...details[detail]) : detail;
   };
-  const errorMessage = (code: string) => {
+  const errorMessage = (code: string, context?: string | null) => {
     if (code.includes('NOT_CONFIGURED')) return t('Configurazione mancante. Aggiungi i Secrets indicati e riconnetti.', 'Falta configuración. Añade los Secrets indicados y vuelve a conectar.');
     if (code.includes('REDIRECT_URI_MISMATCH')) return t('La URI di callback Microsoft non coincide con questa app. Controlla MS_REDIRECT_URI e riprova.', 'La URI de retorno de Microsoft no coincide con esta aplicación. Revisa MS_REDIRECT_URI e inténtalo de nuevo.');
+    if (code === 'OUTLOOK_LOCAL_CURSOR_CORRUPT') return t('Il cursore locale era danneggiato: reimpostato senza eliminare email o candidati.', 'El cursor local estaba dañado: se restableció sin borrar correos ni candidatos.');
+    if (code === 'OUTLOOK_GRAPH_DELTA_LINK_EXPIRED' || code === 'OUTLOOK_GRAPH_DELTA_LINK_INVALID') return t('Il collegamento incrementale è scaduto o non valido. Viene reimpostato senza richiedere una nuova autorizzazione.', 'El enlace incremental caducó o no es válido. Se restablece sin solicitar una nueva autorización.');
+    if (code === 'OUTLOOK_DELTA_RECOVERY_FAILED' &&
+      (context === 'OUTLOOK_GRAPH_DELTA_LINK_EXPIRED' || context === 'OUTLOOK_GRAPH_DELTA_LINK_INVALID')) {
+      return t('Il link incrementale Graph è scaduto o non valido; il ripristino non è riuscito e verrà ritentato dopo il backoff. Non serve riconnettere.', 'El enlace incremental de Graph caducó o no es válido; no se pudo restablecer y se reintentará tras el backoff. No hace falta reconectar.');
+    }
+    if (code === 'OUTLOOK_DELTA_RECOVERY_FAILED' && context === 'OUTLOOK_LOCAL_CURSOR_CORRUPT') {
+      return t('Il cursore locale era danneggiato; il ripristino non è riuscito e verrà ritentato dopo il backoff. I candidati esistenti restano conservati.', 'El cursor local estaba dañado; no se pudo restablecer y se reintentará tras el backoff. Se conservan los candidatos existentes.');
+    }
+    if (code === 'OUTLOOK_DELTA_RECOVERY_FAILED') return t('Recupero del cursore non riuscito. Il server ritenterà dopo il backoff; non serve riconnettere per questo errore.', 'No se pudo recuperar el cursor. El servidor volverá a intentarlo tras el backoff; este error no requiere reconectar.');
+    if (code === 'OUTLOOK_SYNC_BACKOFF') return t('Riprova dopo l’orario indicato; il server applica un’attesa limitata.', 'Vuelve a intentarlo después de la hora indicada; el servidor aplica una espera limitada.');
     if (code === 'OUTLOOK_SYNC_RATE_LIMIT') return t('Limite temporaneo Microsoft; attendi e riprova.', 'Límite temporal de Microsoft; espera y vuelve a intentarlo.');
     if (code === 'OUTLOOK_SYNC_IN_PROGRESS') return t('Sincronizzazione email in corso.', 'Sincronización del correo en curso.');
     if (code === 'OUTLOOK_DELTA_CURSOR_EXPIRED' || code === 'OUTLOOK_DELTA_CURSOR_INVALID') return t('Cursore di sincronizzazione reimpostato; riprova.', 'Cursor de sincronización restablecido; vuelve a intentarlo.');
@@ -271,8 +286,16 @@ export function IntegrationHubControls({
                 : provider.authMethod === 'public_api' ? t('API pubblica', 'API pública')
                   : provider.authMethod === 'api_key' ? t('Chiave API', 'Clave API')
                     : provider.authMethod === 'secret' ? t('Secret server', 'Secret del servidor') : provider.authMethod}
-              {provider.lastSync && <> · {t('Ultimo sync', 'Última sincronización')}: {new Date(provider.lastSync).toLocaleString(locale)}</>}
+              {provider.lastSync && <> · {provider.id === 'email'
+                ? t('Ultimo successo', 'Último éxito')
+                : t('Ultimo sync', 'Última sincronización')}: {new Date(provider.lastSync).toLocaleString(locale)}</>}
             </div>
+            {provider.id === 'email' && provider.lastAttemptAt &&
+              (provider.status !== 'connected' || !provider.lastSync ||
+                new Date(provider.lastAttemptAt).getTime() > new Date(provider.lastSync).getTime()) &&
+              <p className="mt-1 text-[10px] text-muted-foreground" data-testid="integration-email-last-attempt">
+                {t('Ultimo tentativo:', 'Último intento:')} {new Date(provider.lastAttemptAt).toLocaleString(locale)}
+              </p>}
             {provider.id === 'email' && <p className="mt-1 text-xs text-muted-foreground" data-testid="integration-email-pending-count">
               {canSyncEmail
                 ? t(
@@ -315,10 +338,25 @@ export function IntegrationHubControls({
               {!!provider.features.length && <ul className="mt-2 list-disc pl-4 text-muted-foreground">{provider.features.map((item) => <li key={item}>{detailLabel(item)}</li>)}</ul>}
               {!!provider.limitations.length && <ul className="mt-2 list-disc pl-4 text-muted-foreground">{provider.limitations.map((item) => <li key={item}>{detailLabel(item)}</li>)}</ul>}
             </details>}
-            {provider.lastError && <details className="mt-2 text-xs text-destructive">
-              <summary className="cursor-pointer">{errorMessage(provider.lastError)} · {t('Dettaglio tecnico', 'Detalle técnico')}</summary>
+            {provider.lastError && <details className={`mt-2 text-xs ${provider.status === 'connected' ? 'text-muted-foreground' : 'text-destructive'}`}>
+              <summary className="cursor-pointer">{provider.status === 'connected'
+                ? t('Ultimo codice errore, recuperato', 'Último código de error, recuperado')
+                : errorMessage(provider.lastError, provider.lastErrorContext)} · {t('Dettaglio tecnico', 'Detalle técnico')}</summary>
               <code className="mt-1 block">{provider.lastError}</code>
             </details>}
+            {provider.id === 'email' && provider.lastError && provider.lastErrorAt && <p
+              className={`mt-2 text-xs ${provider.status === 'connected' ? 'text-muted-foreground' : 'text-destructive'}`}
+              role={provider.status === 'connected' ? 'status' : 'alert'}
+              data-testid="integration-email-last-error"
+            >
+              {provider.status === 'connected'
+                ? t('Ultimo errore, poi recuperato:', 'Último error, recuperado después:')
+                : t('Ultimo errore:', 'Último error:')} {errorMessage(provider.lastError, provider.lastErrorContext)} · {new Date(provider.lastErrorAt).toLocaleString(locale)}
+            </p>}
+            {provider.id === 'email' && provider.retryAfterAt && new Date(provider.retryAfterAt).getTime() > Date.now() &&
+              <p className="mt-1 text-[10px] text-muted-foreground" data-testid="integration-email-retry-after">
+                {t('Nuovo tentativo dopo:', 'Siguiente intento después de:')} {new Date(provider.retryAfterAt).toLocaleString(locale)}
+              </p>}
           </div>
           <div className="flex flex-wrap gap-2 sm:justify-end">
             {oauthId && !connected && isMicrosoftProvider && requiresSecret && <Button

@@ -2607,6 +2607,10 @@ components:
         limitations: { type: array, items: { type: string } }
         accountName: { type: string, nullable: true }
         pendingCandidates: { type: integer, minimum: 0 }
+        lastAttemptAt: { type: string, format: date-time, nullable: true }
+        lastErrorAt: { type: string, format: date-time, nullable: true }
+        lastErrorContext: { type: string, nullable: true }
+        retryAfterAt: { type: string, format: date-time, nullable: true }
     IntegrationHub:
       type: object
       required: [providers]
@@ -2629,7 +2633,7 @@ components:
         errorCode: { type: string, nullable: true }
     IntegrationEmailSyncResult:
       type: object
-      required: [scanned, previewsCreated, candidatesCreated, duplicates, excluded, pendingCandidates, pagesProcessed, hasMore, syncedAt]
+      required: [scanned, previewsCreated, candidatesCreated, duplicates, excluded, pendingCandidates, pagesProcessed, hasMore, cursorRecovery, syncedAt]
       properties:
         scanned: { type: integer, minimum: 0, maximum: 150 }
         previewsCreated: { type: integer, minimum: 0, maximum: 150 }
@@ -2639,6 +2643,7 @@ components:
         pendingCandidates: { type: integer, minimum: 0 }
         pagesProcessed: { type: integer, minimum: 0, maximum: 3 }
         hasMore: { type: boolean }
+        cursorRecovery: { type: string, enum: [none, graph_expired, graph_invalid, local_corrupt] }
         syncedAt: { type: string, format: date-time }
     OutlookCalendarEvent:
       type: object

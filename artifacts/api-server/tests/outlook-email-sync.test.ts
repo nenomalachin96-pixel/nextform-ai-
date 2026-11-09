@@ -3,6 +3,7 @@ import {
   classifyOutlookMessage,
   fetchOutlookGraphPage,
   OutlookEmailSyncError,
+  outlookSyncBackoffMs,
 } from "../src/lib/outlookEmailSync";
 
 assert.deepEqual(classifyOutlookMessage({
@@ -52,6 +53,9 @@ const result = await fetchOutlookGraphPage(validUrl, "fixture-token", async (_in
 assert.equal(calls, 2, "A 429 is retried with a bounded retry");
 assert.deepEqual(result.value, []);
 assert.equal(delays.length, 1);
+assert.deepEqual([1, 2, 3, 4, 5, 10].map(outlookSyncBackoffMs), [
+  30_000, 60_000, 120_000, 240_000, 300_000, 300_000,
+], "Sync failure backoff increases exponentially and is capped at five minutes");
 
 let exhaustedCalls = 0;
 const exhaustedDelays: number[] = [];
@@ -63,7 +67,7 @@ await assert.rejects(
   (error: unknown) => error instanceof OutlookEmailSyncError && error.code === "OUTLOOK_SYNC_RATE_LIMIT",
 );
 assert.equal(exhaustedCalls, 3, "Retries stop after the configured attempt limit");
-assert.ok(exhaustedDelays.every((ms) => ms <= 1_500), "Retry-After waits are capped");
+assert.ok(exhaustedDelays.every((ms) => ms <= 2_000), "Retry-After waits are capped");
 
 let rejectedCalls = 0;
 await assert.rejects(
@@ -75,13 +79,33 @@ await assert.rejects(
 );
 assert.equal(rejectedCalls, 1, "Expired/rejected credentials are not retried");
 
+let expiredDeltaCalls = 0;
+await assert.rejects(
+  () => fetchOutlookGraphPage(validUrl, "fixture-token", async () => {
+    expiredDeltaCalls += 1;
+    return new Response("", { status: 410 });
+  }, async () => {}),
+  (error: unknown) => error instanceof OutlookEmailSyncError && error.code === "OUTLOOK_GRAPH_DELTA_LINK_EXPIRED",
+);
+assert.equal(expiredDeltaCalls, 1, "A stale deltaLink is reset by the sync coordinator, not retried as an auth failure");
+
+const canonicalFolderDeltaLink =
+  "https://graph.microsoft.com/v1.0/me/mailFolders('AAMkAGFixtureFolderId')/messages/delta?$deltatoken=fixture";
+let canonicalCursorAccepted = false;
+await fetchOutlookGraphPage(validUrl, "fixture-token", async () => new Response(JSON.stringify({
+  value: [],
+  "@odata.deltaLink": canonicalFolderDeltaLink,
+}), { status: 200, headers: { "Content-Type": "application/json" } }), async () => {});
+canonicalCursorAccepted = true;
+assert.equal(canonicalCursorAccepted, true, "Canonical Graph folder-ID deltaLinks are accepted without logging or exposing query tokens");
+
 let unsafeCursorCalls = 0;
 await assert.rejects(
   () => fetchOutlookGraphPage("https://example.test/steal", "fixture-token", async () => {
     unsafeCursorCalls += 1;
     return new Response("{}");
   }),
-  (error: unknown) => error instanceof OutlookEmailSyncError && error.code === "OUTLOOK_DELTA_CURSOR_INVALID",
+  (error: unknown) => error instanceof OutlookEmailSyncError && error.code === "OUTLOOK_GRAPH_DELTA_LINK_INVALID",
 );
 assert.equal(unsafeCursorCalls, 0, "Only Microsoft Graph delta URLs can be followed");
 

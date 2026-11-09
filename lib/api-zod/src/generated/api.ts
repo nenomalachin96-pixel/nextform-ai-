@@ -5128,7 +5128,11 @@ export const GetIntegrationHubResponse = zod.object({
   "features": zod.array(zod.string()),
   "limitations": zod.array(zod.string()),
   "accountName": zod.string().nullable(),
-  "pendingCandidates": zod.number().int().min(getIntegrationHubResponseProvidersItemPendingCandidatesMin).optional()
+  "pendingCandidates": zod.number().int().min(getIntegrationHubResponseProvidersItemPendingCandidatesMin).optional(),
+  "lastAttemptAt": zod.coerce.date().nullish(),
+  "lastErrorAt": zod.coerce.date().nullish(),
+  "lastErrorContext": zod.string().nullish(),
+  "retryAfterAt": zod.coerce.date().nullish()
 }))
 })
 
@@ -5215,6 +5219,7 @@ export const SyncOutlookInboxPreviewsResponse = zod.object({
   "pendingCandidates": zod.number().int().min(syncOutlookInboxPreviewsResponsePendingCandidatesMin),
   "pagesProcessed": zod.number().int().min(syncOutlookInboxPreviewsResponsePagesProcessedMin).max(syncOutlookInboxPreviewsResponsePagesProcessedMax),
   "hasMore": zod.boolean(),
+  "cursorRecovery": zod.enum(['none', 'graph_expired', 'graph_invalid', 'local_corrupt']),
   "syncedAt": zod.coerce.date()
 })
 
@@ -5304,7 +5309,11 @@ export const RevokeIntegrationResponse = zod.object({
   "features": zod.array(zod.string()),
   "limitations": zod.array(zod.string()),
   "accountName": zod.string().nullable(),
-  "pendingCandidates": zod.number().int().min(revokeIntegrationResponsePendingCandidatesMin).optional()
+  "pendingCandidates": zod.number().int().min(revokeIntegrationResponsePendingCandidatesMin).optional(),
+  "lastAttemptAt": zod.coerce.date().nullish(),
+  "lastErrorAt": zod.coerce.date().nullish(),
+  "lastErrorContext": zod.string().nullish(),
+  "retryAfterAt": zod.coerce.date().nullish()
 })
 
 

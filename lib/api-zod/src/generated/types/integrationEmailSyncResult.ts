@@ -5,6 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { IntegrationEmailSyncResultCursorRecovery } from './integrationEmailSyncResultCursorRecovery';
 
 export interface IntegrationEmailSyncResult {
   /**
@@ -40,5 +41,6 @@ export interface IntegrationEmailSyncResult {
      */
   pagesProcessed: number;
   hasMore: boolean;
+  cursorRecovery: IntegrationEmailSyncResultCursorRecovery;
   syncedAt: Date;
 }

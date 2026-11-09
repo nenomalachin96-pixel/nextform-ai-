@@ -96,10 +96,15 @@ router.get("/integration-hub", async (req, res): Promise<void> => {
     return {
       status,
       lastSync: capability === "email"
-        ? connections.find((item) => item.provider === "microsoft_graph")?.lastEmailSyncAt?.toISOString()
-          ?? saved?.lastCheckedAt?.toISOString() ?? null
+        ? connections.find((item) => item.provider === "microsoft_graph")?.lastEmailSyncAt?.toISOString() ?? null
         : saved?.lastCheckedAt?.toISOString() ?? null,
       lastError: safeProviderError(saved?.lastError ?? (status === "error" ? ms.lastError : null)),
+      lastErrorContext: safeProviderError(saved?.lastErrorContext ?? null),
+      lastAttemptAt: saved?.lastCheckedAt?.toISOString() ?? null,
+      lastErrorAt: saved?.lastErrorAt?.toISOString() ?? null,
+      retryAfterAt: capability === "email"
+        ? connections.find((item) => item.provider === "microsoft_graph")?.emailSyncRetryAfterAt?.toISOString() ?? null
+        : null,
       grantedScopes: ms.grantedScopes,
     };
   };
@@ -140,6 +145,10 @@ router.get("/integration-hub", async (req, res): Promise<void> => {
       grantedScopes: emailCapability.grantedScopes,
       lastSync: emailCapability.lastSync,
       lastError: emailCapability.lastError,
+      lastErrorContext: emailCapability.lastErrorContext,
+      lastAttemptAt: emailCapability.lastAttemptAt,
+      lastErrorAt: emailCapability.lastErrorAt,
+      retryAfterAt: emailCapability.retryAfterAt,
       revocable: ms.revocable,
       requiredSecrets: ms.requiredSecrets,
       callbackUri: INTEGRATION_PROVIDER_CONFIG.microsoft_graph.redirectPath,

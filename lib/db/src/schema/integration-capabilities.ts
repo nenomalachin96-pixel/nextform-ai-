@@ -13,6 +13,8 @@ export const integrationCapabilityStates = pgTable("nextform_integration_capabil
   capability: text("capability").$type<IntegrationCapabilityId>().notNull(),
   status: text("status").$type<IntegrationCapabilityStatus>().notNull().default("not_connected"),
   lastError: text("last_error"),
+  lastErrorContext: text("last_error_context"),
+  lastErrorAt: timestamp("last_error_at", { withTimezone: true }),
   lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [

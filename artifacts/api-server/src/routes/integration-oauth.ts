@@ -349,6 +349,8 @@ router.get("/integration-hub/oauth/callback", async (req, res): Promise<void> =>
         connectedAt: now,
         lastSyncedAt: now,
         lastError: null,
+        emailSyncFailureCount: 0,
+        emailSyncRetryAfterAt: null,
         ...(mailboxChanged ? {
           lastEmailSyncAt: null,
           lastEmailManualSyncAt: null,

@@ -21,7 +21,11 @@ function errorCode(error: unknown) {
     ? data.error : 'OUTLOOK_REQUEST_FAILED';
 }
 
-export function outlookErrorMessage(code: string, t: (it: string, es: string) => string) {
+export function outlookErrorMessage(
+  code: string,
+  t: (it: string, es: string) => string,
+  context?: string | null,
+) {
   if (code === 'INTEGRATION_NOT_CONNECTED' || code === 'INTEGRATION_NOT_CONFIGURED') {
     return t('Outlook non è collegato. Apri Connessioni per completare il collegamento.', 'Outlook no está conectado. Abre Conexiones para completar el vínculo.');
   }
@@ -37,11 +41,23 @@ export function outlookErrorMessage(code: string, t: (it: string, es: string) =>
   if (code === 'OUTLOOK_SYNC_IN_PROGRESS') {
     return t('La sincronizzazione è già in corso. Attendi il completamento.', 'La sincronización ya está en curso. Espera a que termine.');
   }
-  if (code === 'OUTLOOK_DELTA_CURSOR_EXPIRED' || code === 'OUTLOOK_DELTA_CURSOR_INVALID') {
-    return t('Il cursore Outlook è stato reimpostato. Riprova per riprendere la sincronizzazione.', 'Se restableció el cursor de Outlook. Vuelve a intentarlo para reanudar la sincronización.');
+  if (code === 'OUTLOOK_LOCAL_CURSOR_CORRUPT') {
+    return t('Il cursore locale era danneggiato: è stato reimpostato e la lettura riparte senza eliminare i candidati già registrati.', 'El cursor local estaba dañado: se restableció y la lectura se reanuda sin eliminar los candidatos existentes.');
   }
-  if (code === 'OUTLOOK_DELTA_CURSOR_EXPIRED') {
-    return t('Il cursore Outlook è scaduto. È stato reimpostato: riprova per riprendere la sincronizzazione.', 'El cursor de Outlook ha caducado. Se restableció; vuelve a intentarlo para reanudar la sincronización.');
+  if (code === 'OUTLOOK_GRAPH_DELTA_LINK_EXPIRED' || code === 'OUTLOOK_GRAPH_DELTA_LINK_INVALID') {
+    return t('Il collegamento incrementale Microsoft è scaduto o non valido: è stato reimpostato senza richiedere una nuova autorizzazione.', 'El enlace incremental de Microsoft caducó o no es válido: se restableció sin pedir una nueva autorización.');
+  }
+  if (code === 'OUTLOOK_DELTA_RECOVERY_FAILED') {
+    if (context === 'OUTLOOK_GRAPH_DELTA_LINK_EXPIRED' || context === 'OUTLOOK_GRAPH_DELTA_LINK_INVALID') {
+      return t('Il collegamento incrementale Microsoft era scaduto o non valido e la ripartenza non è riuscita. Il server ritenterà dopo l’attesa indicata; non serve riconnettere per questo errore.', 'El enlace incremental de Microsoft había caducado o no era válido y no se pudo reanudar. El servidor volverá a intentarlo tras la espera indicada; este error no requiere reconectar.');
+    }
+    if (context === 'OUTLOOK_LOCAL_CURSOR_CORRUPT') {
+      return t('Il cursore locale era danneggiato e la ripartenza non è riuscita. Il server ritenterà dopo l’attesa indicata; i candidati esistenti sono conservati.', 'El cursor local estaba dañado y no se pudo reanudar. El servidor volverá a intentarlo tras la espera indicada; se conservan los candidatos existentes.');
+    }
+    return t('La ripartenza della sincronizzazione non è riuscita. Il server ritenterà dopo l’attesa indicata; non serve riconnettere solo per questo errore.', 'No se pudo reanudar la sincronización. El servidor volverá a intentarlo tras la espera indicada; este error por sí solo no requiere reconectar.');
+  }
+  if (code === 'OUTLOOK_SYNC_BACKOFF') {
+    return t('Il nuovo tentativo è in attesa del backoff automatico.', 'El siguiente intento espera al backoff automático.');
   }
   if (code === 'OUTLOOK_TOKEN_REJECTED' || code === 'INTEGRATION_TOKEN_EXPIRED') {
     return t('La sessione Microsoft è scaduta. Riconnetti Outlook in Connessioni.', 'La sesión de Microsoft ha caducado. Vuelve a conectar Outlook en Conexiones.');
@@ -84,6 +100,7 @@ export function OutlookInboxReview({
     pendingCandidates: number;
     pagesProcessed: number;
     hasMore: boolean;
+    cursorRecovery: 'none' | 'graph_expired' | 'graph_invalid' | 'local_corrupt';
   } | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [oauthLaunchNotice, setOauthLaunchNotice] = useState(false);
@@ -187,7 +204,8 @@ export function OutlookInboxReview({
   const canSync = connected || canRetrySync;
   const missingConfiguration = provider?.status === 'not_configured' || !!provider?.requiredSecrets.length;
   const configurationRequired = missingConfiguration;
-  const currentError = syncError || actionError?.code || provider?.lastError || '';
+  const currentError = syncError || actionError?.code ||
+    (provider?.status === 'connected' ? '' : provider?.lastError ?? '');
   const visibleError = currentError ? outlookErrorMessage(currentError, t) : '';
   const pendingCount = provider?.pendingCandidates ?? candidates.filter((run) => run.status === 'awaiting_confirmation').length;
 
@@ -225,6 +243,13 @@ export function OutlookInboxReview({
       setConnecting(false);
     }, 700);
   };
+  const cursorRecoveryLabel = syncResult?.cursorRecovery === 'graph_expired'
+    ? t('deltaLink Graph ripristinato', 'deltaLink de Graph restablecido')
+    : syncResult?.cursorRecovery === 'graph_invalid'
+      ? t('link Graph ripristinato', 'enlace de Graph restablecido')
+      : syncResult?.cursorRecovery === 'local_corrupt'
+        ? t('cursore locale ripristinato', 'cursor local restablecido')
+        : '';
 
   return <section className="panel mb-4 p-4" data-testid="outlook-inbox-review">
     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -283,7 +308,27 @@ export function OutlookInboxReview({
       <span>{t('Stato Outlook non disponibile.', 'Estado de Outlook no disponible.')}</span>
       <Button size="sm" variant="outline" onClick={onRetryProvider}>{t('Riprova', 'Reintentar')}</Button>
     </div>}
-    {provider?.lastSync && <p className="mt-2 text-[10px] text-muted-foreground">{t('Ultima lettura confermata:', 'Última lectura confirmada:')} {new Date(provider.lastSync).toLocaleString(locale)}</p>}
+    {provider?.lastSync && <p className="mt-2 text-[10px] text-muted-foreground" data-testid="outlook-last-success">
+      {t('Ultimo successo:', 'Último éxito:')} {new Date(provider.lastSync).toLocaleString(locale)}
+    </p>}
+    {provider?.lastAttemptAt && (provider.status !== 'connected' || !provider.lastSync ||
+      new Date(provider.lastAttemptAt).getTime() > new Date(provider.lastSync).getTime()) &&
+      <p className="mt-1 text-[10px] text-muted-foreground" data-testid="outlook-last-attempt">
+        {t('Ultimo tentativo:', 'Último intento:')} {new Date(provider.lastAttemptAt).toLocaleString(locale)}
+      </p>}
+    {provider?.lastError && provider.lastErrorAt && <p
+      className={`mt-2 text-xs ${provider.status === 'connected' ? 'text-muted-foreground' : 'text-destructive'}`}
+      role={provider.status === 'connected' ? 'status' : 'alert'}
+      data-testid="outlook-last-error"
+    >
+      {provider.status === 'connected'
+        ? t('Ultimo errore, poi recuperato:', 'Último error, recuperado después:')
+        : t('Ultimo errore:', 'Último error:')} {outlookErrorMessage(provider.lastError, t, provider.lastErrorContext)} · {new Date(provider.lastErrorAt).toLocaleString(locale)}
+    </p>}
+    {provider?.retryAfterAt && new Date(provider.retryAfterAt).getTime() > Date.now() &&
+      <p className="mt-1 text-[10px] text-muted-foreground" data-testid="outlook-retry-after">
+        {t('Nuovo tentativo non prima di:', 'Siguiente intento a partir de:')} {new Date(provider.retryAfterAt).toLocaleString(locale)}
+      </p>}
     {canSync && <p className="mt-1 text-[10px] text-muted-foreground" data-testid="outlook-pending-candidate-count">
       {t(`${pendingCount} candidati email in attesa di revisione`, `${pendingCount} candidatos de correo pendientes de revisión`)}
     </p>}
@@ -292,7 +337,7 @@ export function OutlookInboxReview({
       {t(
         `${syncResult.scanned} email controllate · ${syncResult.candidatesCreated} candidati · ${syncResult.duplicates} già viste · ${syncResult.excluded} escluse · ${syncResult.pendingCandidates} in revisione${syncResult.hasMore ? ' · continua al prossimo ciclo' : ''}`,
         `${syncResult.scanned} correos revisados · ${syncResult.candidatesCreated} candidatos · ${syncResult.duplicates} repetidos · ${syncResult.excluded} excluidos · ${syncResult.pendingCandidates} pendientes${syncResult.hasMore ? ' · continuará en el siguiente ciclo' : ''}`,
-      )}
+      )}{cursorRecoveryLabel && <> · {cursorRecoveryLabel}</>}
     </p>}
     {runsQuery.isLoading ? <p className="mt-3 text-xs text-muted-foreground">{t('Caricamento anteprime…', 'Cargando vistas previas…')}</p>
       : runsQuery.isError ? <div className="mt-3 flex items-center justify-between gap-2 text-xs text-destructive" role="alert">

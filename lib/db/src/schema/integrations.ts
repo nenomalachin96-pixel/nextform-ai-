@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
   index,
@@ -48,6 +49,8 @@ export const integrationConnections = pgTable("nextform_integration_connections"
   emailDeltaCursorTag: text("email_delta_cursor_tag"),
   emailSyncLeaseId: text("email_sync_lease_id"),
   emailSyncLeaseUntil: timestamp("email_sync_lease_until", { withTimezone: true }),
+  emailSyncFailureCount: integer("email_sync_failure_count").notNull().default(0),
+  emailSyncRetryAfterAt: timestamp("email_sync_retry_after_at", { withTimezone: true }),
   lastError: text("last_error"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
@@ -101,6 +104,7 @@ export const integrationAutomationRules = pgTable("nextform_integration_automati
 export const integrationAutomationRuns = pgTable("nextform_integration_automation_runs", {
   id: text("id").notNull(),
   userId: text("user_id").notNull(),
+  externalAccountId: text("external_account_id"),
   ruleKey: text("rule_key").$type<IntegrationRuleKey>().notNull(),
   provider: text("provider").notNull(),
   externalEventId: text("external_event_id").notNull(),
@@ -119,6 +123,9 @@ export const integrationAutomationRuns = pgTable("nextform_integration_automatio
 }, (t) => [
   primaryKey({ columns: [t.id, t.userId] }),
   uniqueIndex("nextform_integration_automation_dedupe_idx")
-    .on(t.userId, t.provider, t.ruleKey, t.externalEventId),
+    .on(t.userId, t.provider, t.ruleKey, t.externalAccountId, t.externalEventId),
+  uniqueIndex("nextform_integration_automation_legacy_dedupe_idx")
+    .on(t.userId, t.provider, t.ruleKey, t.externalEventId)
+    .where(sql`${t.externalAccountId} is null`),
   index("nextform_integration_automation_queue_idx").on(t.userId, t.status, t.receivedAt),
 ]);
