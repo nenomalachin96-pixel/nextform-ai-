@@ -60,7 +60,22 @@ function initialDraft(): Draft {
   return { subject: '', description: '', start: localInput(start), end: localInput(end), location: '' };
 }
 
-export function OutlookCalendarControls({ provider }: { provider: IntegrationProvider }) {
+export type OutlookCalendarPrefill = {
+  subject: string;
+  description?: string;
+};
+
+export function OutlookCalendarControls({
+  provider,
+  prefill,
+  offerOnly = false,
+  onEventCreated,
+}: {
+  provider: IntegrationProvider;
+  prefill?: OutlookCalendarPrefill;
+  offerOnly?: boolean;
+  onEventCreated?: () => void;
+}) {
   const { t, locale } = useI18n();
   const queryClient = useQueryClient();
   const now = useMemo(() => new Date(), []);
@@ -94,6 +109,7 @@ export function OutlookCalendarControls({ provider }: { provider: IntegrationPro
         title: t('Evento creato in Outlook Calendar', 'Evento creado en Outlook Calendar'),
         description: event.subject,
       });
+      onEventCreated?.();
     },
     onError: (error) => setFormError(errorMessage(safeErrorCode(error))),
   });
@@ -120,7 +136,9 @@ export function OutlookCalendarControls({ provider }: { provider: IntegrationPro
     && endDate > startDate;
 
   function openCreateDialog() {
-    setDraft(initialDraft());
+    setDraft(prefill
+      ? { subject: prefill.subject, description: prefill.description ?? '', start: '', end: '', location: '' }
+      : initialDraft());
     setRequestId(crypto.randomUUID());
     setFormError('');
     setPreview(false);
@@ -154,15 +172,17 @@ export function OutlookCalendarControls({ provider }: { provider: IntegrationPro
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div>
         <h3 className="text-sm font-medium">{t('Calendario Outlook', 'Calendario de Outlook')}</h3>
-        <p className="text-xs text-muted-foreground">{t('La lettura non modifica eventi. La creazione richiede una conferma separata.', 'La lectura no modifica eventos. Crear requiere una confirmación explícita.')}</p>
+        <p className="text-xs text-muted-foreground">{offerOnly
+          ? t('Attività salvata nel CRM. L’evento Outlook è un passaggio facoltativo e richiede un’ulteriore conferma.', 'Actividad guardada en el CRM. El evento de Outlook es opcional y requiere una confirmación adicional.')
+          : t('La lettura non modifica eventi. La creazione richiede una conferma separata.', 'La lectura no modifica eventos. Crear requiere una confirmación explícita.')}</p>
       </div>
       {connected && <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" onClick={() => void events.refetch()} disabled={events.isFetching}
+        {!offerOnly && <Button size="sm" variant="outline" onClick={() => void events.refetch()} disabled={events.isFetching}
           data-testid="button-read-outlook-calendar">
           {events.isFetching ? t('Lettura…', 'Leyendo…') : t('Leggi disponibilità', 'Consultar disponibilidad')}
-        </Button>
-        <Button size="sm" onClick={openCreateDialog} data-testid="button-create-outlook-event">
-          {t('Prepara evento', 'Preparar evento')}
+        </Button>}
+        <Button size="sm" onClick={openCreateDialog} data-testid={offerOnly ? 'button-offer-outlook-event' : 'button-create-outlook-event'}>
+          {offerOnly ? t('Aggiungi a Outlook Calendar', 'Añadir a Outlook Calendar') : t('Prepara evento', 'Preparar evento')}
         </Button>
       </div>}
     </div>
@@ -173,12 +193,12 @@ export function OutlookCalendarControls({ provider }: { provider: IntegrationPro
           ? t('Permesso presente ma non verificato. Usa “Verifica permessi” nell’Integration Hub.', 'Permiso disponible, aún sin verificar. Usa “Verificar permisos” en Integration Hub.')
         : t('Collega Outlook Calendar per leggere la disponibilità e creare eventi con conferma.', 'Conecta Outlook Calendar para consultar disponibilidad y crear eventos con confirmación.')}
     </p>}
-    {events.isFetching && <p className="mt-3 text-xs text-muted-foreground" role="status">{t('Caricamento eventi…', 'Cargando eventos…')}</p>}
-    {events.isError && <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-destructive" role="alert">
+    {!offerOnly && events.isFetching && <p className="mt-3 text-xs text-muted-foreground" role="status">{t('Caricamento eventi…', 'Cargando eventos…')}</p>}
+    {!offerOnly && events.isError && <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-destructive" role="alert">
       <span>{errorMessage(safeErrorCode(events.error))}</span>
       <Button size="sm" variant="outline" onClick={() => void events.refetch()} disabled={events.isFetching}>{t('Riprova', 'Reintentar')}</Button>
     </div>}
-    {events.data && (events.data.events.length === 0
+    {!offerOnly && events.data && (events.data.events.length === 0
       ? <p className="mt-3 text-xs text-muted-foreground" data-testid="outlook-calendar-empty">{t('Nessun evento nell’intervallo selezionato.', 'No hay eventos en el intervalo seleccionado.')}</p>
       : <ul className="mt-3 divide-y divide-border" data-testid="outlook-calendar-events">
         {events.data.events.map((event) => <li key={event.id} className="flex flex-wrap justify-between gap-2 py-2 text-xs">

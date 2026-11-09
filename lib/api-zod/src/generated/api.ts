@@ -3576,6 +3576,8 @@ export const createOpportunityActivityBodyDescriptionMax = 10000;
 export const createOpportunityActivityBodyDueDateMin = 10;
 export const createOpportunityActivityBodyDueDateMax = 10;
 
+export const createOpportunityActivityBodyIdempotencyKeyMax = 200;
+
 
 
 export const CreateOpportunityActivityBody = zod.object({
@@ -3584,7 +3586,8 @@ export const CreateOpportunityActivityBody = zod.object({
   "description": zod.string().max(createOpportunityActivityBodyDescriptionMax).optional(),
   "dueDate": zod.string().min(createOpportunityActivityBodyDueDateMin).max(createOpportunityActivityBodyDueDateMax),
   "status": zod.enum(['open', 'completed']).optional(),
-  "priority": zod.enum(['low', 'normal', 'high']).optional()
+  "priority": zod.enum(['low', 'normal', 'high']).optional(),
+  "idempotencyKey": zod.string().min(1).max(createOpportunityActivityBodyIdempotencyKeyMax).optional()
 })
 
 export const createOpportunityActivityResponseDueDateMin = 10;

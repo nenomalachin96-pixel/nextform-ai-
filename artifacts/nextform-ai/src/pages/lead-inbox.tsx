@@ -21,6 +21,7 @@ import { PaginationControls } from '@/components/pagination-controls';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { duplicateRecordIdFromError } from '@/lib/quick-action-matching';
 import { OutlookInboxReview } from '@/components/outlook-inbox-review';
+import { LeadApprovedNextSteps } from '@/components/lead-approved-next-steps';
 
 const statuses: LeadInboxStatus[] = ['new', 'in_review', 'to_verify', 'qualified', 'discarded'];
 const sources: LeadInboxSource[] = ['email', 'instagram', 'tiktok', 'whatsapp', 'website', 'business_scraper', 'manual'];
@@ -44,6 +45,8 @@ export default function LeadInbox() {
   const pageSize = 50;
   const [selectedId, setSelectedId] = useState('');
   const [requestedLeadId, setRequestedLeadId] = useState(() => new URLSearchParams(window.location.search).get('open')?.trim() ?? '');
+  const [approvedStepsLeadId, setApprovedStepsLeadId] = useState(() => new URLSearchParams(window.location.search).get('afterApproval')?.trim() ?? '');
+  const [approvedStepsOpen, setApprovedStepsOpen] = useState(false);
   const [captureOpen, setCaptureOpen] = useState(false);
   const [conversionOpen, setConversionOpen] = useState(false);
   const [confirmConversion, setConfirmConversion] = useState(false);
@@ -85,6 +88,7 @@ export default function LeadInbox() {
   const hub = useGetIntegrationHub({ query: { enabled: signedIn, queryKey: getGetIntegrationHubQueryKey() } });
   useEffect(() => {
     setRequestedLeadId(new URLSearchParams(window.location.search).get('open')?.trim() ?? '');
+    setApprovedStepsLeadId(new URLSearchParams(window.location.search).get('afterApproval')?.trim() ?? '');
   }, [location]);
   const receive = useReceiveLeadInbox();
   const update = useUpdateLeadInbox();
@@ -96,6 +100,7 @@ export default function LeadInbox() {
   useEffect(() => { setPage(0); }, [status, source, debouncedSearch]);
   useEffect(() => {
     setRequestedLeadId(new URLSearchParams(window.location.search).get('open')?.trim() ?? '');
+    setApprovedStepsLeadId(new URLSearchParams(window.location.search).get('afterApproval')?.trim() ?? '');
   }, [location]);
   const fallbackHandledFor = useRef('');
   useEffect(() => {
@@ -121,6 +126,17 @@ export default function LeadInbox() {
   const messages = useListLeadInboxMessages(activeLead?.id ?? '', {
     query: { enabled: signedIn && !!activeLead, queryKey: getListLeadInboxMessagesQueryKey(activeLead?.id ?? '') },
   });
+  const approvedStepsHandled = useRef('');
+  useEffect(() => {
+    if (!approvedStepsLeadId || activeLead?.id !== approvedStepsLeadId ||
+      approvedStepsHandled.current === approvedStepsLeadId) return;
+    approvedStepsHandled.current = approvedStepsLeadId;
+    setApprovedStepsOpen(true);
+    const params = new URLSearchParams(window.location.search);
+    params.delete('afterApproval');
+    const query = params.toString();
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}${query ? `?${query}` : ''}`);
+  }, [approvedStepsLeadId, activeLead?.id]);
   const openLeadDetails = (lead: LeadInboxItem) => {
     setEditingMessageId('');
     setMessageDraft('');
@@ -367,7 +383,8 @@ export default function LeadInbox() {
       onConnect={() => setLocation('/connections?integration=email')}
       onOpenLead={(leadId) => {
         setRequestedLeadId(leadId);
-        setLocation(`/lead-inbox?open=${encodeURIComponent(leadId)}`);
+        setApprovedStepsLeadId(leadId);
+        setLocation(`/lead-inbox?open=${encodeURIComponent(leadId)}&afterApproval=${encodeURIComponent(leadId)}`);
       }}
     />
 
@@ -650,6 +667,19 @@ export default function LeadInbox() {
         </div>}
       </DialogContent>
     </Dialog>
+
+    {activeLead && <LeadApprovedNextSteps
+      lead={activeLead}
+      open={approvedStepsOpen && activeLead.id === approvedStepsLeadId}
+      onOpenChange={setApprovedStepsOpen}
+      calendarProvider={hub.data?.providers.find((item) => item.id === 'outlook_calendar')}
+      onLeadUpdated={(updatedLead) => {
+        qc.setQueryData(getGetLeadInboxItemQueryKey(updatedLead.id), updatedLead);
+        invalidateInbox();
+        void qc.invalidateQueries({ queryKey: getListRecordsQueryKey(clientsParams) });
+        void qc.invalidateQueries({ queryKey: getListRecordsQueryKey(opportunitiesParams) });
+      }}
+    />}
 
     {conversionOpen && activeLead && <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-background/80 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label={t('Converti richiesta', 'Convertir solicitud')} data-testid="dialog-convert-lead">
       <div className="panel my-auto w-full max-w-2xl p-5 sm:p-6">

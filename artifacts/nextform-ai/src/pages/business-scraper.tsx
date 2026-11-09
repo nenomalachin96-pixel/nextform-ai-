@@ -424,13 +424,14 @@ export default function BusinessScraper() {
         if (activeScan) invalidateScanViews(activeScan.id);
         void qc.invalidateQueries({ queryKey: getListLeadInboxQueryKey() });
         setImportConfirmed(false);
+        const leadHref = `/lead-inbox?open=${encodeURIComponent(result.leadId)}${result.duplicate ? '' : `&afterApproval=${encodeURIComponent(result.leadId)}`}`;
         toast({
           title: result.duplicate
             ? t('Il contatto era già presente', 'El contacto ya estaba registrado')
             : t('Lead aggiunto a “Da verificare”', 'Lead añadido a «Por verificar»'),
-          action: <button type="button" className="text-xs font-semibold text-primary underline" onClick={() => setPath(`/lead-inbox?open=${encodeURIComponent(result.leadId)}`)}>{t('Apri lead', 'Abrir lead')}</button>,
+          action: <button type="button" className="text-xs font-semibold text-primary underline" onClick={() => setPath(leadHref)}>{t('Apri lead', 'Abrir lead')}</button>,
         });
-        setPath(`/lead-inbox?open=${encodeURIComponent(result.leadId)}`);
+        setPath(leadHref);
       },
       onError: (error) => toast({ title: operationError(error), variant: 'destructive' }),
     });

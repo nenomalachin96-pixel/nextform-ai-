@@ -25,4 +25,9 @@ export interface ActivityInput {
   dueDate: string;
   status?: ActivityStatus;
   priority?: ActivityPriority;
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  idempotencyKey?: string;
 }

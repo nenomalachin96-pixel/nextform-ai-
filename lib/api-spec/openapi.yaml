@@ -1854,6 +1854,7 @@ components:
         dueDate: { type: string, minLength: 10, maxLength: 10 }
         status: { $ref: "#/components/schemas/ActivityStatus" }
         priority: { $ref: "#/components/schemas/ActivityPriority" }
+        idempotencyKey: { type: string, minLength: 1, maxLength: 200 }
     ActivityUpdate:
       type: object
       required: [type, title, description, dueDate, status, priority]

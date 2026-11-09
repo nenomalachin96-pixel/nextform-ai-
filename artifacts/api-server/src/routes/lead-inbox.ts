@@ -540,7 +540,7 @@ router.post("/lead-inbox/:leadId/opportunity", async (req, res): Promise<void> =
       status: "qualified",
       need: input.need.trim(),
       interestedService: input.interestedService?.trim() || undefined,
-      estimatedValue: input.estimatedValue ?? 0,
+      ...(input.estimatedValue !== undefined ? { estimatedValue: input.estimatedValue } : {}),
       probability: input.probability ?? 25,
       nextAction: input.nextAction.trim(),
       nextActionDate: input.nextActionDate.toISOString().slice(0, 10),

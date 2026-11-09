@@ -1,5 +1,6 @@
 import { createInsertSchema } from "drizzle-zod";
-import { date, foreignKey, index, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { date, foreignKey, index, pgTable, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { z } from "zod/v4";
 import { workRecords } from "./workspace";
 
@@ -7,6 +8,7 @@ export const opportunityActivities = pgTable("nextform_opportunity_activities", 
   userId: text("user_id").notNull(),
   id: text("id").notNull(),
   opportunityId: text("opportunity_id").notNull(),
+  idempotencyKey: text("idempotency_key"),
   type: text("type").notNull(),
   title: text("title").notNull(),
   description: text("description").notNull().default(""),
@@ -26,6 +28,9 @@ export const opportunityActivities = pgTable("nextform_opportunity_activities", 
   index("nextform_opportunity_activities_due_idx").on(table.userId, table.status, table.dueDate),
   index("nextform_opportunity_activities_opportunity_idx").on(table.userId, table.opportunityId, table.updatedAt),
   index("nextform_opportunity_activities_page_idx").on(table.userId, table.dueDate, table.createdAt),
+  uniqueIndex("nextform_opportunity_activities_idempotency_idx")
+    .on(table.userId, table.idempotencyKey)
+    .where(sql`${table.idempotencyKey} is not null`),
 ]);
 
 export const insertOpportunityActivitySchema = createInsertSchema(opportunityActivities)

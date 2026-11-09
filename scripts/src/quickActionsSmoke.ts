@@ -384,6 +384,46 @@ async function exerciseBusinessScraperProvenance(
   await visible(page.getByTestId("panel-lead-detail"));
   assert.equal(await page.getByTestId("text-detail-lead-name").innerText(), businessName);
   assert.match(await page.getByTestId("panel-lead-detail").innerText(), /Da verificare|Por verificar/);
+  mark("review independent post-import opportunity and follow-up proposals without writing");
+  await visible(page.getByTestId("dialog-lead-approved-next-steps"));
+  const proposalWrites: string[] = [];
+  const countProposalWrites = (request: { method(): string; url(): string }) => {
+    const url = new URL(request.url());
+    if (request.method() === "POST" &&
+      (/\/api\/lead-inbox\/[^/]+\/opportunity$/.test(url.pathname) ||
+        /\/api\/opportunities\/[^/]+\/activities$/.test(url.pathname) ||
+        url.pathname === "/api/integration-hub/outlook-calendar/events")) {
+      proposalWrites.push(url.pathname);
+    }
+  };
+  page.on("request", countProposalWrites);
+  const opportunityTitleInput = page.getByTestId("input-approved-opportunity-title");
+  const opportunityNeedInput = page.getByTestId("input-approved-opportunity-need");
+  assert.equal(await opportunityTitleInput.inputValue(), businessName, "Known scraper company is prefilled");
+  assert.equal(await opportunityNeedInput.inputValue(), "", "Scraper results do not invent a commercial need");
+  assert.equal(await page.getByTestId("input-approved-opportunity-value").inputValue(), "", "Unknown value remains empty");
+  assert.equal(await page.getByTestId("input-approved-opportunity-next-action").inputValue(), "");
+  assert.equal(await page.getByTestId("input-approved-opportunity-next-date").inputValue(), "");
+  assert.equal(await page.getByTestId("input-approved-activity-title").inputValue(), "");
+  assert.equal(await page.getByTestId("input-approved-activity-date").inputValue(), "");
+  await opportunityTitleInput.fill(`${businessName} · rivista`);
+  await opportunityNeedInput.fill("Richiesta verificata dall'utente");
+  await page.getByTestId("input-approved-opportunity-value").fill("1250");
+  await page.getByTestId("input-approved-opportunity-next-action").fill("Contattare dopo revisione");
+  await page.getByTestId("input-approved-opportunity-next-date").fill("2026-11-12");
+  await page.getByTestId("input-approved-opportunity-notes").fill("Nota isolata di test");
+  await page.getByTestId("input-approved-activity-title").fill("Follow-up da verificare");
+  await page.getByTestId("input-approved-activity-date").fill("2026-11-13");
+  await page.getByTestId("select-approved-activity-priority").click();
+  await page.getByRole("option", { name: /Alta|High/ }).click();
+  await page.getByTestId("input-approved-activity-notes").fill("Promemoria di prova");
+  assert.equal(await page.getByTestId("select-approved-activity-priority").innerText(), "Alta");
+  await page.getByTestId("button-reject-opportunity-proposal").click();
+  await visible(page.getByTestId("activity-needs-opportunity"));
+  await page.getByTestId("button-reject-activity-proposal").click();
+  assert.equal(proposalWrites.length, 0, "Editing and rejecting either proposal does not write CRM or Calendar records");
+  await page.keyboard.press("Escape");
+  page.off("request", countProposalWrites);
   await page.getByTestId("lead-acquisition-provenance").locator("summary").click();
   await visible(page.getByRole("link", { name: /Apri ricerca|Abrir búsqueda/ }));
   await visible(page.getByRole("link", { name: /Apri strategia|Abrir estrategia/ }));
@@ -770,6 +810,19 @@ async function exerciseOutlookInboxReview(
   existingLeadId: string,
 ) {
   const runId = randomUUID();
+  const approvedLeadResponse = await page.request.post(`${webOrigin}/api/lead-inbox`, {
+    data: {
+      source: "email",
+      name: `Outlook contact ${runId.slice(0, 8)}`,
+      companyName: `Outlook company ${runId.slice(0, 8)}`,
+      email: `outlook-${runId}@example.test`,
+      originalMessage: "Richiesta di informazioni ricevuta via email.",
+    },
+  });
+  assert.equal(approvedLeadResponse.status(), 201, "The isolated email lead fixture is created in the temporary workspace");
+  const approvedLeadPayload = await approvedLeadResponse.json() as { lead: { id: string } };
+  const approvedLeadId = approvedLeadPayload.lead.id;
+  assert.ok(approvedLeadId && approvedLeadId !== existingLeadId);
   const receivedAt = "2026-11-01T09:30:00.000Z";
   const fixtureRun = {
     id: runId,
@@ -794,6 +847,7 @@ async function exerciseOutlookInboxReview(
   let approvalBody: unknown;
   let leadWriteCount = 0;
   let switchedToSpanish = false;
+  let spanishSettingsBody: Record<string, unknown> | null = null;
   const directLeadStatuses: number[] = [];
   const noteLeadWrite = (request: { method(): string; url(): string }) => {
     const url = new URL(request.url());
@@ -815,20 +869,54 @@ async function exerciseOutlookInboxReview(
         ...fixtureRun,
         status: "confirmed",
         confirmedAt: new Date().toISOString(),
-        resultRecordId: existingLeadId,
+        resultRecordId: approvedLeadId,
       }),
     });
   };
   const noteDirectLeadResponse = (response: { url(): string; status(): number }) => {
     const url = new URL(response.url());
-    if (url.pathname === `/api/lead-inbox/${existingLeadId}`) directLeadStatuses.push(response.status());
+    if (url.pathname === `/api/lead-inbox/${approvedLeadId}`) directLeadStatuses.push(response.status());
   };
   const automationUrl = (url: URL) => url.pathname === "/api/integration-automations";
   const approvalUrl = (url: URL) => url.pathname === `/api/integration-automations/runs/${runId}/confirm`;
+  const calendarHubUrl = (url: URL) => url.pathname === "/api/integration-hub";
+  const calendarHubHandler = async (route: Route) => {
+    const response = await route.fetch();
+    const body = await response.json() as { providers?: Array<Record<string, unknown> & { id?: string; grantedScopes?: string[] }> };
+    const providers = (body.providers ?? []).map((provider) => provider.id === "outlook_calendar"
+      ? { ...provider, status: "connected", grantedScopes: [...new Set([...(provider.grantedScopes ?? []), "Calendars.ReadWrite"])] }
+      : provider);
+    await route.fulfill({ response, json: { ...body, providers } });
+  };
+  const activityUrl = (url: URL) => /^\/api\/opportunities\/[^/]+\/activities$/.test(url.pathname);
+  let activityRequests = 0;
+  let firstActivityId = "";
+  const activityRequestBodies: unknown[] = [];
+  const activityRetryHandler = async (route: Route) => {
+    const requestBody = route.request().postDataJSON();
+    activityRequestBodies.push(requestBody);
+    const response = await route.fetch();
+    activityRequests += 1;
+    if (activityRequests === 1) {
+      const payload = await response.json() as { id: string };
+      firstActivityId = payload.id;
+      await route.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ error: "TEMPORARY_FAILURE" }) });
+      return;
+    }
+    await route.fulfill({ response });
+  };
+  let calendarEventCreateCount = 0;
+  const countCalendarEventCreate = (request: { method(): string; url(): string }) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/integration-hub/outlook-calendar/events") {
+      calendarEventCreateCount += 1;
+    }
+  };
   page.on("request", noteLeadWrite);
+  page.on("request", countCalendarEventCreate);
   page.on("response", noteDirectLeadResponse);
   await page.route(automationUrl, automationsHandler);
   await page.route(approvalUrl, approvalHandler);
+  await page.route(calendarHubUrl, calendarHubHandler);
   try {
     mark("Outlook inbox shows disconnected state without syncing");
     await page.goto(`${webOrigin}/lead-inbox`);
@@ -847,7 +935,8 @@ async function exerciseOutlookInboxReview(
       && response.request().method() === "PUT"
       && response.ok(), { timeout: 15_000 });
     await page.locator("aside").getByTestId("button-lang-es").click();
-    await spanishSave;
+    const savedSpanish = await spanishSave;
+    spanishSettingsBody = savedSpanish.request().postDataJSON() as Record<string, unknown>;
     switchedToSpanish = true;
     await visible(page.getByText("Solicitudes de correo de Outlook"));
     await visible(page.getByTestId("button-connect-outlook-inbox"));
@@ -866,7 +955,7 @@ async function exerciseOutlookInboxReview(
     assert.equal(approvalCount, 1);
     assert.deepEqual(approvalBody, { confirmed: true });
     assert.equal(leadWriteCount, 0, "UI delegates creation to the authenticated confirmation endpoint only");
-    await page.waitForURL((url) => url.pathname === "/lead-inbox" && url.searchParams.get("open") === existingLeadId, { timeout: 15_000 });
+    await page.waitForURL((url) => url.pathname === "/lead-inbox" && url.searchParams.get("open") === approvedLeadId, { timeout: 15_000 });
     try {
       await visible(page.getByTestId("panel-lead-detail"));
     } catch {
@@ -874,15 +963,102 @@ async function exerciseOutlookInboxReview(
       const empty = await page.getByTestId("empty-lead-detail").count();
       throw new Error(`Outlook confirmation navigated to the lead id but detail did not load (direct API status: ${directLeadStatuses.join(",") || "none"}, loading:${loading}, empty:${empty}).`);
     }
+    const nextSteps = page.getByTestId("dialog-lead-approved-next-steps");
+    await visible(nextSteps);
+    assert.match(await nextSteps.innerText(), /Lead aprobado/);
+    assert.equal(await page.getByTestId("input-approved-opportunity-title").inputValue(), `Outlook company ${runId.slice(0, 8)}`);
+    assert.equal(await page.getByTestId("input-approved-opportunity-need").inputValue(), "",
+      "The email body is not treated as a verified opportunity need");
+    assert.equal(await page.getByTestId("input-approved-opportunity-value").inputValue(), "",
+      "Unknown estimated value is not invented");
+    assert.equal(await page.getByTestId("input-approved-opportunity-next-action").inputValue(), "");
+    assert.equal(await page.getByTestId("input-approved-opportunity-next-date").inputValue(), "");
+    assert.equal(await page.getByTestId("input-approved-activity-title").inputValue(), "");
+    assert.equal(await page.getByTestId("input-approved-activity-date").inputValue(), "");
+    await page.getByTestId("input-approved-opportunity-title").fill(`Revised ${runId.slice(0, 8)}`);
+    await page.getByTestId("input-approved-opportunity-need").fill("Need confirmed by the user");
+    await page.getByTestId("input-approved-opportunity-value").fill("2400");
+    await page.getByTestId("input-approved-opportunity-next-action").fill("Call requested contact");
+    await page.getByTestId("input-approved-opportunity-next-date").fill("2026-11-12");
+    await page.getByTestId("input-approved-opportunity-notes").fill("Reviewed in isolated test");
+    const opportunityResponse = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === `/api/lead-inbox/${approvedLeadId}/opportunity`
+      && response.request().method() === "POST", { timeout: 15_000 });
+    await page.getByTestId("button-accept-opportunity-proposal").click();
+    const opportunitySave = await opportunityResponse;
+    assert.ok(opportunitySave.status() === 200 || opportunitySave.status() === 201);
+    const opportunityPayload = await opportunitySave.json() as { opportunity: { id: string; estimatedValue?: number | null } };
+    assert.equal(opportunityPayload.opportunity.estimatedValue, 2400);
+    const opportunityId = opportunityPayload.opportunity.id;
+    await visible(page.getByTestId("badge-opportunity-proposal-saved"));
+
+    await page.getByTestId("input-approved-activity-title").fill("Follow-up approved email lead");
+    await page.getByTestId("input-approved-activity-date").fill("2026-11-13");
+    await page.getByTestId("select-approved-activity-priority").click();
+    await page.getByRole("option", { name: /Alta|High/ }).click();
+    await page.getByTestId("input-approved-activity-notes").fill("Retry keeps the same proposal key");
+    await page.route(activityUrl, activityRetryHandler);
+    const firstActivityResponse = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === `/api/opportunities/${opportunityId}/activities`
+      && response.request().method() === "POST", { timeout: 15_000 });
+    await page.getByTestId("button-accept-activity-proposal").click();
+    const firstActivityResult = await firstActivityResponse;
+    assert.equal(firstActivityResult.status(), 502, "Simulate a lost acknowledgement after the isolated save");
+    assert.equal(await page.getByTestId("input-approved-activity-title").inputValue(), "Follow-up approved email lead",
+      "A failed response keeps the proposal editable");
+    assert.equal(await page.getByTestId("input-approved-activity-date").inputValue(), "2026-11-13");
+    const retryActivityResponse = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === `/api/opportunities/${opportunityId}/activities`
+      && response.request().method() === "POST", { timeout: 15_000 });
+    await page.getByTestId("button-accept-activity-proposal").click();
+    const retryActivityResult = await retryActivityResponse;
+    assert.equal(retryActivityResult.status(), 200, "Retry returns the idempotent existing activity");
+    const retryActivityPayload = await retryActivityResult.json() as { id: string };
+    assert.equal(retryActivityPayload.id, firstActivityId);
+    assert.equal(activityRequests, 2);
+    assert.equal(
+      (activityRequestBodies[0] as { idempotencyKey: string }).idempotencyKey,
+      (activityRequestBodies[1] as { idempotencyKey: string }).idempotencyKey,
+    );
+    const activitiesResponse = await page.request.get(`${webOrigin}/api/activities?opportunityId=${encodeURIComponent(opportunityId)}`);
+    assert.equal(activitiesResponse.status(), 200);
+    const savedActivities = await activitiesResponse.json() as Array<{ id: string; title: string }>;
+    assert.equal(savedActivities.filter((item) => item.title === "Follow-up approved email lead").length, 1,
+      "Retry cannot duplicate an activity");
+    await visible(page.getByTestId("button-offer-outlook-event"));
+    assert.equal(calendarEventCreateCount, 0, "Saving the activity does not create a Calendar event");
+    await page.getByTestId("button-offer-outlook-event").click();
+    const calendarDialog = page.getByTestId("dialog-outlook-calendar-event");
+    await visible(calendarDialog);
+    assert.equal(await calendarDialog.locator("input").first().inputValue(), "Follow-up approved email lead");
+    assert.equal(await calendarDialog.locator('input[type="datetime-local"]').nth(0).inputValue(), "");
+    assert.equal(await calendarDialog.locator('input[type="datetime-local"]').nth(1).inputValue(), "");
+    assert.equal(await page.getByTestId("button-preview-outlook-event").isDisabled(), true,
+      "Calendar creation needs a separate date/time and confirmation");
+    assert.equal(calendarEventCreateCount, 0);
+    await page.keyboard.press("Escape");
+    await visible(nextSteps);
+    await page.keyboard.press("Escape");
+    await nextSteps.waitFor({ state: "hidden", timeout: 5_000 });
+    await page.unroute(activityUrl, activityRetryHandler);
     console.log("PASS: disconnected Outlook state, bilingual preview, explicit-only confirmation, and exact lead navigation.");
   } finally {
-    if (switchedToSpanish) {
-      const italianSave = page.waitForResponse((response) =>
-        new URL(response.url()).pathname === "/api/settings"
-        && response.request().method() === "PUT"
-        && response.ok(), { timeout: 15_000 });
-      await page.locator("aside").getByTestId("button-lang-it").click();
-      await italianSave;
+    page.off("request", countCalendarEventCreate);
+    await page.unroute(activityUrl, activityRetryHandler).catch(() => {});
+    await page.unroute(calendarHubUrl, calendarHubHandler).catch(() => {});
+    await page.unroute(approvalUrl, approvalHandler).catch(() => {});
+    await page.unroute(automationUrl, automationsHandler).catch(() => {});
+    if (switchedToSpanish && spanishSettingsBody) {
+      const localeField = Object.entries(spanishSettingsBody).find(([, value]) =>
+        typeof value === "string" && /^es(?:[-_].*)?$/i.test(value));
+      assert.ok(localeField, "The UI's Spanish settings request includes a language field");
+      const [field, value] = localeField!;
+      const italianValue = typeof value === "string" && /[-_]/.test(value) ? "it-IT" : "it";
+      const restored = await page.request.put(`${webOrigin}/api/settings`, {
+        data: { ...spanishSettingsBody, [field]: italianValue },
+      });
+      assert.ok(restored.ok(), `Restore Italian UI preference failed with HTTP ${restored.status()}`);
+      await page.reload();
     }
     page.off("request", noteLeadWrite);
     page.off("response", noteDirectLeadResponse);

@@ -246,6 +246,24 @@ async function main() {
       existingRecordId: activity.body.id,
     }, "Equivalent activity retries return the existing row ID");
 
+    const leadFollowupKey = "lead-followup:isolated-lead-fixture";
+    const followupBody = {
+      type: "follow_up", title: "Follow up approved lead", description: "Test proposal",
+      dueDate: "2026-11-02", priority: "normal", idempotencyKey: leadFollowupKey,
+    };
+    const followupRetries = await Promise.all([
+      invoke(activitiesRouter, "/opportunities/:opportunityId/activities", "post", a, followupBody, { opportunityId }),
+      invoke(activitiesRouter, "/opportunities/:opportunityId/activities", "post", a, followupBody, { opportunityId }),
+    ]);
+    assert.equal(followupRetries[0].body.id, followupRetries[1].body.id,
+      "Concurrent retries for the same accepted lead follow-up return the same activity");
+    assert.deepEqual(followupRetries.map((result) => result.status).sort(), [200, 201]);
+    const followupRows = await db.select().from(opportunityActivities).where(and(
+      eq(opportunityActivities.userId, a),
+      eq(opportunityActivities.idempotencyKey, leadFollowupKey),
+    ));
+    assert.equal(followupRows.length, 1, "A retried proposal never duplicates its activity");
+
     const concurrentActivityResults = await Promise.allSettled([
       invoke(activitiesRouter, "/opportunities/:opportunityId/activities", "post", a, {
         type: "follow_up", title: "Concurrent activity", dueDate: "2026-10-31",

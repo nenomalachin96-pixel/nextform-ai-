@@ -80,8 +80,20 @@ router.post("/opportunities/:opportunityId/activities", async (req, res): Promis
   const now = new Date();
   const recentThreshold = new Date(now.getTime() - 2 * 60_000);
   const title = input.title.trim().normalize("NFKC").replace(/\s+/g, " ").toLocaleLowerCase();
-  const row = await db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     await userLock(tx, uid);
+    if (input.idempotencyKey) {
+      const [existing] = await tx.select().from(opportunityActivities).where(and(
+        eq(opportunityActivities.userId, uid),
+        eq(opportunityActivities.idempotencyKey, input.idempotencyKey),
+      )).limit(1);
+      if (existing) {
+        if (existing.opportunityId !== opportunityId) {
+          fail(409, "DUPLICATE", { existingRecordId: existing.id });
+        }
+        return { row: existing, replay: true };
+      }
+    }
     const recentActivities = await tx.select().from(opportunityActivities).where(and(
       eq(opportunityActivities.userId, uid),
       eq(opportunityActivities.opportunityId, opportunityId),
@@ -99,6 +111,7 @@ router.post("/opportunities/:opportunityId/activities", async (req, res): Promis
       userId: uid,
       id: randomUUID(),
       opportunityId,
+      idempotencyKey: input.idempotencyKey ?? null,
       type: input.type,
       title: input.title.trim(),
       description: input.description?.trim() ?? "",
@@ -109,10 +122,10 @@ router.post("/opportunities/:opportunityId/activities", async (req, res): Promis
       updatedAt: now,
       completedAt: status === "completed" ? now : null,
     }).returning();
-    return created!;
+    return { row: created!, replay: false };
   });
-  await publishDomainEvent(uid, "activity.created", "activity", row.id);
-  res.status(201).json(CreateOpportunityActivityResponse.parse(activityResponse(row)));
+  if (!result.replay) await publishDomainEvent(uid, "activity.created", "activity", result.row.id);
+  res.status(result.replay ? 200 : 201).json(CreateOpportunityActivityResponse.parse(activityResponse(result.row)));
 });
 
 router.put("/activities/:activityId", async (req, res): Promise<void> => {
