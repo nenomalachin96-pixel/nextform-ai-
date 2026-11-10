@@ -14,6 +14,40 @@ export function reservedVmApiEnvironment(baseEnvironment, configPath) {
   };
 }
 
+const gatewayRuntimeEnvironmentKeys = [
+  "PATH",
+  "HOME",
+  "TMP",
+  "TEMP",
+  "TMPDIR",
+  "XDG_CONFIG_HOME",
+  "XDG_DATA_HOME",
+  "XDG_STATE_HOME",
+  "LANG",
+  "LC_ALL",
+  "TZ",
+  "NODE_ENV",
+  "NODE_EXTRA_CA_CERTS",
+  "SSL_CERT_FILE",
+  "NIX_SSL_CERT_FILE",
+  "OPENAI_API_KEY",
+];
+
+export function reservedVmGatewayEnvironment(baseEnvironment, configPath) {
+  const environment = {};
+  for (const key of gatewayRuntimeEnvironmentKeys) {
+    const value = baseEnvironment[key];
+    if (typeof value === "string") environment[key] = value;
+  }
+
+  if (typeof baseEnvironment.OPENCLAW_GATEWAY_TOKEN === "string") {
+    environment.OPENCLAW_GATEWAY_TOKEN = baseEnvironment.OPENCLAW_GATEWAY_TOKEN;
+  }
+  environment.OPENCLAW_CONFIG_PATH = configPath;
+  environment.OPENCLAW_GATEWAY_PORT = String(OPENCLAW_RESERVED_PORT);
+  return environment;
+}
+
 export function isValidReservedVmGatewayConfig(config) {
   const gateway = config?.gateway;
   return gateway?.mode === "local"

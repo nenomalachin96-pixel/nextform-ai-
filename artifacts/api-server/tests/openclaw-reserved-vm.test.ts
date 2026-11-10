@@ -6,6 +6,7 @@ import {
   openClawGatewayArgs,
   OPENCLAW_RESERVED_PORT,
   reservedVmApiEnvironment,
+  reservedVmGatewayEnvironment,
   restartDelayMs,
 } from "../scripts/openclawReservedVmPolicy.mjs";
 
@@ -41,4 +42,24 @@ assert.equal(inheritedEnvironment.MS_REDIRECT_URI, "https://example.invalid/call
 assert.equal(inheritedEnvironment.OPENCLAW_GATEWAY_URL, "http://127.0.0.1:18789");
 assert.equal(inheritedEnvironment.OPENCLAW_GATEWAY_LOCAL_MODE, "1");
 
-console.log("PASS: Reserved VM runner preserves API environment, validates local-only config, and uses bounded loopback restart policy");
+const gatewayEnvironment = reservedVmGatewayEnvironment({
+  PATH: "/usr/bin",
+  HOME: "/home/test",
+  TMPDIR: "/tmp",
+  NODE_ENV: "production",
+  OPENAI_API_KEY: "test-only-openai-key",
+  OPENCLAW_GATEWAY_TOKEN: "test-only-gateway-token",
+  DATABASE_URL: "test-only-database-url",
+  SESSION_SECRET: "test-only-session-secret",
+  MS_CLIENT_SECRET: "test-only-microsoft-secret",
+}, "/runtime/openclaw.reserved-vm.json");
+assert.equal(gatewayEnvironment.PATH, "/usr/bin");
+assert.equal(gatewayEnvironment.OPENAI_API_KEY, "test-only-openai-key");
+assert.equal(gatewayEnvironment.OPENCLAW_GATEWAY_TOKEN, "test-only-gateway-token");
+assert.equal(gatewayEnvironment.OPENCLAW_CONFIG_PATH, "/runtime/openclaw.reserved-vm.json");
+assert.equal(gatewayEnvironment.OPENCLAW_GATEWAY_PORT, "18789");
+assert.equal(gatewayEnvironment.DATABASE_URL, undefined);
+assert.equal(gatewayEnvironment.SESSION_SECRET, undefined);
+assert.equal(gatewayEnvironment.MS_CLIENT_SECRET, undefined);
+
+console.log("PASS: Reserved VM runner isolates Gateway environment, preserves API env, and uses bounded loopback restart policy");

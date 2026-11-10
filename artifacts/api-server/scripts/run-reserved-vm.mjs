@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
-import { accessSync, constants, existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -8,12 +9,14 @@ import {
   openClawGatewayArgs,
   OPENCLAW_RESERVED_PORT,
   reservedVmApiEnvironment,
+  reservedVmGatewayEnvironment,
   restartDelayMs,
 } from "./openclawReservedVmPolicy.mjs";
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const apiEntry = resolve(packageRoot, "dist/index.mjs");
 const gatewayConfig = resolve(packageRoot, "openclaw.reserved-vm.json");
+const require = createRequire(import.meta.url);
 
 let apiEnv;
 let apiProcess;
@@ -23,17 +26,12 @@ let restartCount = 0;
 let gatewayStartedAt = 0;
 let stopping = false;
 
-function executableInPath(command, pathValue = "") {
-  for (const directory of pathValue.split(":").filter(Boolean)) {
-    const candidate = resolve(directory, command);
-    try {
-      accessSync(candidate, constants.X_OK);
-      return true;
-    } catch {
-      // Continue searching the PATH without invoking the executable.
-    }
+function resolveOpenClawCli() {
+  try {
+    return require.resolve("openclaw/cli-entry");
+  } catch {
+    return null;
   }
-  return false;
 }
 
 function runPreflight() {
@@ -47,7 +45,8 @@ function runPreflight() {
   }
 
   const apiBuildReady = existsSync(apiEntry);
-  const gatewayExecutableAvailable = executableInPath("openclaw", process.env.PATH ?? "");
+  const gatewayCliPath = resolveOpenClawCli();
+  const gatewayExecutableAvailable = Boolean(gatewayCliPath && existsSync(gatewayCliPath));
   const blockers = [];
   if (!apiBuildReady) blockers.push("api_build_required");
   if (!gatewayConfigValid) blockers.push("gateway_config_invalid");
@@ -120,16 +119,18 @@ function startGateway() {
     log("gateway_start_stopped", { reason: "configuration_file_missing" });
     return;
   }
+  const gatewayCliPath = resolveOpenClawCli();
+  if (!gatewayCliPath || !existsSync(gatewayCliPath)) {
+    log("gateway_start_stopped", { reason: "openclaw_binary_missing" });
+    return;
+  }
 
   let settled = false;
   const child = spawn(
-    "openclaw",
-    openClawGatewayArgs(),
+    process.execPath,
+    [gatewayCliPath, ...openClawGatewayArgs()],
     {
-      env: {
-        ...apiEnv,
-        OPENCLAW_GATEWAY_TOKEN: process.env.OPENCLAW_GATEWAY_TOKEN,
-      },
+      env: reservedVmGatewayEnvironment(process.env, gatewayConfig),
       stdio: "ignore",
       windowsHide: true,
     },
