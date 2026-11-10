@@ -3,8 +3,10 @@ import { ArrowLeft, Bot, BriefcaseBusiness, CircleAlert, LoaderCircle, Send, Use
 import { useQueryClient } from '@tanstack/react-query';
 import {
   getGetAgentChatQueryKey, getGetSettingsQueryKey, getListRecordsQueryKey,
-  useGetAgentChat, useGetOpenClawHealth, useGetSettings, useListRecords, useOpenAgentChat,
+  getGetLeadInboxItemQueryKey, getGetIntegrationHubQueryKey,
+  useGetAgentChat, useGetLeadInboxItem, useGetIntegrationHub, useGetOpenClawHealth, useGetSettings, useListRecords, useOpenAgentChat,
   useSendAgentChatMessage, useSetAgentChatProvider,
+  type LeadInboxItem, type LeadInboxOpportunityInput,
 } from '@workspace/api-client-react';
 import { useParams, useLocation } from 'wouter';
 import { Button } from '@/components/ui/button';
@@ -18,6 +20,7 @@ import { AgentOpportunityProposal } from '@/components/agent-opportunity-proposa
 import { parseAgentActivityDraft, parseAgentLeadDraft } from '@/lib/agent-crm-drafts';
 import { AgentLeadProposal } from '@/components/agent-lead-proposal';
 import { AgentActivityProposal } from '@/components/agent-activity-proposal';
+import { LeadApprovedNextSteps, type ActivityDraft } from '@/components/lead-approved-next-steps';
 import type { WorkRecord } from '@workspace/api-client-react';
 
 function chatError(error: unknown, t: (it: string, es: string) => string) {
@@ -82,24 +85,40 @@ export default function AgentChat() {
   const agentParams = { kind: 'agent' as const };
   const opportunityParams = { kind: 'opportunity' as const };
   const clientParams = { kind: 'client' as const };
+  const leadIdForQualifier = new URLSearchParams(window.location.search).get('leadId')?.trim() ?? '';
   const queryOpportunityId = new URLSearchParams(window.location.search).get('opportunityId') ?? '';
   const queryClientId = new URLSearchParams(window.location.search).get('clientId') ?? '';
   const agents = useListRecords(agentParams, {
     query: { enabled: signedIn, queryKey: getListRecordsQueryKey(agentParams) },
   });
   const [chatReady, setChatReady] = useState(false);
+  const leadQuery = useGetLeadInboxItem(leadIdForQualifier, {
+    query: {
+      enabled: signedIn && !!leadIdForQualifier,
+      queryKey: getGetLeadInboxItemQueryKey(leadIdForQualifier),
+    },
+  });
+  const integrationHub = useGetIntegrationHub({
+    query: { enabled: signedIn && !!leadIdForQualifier, queryKey: getGetIntegrationHubQueryKey() },
+  });
+  const leadForQualifier = leadQuery.data;
+  const calendarProvider = integrationHub.data?.providers.find((provider) => provider.id === 'outlook_calendar');
   const chat = useGetAgentChat(agentId, {
     query: {
       enabled: signedIn && chatReady,
       queryKey: getGetAgentChatQueryKey(agentId),
     },
   });
-  const linkedOpportunityId = queryOpportunityId || chat.data?.opportunityId || '';
+  const linkedOpportunityId = leadIdForQualifier
+    ? leadForQualifier?.opportunityId ?? ''
+    : queryOpportunityId || chat.data?.opportunityId || '';
   const opportunities = useListRecords(opportunityParams, {
     query: { enabled: signedIn && !!linkedOpportunityId, queryKey: getListRecordsQueryKey(opportunityParams) },
   });
   const linkedOpportunity = opportunities.data?.find((record) => record.id === linkedOpportunityId && record.kind === 'opportunity');
-  const linkedClientId = queryClientId || (linkedOpportunity?.kind === 'opportunity' ? linkedOpportunity.clientId ?? '' : '');
+  const linkedClientId = leadIdForQualifier
+    ? ''
+    : queryClientId || (linkedOpportunity?.kind === 'opportunity' ? linkedOpportunity.clientId ?? '' : '');
   const clients = useListRecords(clientParams, {
     query: { enabled: signedIn && !!linkedClientId, queryKey: getListRecordsQueryKey(clientParams) },
   });
@@ -111,6 +130,8 @@ export default function AgentChat() {
   const configuredAgentActions = agent?.kind === 'agent' && agent.allowedActions != null
     ? agent.allowedActions
     : ['crm.opportunity.create', 'crm.opportunity.update'];
+  // crm.activity.create is the server-enforced baseline CRM capability for
+  // conversational agents; all other capabilities remain agent-configurable.
   const allowedAgentActions = [...new Set([...configuredAgentActions, 'crm.activity.create'])];
   const canCreateOpportunity = allowedAgentActions.includes('crm.opportunity.create');
   const canUpdateOpportunity = allowedAgentActions.includes('crm.opportunity.update');
@@ -119,7 +140,11 @@ export default function AgentChat() {
   const canCreateActivity = allowedAgentActions.includes('crm.activity.create');
   const canUpdateActivity = allowedAgentActions.includes('crm.activity.update');
   const visibleMessages = (chat.data?.messages ?? []).filter((message) =>
-    linkedClientId ? message.clientId === linkedClientId : !message.clientId,
+    leadIdForQualifier
+      ? message.leadId === leadIdForQualifier
+      : linkedClientId
+        ? message.clientId === linkedClientId && !message.leadId
+        : !message.clientId && !message.leadId,
   );
   const eligible = !!agent && agent.kind === 'agent' && agent.agentType !== 'tools';
   const [openError, setOpenError] = useState('');
@@ -129,6 +154,12 @@ export default function AgentChat() {
     opportunity?: WorkRecord;
     draft?: AgentOpportunityDraft;
   } | null>(null);
+  const [qualifierProposal, setQualifierProposal] = useState<{
+    messageId: string;
+    opportunity?: LeadInboxOpportunityInput;
+    activity?: ActivityDraft;
+  } | null>(null);
+  const [qualifierProposalOpen, setQualifierProposalOpen] = useState(false);
   const [providerChoice, setProviderChoice] = useState<'openai' | 'openclaw'>('openai');
   const requestedId = useRef<string | null>(null);
   const openChat = useOpenAgentChat();
@@ -168,19 +199,54 @@ export default function AgentChat() {
     if (eligible && requestedId.current !== agentId) openThread();
   }, [agentId, eligible, signedIn]);
 
-  const send = () => {
-    const message = content.trim();
-    if (!message || !agentId || !eligible || !providerReady || !opportunityContextReady || !clientContextReady || sendMessage.isPending || chat.data?.isProcessing) return;
+  const send = (override?: string) => {
+    const message = (override ?? content).trim();
+    if (!message || !agentId || !eligible || !providerReady || !opportunityContextReady || !clientContextReady ||
+      (leadIdForQualifier && !leadForQualifier) || sendMessage.isPending || chat.data?.isProcessing) return;
     setOpenError('');
     setContent('');
     sendMessage.mutate({ agentId, data: {
       content: message,
+      ...(leadIdForQualifier ? {
+        leadId: leadIdForQualifier,
+        language: locale.startsWith('es') ? 'es' as const : 'it' as const,
+      } : {}),
       ...(linkedOpportunity ? { opportunityId: linkedOpportunity.id } : {}),
       ...(linkedClient ? { clientId: linkedClient.id } : {}),
     } }, {
-      onSuccess: () => {
+      onSuccess: (result) => {
         queryClient.invalidateQueries({ queryKey: getGetAgentChatQueryKey(agentId) });
         queryClient.invalidateQueries({ queryKey: getGetSettingsQueryKey() });
+        if (leadForQualifier && leadIdForQualifier) {
+          const content = result.assistantMessage.content;
+          const parsedOpportunity = parseAgentOpportunityDraft(content);
+          const parsedActivity = parseAgentActivityDraft(content);
+          const opportunityProposal = parsedOpportunity && canCreateOpportunity ? {
+            companyName: parsedOpportunity.companyName,
+            contactName: parsedOpportunity.contact ?? leadForQualifier.name,
+            need: parsedOpportunity.need ?? '',
+            interestedService: parsedOpportunity.service ?? '',
+            estimatedValue: parsedOpportunity.estimatedValue,
+            probability: parsedOpportunity.probability,
+            nextAction: parsedOpportunity.nextAction ?? '',
+            nextActionDate: parsedOpportunity.nextActionDate ?? '',
+            notes: '',
+          } : undefined;
+          const activityProposal = parsedActivity && canCreateActivity ? {
+            title: parsedActivity.title,
+            dueDate: parsedActivity.dueDate,
+            priority: parsedActivity.priority ?? 'normal',
+            description: parsedActivity.description ?? '',
+          } : undefined;
+          if (opportunityProposal || activityProposal) {
+            setQualifierProposal({
+              messageId: result.assistantMessage.id,
+              opportunity: opportunityProposal,
+              activity: activityProposal,
+            });
+            setQualifierProposalOpen(true);
+          }
+        }
       },
       onError: (error) => {
         setContent(message);
@@ -189,6 +255,10 @@ export default function AgentChat() {
       },
     });
   };
+
+  const startLeadQualification = () => send(locale.startsWith('es')
+    ? 'Califica el lead seleccionado. Usa los datos existentes y, si falta un dato comercial imprescindible, hazme una sola pregunta breve. No guardes ni ejecutes nada.'
+    : 'Qualifica il lead selezionato. Usa i dati già disponibili e, se manca un dato commerciale indispensabile, fammi una sola domanda breve. Non salvare né eseguire azioni.');
 
   const openAIAvailable = settings.data?.configured === true || settings.data?.providerMode === 'development_mock';
   const providerReady = providerChoice === 'openai'
@@ -264,6 +334,12 @@ export default function AgentChat() {
         {t('I dati CRM di questo cliente vengono inclusi nei messaggi inviati al provider selezionato. Nessuna email o messaggio esterno viene inviato automaticamente.', 'Los datos CRM de este cliente se incluyen en los mensajes enviados al proveedor seleccionado. No se envía automáticamente ningún correo ni mensaje externo.')}
       </p>}
 
+      {leadIdForQualifier && leadQuery.isLoading && <div className="mb-4" role="status" data-testid="state-qualifier-lead-loading"><LoadingRows n={1} /></div>}
+      {leadIdForQualifier && leadQuery.isError && <div className="mb-4"><ErrorBlock onRetry={() => leadQuery.refetch()} message={t('Non è stato possibile caricare il lead selezionato. Nessun dato verrà inviato.', 'No se pudo cargar el lead seleccionado. No se enviarán datos.')} /></div>}
+      {leadForQualifier && <p className="mb-4 rounded-md border border-primary/25 bg-primary/5 p-3 text-xs text-muted-foreground" role="note" data-testid="text-qualifier-lead-context">
+        {t('Qualificazione lead selezionato:', 'Calificación del lead seleccionado:')} <strong className="text-foreground">{leadForQualifier.companyName || leadForQualifier.name}</strong>. {t('Al provider viene inviato solo un riepilogo essenziale di questo lead.', 'Al proveedor solo se envía un resumen esencial de este lead.')}
+      </p>}
+
       {agents.isLoading ? <LoadingRows n={2} /> : agents.isError ? (
         <ErrorBlock onRetry={() => agents.refetch()} message={t('Impossibile verificare l’agente.', 'No se pudo verificar el agente.')} />
       ) : !agent ? (
@@ -281,7 +357,7 @@ export default function AgentChat() {
             </span>
             <div className="min-w-0">
               <div className="truncate text-sm font-semibold" data-testid="text-chat-agent-title">{agent.title}</div>
-              <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{t('Conversazionale', 'Conversacional')} · {providerChoice === 'openai' ? 'OpenAI' : 'OpenClaw'}{linkedOpportunity ? ` · ${linkedOpportunity.title}` : ''}{linkedClient ? ` · ${linkedClient.title}` : ''}</div>
+              <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{t('Conversazionale', 'Conversacional')} · {providerChoice === 'openai' ? 'OpenAI' : 'OpenClaw'}{leadForQualifier ? ` · ${leadForQualifier.companyName || leadForQualifier.name}` : ''}{linkedOpportunity ? ` · ${linkedOpportunity.title}` : ''}{linkedClient ? ` · ${linkedClient.title}` : ''}</div>
             </div>
             <label className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
               <span>{t('Provider', 'Proveedor')}</span>
@@ -317,6 +393,15 @@ export default function AgentChat() {
             {chatReady && !chat.isLoading && !chat.isError && visibleMessages.length === 0 && (
               <EmptyBlock title={t('La conversazione inizia qui', 'La conversación empieza aquí')} desc={t('Scrivi un messaggio per avviare il dialogo con questo agente.', 'Escribe un mensaje para iniciar el diálogo con este agente.')} />
             )}
+            {leadIdForQualifier && leadForQualifier && chatReady && !chat.isLoading && !chat.isError && visibleMessages.length === 0 && (
+              <Button
+                type="button"
+                onClick={startLeadQualification}
+                disabled={!providerReady || sendMessage.isPending || !!chat.data?.isProcessing}
+                aria-busy={sendMessage.isPending}
+                data-testid="button-start-lead-qualification"
+              >{sendMessage.isPending ? t('Avvio qualificazione…', 'Iniciando calificación…') : t('Avvia qualificazione', 'Iniciar calificación')}</Button>
+            )}
             {visibleMessages.map((message) => {
               const draft = message.role === 'assistant' && message.status === 'complete'
                 ? parseAgentOpportunityDraft(message.content, linkedClient?.title)
@@ -337,6 +422,27 @@ export default function AgentChat() {
                   : canCreateActivity
               ) ? activityDraft : null;
               const opportunityProposal = !leadProposal && !activityProposal ? draft : null;
+              const qualifierOpportunityInput = leadIdForQualifier && draft && draft.mode !== 'update' && canCreateOpportunity
+                ? {
+                    companyName: draft.companyName,
+                    contactName: draft.contact ?? leadForQualifier?.name ?? '',
+                    need: draft.need ?? '',
+                    interestedService: draft.service ?? '',
+                    estimatedValue: draft.estimatedValue,
+                    probability: draft.probability,
+                    nextAction: draft.nextAction ?? '',
+                    nextActionDate: draft.nextActionDate ?? '',
+                    notes: '',
+                  } satisfies LeadInboxOpportunityInput
+                : undefined;
+              const qualifierActivityInput = leadIdForQualifier && activityDraft && activityDraft.mode !== 'update' && canCreateActivity
+                ? {
+                    title: activityDraft.title,
+                    dueDate: activityDraft.dueDate,
+                    priority: activityDraft.priority ?? 'normal',
+                    description: activityDraft.description ?? '',
+                  } satisfies ActivityDraft
+                : undefined;
               const displayContent = message.status === 'failed'
                 ? chatError({ data: { error: message.content } }, t)
                 : visibleAgentMessage(message.content);
@@ -352,18 +458,30 @@ export default function AgentChat() {
                     {message.status === 'failed' && <span className="text-destructive">{t('Non riuscito', 'Fallido')}</span>}
                   </div>
                   {displayContent && <p className="whitespace-pre-wrap break-words text-sm leading-relaxed" data-testid={'text-message-content-' + message.id}>{displayContent}</p>}
-                  {leadProposal && (
+                  {leadProposal && !leadIdForQualifier && (
                     <AgentLeadProposal draft={leadProposal} />
                   )}
-                  {activityProposal && (
+                  {activityProposal && !leadIdForQualifier && (
                     <AgentActivityProposal
                       draft={activityProposal}
                       linkedOpportunity={linkedOpportunity}
                       clientId={linkedClient?.id}
                     />
                   )}
+                  {leadIdForQualifier && (qualifierOpportunityInput || qualifierActivityInput) && (
+                    <Button size="sm" variant="outline" className="mt-3" onClick={() => {
+                      setQualifierProposal({
+                        messageId: message.id,
+                        opportunity: qualifierOpportunityInput,
+                        activity: qualifierActivityInput,
+                      });
+                      setQualifierProposalOpen(true);
+                    }} data-testid={`button-review-lead-qualifier-proposal-${message.id}`}>
+                      {t('Rivedi proposta CRM', 'Revisar propuesta CRM')}
+                    </Button>
+                  )}
                   {!leadProposal && !activityProposal && opportunityProposal && draftMode === 'create' && canCreateOpportunity && (!linkedOpportunityId || linkedOpportunity) && (
-                    <AgentOpportunityProposal
+                    !leadIdForQualifier && <AgentOpportunityProposal
                       draft={opportunityProposal}
                       agentTitle={agent.title}
                       client={linkedClient?.kind === 'client' ? {
@@ -374,7 +492,7 @@ export default function AgentChat() {
                       } : undefined}
                     />
                   )}
-                  {!leadProposal && !activityProposal && opportunityProposal && draftMode === 'update' && canUpdateOpportunity && linkedOpportunity && (
+                  {!leadIdForQualifier && !leadProposal && !activityProposal && opportunityProposal && draftMode === 'update' && canUpdateOpportunity && linkedOpportunity && (
                     <Button size="sm" variant="outline" className="mt-3" onClick={() => setOpportunityEditor({
                       mode: 'update',
                       opportunity: linkedOpportunity,
@@ -435,19 +553,36 @@ export default function AgentChat() {
                   send();
                 }
               }}
-              disabled={!chatReady || settings.isLoading || settings.isError || !providerReady || !opportunityContextReady || !clientContextReady || !!chat.data?.isProcessing || sendMessage.isPending}
+              disabled={!chatReady || settings.isLoading || settings.isError || !providerReady || !opportunityContextReady || !clientContextReady || (leadIdForQualifier && !leadForQualifier) || !!chat.data?.isProcessing || sendMessage.isPending}
               placeholder={unavailableMessage || t('Scrivi un messaggio… (Invio per inviare)', 'Escribe un mensaje… (Intro para enviar)')}
               maxLength={12000}
               data-testid="input-agent-chat"
             />
             <div className="mt-2 flex items-center justify-between gap-3">
               <span className="text-[11px] text-muted-foreground">{t('Mai inserire credenziali o chiavi segrete in chat.', 'No incluyas credenciales ni claves secretas en el chat.')}</span>
-              <Button size="sm" onClick={send} disabled={!content.trim() || !chatReady || settings.isLoading || settings.isError || !providerReady || !opportunityContextReady || sendMessage.isPending || !!chat.data?.isProcessing} data-testid="button-send-agent-chat">
+              <Button size="sm" onClick={() => send()} disabled={!content.trim() || !chatReady || settings.isLoading || settings.isError || !providerReady || !opportunityContextReady || (leadIdForQualifier && !leadForQualifier) || sendMessage.isPending || !!chat.data?.isProcessing} data-testid="button-send-agent-chat">
                 <Send className="mr-1.5 h-3.5 w-3.5" />{sendMessage.isPending ? t('Invio...', 'Enviando...') : t('Invia', 'Enviar')}
               </Button>
             </div>
           </div>
         </section>
+      )}
+      {leadForQualifier && qualifierProposal && (
+        <LeadApprovedNextSteps
+          key={`${leadForQualifier.id}:${qualifierProposal.messageId}`}
+          lead={leadForQualifier as LeadInboxItem}
+          open={qualifierProposalOpen}
+          onOpenChange={setQualifierProposalOpen}
+          calendarProvider={calendarProvider}
+          initialOpportunity={qualifierProposal.opportunity}
+          initialActivity={qualifierProposal.activity}
+          showOpportunity={!!qualifierProposal.opportunity}
+          showActivity={!!qualifierProposal.activity}
+          onLeadUpdated={(updatedLead) => {
+            queryClient.setQueryData(getGetLeadInboxItemQueryKey(updatedLead.id), updatedLead);
+            void queryClient.invalidateQueries({ queryKey: getGetLeadInboxItemQueryKey(updatedLead.id) });
+          }}
+        />
       )}
       {agent && <AgentOpportunityDialog
         open={!!opportunityEditor}

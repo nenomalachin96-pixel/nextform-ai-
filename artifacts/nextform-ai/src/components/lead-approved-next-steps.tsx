@@ -22,7 +22,7 @@ import { OutlookCalendarControls } from '@/components/outlook-calendar-controls'
 import { useI18n } from '@/lib/i18n';
 import { toast } from '@/hooks/use-toast';
 
-type ActivityDraft = {
+export type ActivityDraft = {
   title: string;
   dueDate: string;
   priority: 'low' | 'normal' | 'high';
@@ -64,38 +64,46 @@ export function LeadApprovedNextSteps({
   onOpenChange,
   calendarProvider,
   onLeadUpdated,
+  initialOpportunity,
+  initialActivity,
+  showOpportunity = true,
+  showActivity = true,
 }: {
   lead: LeadInboxItem;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   calendarProvider?: IntegrationProvider;
   onLeadUpdated: (lead: LeadInboxItem) => void;
+  initialOpportunity?: LeadInboxOpportunityInput;
+  initialActivity?: ActivityDraft;
+  showOpportunity?: boolean;
+  showActivity?: boolean;
 }) {
   const { t } = useI18n();
   const qc = useQueryClient();
   const createOpportunity = useCreateLeadOpportunity();
   const createActivity = useCreateOpportunityActivity();
-  const [opportunity, setOpportunity] = useState(() => emptyOpportunity(lead));
+  const [opportunity, setOpportunity] = useState(() => ({ ...emptyOpportunity(lead), ...initialOpportunity }));
   const [opportunityState, setOpportunityState] = useState<'pending' | 'saved' | 'rejected' | 'existing'>(
     lead.opportunityId ? 'existing' : 'pending',
   );
   const [opportunityId, setOpportunityId] = useState(lead.opportunityId ?? '');
   const [opportunityError, setOpportunityError] = useState('');
-  const [activity, setActivity] = useState<ActivityDraft>(emptyActivity);
+  const [activity, setActivity] = useState<ActivityDraft>(() => ({ ...emptyActivity(), ...initialActivity }));
   const [activityState, setActivityState] = useState<'pending' | 'saved' | 'rejected'>('pending');
   const [activityError, setActivityError] = useState('');
   const [savedActivity, setSavedActivity] = useState<{ id: string; title: string; description: string; dueDate: string } | null>(null);
 
   useEffect(() => {
-    setOpportunity(emptyOpportunity(lead));
+    setOpportunity({ ...emptyOpportunity(lead), ...initialOpportunity });
     setOpportunityState(lead.opportunityId ? 'existing' : 'pending');
     setOpportunityId(lead.opportunityId ?? '');
     setOpportunityError('');
-    setActivity(emptyActivity());
+    setActivity({ ...emptyActivity(), ...initialActivity });
     setActivityState('pending');
     setActivityError('');
     setSavedActivity(null);
-  }, [lead.id]);
+  }, [lead.id, initialOpportunity, initialActivity]);
 
   const missingOpportunityFields = [
     !opportunity.companyName.trim() ? t('azienda/titolo', 'empresa/título') : '',
@@ -174,7 +182,7 @@ export function LeadApprovedNextSteps({
       </DialogHeader>
 
       <div className="space-y-4">
-        <section className="rounded-lg border border-border p-4" data-testid="proposal-linked-opportunity">
+        {showOpportunity && <section className="rounded-lg border border-border p-4" data-testid="proposal-linked-opportunity">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div><h3 className="font-semibold">{t('1. Opportunità collegata', '1. Oportunidad vinculada')}</h3>
               <p className="mt-1 text-xs text-muted-foreground">{t('Valore e note restano vuoti se non presenti nel lead. I campi obbligatori mancanti sono indicati qui.', 'El importe y las notas quedan vacíos si no constan en el lead. Aquí se indican los campos obligatorios que faltan.')}</p>
@@ -225,9 +233,9 @@ export function LeadApprovedNextSteps({
               {t('Apri opportunità collegata', 'Abrir oportunidad vinculada')} <ArrowUpRight className="h-3.5 w-3.5" />
             </Link>
           </p> : null}
-        </section>
+        </section>}
 
-        <section className="rounded-lg border border-border p-4" data-testid="proposal-follow-up-activity">
+        {showActivity && <section className="rounded-lg border border-border p-4" data-testid="proposal-follow-up-activity">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div><h3 className="font-semibold">{t('2. Attività di follow-up', '2. Actividad de seguimiento')}</h3>
               <p className="mt-1 text-xs text-muted-foreground">{t('Il titolo e la scadenza non vengono indovinati. L’attività richiede un’opportunità collegata.', 'No se inventan el título ni la fecha. La actividad requiere una oportunidad vinculada.')}</p>
@@ -289,7 +297,7 @@ export function LeadApprovedNextSteps({
               {t('Stato di Outlook Calendar non disponibile. Controllalo in Connessioni prima di creare un evento.', 'Estado de Outlook Calendar no disponible. Compruébalo en Conexiones antes de crear un evento.')}
             </p>}
           </div> : null}
-        </section>
+        </section>}
       </div>
     </DialogContent>
   </Dialog>;

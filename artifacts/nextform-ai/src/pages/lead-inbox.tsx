@@ -456,6 +456,13 @@ export default function LeadInbox() {
                      title={activeLead.opportunityId ? t('Questa richiesta ha già un’opportunità collegata', 'Esta solicitud ya tiene una oportunidad vinculada') : t('Crea una nuova opportunità collegata a questo lead', 'Crear una nueva oportunidad vinculada a este lead')}
                      data-testid="button-create-linked-opportunity-header"
                    ><ArrowRight className="mr-1.5 h-4 w-4" />{activeLead.opportunityId ? t('Apri opportunità collegata', 'Abrir oportunidad vinculada') : t('Crea opportunità collegata', 'Crear oportunidad vinculada')}</Button>
+                   <Button
+                     type="button"
+                     size="sm"
+                     variant="outline"
+                     onClick={() => setLocation(`/agents?leadId=${encodeURIComponent(activeLead.id)}`)}
+                     data-testid="button-qualify-lead-with-agent"
+                   >{t('Qualifica con agente', 'Calificar con agente')}</Button>
                  </div>
                </div>
               <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground">{activeLead.email && <span className="inline-flex items-center gap-1.5"><Mail className="h-3.5 w-3.5" />{activeLead.email}</span>}{activeLead.phone && <span>{activeLead.phone}</span>}{activeLead.username && <span className="inline-flex items-center gap-1"><AtSign className="h-3.5 w-3.5" />{activeLead.username}</span>}</div>

@@ -75,6 +75,70 @@ export function agentChatModelCandidates(
 
 type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 
+export function buildLeadQualifierInstruction(language: "it" | "es", allowedActions: string[]): string {
+  const canCreateOpportunity = allowedActions.includes("crm.opportunity.create");
+  const canCreateActivity = allowedActions.includes("crm.activity.create");
+  const languageName = language === "es" ? "Spanish" : "Italian";
+  return [
+    `Lead qualification mode. Reply only in ${languageName}, matching the interface language.`,
+    "Use only the selected lead summary and this conversation. Never request or summarize the user's mailbox.",
+    "Be concise. Ask one short, essential clarification question per message, only when a critical commercial fact is missing. Do not ask a list of questions.",
+    "Do not claim any CRM action was saved. CRM changes happen only after the user edits and explicitly confirms the proposal in the UI.",
+    canCreateOpportunity
+      ? "When there is enough information for an opportunity, append one <NEXTFORM_OPPORTUNITY_DRAFT>{JSON}</NEXTFORM_OPPORTUNITY_DRAFT> block with companyName, contact, need, service, source, status, estimatedValue, probability, nextAction and nextActionDate. Leave unknown values empty/omitted; do not invent them."
+      : "This agent does not have crm.opportunity.create permission. Do not produce an opportunity proposal.",
+    canCreateActivity
+      ? "When there is enough information for a follow-up, append one <NEXTFORM_ACTIVITY_DRAFT>{JSON}</NEXTFORM_ACTIVITY_DRAFT> block with type='follow_up', title, description, dueDate and priority. Leave unknown title/date empty; do not invent them."
+      : "This agent does not have crm.activity.create permission. Do not produce an activity proposal.",
+    "A proposal is editable and separate from the other proposal type. Never create or update CRM records, send email, or create calendar events yourself.",
+  ].join("\n");
+}
+
+export function buildLeadQualifierContext(lead: {
+  id: string;
+  name: string;
+  companyName: string | null;
+  source: string;
+  status: string;
+  sector: string | null;
+  location: string | null;
+  receivedAt: Date;
+  lastMessage: string;
+}): string {
+  const excerpt = lead.lastMessage.trim().slice(0, 600);
+  return [
+    "Selected lead (only this record is in scope; no mailbox or message thread was loaded):",
+    `Lead reference: ${lead.id}`,
+    `Name: ${lead.name}`,
+    `Company: ${lead.companyName ?? ""}`,
+    `Source: ${lead.source}`,
+    `Status: ${lead.status}`,
+    `Sector: ${lead.sector ?? ""}`,
+    `Location: ${lead.location ?? ""}`,
+    `Received: ${lead.receivedAt.toISOString()}`,
+    excerpt ? `Single-message excerpt (maximum 600 characters): ${excerpt}` : "Single-message excerpt: none",
+  ].join("\n");
+}
+
+async function selectedLeadQualifierContext(uid: string, leadId: string): Promise<string> {
+  const [lead] = await db.select({
+    id: leadInbox.id,
+    name: leadInbox.name,
+    companyName: leadInbox.companyName,
+    source: leadInbox.source,
+    status: leadInbox.status,
+    sector: leadInbox.sector,
+    location: leadInbox.location,
+    receivedAt: leadInbox.receivedAt,
+    lastMessage: leadInbox.lastMessage,
+  }).from(leadInbox).where(and(
+    eq(leadInbox.userId, uid),
+    eq(leadInbox.id, leadId),
+  )).limit(1);
+  if (!lead) fail(404, "NOT_FOUND");
+  return buildLeadQualifierContext(lead);
+}
+
 function fitTextToBudget(value: string, maxChars: number, marker: string): string {
   if (value.length <= maxChars) return value;
   if (maxChars <= 0) return "";
@@ -476,6 +540,7 @@ async function thread(uid: string, agentId: string, schema: typeof GetAgentChatR
       createdAt: message.createdAt.toISOString(),
       opportunityId: message.opportunityId ?? null,
       clientId: message.clientId ?? null,
+      leadId: message.leadId ?? null,
     })),
   });
 }
@@ -541,10 +606,13 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
     eq(agentChats.agentId, agentId),
   ));
   if (!chatConfig) fail(404, "NOT_FOUND");
-  const opportunityId = input.opportunityId ?? chatConfig.opportunityId ?? undefined;
+  const selectedLeadContext = input.leadId
+    ? await selectedLeadQualifierContext(uid, input.leadId)
+    : "";
+  const opportunityId = input.leadId ? undefined : input.opportunityId ?? chatConfig.opportunityId ?? undefined;
   const relatedOpportunity = opportunityId ? await record(uid, opportunityId) : undefined;
   if (relatedOpportunity && relatedOpportunity.kind !== "opportunity") fail(404, "NOT_FOUND");
-  let relatedClient = input.clientId ? await record(uid, input.clientId) : undefined;
+  let relatedClient = input.leadId ? undefined : input.clientId ? await record(uid, input.clientId) : undefined;
   if (relatedClient && relatedClient.kind !== "client") fail(404, "NOT_FOUND");
   const opportunityClientId = relatedOpportunity?.kind === "opportunity"
     ? relatedOpportunity.clientId ?? undefined
@@ -552,11 +620,13 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
   if (!relatedClient && opportunityClientId) relatedClient = await record(uid, opportunityClientId);
   if (relatedClient && relatedClient.kind !== "client") fail(404, "NOT_FOUND");
   const contextClientId = relatedClient?.kind === "client" ? relatedClient.id : undefined;
-  const relatedLeadContext = await linkedLeadPromptContext(
-    uid,
-    contextClientId ?? opportunityClientId,
-    relatedOpportunity?.kind === "opportunity" ? relatedOpportunity.id : undefined,
-  );
+  const relatedLeadContext = input.leadId
+    ? selectedLeadContext
+    : await linkedLeadPromptContext(
+      uid,
+      contextClientId ?? opportunityClientId,
+      relatedOpportunity?.kind === "opportunity" ? relatedOpportunity.id : undefined,
+    );
   const relatedActivityContext = await linkedActivityPromptContext(
     uid,
     relatedOpportunity?.kind === "opportunity" ? relatedOpportunity.id : undefined,
@@ -585,6 +655,12 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
       canCreateActivity: agentChatAllowedActions(agent.allowedActions).includes("crm.activity.create"),
     };
     crmIntentInstruction = buildExplicitActivityRouteInstruction(explicitActivityRoute);
+  }
+  if (input.leadId) {
+    crmIntentInstruction = [
+      crmIntentInstruction,
+      buildLeadQualifierInstruction(input.language ?? "it", agentChatAllowedActions(agent.allowedActions)),
+    ].filter(Boolean).join("\n\n");
   }
   const localActivityResponse = explicitActivityRoute
     ? buildExplicitActivityLocalResponse(content, explicitActivityRoute)
@@ -633,6 +709,9 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
       eq(agentChatMessages.userId, uid),
       eq(agentChatMessages.agentId, agentId),
       eq(agentChatMessages.status, "complete"),
+      input.leadId
+        ? eq(agentChatMessages.leadId, input.leadId)
+        : isNull(agentChatMessages.leadId),
       contextClientId
         ? eq(agentChatMessages.clientId, contextClientId)
         : isNull(agentChatMessages.clientId),
@@ -650,6 +729,7 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
       id: randomUUID(),
       role: "user",
       content,
+      leadId: input.leadId ?? null,
       opportunityId: opportunityId ?? null,
       clientId: contextClientId ?? null,
       status: "complete",
@@ -707,6 +787,7 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
         id: randomUUID(),
         role: "assistant",
         content: safeCode,
+        leadId: input.leadId ?? null,
         opportunityId: opportunityId ?? null,
         clientId: contextClientId ?? null,
         status: "failed",
@@ -724,6 +805,7 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
       id: randomUUID(),
       role: "assistant",
       content: answerContent,
+      leadId: input.leadId ?? null,
       opportunityId: opportunityId ?? null,
       clientId: contextClientId ?? null,
       status: "complete",
@@ -743,12 +825,14 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
         status: userRow.status, createdAt: userRow.createdAt.toISOString(),
         opportunityId: userRow.opportunityId ?? null,
         clientId: userRow.clientId ?? null,
+        leadId: userRow.leadId ?? null,
       },
       assistantMessage: {
         id: assistantRow.id, role: assistantRow.role, content: assistantRow.content,
         status: assistantRow.status, createdAt: assistantRow.createdAt.toISOString(),
         opportunityId: assistantRow.opportunityId ?? null,
         clientId: assistantRow.clientId ?? null,
+        leadId: assistantRow.leadId ?? null,
       },
     }));
   } finally {

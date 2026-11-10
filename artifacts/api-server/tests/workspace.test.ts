@@ -19,10 +19,13 @@ import agentChatRouter, {
   agentChatModelCandidates,
   buildAgentChatMessages,
   buildAgentChatRetryMessages,
+  buildLeadQualifierContext,
+  buildLeadQualifierInstruction,
   clientPromptContext,
   clampChatMaxTokens,
   stripOpportunityDraftMetadata,
 } from "../src/routes/agent-chat";
+import leadInboxRouter from "../src/routes/lead-inbox";
 import { AGENT_CHAT_RESPONSE_POLICY } from "../src/lib/agentChatPolicy";
 import openclawRouter from "../src/routes/openclaw";
 import socialRouter from "../src/routes/social";
@@ -86,6 +89,27 @@ async function main() {
   assert.deepEqual(agentChatModelCandidates("gpt-5-mini"), ["gpt-5-mini", "gpt-4.1-mini"]);
   assert.deepEqual(agentChatModelCandidates("gpt-4.1-mini"), ["gpt-4.1-mini", "gpt-4o-mini"]);
   assert.deepEqual(agentChatModelCandidates("unregistered-model"), ["gpt-4o-mini", "gpt-4.1-mini"]);
+  const italianQualifierInstruction = buildLeadQualifierInstruction("it", ["crm.opportunity.create", "crm.activity.create"]);
+  const spanishOpportunityOnlyInstruction = buildLeadQualifierInstruction("es", ["crm.opportunity.create"]);
+  assert.match(italianQualifierInstruction, /Italian/);
+  assert.match(italianQualifierInstruction, /one short, essential clarification question/);
+  assert.match(italianQualifierInstruction, /only after the user edits and explicitly confirms/);
+  assert.match(spanishOpportunityOnlyInstruction, /Spanish/);
+  assert.match(spanishOpportunityOnlyInstruction, /does not have crm\.activity\.create permission/);
+  const selectedLeadOnlyContext = buildLeadQualifierContext({
+    id: "lead-fixture",
+    name: "Demo Contact",
+    companyName: "Demo Clinic",
+    source: "email",
+    status: "new",
+    sector: "healthcare",
+    location: "Madrid",
+    receivedAt: new Date("2026-11-07T10:00:00.000Z"),
+    lastMessage: `Short inquiry ${"x".repeat(700)}`,
+  });
+  assert.match(selectedLeadOnlyContext, /Demo Clinic/);
+  assert.doesNotMatch(selectedLeadOnlyContext, /@|PHONE_SECRET|OTHER_LEAD_SECRET/);
+  assert.ok(selectedLeadOnlyContext.length < 1_000, "Selected email excerpt is tightly bounded");
   assert.equal(stripOpportunityDraftMetadata(
     'Qualifichiamo il lead.\n<NEXTFORM_OPPORTUNITY_DRAFT>{"companyName":"Acme"}</NEXTFORM_OPPORTUNITY_DRAFT>',
   ), "Qualifichiamo il lead.");
@@ -589,6 +613,129 @@ async function main() {
       const history = await invoke(agentChatRouter, "/agents/:agentId/chat", "get", a, {}, { agentId: agent.id });
       assert.equal(history.body.messages.length, 6);
       assert.equal(history.body.isProcessing, false);
+
+      const qualifierAgent = await saveRecord(a, {
+        kind: "agent",
+        title: "Lead qualifier fixture",
+        content: "Keep replies short.",
+        agentType: "conversational",
+        allowedActions: ["crm.opportunity.create", "crm.activity.create"],
+      });
+      const qualifierLeadId = `lead-qualifier-${randomUUID()}`;
+      const privateEmail = `private-${randomUUID()}@example.invalid`;
+      const privatePhone = "+390000000000";
+      await db.insert(leadInbox).values({
+        id: qualifierLeadId,
+        userId: a,
+        source: "email",
+        receivedAt: new Date(),
+        name: "Demo Contact",
+        companyName: "Demo Clinic",
+        email: privateEmail,
+        phone: privatePhone,
+        originalMessage: "ORIGINAL_FULL_MAIL_BODY_SECRET",
+        lastSource: "email",
+        lastMessage: "The clinic wants to improve response times.",
+        lastMessageAt: new Date(),
+        status: "new",
+      });
+      const qualifierOpened = await invoke(agentChatRouter, "/agents/:agentId/chat", "post", a, {}, { agentId: qualifierAgent.id });
+      assert.equal(qualifierOpened.body.messages.length, 0);
+      const previousMockFetch = globalThis.fetch;
+      const qualifierResponses = [
+        "¿Qué servicio o proceso de atención necesita priorizar la clínica?",
+        'Propuesta revisable.\n<NEXTFORM_OPPORTUNITY_DRAFT>{"companyName":"Demo Clinic","contact":"Demo Contact","need":"Automatizar las respuestas","service":"Agente IA","nextAction":"Preparar propuesta","nextActionDate":"2026-11-15"}</NEXTFORM_OPPORTUNITY_DRAFT>\n<NEXTFORM_ACTIVITY_DRAFT>{"type":"follow_up","title":"Revisar propuesta","description":"Contactar a la clínica","dueDate":"2026-11-15","priority":"normal"}</NEXTFORM_ACTIVITY_DRAFT>',
+        'Actualización revisable.\n<NEXTFORM_OPPORTUNITY_DRAFT>{"companyName":"Demo Clinic","contact":"Demo Contact","need":"Automatizar solicitudes y citas","service":"Agente IA","nextAction":"Preparar propuesta","nextActionDate":"2026-11-16"}</NEXTFORM_OPPORTUNITY_DRAFT>\n<NEXTFORM_ACTIVITY_DRAFT>{"type":"follow_up","title":"Revisar propuesta corregida","description":"Contactar a la clínica","dueDate":"2026-11-16","priority":"normal"}</NEXTFORM_ACTIVITY_DRAFT>',
+      ];
+      const qualifierRequests: any[] = [];
+      globalThis.fetch = async (_input, init) => {
+        qualifierRequests.push(JSON.parse(String(init?.body)));
+        const content = qualifierResponses[qualifierRequests.length - 1] ?? qualifierResponses.at(-1)!;
+        return new Response(JSON.stringify({
+          choices: [{ finish_reason: "stop", message: { content } }],
+          usage: { prompt_tokens: 20, completion_tokens: 24 },
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      };
+      try {
+        await db.delete(workUsage).where(eq(workUsage.userId, a));
+        const opportunitiesBefore = (await db.select().from(workRecords).where(and(
+          eq(workRecords.userId, a), eq(workRecords.kind, "opportunity"),
+        ))).length;
+        const activitiesBefore = (await db.select().from(opportunityActivities).where(eq(opportunityActivities.userId, a))).length;
+        const firstQualificationTurn = await invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a, {
+          content: "Inicia la calificación.",
+          leadId: qualifierLeadId,
+          language: "es",
+        }, { agentId: qualifierAgent.id });
+        assert.match(firstQualificationTurn.body.assistantMessage.content, /¿Qué servicio/);
+        assert.equal(firstQualificationTurn.body.userMessage.leadId, qualifierLeadId);
+        assert.equal(qualifierRequests[0].messages.at(-1).content, "Inicia la calificación.");
+        assert.match(qualifierRequests[0].messages[0].content, /Spanish/);
+        assert.match(qualifierRequests[0].messages[0].content, /Demo Clinic/);
+        assert.ok(!JSON.stringify(qualifierRequests[0].messages).includes(privateEmail));
+        assert.ok(!JSON.stringify(qualifierRequests[0].messages).includes(privatePhone));
+        assert.ok(!JSON.stringify(qualifierRequests[0].messages).includes("ORIGINAL_FULL_MAIL_BODY_SECRET"));
+        const proposalTurn = await invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a, {
+          content: "Necesita automatizar respuestas y citas; prepara una propuesta revisable.",
+          leadId: qualifierLeadId,
+          language: "es",
+        }, { agentId: qualifierAgent.id });
+        assert.match(proposalTurn.body.assistantMessage.content, /NEXTFORM_OPPORTUNITY_DRAFT/);
+        assert.match(proposalTurn.body.assistantMessage.content, /NEXTFORM_ACTIVITY_DRAFT/);
+        const correctedTurn = await invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a, {
+          content: "Corrige la necesidad: automatizar solicitudes y citas.",
+          leadId: qualifierLeadId,
+          language: "es",
+        }, { agentId: qualifierAgent.id });
+        assert.match(correctedTurn.body.assistantMessage.content, /Automatizar solicitudes y citas/);
+        assert.equal(correctedTurn.body.userMessage.leadId, qualifierLeadId);
+        const qualifierHistory = await invoke(agentChatRouter, "/agents/:agentId/chat", "get", a, {}, { agentId: qualifierAgent.id });
+        assert.equal(qualifierHistory.body.messages.length, 6);
+        assert.ok(qualifierHistory.body.messages.every((message: any) => message.leadId === qualifierLeadId));
+        assert.equal((await db.select().from(workRecords).where(and(
+          eq(workRecords.userId, a), eq(workRecords.kind, "opportunity"),
+        ))).length, opportunitiesBefore, "Proposals and corrections must not write CRM opportunities");
+        assert.equal((await db.select().from(opportunityActivities).where(eq(opportunityActivities.userId, a))).length, activitiesBefore,
+          "Proposals and corrections must not write CRM activities before confirmation");
+        const foreignLeadId = `foreign-lead-${randomUUID()}`;
+        await db.insert(leadInbox).values({
+          id: foreignLeadId, userId: b, source: "email", receivedAt: new Date(), name: "Foreign Lead",
+          originalMessage: "", lastSource: "email", lastMessage: "", lastMessageAt: new Date(), status: "new",
+        });
+        await assert.rejects(() => invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a, {
+          content: "Should not load another user's lead", leadId: foreignLeadId, language: "it",
+        }, { agentId: qualifierAgent.id }), { code: "NOT_FOUND" });
+        assert.equal(qualifierRequests.length, 3, "Cross-user lead context is rejected before provider invocation");
+        const confirmedOpportunity = await invoke(leadInboxRouter, "/lead-inbox/:leadId/opportunity", "post", a, {
+          companyName: "Demo Clinic",
+          contactName: "Demo Contact",
+          need: "Automatizar solicitudes y citas",
+          interestedService: "Agente IA",
+          nextAction: "Preparar propuesta",
+          nextActionDate: "2026-11-16",
+          probability: 25,
+        }, { leadId: qualifierLeadId });
+        assert.equal(confirmedOpportunity.status, 201, "CRM persistence happens only through the explicit opportunity confirmation API");
+        const confirmedActivityBody = {
+          type: "follow_up",
+          title: "Revisar propuesta corregida",
+          description: "Contactar a la clínica",
+          dueDate: "2026-11-16",
+          priority: "normal",
+          idempotencyKey: `lead-followup:${qualifierLeadId}`,
+        };
+        const confirmedActivity = await invoke(activitiesRouter, "/opportunities/:opportunityId/activities", "post", a,
+          confirmedActivityBody, { opportunityId: confirmedOpportunity.body.opportunity.id });
+        const activityRetry = await invoke(activitiesRouter, "/opportunities/:opportunityId/activities", "post", a,
+          confirmedActivityBody, { opportunityId: confirmedOpportunity.body.opportunity.id });
+        assert.equal(activityRetry.body.id, confirmedActivity.body.id, "Confirmed follow-up retry is idempotent");
+        assert.equal((await db.select().from(opportunityActivities).where(and(
+          eq(opportunityActivities.userId, a),
+          eq(opportunityActivities.idempotencyKey, `lead-followup:${qualifierLeadId}`),
+        ))).length, 1);
+      } finally {
+        globalThis.fetch = previousMockFetch;
+      }
 
       await db.delete(workUsage).where(eq(workUsage.userId, a));
       await db.update(workSettings).set({ model: "gpt-4.1-mini", maxTokens: 1024 }).where(eq(workSettings.userId, a));

@@ -5,7 +5,6 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
-import type { OutlookCalendarEventCreatedOperationStatus } from './outlookCalendarEventCreatedOperationStatus';
 
 export interface OutlookCalendarEventCreated {
   id: string;
@@ -13,8 +12,4 @@ export interface OutlookCalendarEventCreated {
   startDateTime: Date;
   endDateTime: Date;
   createdAt: Date;
-  operationStatus?: OutlookCalendarEventCreatedOperationStatus;
-  idempotencyKey?: string;
-  /** @nullable */
-  activityId?: string | null;
 }

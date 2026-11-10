@@ -5,6 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { AgentChatMessageInputLanguage } from './agentChatMessageInputLanguage';
 
 export interface AgentChatMessageInput {
   /**
@@ -16,4 +17,7 @@ export interface AgentChatMessageInput {
   opportunityId?: string;
   /** @maxLength 200 */
   clientId?: string;
+  /** @maxLength 200 */
+  leadId?: string;
+  language?: AgentChatMessageInputLanguage;
 }

@@ -28,6 +28,7 @@ export default function Agents() {
   const queryClient = useQueryClient();
   const signedIn = useSignedIn();
   const [, setLocation] = useLocation();
+  const leadIdForChat = new URLSearchParams(window.location.search).get('leadId')?.trim() ?? '';
   const invalidate = useInvalidate();
   const [search, setSearch] = useState('');
   const dq = useDebounced(search.trim());
@@ -96,7 +97,8 @@ export default function Agents() {
   };
   const openSavedChat = (agent: WorkRecord) => {
     if (agent.kind !== 'agent' || agent.agentType === 'tools') return;
-    setLocation(`/agents/${encodeURIComponent(agent.id)}/chat`);
+    const leadContext = leadIdForChat ? `?leadId=${encodeURIComponent(leadIdForChat)}` : '';
+    setLocation(`/agents/${encodeURIComponent(agent.id)}/chat${leadContext}`);
   };
   const isTools = (current?.agentType ?? f.agentType) === 'tools';
   const savedTools = current?.agentType === 'tools';

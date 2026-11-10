@@ -25,6 +25,4 @@ export interface OutlookCalendarEventInput {
   location?: string;
   confirmed: true;
   idempotencyKey: string;
-  /** @maxLength 200 */
-  activityId?: string;
 }

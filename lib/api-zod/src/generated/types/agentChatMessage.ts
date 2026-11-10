@@ -19,4 +19,6 @@ export interface AgentChatMessage {
   opportunityId: string | null;
   /** @nullable */
   clientId: string | null;
+  /** @nullable */
+  leadId?: string | null;
 }

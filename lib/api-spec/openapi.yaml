@@ -2050,6 +2050,8 @@ components:
         content: { type: string, minLength: 1, maxLength: 12000 }
         opportunityId: { type: string, maxLength: 200 }
         clientId: { type: string, maxLength: 200 }
+        leadId: { type: string, maxLength: 200 }
+        language: { type: string, enum: [it, es] }
     AgentChatOpenInput:
       type: object
       properties:
@@ -2073,6 +2075,7 @@ components:
         createdAt: { type: string, format: date-time }
         opportunityId: { type: string, nullable: true }
         clientId: { type: string, nullable: true }
+        leadId: { type: string, nullable: true }
     AgentChatThread:
       type: object
       required: [agentId, agentTitle, provider, updatedAt, isProcessing, messages, opportunityId]
