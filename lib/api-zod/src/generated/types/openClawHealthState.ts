@@ -5,10 +5,13 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { OpenClawHealthStateConnectionMode } from './openClawHealthStateConnectionMode';
 import type { OpenClawHealthStateStatus } from './openClawHealthStateStatus';
 
 export interface OpenClawHealthState {
   status: OpenClawHealthStateStatus;
+  /** @nullable */
+  connectionMode: OpenClawHealthStateConnectionMode;
   missingSecrets: string[];
   /** @nullable */
   checkedAt: Date | null;

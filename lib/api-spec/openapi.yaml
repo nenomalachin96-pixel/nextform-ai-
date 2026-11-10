@@ -2014,9 +2014,10 @@ components:
         quota: { $ref: "#/components/schemas/AiDiagnosticQuota" }
     OpenClawHealthState:
       type: object
-      required: [status, missingSecrets, checkedAt, errorCode]
+      required: [status, connectionMode, missingSecrets, checkedAt, errorCode]
       properties:
         status: { type: string, enum: [not_configured, reachable, unreachable] }
+        connectionMode: { type: string, enum: [local_loopback, external_https], nullable: true }
         missingSecrets: { type: array, items: { type: string } }
         checkedAt: { type: string, format: date-time, nullable: true }
         errorCode: { type: string, nullable: true }

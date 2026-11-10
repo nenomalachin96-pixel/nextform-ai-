@@ -16,6 +16,7 @@ const databaseName = "nextform_quick_actions_e2e_test";
 const base64Png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXHsAAAAASUVORK5CYII=";
 const sensitiveEnvironmentKeys = [
   "OPENAI_API_KEY",
+  "OPENCLAW_GATEWAY_LOCAL_MODE",
   "OPENCLAW_GATEWAY_URL",
   "OPENCLAW_GATEWAY_TOKEN",
   "META_APP_ID",

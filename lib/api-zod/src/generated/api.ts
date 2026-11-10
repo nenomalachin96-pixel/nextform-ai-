@@ -4401,6 +4401,7 @@ export const RunAiDiagnosticsTestResponse = zod.object({
 
 export const GetOpenClawHealthResponse = zod.object({
   "status": zod.enum(['not_configured', 'reachable', 'unreachable']),
+  "connectionMode": zod.union([zod.literal('local_loopback'),zod.literal('external_https'),zod.literal(null)]).nullable(),
   "missingSecrets": zod.array(zod.string()),
   "checkedAt": zod.coerce.date().nullable(),
   "errorCode": zod.string().nullable()

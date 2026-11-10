@@ -164,6 +164,7 @@ async function main() {
   delete process.env.TIKTOK_CLIENT_KEY;
   delete process.env.TIKTOK_CLIENT_SECRET;
   delete process.env.TIKTOK_REDIRECT_URI;
+  delete process.env.OPENCLAW_GATEWAY_LOCAL_MODE;
   delete process.env.OPENCLAW_GATEWAY_URL;
   delete process.env.OPENCLAW_GATEWAY_TOKEN;
   process.env.SESSION_SECRET = "unit-test-only-session-secret-with-32-bytes";
@@ -973,7 +974,33 @@ async function main() {
     assert.equal(unsafeUrl.body.errorCode, "OPENCLAW_URL_INVALID");
     assert.equal(openclawCalls, 0, "Local/insecure gateway URLs are rejected without a request");
 
+    process.env.OPENCLAW_GATEWAY_LOCAL_MODE = "1";
+    delete process.env.OPENCLAW_GATEWAY_URL;
+    const fetchBeforeLocalGateway = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      openclawCalls++;
+      assert.equal(String(input), "http://127.0.0.1:18789/health");
+      assert.equal(new Headers(init?.headers).get("authorization"), "Bearer unit-test-gateway-token");
+      return new Response("ok", { status: 200 });
+    };
+    try {
+      const localGateway = await invoke(openclawRouter, "/openclaw/health", "get", a);
+      assert.equal(localGateway.body.status, "reachable");
+      assert.equal(localGateway.body.connectionMode, "local_loopback");
+      assert.deepEqual(localGateway.body.missingSecrets, []);
+
+      process.env.OPENCLAW_GATEWAY_URL = "http://localhost:18789";
+      const nonLoopbackAlias = await invoke(openclawRouter, "/openclaw/health", "get", a);
+      assert.equal(nonLoopbackAlias.body.status, "unreachable");
+      assert.equal(nonLoopbackAlias.body.errorCode, "OPENCLAW_URL_INVALID");
+      assert.equal(openclawCalls, 1, "Local mode calls only the exact 127.0.0.1 gateway URL");
+    } finally {
+      globalThis.fetch = fetchBeforeLocalGateway;
+    }
+
+    delete process.env.OPENCLAW_GATEWAY_LOCAL_MODE;
     process.env.OPENCLAW_GATEWAY_URL = "https://gateway.example.test";
+    openclawCalls = 0;
     let rejectOpenClawChat = false;
     globalThis.fetch = async (input, init) => {
       openclawCalls++;
@@ -995,6 +1022,7 @@ async function main() {
     try {
       const healthyGateway = await invoke(openclawRouter, "/openclaw/health", "get", a);
       assert.equal(healthyGateway.body.status, "reachable");
+      assert.equal(healthyGateway.body.connectionMode, "external_https");
       assert.equal(JSON.stringify(healthyGateway.body).includes("unit-test-gateway-token"), false);
 
       const selectedGateway = await invoke(agentChatRouter, "/agents/:agentId/chat/provider", "put", a,
@@ -1017,6 +1045,7 @@ async function main() {
       assert.equal(gatewayFailureThread.body.messages.at(-1).content.includes("sensitive gateway detail"), false);
     } finally {
       globalThis.fetch = openclawFetchBefore;
+      delete process.env.OPENCLAW_GATEWAY_LOCAL_MODE;
       delete process.env.OPENCLAW_GATEWAY_URL;
       delete process.env.OPENCLAW_GATEWAY_TOKEN;
     }
@@ -1913,6 +1942,7 @@ async function main() {
     delete process.env.TIKTOK_REDIRECT_URI;
     delete process.env.OPENCLAW_GATEWAY_URL;
     delete process.env.OPENCLAW_GATEWAY_TOKEN;
+    delete process.env.OPENCLAW_GATEWAY_LOCAL_MODE;
     delete process.env.SESSION_SECRET;
     if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = originalNodeEnv;

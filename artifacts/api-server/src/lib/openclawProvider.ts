@@ -8,6 +8,7 @@ export type OpenClawMessage = {
 
 export type OpenClawHealthStatus = {
   status: "not_configured" | "reachable" | "unreachable";
+  connectionMode: "local_loopback" | "external_https" | null;
   missingSecrets: string[];
   checkedAt: string | null;
   errorCode: string | null;
@@ -20,16 +21,60 @@ export const OPENCLAW_SECRET_NAMES = [
 
 type GatewayConfig = { baseUrl: URL; token: string };
 
-function missingSecrets(): string[] {
-  return OPENCLAW_SECRET_NAMES.filter((name) => !process.env[name]?.trim());
+type ConnectionMode = OpenClawHealthStatus["connectionMode"];
+const LOCAL_GATEWAY_URL = "http://127.0.0.1:18789";
+
+function localGatewayMode(): boolean {
+  return process.env.OPENCLAW_GATEWAY_LOCAL_MODE?.trim() === "1";
 }
 
-function parseConfig(): { config?: GatewayConfig; missing: string[]; error?: string } {
-  const missing = missingSecrets();
-  if (missing.length) return { missing };
+function missingSecrets(localMode: boolean): string[] {
+  return [
+    ...(!localMode && !process.env.OPENCLAW_GATEWAY_URL?.trim() ? ["OPENCLAW_GATEWAY_URL"] : []),
+    ...(!process.env.OPENCLAW_GATEWAY_TOKEN?.trim() ? ["OPENCLAW_GATEWAY_TOKEN"] : []),
+  ];
+}
+
+function parseConfig(): {
+  config?: GatewayConfig;
+  missing: string[];
+  error?: string;
+  connectionMode: ConnectionMode;
+} {
+  const localMode = localGatewayMode();
+  const connectionMode: ConnectionMode = localMode
+    ? "local_loopback"
+    : process.env.OPENCLAW_GATEWAY_URL?.trim()
+      ? "external_https"
+      : null;
+  const missing = missingSecrets(localMode);
+  if (missing.length) return { missing, connectionMode };
   try {
-    const baseUrl = new URL(process.env.OPENCLAW_GATEWAY_URL!.trim());
+    const configuredUrl = localMode
+      ? process.env.OPENCLAW_GATEWAY_URL?.trim() || LOCAL_GATEWAY_URL
+      : process.env.OPENCLAW_GATEWAY_URL!.trim();
+    const baseUrl = new URL(configuredUrl);
     const host = baseUrl.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    if (localMode) {
+      if (
+        baseUrl.protocol !== "http:" ||
+        host !== "127.0.0.1" ||
+        baseUrl.port !== "18789" ||
+        baseUrl.username ||
+        baseUrl.password ||
+        baseUrl.search ||
+        baseUrl.hash ||
+        (baseUrl.pathname !== "/" && baseUrl.pathname !== "")
+      ) {
+        return { missing, error: "OPENCLAW_URL_INVALID", connectionMode };
+      }
+      baseUrl.pathname = "/";
+      return {
+        config: { baseUrl, token: process.env.OPENCLAW_GATEWAY_TOKEN!.trim() },
+        missing,
+        connectionMode,
+      };
+    }
     if (
       baseUrl.protocol !== "https:" ||
       baseUrl.username ||
@@ -43,12 +88,16 @@ function parseConfig(): { config?: GatewayConfig; missing: string[]; error?: str
       host.endsWith(".local") ||
       host.endsWith(".internal")
     ) {
-      return { missing, error: "OPENCLAW_URL_INVALID" };
+      return { missing, error: "OPENCLAW_URL_INVALID", connectionMode };
     }
     baseUrl.pathname = "/";
-    return { config: { baseUrl, token: process.env.OPENCLAW_GATEWAY_TOKEN!.trim() }, missing };
+    return {
+      config: { baseUrl, token: process.env.OPENCLAW_GATEWAY_TOKEN!.trim() },
+      missing,
+      connectionMode,
+    };
   } catch {
-    return { missing, error: "OPENCLAW_URL_INVALID" };
+    return { missing, error: "OPENCLAW_URL_INVALID", connectionMode };
   }
 }
 
@@ -108,6 +157,7 @@ export async function checkOpenClawHealth(): Promise<OpenClawHealthStatus> {
   if (parsed.missing.length) {
     return {
       status: "not_configured",
+      connectionMode: parsed.connectionMode,
       missingSecrets: parsed.missing,
       checkedAt: null,
       errorCode: null,
@@ -117,6 +167,7 @@ export async function checkOpenClawHealth(): Promise<OpenClawHealthStatus> {
   if (!parsed.config) {
     return {
       status: "unreachable",
+      connectionMode: parsed.connectionMode,
       missingSecrets: [],
       checkedAt,
       errorCode: parsed.error ?? "OPENCLAW_URL_INVALID",
@@ -126,10 +177,17 @@ export async function checkOpenClawHealth(): Promise<OpenClawHealthStatus> {
     const response = await request(parsed.config, "/health");
     await response.body?.cancel().catch(() => undefined);
     if (response.status >= 200 && response.status < 300) {
-      return { status: "reachable", missingSecrets: [], checkedAt, errorCode: null };
+      return {
+        status: "reachable",
+        connectionMode: parsed.connectionMode,
+        missingSecrets: [],
+        checkedAt,
+        errorCode: null,
+      };
     }
     return {
       status: "unreachable",
+      connectionMode: parsed.connectionMode,
       missingSecrets: [],
       checkedAt,
       errorCode: response.status >= 300 && response.status < 400
@@ -139,6 +197,7 @@ export async function checkOpenClawHealth(): Promise<OpenClawHealthStatus> {
   } catch (error) {
     return {
       status: "unreachable",
+      connectionMode: parsed.connectionMode,
       missingSecrets: [],
       checkedAt,
       errorCode: error instanceof OpenClawError ? error.code : "OPENCLAW_UNREACHABLE",

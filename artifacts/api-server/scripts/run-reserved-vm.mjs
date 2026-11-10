@@ -1,0 +1,159 @@
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  gatewayFailureAction,
+  openClawGatewayArgs,
+  OPENCLAW_RESERVED_PORT,
+  restartDelayMs,
+} from "./openclawReservedVmPolicy.mjs";
+
+const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const apiEntry = resolve(packageRoot, "dist/index.mjs");
+const gatewayConfig = resolve(packageRoot, "openclaw.reserved-vm.json");
+const localGatewayUrl = `http://127.0.0.1:${OPENCLAW_RESERVED_PORT}`;
+const apiEnv = {
+  ...process.env,
+  OPENCLAW_GATEWAY_LOCAL_MODE: "1",
+  OPENCLAW_GATEWAY_URL: localGatewayUrl,
+  OPENCLAW_GATEWAY_PORT: String(OPENCLAW_RESERVED_PORT),
+  OPENCLAW_CONFIG_PATH: gatewayConfig,
+};
+
+let apiProcess;
+let gatewayProcess;
+let restartTimer;
+let restartCount = 0;
+let gatewayStartedAt = 0;
+let stopping = false;
+
+function log(event, fields = {}) {
+  process.stdout.write(`${JSON.stringify({
+    service: "nextform-api-openclaw",
+    event,
+    at: new Date().toISOString(),
+    ...fields,
+  })}\n`);
+}
+
+function childIsRunning(child) {
+  return Boolean(child && child.exitCode === null && child.signalCode === null);
+}
+
+function stop(exitCode) {
+  if (stopping) return;
+  stopping = true;
+  if (restartTimer) clearTimeout(restartTimer);
+  process.exitCode = exitCode;
+
+  for (const child of [gatewayProcess, apiProcess]) {
+    if (childIsRunning(child)) child.kill("SIGTERM");
+  }
+
+  const forceTimer = setTimeout(() => {
+    for (const child of [gatewayProcess, apiProcess]) {
+      if (childIsRunning(child)) child.kill("SIGKILL");
+    }
+  }, 10_000);
+  forceTimer.unref();
+}
+
+function scheduleGatewayRestart(action, fields = {}) {
+  if (stopping || restartTimer) return;
+  if (action !== "restart") {
+    log("gateway_start_stopped", { reason: action, ...fields });
+    return;
+  }
+  const delayMs = restartDelayMs(restartCount++);
+  log("gateway_restart_scheduled", { delayMs, ...fields });
+  restartTimer = setTimeout(() => {
+    restartTimer = undefined;
+    startGateway();
+  }, delayMs);
+  restartTimer.unref();
+}
+
+function startGateway() {
+  if (stopping || !process.env.OPENCLAW_GATEWAY_TOKEN?.trim()) return;
+  if (!existsSync(gatewayConfig)) {
+    log("gateway_start_stopped", { reason: "configuration_file_missing" });
+    return;
+  }
+
+  let settled = false;
+  const child = spawn(
+    "openclaw",
+    openClawGatewayArgs(),
+    {
+      env: {
+        ...apiEnv,
+        OPENCLAW_GATEWAY_TOKEN: process.env.OPENCLAW_GATEWAY_TOKEN,
+      },
+      stdio: "ignore",
+      windowsHide: true,
+    },
+  );
+  gatewayProcess = child;
+
+  child.once("spawn", () => {
+    gatewayStartedAt = Date.now();
+    log("gateway_started", { bind: "127.0.0.1", port: OPENCLAW_RESERVED_PORT });
+  });
+
+  const onEnd = (exitCode, signal, spawnErrorCode) => {
+    if (settled) return;
+    settled = true;
+    if (stopping) return;
+    if (gatewayStartedAt && Date.now() - gatewayStartedAt >= 60_000) restartCount = 0;
+    gatewayStartedAt = 0;
+    const action = gatewayFailureAction({ exitCode, spawnErrorCode });
+    log("gateway_stopped", {
+      action,
+      exitCode,
+      signal,
+      ...(spawnErrorCode ? { spawnErrorCode } : {}),
+    });
+    scheduleGatewayRestart(action, { exitCode, signal });
+  };
+
+  child.once("error", (error) => {
+    onEnd(null, null, error.code ?? "UNKNOWN");
+  });
+  child.once("close", (code, signal) => {
+    onEnd(code, signal, undefined);
+  });
+}
+
+if (!existsSync(apiEntry)) {
+  log("api_start_stopped", { reason: "build_required" });
+  process.exitCode = 78;
+} else {
+  process.on("SIGINT", () => stop(0));
+  process.on("SIGTERM", () => stop(0));
+
+  apiProcess = spawn(process.execPath, [apiEntry], {
+    env: apiEnv,
+    stdio: "inherit",
+    windowsHide: true,
+  });
+
+  apiProcess.once("error", () => {
+    log("api_start_failed", { code: "API_PROCESS_START_FAILED" });
+    stop(1);
+  });
+  apiProcess.once("exit", (code, signal) => {
+    if (stopping) return;
+    log("api_stopped", { exitCode: code, signal });
+    stop(code === 0 ? 1 : code ?? 1);
+  });
+
+  if (process.env.OPENCLAW_GATEWAY_TOKEN?.trim()) {
+    startGateway();
+  } else {
+    log("gateway_autostart_skipped", {
+      reason: "missing_configuration",
+      missingSecrets: ["OPENCLAW_GATEWAY_TOKEN"],
+    });
+  }
+}

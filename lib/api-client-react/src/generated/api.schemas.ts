@@ -1076,8 +1076,21 @@ export const OpenClawHealthStateStatus = {
   unreachable: 'unreachable',
 } as const;
 
+/**
+ * @nullable
+ */
+export type OpenClawHealthStateConnectionMode = typeof OpenClawHealthStateConnectionMode[keyof typeof OpenClawHealthStateConnectionMode] | null;
+
+
+export const OpenClawHealthStateConnectionMode = {
+  local_loopback: 'local_loopback',
+  external_https: 'external_https',
+} as const;
+
 export interface OpenClawHealthState {
   status: OpenClawHealthStateStatus;
+  /** @nullable */
+  connectionMode: OpenClawHealthStateConnectionMode;
   missingSecrets: string[];
   /** @nullable */
   checkedAt: string | null;

@@ -540,7 +540,13 @@ export default function Connections() {
           <Plug className="h-5 w-5 text-primary" />
           <div>
             <div className="font-semibold">{t('Gateway OpenClaw', 'Pasarela OpenClaw')}</div>
-            <div className="text-xs text-muted-foreground">{t('Adapter separato. Nessun fallback automatico su OpenAI.', 'Adaptador separado. Sin respaldo automático con OpenAI.')}</div>
+            <div className="text-xs text-muted-foreground">
+              {openClaw.data?.connectionMode === 'local_loopback'
+                ? t('Locale sulla Reserved VM · solo loopback', 'Local en Reserved VM · solo loopback')
+                : openClaw.data?.connectionMode === 'external_https'
+                  ? t('Gateway esterno HTTPS · nessun fallback automatico', 'Gateway externo HTTPS · sin respaldo automático')
+                  : t('Adapter separato o locale · nessun fallback automatico', 'Adaptador separado o local · sin respaldo automático')}
+            </div>
           </div>
           <span className={'ml-auto flex items-center gap-1.5 font-mono text-xs ' + (
             openClaw.data?.status === 'reachable' ? 'text-primary' :
@@ -566,7 +572,9 @@ export default function Connections() {
           </div>
         ) : null}
         <p className="mt-3 text-xs text-muted-foreground">
-          {t('OPENCLAW_GATEWAY_URL deve essere un URL HTTPS raggiungibile da Replit; OPENCLAW_GATEWAY_TOKEN resta solo nei Secrets. Un indirizzo 127.0.0.1/WSL non è raggiungibile da Replit. Non viene creato alcun tunnel.', 'OPENCLAW_GATEWAY_URL debe ser una URL HTTPS accesible desde Replit; OPENCLAW_GATEWAY_TOKEN permanece solo en Secrets. Una dirección 127.0.0.1/WSL no es accesible desde Replit. No se crea ningún túnel.')}
+          {openClaw.data?.connectionMode === 'local_loopback'
+            ? t('Il Gateway deve restare vincolato a 127.0.0.1:18789. La porta non va esposta; il token resta nei Secrets server-side.', 'El Gateway debe permanecer ligado a 127.0.0.1:18789. No expongas el puerto; el token permanece en Secrets del servidor.')
+            : t('Gateway esterno: OPENCLAW_GATEWAY_URL deve essere HTTPS e raggiungibile dal backend; OPENCLAW_GATEWAY_TOKEN resta nei Secrets. La modalità locale usa lo script Reserved VM, non un indirizzo WSL remoto.', 'Gateway externo: OPENCLAW_GATEWAY_URL debe ser HTTPS y accesible desde el backend; OPENCLAW_GATEWAY_TOKEN permanece en Secrets. El modo local usa el script Reserved VM, no una dirección WSL remota.')}
         </p>
         {openClaw.data?.errorCode && <p className="mt-2 font-mono text-xs text-destructive" data-testid="text-openclaw-error">{openClaw.data.errorCode}</p>}
         {openClaw.data?.checkedAt && <p className="mt-2 text-[10px] text-muted-foreground">{t('Ultimo controllo:', 'Última comprobación:')} {new Date(openClaw.data.checkedAt).toLocaleString(locale)}</p>}

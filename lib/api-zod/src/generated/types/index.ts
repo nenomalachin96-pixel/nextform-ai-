@@ -167,6 +167,7 @@ export * from './listOutlookCalendarEventsParams';
 export * from './listRecordsParams';
 export * from './oAuthIntegrationProviderId';
 export * from './openClawHealthState';
+export * from './openClawHealthStateConnectionMode';
 export * from './openClawHealthStateStatus';
 export * from './opportunityAcquisitionProvenanceItem';
 export * from './opportunityAcquisitionProvenanceItemCandidateSourceProvider';
