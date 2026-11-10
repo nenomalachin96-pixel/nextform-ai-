@@ -8,6 +8,7 @@
     "build": "node ./build.mjs",
     "start": "node --enable-source-maps ./dist/index.mjs",
     "start:reserved-vm": "node ./scripts/run-reserved-vm.mjs",
+    "check:reserved-vm": "node ./scripts/run-reserved-vm.mjs --check",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

@@ -1,32 +1,72 @@
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { accessSync, constants, existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   gatewayFailureAction,
+  isValidReservedVmGatewayConfig,
   openClawGatewayArgs,
   OPENCLAW_RESERVED_PORT,
+  reservedVmApiEnvironment,
   restartDelayMs,
 } from "./openclawReservedVmPolicy.mjs";
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const apiEntry = resolve(packageRoot, "dist/index.mjs");
 const gatewayConfig = resolve(packageRoot, "openclaw.reserved-vm.json");
-const localGatewayUrl = `http://127.0.0.1:${OPENCLAW_RESERVED_PORT}`;
-const apiEnv = {
-  ...process.env,
-  OPENCLAW_GATEWAY_LOCAL_MODE: "1",
-  OPENCLAW_GATEWAY_URL: localGatewayUrl,
-  OPENCLAW_GATEWAY_PORT: String(OPENCLAW_RESERVED_PORT),
-  OPENCLAW_CONFIG_PATH: gatewayConfig,
-};
 
+let apiEnv;
 let apiProcess;
 let gatewayProcess;
 let restartTimer;
 let restartCount = 0;
 let gatewayStartedAt = 0;
 let stopping = false;
+
+function executableInPath(command, pathValue = "") {
+  for (const directory of pathValue.split(":").filter(Boolean)) {
+    const candidate = resolve(directory, command);
+    try {
+      accessSync(candidate, constants.X_OK);
+      return true;
+    } catch {
+      // Continue searching the PATH without invoking the executable.
+    }
+  }
+  return false;
+}
+
+function runPreflight() {
+  let gatewayConfigValid = false;
+  try {
+    gatewayConfigValid = isValidReservedVmGatewayConfig(
+      JSON.parse(readFileSync(gatewayConfig, "utf8")),
+    );
+  } catch {
+    gatewayConfigValid = false;
+  }
+
+  const apiBuildReady = existsSync(apiEntry);
+  const gatewayExecutableAvailable = executableInPath("openclaw", process.env.PATH ?? "");
+  const blockers = [];
+  if (!apiBuildReady) blockers.push("api_build_required");
+  if (!gatewayConfigValid) blockers.push("gateway_config_invalid");
+  if (!gatewayExecutableAvailable) blockers.push("openclaw_binary_missing");
+
+  process.stdout.write(`${JSON.stringify({
+    check: "reserved_vm_runner_preflight",
+    apiBuildReady,
+    gatewayConfigValid,
+    gatewayExecutableAvailable,
+    gatewayBind: "loopback",
+    gatewayPort: OPENCLAW_RESERVED_PORT,
+    tokenInspected: false,
+    blockers,
+  })}\n`);
+
+  if (!apiBuildReady || !gatewayConfigValid) process.exitCode = 1;
+  else if (!gatewayExecutableAvailable) process.exitCode = 2;
+}
 
 function log(event, fields = {}) {
   process.stdout.write(`${JSON.stringify({
@@ -125,10 +165,14 @@ function startGateway() {
   });
 }
 
-if (!existsSync(apiEntry)) {
-  log("api_start_stopped", { reason: "build_required" });
-  process.exitCode = 78;
-} else {
+function startRunner() {
+  apiEnv = reservedVmApiEnvironment(process.env, gatewayConfig);
+  if (!existsSync(apiEntry)) {
+    log("api_start_stopped", { reason: "build_required" });
+    process.exitCode = 78;
+    return;
+  }
+
   process.on("SIGINT", () => stop(0));
   process.on("SIGTERM", () => stop(0));
 
@@ -157,3 +201,6 @@ if (!existsSync(apiEntry)) {
     });
   }
 }
+
+if (process.argv.includes("--check")) runPreflight();
+else startRunner();
