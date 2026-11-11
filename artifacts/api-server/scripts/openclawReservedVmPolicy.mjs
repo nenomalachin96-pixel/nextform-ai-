@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
 
 export const OPENCLAW_RESERVED_PORT = 18789;
+export const OPENCLAW_GPT6_LUNA_MODEL = "openai/gpt-6-luna";
+export const OPENCLAW_SMOKE_TIMEOUT_MS = 60_000;
 
 export function resolveGatewayToken(configuredToken, generate = () => randomBytes(32).toString("base64url")) {
   const configured = typeof configuredToken === "string" ? configuredToken.trim() : "";
@@ -73,7 +75,42 @@ export function gatewayFailureAction({ exitCode, spawnErrorCode }) {
   return "restart";
 }
 
-export function openClawResponseErrorCode(status, payload) {
+const SAFE_PROVIDER_ERROR_CODES = new Set([
+  "invalid_api_key",
+  "authentication_error",
+  "model_not_found",
+  "model_unavailable",
+  "model_not_allowed",
+  "model_not_configured",
+  "model_not_in_allowlist",
+  "rate_limit_exceeded",
+  "insufficient_quota",
+  "unsupported_parameter",
+  "unsupported_value",
+  "invalid_request_error",
+  "context_length_exceeded",
+]);
+
+const GATEWAY_MODEL_POLICY_CODES = new Set([
+  "model_not_allowed",
+  "model_not_configured",
+  "model_not_in_allowlist",
+]);
+
+const OPENAI_PROVIDER_CODES = new Set([
+  "invalid_api_key",
+  "authentication_error",
+  "model_not_found",
+  "model_unavailable",
+  "rate_limit_exceeded",
+  "insufficient_quota",
+  "unsupported_parameter",
+  "unsupported_value",
+  "invalid_request_error",
+  "context_length_exceeded",
+]);
+
+export function sanitizeOpenClawResponseError(status, payload) {
   const error = payload && typeof payload === "object" ? payload.error : undefined;
   const code = error && typeof error === "object" && typeof error.code === "string"
     ? error.code.toLowerCase()
@@ -84,14 +121,61 @@ export function openClawResponseErrorCode(status, payload) {
   const message = error && typeof error === "object" && typeof error.message === "string"
     ? error.message.toLowerCase()
     : "";
-  if (
-    ["invalid_api_key", "authentication_error"].includes(code)
-    || /(?:invalid|incorrect|missing).{0,24}api[ _-]?key|api[ _-]?key.{0,24}(?:invalid|incorrect|missing)/.test(`${type} ${message}`)
-  ) return "OPENAI_CREDENTIALS";
-  if (["model_not_found", "model_unavailable"].includes(code)) return "OPENAI_MODEL_UNAVAILABLE";
-  if (["rate_limit_exceeded", "insufficient_quota"].includes(code)) return "OPENAI_RATE_LIMIT";
-  if (status === 401 || status === 403) return "OPENCLAW_AUTH_FAILED";
-  if (status === 429) return "OPENCLAW_RATE_LIMIT";
-  if (status >= 500) return "OPENCLAW_PROVIDER_ERROR";
-  return "OPENCLAW_REQUEST_REJECTED";
+  const source = error && typeof error === "object"
+    ? String(error.source ?? error.provider ?? "").toLowerCase()
+    : "";
+  const apiKeyRejected = ["invalid_api_key", "authentication_error"].includes(code)
+    || /(?:invalid|incorrect|missing).{0,24}api[ _-]?key|api[ _-]?key.{0,24}(?:invalid|incorrect|missing)/.test(`${type} ${message}`);
+  const modelUnavailable = ["model_not_found", "model_unavailable"].includes(code)
+    || /model.{0,48}(?:not found|unavailable|unknown|does not exist)/.test(`${type} ${message}`);
+  const rateLimited = ["rate_limit_exceeded", "insufficient_quota"].includes(code);
+  const payloadIncompatible = [
+    "unsupported_parameter",
+    "unsupported_value",
+    "invalid_request_error",
+    "context_length_exceeded",
+  ].includes(code)
+    || /unsupported (?:parameter|field|value)|invalid (?:request|payload)|context length/.test(`${type} ${message}`);
+  const gatewayModelPolicy = GATEWAY_MODEL_POLICY_CODES.has(code)
+    || /model.{0,48}(?:not allowed|not configured|not in (?:the )?allowlist)/.test(`${type} ${message}`);
+  const providerCode = SAFE_PROVIDER_ERROR_CODES.has(code) ? code : undefined;
+
+  let errorCode = "OPENCLAW_REQUEST_REJECTED";
+  let category = "request_rejected";
+  if (apiKeyRejected) {
+    errorCode = "OPENAI_CREDENTIALS";
+    category = "credentials";
+  } else if (modelUnavailable || gatewayModelPolicy) {
+    errorCode = "OPENAI_MODEL_UNAVAILABLE";
+    category = "model_unavailable";
+  } else if (rateLimited || status === 429) {
+    errorCode = "OPENAI_RATE_LIMIT";
+    category = "rate_limit";
+  } else if (payloadIncompatible) {
+    errorCode = "OPENCLAW_PAYLOAD_INCOMPATIBLE";
+    category = "payload_incompatible";
+  } else if (status === 401 || status === 403) {
+    errorCode = "OPENCLAW_AUTH_FAILED";
+    category = "authentication";
+  } else if (status >= 500) {
+    errorCode = "OPENCLAW_PROVIDER_ERROR";
+    category = "provider_error";
+  }
+
+  const origin = gatewayModelPolicy || source === "gateway" || source === "openclaw"
+    ? "gateway"
+    : source === "openai" || (providerCode && OPENAI_PROVIDER_CODES.has(providerCode))
+      ? "provider"
+      : "unknown";
+
+  return {
+    errorCode,
+    diagnosticCategory: category,
+    errorOrigin: origin,
+    ...(providerCode ? { providerErrorCode: providerCode } : {}),
+  };
+}
+
+export function openClawResponseErrorCode(status, payload) {
+  return sanitizeOpenClawResponseError(status, payload).errorCode;
 }

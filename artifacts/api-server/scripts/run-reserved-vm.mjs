@@ -7,7 +7,9 @@ import {
   gatewayFailureAction,
   isValidReservedVmGatewayConfig,
   openClawGatewayArgs,
-  openClawResponseErrorCode,
+  OPENCLAW_GPT6_LUNA_MODEL,
+  OPENCLAW_SMOKE_TIMEOUT_MS,
+  sanitizeOpenClawResponseError,
   OPENCLAW_RESERVED_PORT,
   resolveGatewayToken,
   reservedVmApiEnvironment,
@@ -270,7 +272,7 @@ async function verifyOpenClawOnce() {
       log("gateway_auth_check", {
         status: "failed",
         httpStatus: authCheck.status,
-        errorCode: openClawResponseErrorCode(authCheck.status, authPayload),
+        ...sanitizeOpenClawResponseError(authCheck.status, authPayload),
       });
       return;
     }
@@ -283,35 +285,43 @@ async function verifyOpenClawOnce() {
         headers: { ...headers, "Content-Type": "application/json" },
         redirect: "manual",
         body: JSON.stringify({
-          model: "openclaw",
+          model: OPENCLAW_GPT6_LUNA_MODEL,
           messages: [{
             role: "user",
             content: "Reply with only OK. Do not call tools or perform any action.",
           }],
-          max_tokens: 8,
+          max_tokens: 16,
           tools: [],
           tool_choice: "none",
           stream: false,
         }),
-        signal: AbortSignal.timeout(20_000),
+        signal: AbortSignal.timeout(OPENCLAW_SMOKE_TIMEOUT_MS),
       });
       const result = await response.json().catch(() => null);
       const text = result?.choices?.[0]?.message?.content;
       log("gateway_smoke_request", {
         status: response.ok && typeof text === "string" && text.trim() ? "passed" : "failed",
+        model: OPENCLAW_GPT6_LUNA_MODEL,
         httpStatus: response.status,
         latencyMs: Date.now() - startedAt,
         ...(!response.ok
-          ? { errorCode: openClawResponseErrorCode(response.status, result) }
+          ? sanitizeOpenClawResponseError(response.status, result)
           : typeof text !== "string" || !text.trim()
-            ? { errorCode: "OPENCLAW_EMPTY_RESPONSE" }
+            ? {
+                errorCode: "OPENCLAW_EMPTY_RESPONSE",
+                diagnosticCategory: "empty_response",
+                errorOrigin: "unknown",
+              }
             : {}),
       });
     } catch (error) {
       log("gateway_smoke_request", {
         status: "failed",
+        model: OPENCLAW_GPT6_LUNA_MODEL,
         latencyMs: Date.now() - startedAt,
         errorCode: sanitizeVerificationError(error),
+        diagnosticCategory: "transport",
+        errorOrigin: "gateway",
       });
     }
   } finally {

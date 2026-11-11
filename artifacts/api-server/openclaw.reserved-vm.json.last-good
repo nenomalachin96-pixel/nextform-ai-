@@ -35,9 +35,10 @@
   "agents": {
     "defaults": {
       "model": {
-        "primary": "openai/gpt-4o-mini"
+        "primary": "openai/gpt-6-luna"
       },
       "models": {
+        "openai/gpt-6-luna": {},
         "openai/gpt-4o-mini": {}
       }
     }

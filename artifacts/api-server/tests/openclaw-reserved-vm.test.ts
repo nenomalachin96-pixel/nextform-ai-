@@ -5,14 +5,19 @@ import {
   isValidReservedVmGatewayConfig,
   openClawGatewayArgs,
   openClawResponseErrorCode,
+  OPENCLAW_GPT6_LUNA_MODEL,
+  OPENCLAW_SMOKE_TIMEOUT_MS,
   OPENCLAW_RESERVED_PORT,
   resolveGatewayToken,
   reservedVmApiEnvironment,
   reservedVmGatewayEnvironment,
   restartDelayMs,
+  sanitizeOpenClawResponseError,
 } from "../scripts/openclawReservedVmPolicy.mjs";
 
 assert.equal(OPENCLAW_RESERVED_PORT, 18789);
+assert.equal(OPENCLAW_GPT6_LUNA_MODEL, "openai/gpt-6-luna");
+assert.equal(OPENCLAW_SMOKE_TIMEOUT_MS, 60_000);
 assert.deepEqual(openClawGatewayArgs(), [
   "gateway", "run", "--bind", "loopback", "--port", "18789",
 ]);
@@ -29,11 +34,70 @@ assert.equal(openClawResponseErrorCode(401, { error: { message: "Incorrect API k
 assert.equal(openClawResponseErrorCode(404, { error: { code: "model_not_found" } }), "OPENAI_MODEL_UNAVAILABLE");
 assert.equal(openClawResponseErrorCode(401, null), "OPENCLAW_AUTH_FAILED");
 assert.equal(openClawResponseErrorCode(503, null), "OPENCLAW_PROVIDER_ERROR");
+assert.deepEqual(
+  sanitizeOpenClawResponseError(400, {
+    error: {
+      code: "model_not_found",
+      type: "invalid_request_error",
+      message: "Model not found; secret sk-do-not-log, token Bearer abc",
+    },
+  }),
+  {
+    errorCode: "OPENAI_MODEL_UNAVAILABLE",
+    diagnosticCategory: "model_unavailable",
+    errorOrigin: "provider",
+    providerErrorCode: "model_not_found",
+  },
+);
+assert.deepEqual(
+  sanitizeOpenClawResponseError(400, {
+    error: {
+      code: "model_not_in_allowlist",
+      message: "Model is not in the allowlist",
+    },
+  }),
+  {
+    errorCode: "OPENAI_MODEL_UNAVAILABLE",
+    diagnosticCategory: "model_unavailable",
+    errorOrigin: "gateway",
+    providerErrorCode: "model_not_in_allowlist",
+  },
+);
+assert.deepEqual(
+  sanitizeOpenClawResponseError(400, {
+    error: {
+      code: "unsupported_parameter",
+      message: "Unsupported parameter secret=do-not-log",
+    },
+  }),
+  {
+    errorCode: "OPENCLAW_PAYLOAD_INCOMPATIBLE",
+    diagnosticCategory: "payload_incompatible",
+    errorOrigin: "provider",
+    providerErrorCode: "unsupported_parameter",
+  },
+);
+assert.deepEqual(
+  sanitizeOpenClawResponseError(400, {
+    error: {
+      code: "sensitive-arbitrary-value",
+      message: "request contained private content",
+    },
+  }),
+  {
+    errorCode: "OPENCLAW_REQUEST_REJECTED",
+    diagnosticCategory: "request_rejected",
+    errorOrigin: "unknown",
+  },
+);
 
 const reservedVmConfig = JSON.parse(
   readFileSync(new URL("../openclaw.reserved-vm.json", import.meta.url), "utf8"),
 );
 assert.equal(isValidReservedVmGatewayConfig(reservedVmConfig), true);
+assert.equal(reservedVmConfig.agents.defaults.model.primary, OPENCLAW_GPT6_LUNA_MODEL);
+assert.ok(reservedVmConfig.agents.defaults.models[OPENCLAW_GPT6_LUNA_MODEL]);
+assert.equal(reservedVmConfig.models.providers.openai.apiKey.id, "OPENAI_API_KEY");
 assert.equal(isValidReservedVmGatewayConfig({
   gateway: { ...reservedVmConfig.gateway, bind: "lan" },
 }), false);
