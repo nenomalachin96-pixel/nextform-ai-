@@ -1,4 +1,4 @@
-# OpenClaw Gateway su Reserved VM
+# OpenClaw Gateway in sviluppo e su Reserved VM
 
 Il runner condiviso può avviare API e Gateway sia nel workflow di sviluppo sia in una Reserved VM. Il Gateway resta limitato a `127.0.0.1:18789`.
 

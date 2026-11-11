@@ -72,3 +72,26 @@ export function gatewayFailureAction({ exitCode, spawnErrorCode }) {
   if (exitCode === 78) return "configuration_error";
   return "restart";
 }
+
+export function openClawResponseErrorCode(status, payload) {
+  const error = payload && typeof payload === "object" ? payload.error : undefined;
+  const code = error && typeof error === "object" && typeof error.code === "string"
+    ? error.code.toLowerCase()
+    : "";
+  const type = error && typeof error === "object" && typeof error.type === "string"
+    ? error.type.toLowerCase()
+    : "";
+  const message = error && typeof error === "object" && typeof error.message === "string"
+    ? error.message.toLowerCase()
+    : "";
+  if (
+    ["invalid_api_key", "authentication_error"].includes(code)
+    || /(?:invalid|incorrect|missing).{0,24}api[ _-]?key|api[ _-]?key.{0,24}(?:invalid|incorrect|missing)/.test(`${type} ${message}`)
+  ) return "OPENAI_CREDENTIALS";
+  if (["model_not_found", "model_unavailable"].includes(code)) return "OPENAI_MODEL_UNAVAILABLE";
+  if (["rate_limit_exceeded", "insufficient_quota"].includes(code)) return "OPENAI_RATE_LIMIT";
+  if (status === 401 || status === 403) return "OPENCLAW_AUTH_FAILED";
+  if (status === 429) return "OPENCLAW_RATE_LIMIT";
+  if (status >= 500) return "OPENCLAW_PROVIDER_ERROR";
+  return "OPENCLAW_REQUEST_REJECTED";
+}

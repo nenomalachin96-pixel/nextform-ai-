@@ -4,6 +4,7 @@ import {
   gatewayFailureAction,
   isValidReservedVmGatewayConfig,
   openClawGatewayArgs,
+  openClawResponseErrorCode,
   OPENCLAW_RESERVED_PORT,
   resolveGatewayToken,
   reservedVmApiEnvironment,
@@ -23,6 +24,11 @@ assert.equal(gatewayFailureAction({ exitCode: 78 }), "configuration_error");
 assert.equal(gatewayFailureAction({ exitCode: null, spawnErrorCode: "ENOENT" }), "missing_binary");
 assert.equal(gatewayFailureAction({ exitCode: 1 }), "restart");
 assert.equal(gatewayFailureAction({ exitCode: 0 }), "restart");
+assert.equal(openClawResponseErrorCode(401, { error: { code: "invalid_api_key", message: "must not be logged" } }), "OPENAI_CREDENTIALS");
+assert.equal(openClawResponseErrorCode(401, { error: { message: "Incorrect API key provided: sk-hidden-test-value" } }), "OPENAI_CREDENTIALS");
+assert.equal(openClawResponseErrorCode(404, { error: { code: "model_not_found" } }), "OPENAI_MODEL_UNAVAILABLE");
+assert.equal(openClawResponseErrorCode(401, null), "OPENCLAW_AUTH_FAILED");
+assert.equal(openClawResponseErrorCode(503, null), "OPENCLAW_PROVIDER_ERROR");
 
 const reservedVmConfig = JSON.parse(
   readFileSync(new URL("../openclaw.reserved-vm.json", import.meta.url), "utf8"),

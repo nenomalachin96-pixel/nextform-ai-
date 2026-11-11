@@ -7,6 +7,7 @@ import {
   gatewayFailureAction,
   isValidReservedVmGatewayConfig,
   openClawGatewayArgs,
+  openClawResponseErrorCode,
   OPENCLAW_RESERVED_PORT,
   resolveGatewayToken,
   reservedVmApiEnvironment,
@@ -129,11 +130,12 @@ function startGateway() {
   }
 
   let settled = false;
+  const gatewayEnv = reservedVmGatewayEnvironment(process.env, gatewayConfig, runtimeGatewayToken);
   const child = spawn(
     process.execPath,
     [gatewayCliPath, ...openClawGatewayArgs()],
     {
-      env: reservedVmGatewayEnvironment(process.env, gatewayConfig, runtimeGatewayToken),
+      env: gatewayEnv,
       stdio: "ignore",
       windowsHide: true,
     },
@@ -142,7 +144,11 @@ function startGateway() {
 
   child.once("spawn", () => {
     gatewayStartedAt = Date.now();
-    log("gateway_started", { bind: "127.0.0.1", port: OPENCLAW_RESERVED_PORT });
+    log("gateway_started", {
+      bind: "127.0.0.1",
+      port: OPENCLAW_RESERVED_PORT,
+      openAIKeyPresent: Boolean(gatewayEnv.OPENAI_API_KEY?.trim()),
+    });
   });
 
   const onEnd = (exitCode, signal, spawnErrorCode) => {
@@ -227,7 +233,7 @@ async function verifyOpenClawOnce() {
     let health;
     try {
       health = await fetch(`${baseUrl}/health`, {
-        headers,
+        headers: { Accept: "application/json" },
         redirect: "manual",
         signal: AbortSignal.timeout(5_000),
       });
@@ -248,6 +254,29 @@ async function verifyOpenClawOnce() {
     }
     log("gateway_health_check", { status: "passed", httpStatus: health.status });
 
+    let authCheck;
+    try {
+      authCheck = await fetch(`${baseUrl}/v1/models`, {
+        headers,
+        redirect: "manual",
+        signal: AbortSignal.timeout(5_000),
+      });
+    } catch (error) {
+      log("gateway_auth_check", { status: "failed", errorCode: sanitizeVerificationError(error) });
+      return;
+    }
+    const authPayload = authCheck.ok ? null : await authCheck.json().catch(() => null);
+    await authCheck.body?.cancel().catch(() => undefined);
+    if (!authCheck.ok) {
+      log("gateway_auth_check", {
+        status: "failed",
+        httpStatus: authCheck.status,
+        errorCode: openClawResponseErrorCode(authCheck.status, authPayload),
+      });
+      return;
+    }
+    log("gateway_auth_check", { status: "passed", httpStatus: authCheck.status });
+
     const startedAt = Date.now();
     try {
       const response = await fetch(`${baseUrl}/v1/chat/completions`, {
@@ -267,20 +296,17 @@ async function verifyOpenClawOnce() {
         }),
         signal: AbortSignal.timeout(20_000),
       });
-      const result = response.ok ? await response.json().catch(() => null) : null;
+      const result = await response.json().catch(() => null);
       const text = result?.choices?.[0]?.message?.content;
       log("gateway_smoke_request", {
         status: response.ok && typeof text === "string" && text.trim() ? "passed" : "failed",
         httpStatus: response.status,
         latencyMs: Date.now() - startedAt,
-        ...(response.ok && !text ? { errorCode: "OPENCLAW_EMPTY_RESPONSE" } : {}),
-        ...(!response.ok ? {
-          errorCode: response.status === 401 || response.status === 403
-            ? "OPENCLAW_AUTH_FAILED"
-            : response.status === 429
-              ? "OPENCLAW_RATE_LIMIT"
-              : "OPENCLAW_PROVIDER_ERROR",
-        } : {}),
+        ...(!response.ok
+          ? { errorCode: openClawResponseErrorCode(response.status, result) }
+          : typeof text !== "string" || !text.trim()
+            ? { errorCode: "OPENCLAW_EMPTY_RESPONSE" }
+            : {}),
       });
     } catch (error) {
       log("gateway_smoke_request", {
