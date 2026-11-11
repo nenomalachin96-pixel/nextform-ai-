@@ -80,9 +80,12 @@ const SAFE_PROVIDER_ERROR_CODES = new Set([
   "authentication_error",
   "model_not_found",
   "model_unavailable",
+  "model_not_available",
+  "unsupported_model",
   "model_not_allowed",
   "model_not_configured",
   "model_not_in_allowlist",
+  "model_not_permitted",
   "rate_limit_exceeded",
   "insufficient_quota",
   "unsupported_parameter",
@@ -102,6 +105,8 @@ const OPENAI_PROVIDER_CODES = new Set([
   "authentication_error",
   "model_not_found",
   "model_unavailable",
+  "model_not_available",
+  "unsupported_model",
   "rate_limit_exceeded",
   "insufficient_quota",
   "unsupported_parameter",
@@ -126,7 +131,12 @@ export function sanitizeOpenClawResponseError(status, payload) {
     : "";
   const apiKeyRejected = ["invalid_api_key", "authentication_error"].includes(code)
     || /(?:invalid|incorrect|missing).{0,24}api[ _-]?key|api[ _-]?key.{0,24}(?:invalid|incorrect|missing)/.test(`${type} ${message}`);
-  const modelUnavailable = ["model_not_found", "model_unavailable"].includes(code)
+  const modelUnavailable = [
+    "model_not_found",
+    "model_unavailable",
+    "model_not_available",
+    "unsupported_model",
+  ].includes(code)
     || /model.{0,48}(?:not found|unavailable|unknown|does not exist)/.test(`${type} ${message}`);
   const rateLimited = ["rate_limit_exceeded", "insufficient_quota"].includes(code);
   const payloadIncompatible = [
@@ -137,7 +147,7 @@ export function sanitizeOpenClawResponseError(status, payload) {
   ].includes(code)
     || /unsupported (?:parameter|field|value)|invalid (?:request|payload)|context length/.test(`${type} ${message}`);
   const gatewayModelPolicy = GATEWAY_MODEL_POLICY_CODES.has(code)
-    || /model.{0,48}(?:not allowed|not configured|not in (?:the )?allowlist)/.test(`${type} ${message}`);
+    || /model.{0,48}(?:not allowed|not configured|not permitted|not in (?:the )?allowlist)/.test(`${type} ${message}`);
   const providerCode = SAFE_PROVIDER_ERROR_CODES.has(code) ? code : undefined;
 
   let errorCode = "OPENCLAW_REQUEST_REJECTED";

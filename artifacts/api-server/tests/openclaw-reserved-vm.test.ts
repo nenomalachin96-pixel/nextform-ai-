@@ -66,6 +66,20 @@ assert.deepEqual(
 assert.deepEqual(
   sanitizeOpenClawResponseError(400, {
     error: {
+      code: "unsupported_model",
+      message: "This model is unavailable; key=private",
+    },
+  }),
+  {
+    errorCode: "OPENAI_MODEL_UNAVAILABLE",
+    diagnosticCategory: "model_unavailable",
+    errorOrigin: "provider",
+    providerErrorCode: "unsupported_model",
+  },
+);
+assert.deepEqual(
+  sanitizeOpenClawResponseError(400, {
+    error: {
       code: "unsupported_parameter",
       message: "Unsupported parameter secret=do-not-log",
     },
