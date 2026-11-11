@@ -1,0 +1,47 @@
+import assert from "node:assert/strict";
+import { completeWithOpenClaw } from "../src/lib/openclawProvider";
+
+const originalFetch = globalThis.fetch;
+const originalLocalMode = process.env.OPENCLAW_GATEWAY_LOCAL_MODE;
+const originalGatewayUrl = process.env.OPENCLAW_GATEWAY_URL;
+const originalGatewayToken = process.env.OPENCLAW_GATEWAY_TOKEN;
+
+try {
+  process.env.OPENCLAW_GATEWAY_LOCAL_MODE = "1";
+  delete process.env.OPENCLAW_GATEWAY_URL;
+  process.env.OPENCLAW_GATEWAY_TOKEN = "unit-test-only-gateway-token";
+
+  let requestCount = 0;
+  globalThis.fetch = async (input, init) => {
+    requestCount += 1;
+    assert.equal(String(input), "http://127.0.0.1:18789/v1/chat/completions");
+    assert.equal(new Headers(init?.headers).get("authorization"), "Bearer unit-test-only-gateway-token");
+    const payload = JSON.parse(String(init?.body));
+    assert.equal(payload.model, "openclaw/default");
+    assert.equal(payload.model === "openai/gpt-6-luna", false);
+    assert.equal(payload.max_tokens, 32);
+    assert.equal(payload.stream, false);
+    return new Response(JSON.stringify({
+      choices: [{ message: { content: "mock response" } }],
+    }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+
+  const reply = await completeWithOpenClaw(
+    [{ role: "user", content: "Isolated provider contract test." }],
+    32,
+  );
+  assert.equal(reply, "mock response");
+  assert.equal(requestCount, 1);
+  console.log("PASS: application OpenClaw client sends openclaw/default with internal loopback auth");
+} finally {
+  globalThis.fetch = originalFetch;
+  if (originalLocalMode === undefined) delete process.env.OPENCLAW_GATEWAY_LOCAL_MODE;
+  else process.env.OPENCLAW_GATEWAY_LOCAL_MODE = originalLocalMode;
+  if (originalGatewayUrl === undefined) delete process.env.OPENCLAW_GATEWAY_URL;
+  else process.env.OPENCLAW_GATEWAY_URL = originalGatewayUrl;
+  if (originalGatewayToken === undefined) delete process.env.OPENCLAW_GATEWAY_TOKEN;
+  else process.env.OPENCLAW_GATEWAY_TOKEN = originalGatewayToken;
+}
