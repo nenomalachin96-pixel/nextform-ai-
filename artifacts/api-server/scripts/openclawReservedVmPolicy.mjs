@@ -4,6 +4,7 @@ export const OPENCLAW_RESERVED_PORT = 18789;
 export const OPENCLAW_GPT6_LUNA_MODEL = "openai/gpt-6-luna";
 export const OPENCLAW_GATEWAY_MODEL_ALIAS = "openclaw/default";
 export const OPENCLAW_SMOKE_TIMEOUT_MS = 60_000;
+export const OPENCLAW_SMOKE_MAX_TOKENS = 1024;
 
 export function resolveGatewayToken(configuredToken, generate = () => randomBytes(32).toString("base64url")) {
   const configured = typeof configuredToken === "string" ? configuredToken.trim() : "";
@@ -93,6 +94,7 @@ const SAFE_PROVIDER_ERROR_CODES = new Set([
   "unsupported_value",
   "invalid_request_error",
   "context_length_exceeded",
+  "incomplete_result",
 ]);
 
 const GATEWAY_MODEL_POLICY_CODES = new Set([
@@ -149,6 +151,8 @@ export function sanitizeOpenClawResponseError(status, payload) {
     || /unsupported (?:parameter|field|value)|invalid (?:request|payload)|context length/.test(`${type} ${message}`);
   const gatewayModelPolicy = GATEWAY_MODEL_POLICY_CODES.has(code)
     || /model.{0,48}(?:not allowed|not configured|not permitted|not in (?:the )?allowlist)/.test(`${type} ${message}`);
+  const outputLimit = code === "incomplete_result"
+    || /(?:reached|hit) (?:its )?output token limit|output token limit before generating/.test(message);
   const providerCode = SAFE_PROVIDER_ERROR_CODES.has(code) ? code : undefined;
 
   let errorCode = "OPENCLAW_REQUEST_REJECTED";
@@ -156,6 +160,9 @@ export function sanitizeOpenClawResponseError(status, payload) {
   if (apiKeyRejected) {
     errorCode = "OPENAI_CREDENTIALS";
     category = "credentials";
+  } else if (outputLimit) {
+    errorCode = "OPENCLAW_OUTPUT_LIMIT";
+    category = "output_limit";
   } else if (modelUnavailable || gatewayModelPolicy) {
     errorCode = "OPENAI_MODEL_UNAVAILABLE";
     category = "model_unavailable";
@@ -173,7 +180,7 @@ export function sanitizeOpenClawResponseError(status, payload) {
     category = "provider_error";
   }
 
-  const origin = gatewayModelPolicy || source === "gateway" || source === "openclaw"
+  const origin = outputLimit || gatewayModelPolicy || source === "gateway" || source === "openclaw"
     ? "gateway"
     : source === "openai" || (providerCode && OPENAI_PROVIDER_CODES.has(providerCode))
       ? "provider"

@@ -7,6 +7,7 @@ import {
   openClawResponseErrorCode,
   OPENCLAW_GATEWAY_MODEL_ALIAS,
   OPENCLAW_GPT6_LUNA_MODEL,
+  OPENCLAW_SMOKE_MAX_TOKENS,
   OPENCLAW_SMOKE_TIMEOUT_MS,
   OPENCLAW_RESERVED_PORT,
   resolveGatewayToken,
@@ -20,6 +21,7 @@ assert.equal(OPENCLAW_RESERVED_PORT, 18789);
 assert.equal(OPENCLAW_GPT6_LUNA_MODEL, "openai/gpt-6-luna");
 assert.equal(OPENCLAW_GATEWAY_MODEL_ALIAS, "openclaw/default");
 assert.equal(OPENCLAW_SMOKE_TIMEOUT_MS, 60_000);
+assert.equal(OPENCLAW_SMOKE_MAX_TOKENS, 1024);
 assert.deepEqual(openClawGatewayArgs(), [
   "gateway", "run", "--bind", "loopback", "--port", "18789",
 ]);
@@ -36,6 +38,19 @@ assert.equal(openClawResponseErrorCode(401, { error: { message: "Incorrect API k
 assert.equal(openClawResponseErrorCode(404, { error: { code: "model_not_found" } }), "OPENAI_MODEL_UNAVAILABLE");
 assert.equal(openClawResponseErrorCode(401, null), "OPENCLAW_AUTH_FAILED");
 assert.equal(openClawResponseErrorCode(503, null), "OPENCLAW_PROVIDER_ERROR");
+assert.equal(
+  openClawResponseErrorCode(500, { error: { code: "incomplete_result", message: "secret data must not be surfaced" } }),
+  "OPENCLAW_OUTPUT_LIMIT",
+);
+assert.deepEqual(
+  sanitizeOpenClawResponseError(500, { error: { code: "incomplete_result", message: "token Bearer private" } }),
+  {
+    errorCode: "OPENCLAW_OUTPUT_LIMIT",
+    diagnosticCategory: "output_limit",
+    errorOrigin: "gateway",
+    providerErrorCode: "incomplete_result",
+  },
+);
 assert.deepEqual(
   sanitizeOpenClawResponseError(400, {
     error: {

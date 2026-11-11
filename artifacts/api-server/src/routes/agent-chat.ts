@@ -777,7 +777,7 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
         "OPENCLAW_NOT_CONFIGURED", "OPENCLAW_URL_INVALID", "OPENCLAW_AUTH_FAILED",
         "OPENCLAW_RATE_LIMIT", "OPENCLAW_GATEWAY_ERROR", "OPENCLAW_ENDPOINT_ERROR",
         "OPENCLAW_REDIRECT_REJECTED", "OPENCLAW_TIMEOUT", "OPENCLAW_UNREACHABLE",
-        "OPENCLAW_INVALID_RESPONSE", "OPENCLAW_EMPTY_RESPONSE",
+        "OPENCLAW_INVALID_RESPONSE", "OPENCLAW_EMPTY_RESPONSE", "OPENCLAW_OUTPUT_LIMIT",
       ]);
       const code = (error as { code?: unknown })?.code;
       const safeCode = typeof code === "string" && allowedCodes.has(code) ? code : "AI_REQUEST_FAILED";

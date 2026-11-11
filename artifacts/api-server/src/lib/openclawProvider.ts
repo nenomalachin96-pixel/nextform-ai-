@@ -109,6 +109,44 @@ function errorForStatus(status: number): string {
   return "OPENCLAW_ENDPOINT_ERROR";
 }
 
+const safeUpstreamCodes = new Set([
+  "invalid_api_key",
+  "authentication_error",
+  "model_not_found",
+  "model_unavailable",
+  "model_not_available",
+  "unsupported_model",
+  "rate_limit_exceeded",
+  "insufficient_quota",
+  "unsupported_parameter",
+  "unsupported_value",
+  "invalid_request_error",
+  "context_length_exceeded",
+  "incomplete_result",
+]);
+
+function errorForResponse(status: number, payload: unknown): string {
+  const error = payload && typeof payload === "object" && "error" in payload
+    ? (payload as { error?: unknown }).error
+    : undefined;
+  const detail = error && typeof error === "object" ? error as Record<string, unknown> : {};
+  const code = typeof detail.code === "string" ? detail.code.toLowerCase() : "";
+  const message = typeof detail.message === "string" ? detail.message.toLowerCase() : "";
+
+  if (code === "invalid_api_key" || code === "authentication_error") return "OPENAI_CREDENTIALS";
+  if (
+    code === "incomplete_result"
+    || /(?:reached|hit) (?:its )?output token limit|output token limit before generating/.test(message)
+  ) return "OPENCLAW_OUTPUT_LIMIT";
+  if (["model_not_found", "model_unavailable", "model_not_available", "unsupported_model"].includes(code)) {
+    return "OPENAI_MODEL_UNAVAILABLE";
+  }
+  if (code === "rate_limit_exceeded" || code === "insufficient_quota" || status === 429) {
+    return "OPENCLAW_RATE_LIMIT";
+  }
+  return errorForStatus(status);
+}
+
 async function request(
   config: GatewayConfig,
   path: "/health" | "/v1/chat/completions",
@@ -226,10 +264,17 @@ export async function completeWithOpenClaw(messages: OpenClawMessage[], maxToken
     fail(502, error instanceof OpenClawError ? error.code : "OPENCLAW_UNREACHABLE");
   }
   if (!response.ok) {
-    await response.body?.cancel().catch(() => undefined);
-    fail(502, response.status >= 300 && response.status < 400
-      ? "OPENCLAW_REDIRECT_REJECTED"
-      : errorForStatus(response.status));
+    if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel().catch(() => undefined);
+      fail(502, "OPENCLAW_REDIRECT_REJECTED");
+    }
+    let errorPayload: unknown = null;
+    try {
+      errorPayload = await response.json();
+    } catch {
+      await response.body?.cancel().catch(() => undefined);
+    }
+    fail(502, errorForResponse(response.status, errorPayload));
   }
 
   let result: { choices?: { message?: { content?: unknown } }[] };

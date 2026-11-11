@@ -34,6 +34,9 @@ function chatError(error: unknown, t: (it: string, es: string) => string) {
     return t('OpenClaw non è configurato. Verifica i Secrets in Connessioni.', 'OpenClaw no está configurado. Revisa los Secrets en Conexiones.');
   }
   if (typeof code === 'string' && code.startsWith('OPENCLAW_')) {
+    if (code === 'OPENCLAW_OUTPUT_LIMIT') {
+      return t('OpenClaw ha esaurito il limite di output prima di rispondere. Riprova con una richiesta più breve.', 'OpenClaw alcanzó el límite de salida antes de responder. Inténtalo con una solicitud más breve.');
+    }
     return t('Gateway OpenClaw non raggiungibile o richiesta rifiutata. Verifica Connessioni; OpenAI resta selezionabile manualmente.', 'Gateway OpenClaw no accesible o solicitud rechazada. Revisa Conexiones; OpenAI se puede seleccionar manualmente.');
   }
   if (code === 'CHAT_BUSY') {

@@ -36,6 +36,25 @@ try {
   assert.equal(reply, "mock response");
   assert.equal(requestCount, 1);
   console.log("PASS: application OpenClaw client sends openclaw/default with internal loopback auth");
+
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    error: {
+      code: "incomplete_result",
+      message: "The model reached its output token limit before generating an answer.",
+    },
+  }), {
+    status: 500,
+    headers: { "Content-Type": "application/json" },
+  });
+  await assert.rejects(
+    () => completeWithOpenClaw([{ role: "user", content: "Short test." }], 1024),
+    (error: unknown) => {
+      assert.equal((error as { code?: string }).code, "OPENCLAW_OUTPUT_LIMIT");
+      assert.equal((error as Error).message, "OPENCLAW_OUTPUT_LIMIT");
+      return true;
+    },
+  );
+  console.log("PASS: OpenClaw output-limit errors are categorized without exposing provider text");
 } finally {
   globalThis.fetch = originalFetch;
   if (originalLocalMode === undefined) delete process.env.OPENCLAW_GATEWAY_LOCAL_MODE;
