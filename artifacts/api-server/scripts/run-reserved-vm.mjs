@@ -7,7 +7,7 @@ import {
   gatewayFailureAction,
   isValidReservedVmGatewayConfig,
   openClawGatewayArgs,
-  OPENCLAW_GPT6_LUNA_MODEL,
+  OPENCLAW_GATEWAY_MODEL_ALIAS,
   OPENCLAW_SMOKE_TIMEOUT_MS,
   sanitizeOpenClawResponseError,
   OPENCLAW_RESERVED_PORT,
@@ -266,7 +266,7 @@ async function verifyOpenClawOnce() {
       log("gateway_auth_check", { status: "failed", errorCode: sanitizeVerificationError(error) });
       return;
     }
-    const authPayload = authCheck.ok ? null : await authCheck.json().catch(() => null);
+    const authPayload = await authCheck.json().catch(() => null);
     await authCheck.body?.cancel().catch(() => undefined);
     if (!authCheck.ok) {
       log("gateway_auth_check", {
@@ -276,7 +276,16 @@ async function verifyOpenClawOnce() {
       });
       return;
     }
-    log("gateway_auth_check", { status: "passed", httpStatus: authCheck.status });
+    const advertisedModels = Array.isArray(authPayload?.data)
+      ? authPayload.data
+        .map((entry) => entry && typeof entry === "object" ? entry.id : null)
+        .filter((id) => typeof id === "string")
+      : [];
+    log("gateway_auth_check", {
+      status: "passed",
+      httpStatus: authCheck.status,
+      defaultAliasListed: advertisedModels.includes(OPENCLAW_GATEWAY_MODEL_ALIAS),
+    });
 
     const startedAt = Date.now();
     try {
@@ -285,7 +294,7 @@ async function verifyOpenClawOnce() {
         headers: { ...headers, "Content-Type": "application/json" },
         redirect: "manual",
         body: JSON.stringify({
-          model: OPENCLAW_GPT6_LUNA_MODEL,
+          model: OPENCLAW_GATEWAY_MODEL_ALIAS,
           messages: [{
             role: "user",
             content: "Reply with only OK. Do not call tools or perform any action.",
@@ -301,7 +310,7 @@ async function verifyOpenClawOnce() {
       const text = result?.choices?.[0]?.message?.content;
       log("gateway_smoke_request", {
         status: response.ok && typeof text === "string" && text.trim() ? "passed" : "failed",
-        model: OPENCLAW_GPT6_LUNA_MODEL,
+        model: OPENCLAW_GATEWAY_MODEL_ALIAS,
         httpStatus: response.status,
         latencyMs: Date.now() - startedAt,
         ...(!response.ok
@@ -317,7 +326,7 @@ async function verifyOpenClawOnce() {
     } catch (error) {
       log("gateway_smoke_request", {
         status: "failed",
-        model: OPENCLAW_GPT6_LUNA_MODEL,
+        model: OPENCLAW_GATEWAY_MODEL_ALIAS,
         latencyMs: Date.now() - startedAt,
         errorCode: sanitizeVerificationError(error),
         diagnosticCategory: "transport",

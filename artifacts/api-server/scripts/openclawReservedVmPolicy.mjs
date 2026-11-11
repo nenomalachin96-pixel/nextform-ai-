@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 
 export const OPENCLAW_RESERVED_PORT = 18789;
 export const OPENCLAW_GPT6_LUNA_MODEL = "openai/gpt-6-luna";
+export const OPENCLAW_GATEWAY_MODEL_ALIAS = "openclaw/default";
 export const OPENCLAW_SMOKE_TIMEOUT_MS = 60_000;
 
 export function resolveGatewayToken(configuredToken, generate = () => randomBytes(32).toString("base64url")) {

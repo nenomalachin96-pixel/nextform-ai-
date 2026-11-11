@@ -1011,7 +1011,7 @@ async function main() {
       if (url.pathname === "/v1/chat/completions") {
         if (rejectOpenClawChat) return new Response("sensitive gateway detail", { status: 503 });
         const requestBody = JSON.parse(String(init?.body));
-        assert.equal(requestBody.model, "openclaw");
+        assert.equal(requestBody.model, "openclaw/default");
         assert.ok(requestBody.messages.some((message: any) => message.role === "system"));
         return new Response(JSON.stringify({ choices: [{ message: { content: "OpenClaw test reply" } }] }), {
           status: 200, headers: { "Content-Type": "application/json" },

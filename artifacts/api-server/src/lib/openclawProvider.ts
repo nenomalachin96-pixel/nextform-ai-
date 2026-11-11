@@ -23,6 +23,7 @@ type GatewayConfig = { baseUrl: URL; token: string };
 
 type ConnectionMode = OpenClawHealthStatus["connectionMode"];
 const LOCAL_GATEWAY_URL = "http://127.0.0.1:18789";
+const OPENCLAW_GATEWAY_MODEL_ALIAS = "openclaw/default";
 
 function localGatewayMode(): boolean {
   return process.env.OPENCLAW_GATEWAY_LOCAL_MODE?.trim() === "1";
@@ -216,7 +217,7 @@ export async function completeWithOpenClaw(messages: OpenClawMessage[], maxToken
   let response: Response;
   try {
     response = await request(parsed.config, "/v1/chat/completions", {
-      model: "openclaw",
+      model: OPENCLAW_GATEWAY_MODEL_ALIAS,
       messages,
       max_tokens: maxTokens,
       stream: false,

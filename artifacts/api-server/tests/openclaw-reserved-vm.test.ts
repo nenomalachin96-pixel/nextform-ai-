@@ -5,6 +5,7 @@ import {
   isValidReservedVmGatewayConfig,
   openClawGatewayArgs,
   openClawResponseErrorCode,
+  OPENCLAW_GATEWAY_MODEL_ALIAS,
   OPENCLAW_GPT6_LUNA_MODEL,
   OPENCLAW_SMOKE_TIMEOUT_MS,
   OPENCLAW_RESERVED_PORT,
@@ -17,6 +18,7 @@ import {
 
 assert.equal(OPENCLAW_RESERVED_PORT, 18789);
 assert.equal(OPENCLAW_GPT6_LUNA_MODEL, "openai/gpt-6-luna");
+assert.equal(OPENCLAW_GATEWAY_MODEL_ALIAS, "openclaw/default");
 assert.equal(OPENCLAW_SMOKE_TIMEOUT_MS, 60_000);
 assert.deepEqual(openClawGatewayArgs(), [
   "gateway", "run", "--bind", "loopback", "--port", "18789",
