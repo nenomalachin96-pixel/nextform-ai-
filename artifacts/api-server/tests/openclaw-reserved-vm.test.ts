@@ -5,6 +5,7 @@ import {
   isValidReservedVmGatewayConfig,
   openClawGatewayArgs,
   OPENCLAW_RESERVED_PORT,
+  resolveGatewayToken,
   reservedVmApiEnvironment,
   reservedVmGatewayEnvironment,
   restartDelayMs,
@@ -31,16 +32,36 @@ assert.equal(isValidReservedVmGatewayConfig({
   gateway: { ...reservedVmConfig.gateway, bind: "lan" },
 }), false);
 
+const sharedRuntimeToken = resolveGatewayToken(undefined, () => "test-only-shared-runtime-token");
 const inheritedEnvironment = reservedVmApiEnvironment({
   PORT: "8080",
   BASE_PATH: "/api",
   MS_REDIRECT_URI: "https://example.invalid/callback",
-}, "/runtime/openclaw.reserved-vm.json");
+}, "/runtime/openclaw.reserved-vm.json", sharedRuntimeToken);
 assert.equal(inheritedEnvironment.PORT, "8080");
 assert.equal(inheritedEnvironment.BASE_PATH, "/api");
 assert.equal(inheritedEnvironment.MS_REDIRECT_URI, "https://example.invalid/callback");
 assert.equal(inheritedEnvironment.OPENCLAW_GATEWAY_URL, "http://127.0.0.1:18789");
 assert.equal(inheritedEnvironment.OPENCLAW_GATEWAY_LOCAL_MODE, "1");
+assert.equal(inheritedEnvironment.OPENCLAW_GATEWAY_TOKEN, sharedRuntimeToken);
+
+let tokenGenerationCount = 0;
+assert.equal(
+  resolveGatewayToken(undefined, () => {
+    tokenGenerationCount += 1;
+    return "test-only-generated-token";
+  }),
+  "test-only-generated-token",
+);
+assert.equal(tokenGenerationCount, 1);
+assert.equal(
+  resolveGatewayToken("  configured-test-token  ", () => {
+    throw new Error("configured token must not generate a replacement");
+  }),
+  "configured-test-token",
+);
+const ephemeralTokenShape = resolveGatewayToken(undefined);
+assert.match(ephemeralTokenShape, /^[A-Za-z0-9_-]{43}$/);
 
 const gatewayEnvironment = reservedVmGatewayEnvironment({
   PATH: "/usr/bin",
@@ -52,10 +73,10 @@ const gatewayEnvironment = reservedVmGatewayEnvironment({
   DATABASE_URL: "test-only-database-url",
   SESSION_SECRET: "test-only-session-secret",
   MS_CLIENT_SECRET: "test-only-microsoft-secret",
-}, "/runtime/openclaw.reserved-vm.json");
+}, "/runtime/openclaw.reserved-vm.json", sharedRuntimeToken);
 assert.equal(gatewayEnvironment.PATH, "/usr/bin");
 assert.equal(gatewayEnvironment.OPENAI_API_KEY, "test-only-openai-key");
-assert.equal(gatewayEnvironment.OPENCLAW_GATEWAY_TOKEN, "test-only-gateway-token");
+assert.equal(gatewayEnvironment.OPENCLAW_GATEWAY_TOKEN, sharedRuntimeToken);
 assert.equal(gatewayEnvironment.OPENCLAW_CONFIG_PATH, "/runtime/openclaw.reserved-vm.json");
 assert.equal(gatewayEnvironment.OPENCLAW_GATEWAY_PORT, "18789");
 assert.equal(gatewayEnvironment.DATABASE_URL, undefined);

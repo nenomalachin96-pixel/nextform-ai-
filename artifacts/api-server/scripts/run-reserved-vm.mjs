@@ -8,6 +8,7 @@ import {
   isValidReservedVmGatewayConfig,
   openClawGatewayArgs,
   OPENCLAW_RESERVED_PORT,
+  resolveGatewayToken,
   reservedVmApiEnvironment,
   reservedVmGatewayEnvironment,
   restartDelayMs,
@@ -19,12 +20,14 @@ const gatewayConfig = resolve(packageRoot, "openclaw.reserved-vm.json");
 const require = createRequire(import.meta.url);
 
 let apiEnv;
+let runtimeGatewayToken;
 let apiProcess;
 let gatewayProcess;
 let restartTimer;
 let restartCount = 0;
 let gatewayStartedAt = 0;
 let stopping = false;
+let smokeTestRunning = false;
 
 function resolveOpenClawCli() {
   try {
@@ -114,7 +117,7 @@ function scheduleGatewayRestart(action, fields = {}) {
 }
 
 function startGateway() {
-  if (stopping || !process.env.OPENCLAW_GATEWAY_TOKEN?.trim()) return;
+  if (stopping || !runtimeGatewayToken) return;
   if (!existsSync(gatewayConfig)) {
     log("gateway_start_stopped", { reason: "configuration_file_missing" });
     return;
@@ -130,7 +133,7 @@ function startGateway() {
     process.execPath,
     [gatewayCliPath, ...openClawGatewayArgs()],
     {
-      env: reservedVmGatewayEnvironment(process.env, gatewayConfig),
+      env: reservedVmGatewayEnvironment(process.env, gatewayConfig, runtimeGatewayToken),
       stdio: "ignore",
       windowsHide: true,
     },
@@ -167,7 +170,8 @@ function startGateway() {
 }
 
 function startRunner() {
-  apiEnv = reservedVmApiEnvironment(process.env, gatewayConfig);
+  runtimeGatewayToken = resolveGatewayToken(process.env.OPENCLAW_GATEWAY_TOKEN);
+  apiEnv = reservedVmApiEnvironment(process.env, gatewayConfig, runtimeGatewayToken);
   if (!existsSync(apiEntry)) {
     log("api_start_stopped", { reason: "build_required" });
     process.exitCode = 78;
@@ -176,6 +180,9 @@ function startRunner() {
 
   process.on("SIGINT", () => stop(0));
   process.on("SIGTERM", () => stop(0));
+  process.on("SIGUSR1", () => {
+    void verifyOpenClawOnce();
+  });
 
   apiProcess = spawn(process.execPath, [apiEntry], {
     env: apiEnv,
@@ -193,13 +200,97 @@ function startRunner() {
     stop(code === 0 ? 1 : code ?? 1);
   });
 
-  if (process.env.OPENCLAW_GATEWAY_TOKEN?.trim()) {
-    startGateway();
-  } else {
-    log("gateway_autostart_skipped", {
-      reason: "missing_configuration",
-      missingSecrets: ["OPENCLAW_GATEWAY_TOKEN"],
-    });
+  startGateway();
+}
+
+function sanitizeVerificationError(error) {
+  const name = error && typeof error === "object" && "name" in error
+    ? String(error.name)
+    : "";
+  return name === "TimeoutError" || name === "AbortError"
+    ? "OPENCLAW_TIMEOUT"
+    : "OPENCLAW_UNREACHABLE";
+}
+
+async function verifyOpenClawOnce() {
+  if (smokeTestRunning) {
+    log("gateway_smoke_test_skipped", { reason: "already_running" });
+    return;
+  }
+  smokeTestRunning = true;
+  try {
+    const baseUrl = `http://127.0.0.1:${OPENCLAW_RESERVED_PORT}`;
+    const headers = {
+      Authorization: `Bearer ${runtimeGatewayToken}`,
+      Accept: "application/json",
+    };
+    let health;
+    try {
+      health = await fetch(`${baseUrl}/health`, {
+        headers,
+        redirect: "manual",
+        signal: AbortSignal.timeout(5_000),
+      });
+    } catch (error) {
+      log("gateway_health_check", { status: "failed", errorCode: sanitizeVerificationError(error) });
+      return;
+    }
+    await health.body?.cancel().catch(() => undefined);
+    if (!health.ok) {
+      log("gateway_health_check", {
+        status: "failed",
+        httpStatus: health.status,
+        errorCode: health.status === 401 || health.status === 403
+          ? "OPENCLAW_AUTH_FAILED"
+          : "OPENCLAW_HEALTH_FAILED",
+      });
+      return;
+    }
+    log("gateway_health_check", { status: "passed", httpStatus: health.status });
+
+    const startedAt = Date.now();
+    try {
+      const response = await fetch(`${baseUrl}/v1/chat/completions`, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        redirect: "manual",
+        body: JSON.stringify({
+          model: "openclaw",
+          messages: [{
+            role: "user",
+            content: "Reply with only OK. Do not call tools or perform any action.",
+          }],
+          max_tokens: 8,
+          tools: [],
+          tool_choice: "none",
+          stream: false,
+        }),
+        signal: AbortSignal.timeout(20_000),
+      });
+      const result = response.ok ? await response.json().catch(() => null) : null;
+      const text = result?.choices?.[0]?.message?.content;
+      log("gateway_smoke_request", {
+        status: response.ok && typeof text === "string" && text.trim() ? "passed" : "failed",
+        httpStatus: response.status,
+        latencyMs: Date.now() - startedAt,
+        ...(response.ok && !text ? { errorCode: "OPENCLAW_EMPTY_RESPONSE" } : {}),
+        ...(!response.ok ? {
+          errorCode: response.status === 401 || response.status === 403
+            ? "OPENCLAW_AUTH_FAILED"
+            : response.status === 429
+              ? "OPENCLAW_RATE_LIMIT"
+              : "OPENCLAW_PROVIDER_ERROR",
+        } : {}),
+      });
+    } catch (error) {
+      log("gateway_smoke_request", {
+        status: "failed",
+        latencyMs: Date.now() - startedAt,
+        errorCode: sanitizeVerificationError(error),
+      });
+    }
+  } finally {
+    smokeTestRunning = false;
   }
 }
 

@@ -1,12 +1,20 @@
+import { randomBytes } from "node:crypto";
+
 export const OPENCLAW_RESERVED_PORT = 18789;
+
+export function resolveGatewayToken(configuredToken, generate = () => randomBytes(32).toString("base64url")) {
+  const configured = typeof configuredToken === "string" ? configuredToken.trim() : "";
+  return configured || generate();
+}
 
 export function openClawGatewayArgs(port = OPENCLAW_RESERVED_PORT) {
   return ["gateway", "run", "--bind", "loopback", "--port", String(port)];
 }
 
-export function reservedVmApiEnvironment(baseEnvironment, configPath) {
+export function reservedVmApiEnvironment(baseEnvironment, configPath, gatewayToken) {
   return {
     ...baseEnvironment,
+    OPENCLAW_GATEWAY_TOKEN: gatewayToken,
     OPENCLAW_GATEWAY_LOCAL_MODE: "1",
     OPENCLAW_GATEWAY_URL: `http://127.0.0.1:${OPENCLAW_RESERVED_PORT}`,
     OPENCLAW_GATEWAY_PORT: String(OPENCLAW_RESERVED_PORT),
@@ -33,16 +41,14 @@ const gatewayRuntimeEnvironmentKeys = [
   "OPENAI_API_KEY",
 ];
 
-export function reservedVmGatewayEnvironment(baseEnvironment, configPath) {
+export function reservedVmGatewayEnvironment(baseEnvironment, configPath, gatewayToken) {
   const environment = {};
   for (const key of gatewayRuntimeEnvironmentKeys) {
     const value = baseEnvironment[key];
     if (typeof value === "string") environment[key] = value;
   }
 
-  if (typeof baseEnvironment.OPENCLAW_GATEWAY_TOKEN === "string") {
-    environment.OPENCLAW_GATEWAY_TOKEN = baseEnvironment.OPENCLAW_GATEWAY_TOKEN;
-  }
+  environment.OPENCLAW_GATEWAY_TOKEN = gatewayToken;
   environment.OPENCLAW_CONFIG_PATH = configPath;
   environment.OPENCLAW_GATEWAY_PORT = String(OPENCLAW_RESERVED_PORT);
   return environment;
