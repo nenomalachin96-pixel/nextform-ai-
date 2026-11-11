@@ -189,7 +189,6 @@ function startRunner() {
   process.on("SIGUSR1", () => {
     void verifyOpenClawOnce();
   });
-
   apiProcess = spawn(process.execPath, [apiEntry], {
     env: apiEnv,
     stdio: "inherit",
