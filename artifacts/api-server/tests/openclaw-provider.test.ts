@@ -13,14 +13,16 @@ try {
   process.env.OPENCLAW_GATEWAY_TOKEN = "unit-test-only-gateway-token";
 
   let appliedTimeoutMs: number | undefined;
+  let timeoutController: AbortController | undefined;
   Object.defineProperty(AbortSignal, "timeout", {
     configurable: true,
     value: (milliseconds: number) => {
       appliedTimeoutMs = milliseconds;
-      return new AbortController().signal;
+      timeoutController = new AbortController();
+      return timeoutController.signal;
     },
   });
-  assert.equal(OPENCLAW_CHAT_TIMEOUT_MS, 90_000);
+  assert.equal(OPENCLAW_CHAT_TIMEOUT_MS, 60_000);
 
   let requestCount = 0;
   globalThis.fetch = async (input, init) => {
@@ -49,6 +51,54 @@ try {
   assert.equal(requestCount, 1);
   assert.equal(appliedTimeoutMs, OPENCLAW_CHAT_TIMEOUT_MS);
   console.log("PASS: application OpenClaw client sends openclaw/default with internal loopback auth");
+
+  let resolveSlowResponse: ((response: Response) => void) | undefined;
+  globalThis.fetch = async (_input, init) => {
+    assert.ok(init?.signal instanceof AbortSignal);
+    assert.equal(init.signal.aborted, false);
+    return await new Promise<Response>((resolve) => {
+      resolveSlowResponse = resolve;
+    });
+  };
+  const slowReplyPromise = completeWithOpenClaw(
+    [{ role: "user", content: "Controlled response before timeout." }],
+    32,
+  );
+  assert.equal(appliedTimeoutMs, OPENCLAW_CHAT_TIMEOUT_MS);
+  assert.ok(resolveSlowResponse, "the delayed provider response is pending");
+  assert.equal(timeoutController?.signal.aborted, false,
+    "a response arriving before the controlled deadline is not aborted");
+  resolveSlowResponse(new Response(JSON.stringify({
+    choices: [{ message: { content: "slow but valid response" } }],
+  }), { status: 200, headers: { "Content-Type": "application/json" } }));
+  assert.equal(await slowReplyPromise, "slow but valid response");
+  console.log("PASS: a delayed response that arrives before the 60-second deadline succeeds");
+
+  let timeoutSignal: AbortSignal | undefined;
+  globalThis.fetch = async (_input, init) => {
+    timeoutSignal = init?.signal ?? undefined;
+    return await new Promise<Response>((_resolve, reject) => {
+      timeoutSignal?.addEventListener("abort", () => {
+        reject(Object.assign(new Error("simulated timeout"), { name: "TimeoutError" }));
+      }, { once: true });
+    });
+  };
+  const timedOutReply = completeWithOpenClaw(
+    [{ role: "user", content: "Controlled response beyond timeout." }],
+    32,
+  );
+  assert.equal(appliedTimeoutMs, OPENCLAW_CHAT_TIMEOUT_MS);
+  assert.ok(timeoutSignal instanceof AbortSignal);
+  timeoutController?.abort();
+  await assert.rejects(
+    () => timedOutReply,
+    (error: unknown) => {
+      assert.equal((error as { code?: string }).code, "OPENCLAW_TIMEOUT");
+      assert.equal((error as Error).message, "OPENCLAW_TIMEOUT");
+      return true;
+    },
+  );
+  console.log("PASS: a response beyond the controlled deadline becomes OPENCLAW_TIMEOUT");
 
   globalThis.fetch = async () => new Response(JSON.stringify({
     error: {
@@ -82,7 +132,7 @@ try {
     },
   );
   assert.equal(appliedTimeoutMs, OPENCLAW_CHAT_TIMEOUT_MS);
-  console.log("PASS: timed-out Gateway calls map to OPENCLAW_TIMEOUT with the bounded 90-second timeout");
+  console.log("PASS: timed-out Gateway calls map to OPENCLAW_TIMEOUT with the bounded 60-second timeout");
 } finally {
   globalThis.fetch = originalFetch;
   if (originalAbortSignalTimeout) {

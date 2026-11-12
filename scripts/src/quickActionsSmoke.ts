@@ -3063,10 +3063,21 @@ async function main() {
       phase = "isolated authentication, document, and concurrent deduplication tests";
       for (const [label, testPath] of [
         ["authentication isolation tests", "../artifacts/api-server/tests/auth.test.ts"],
+        ["authenticated OpenClaw chat tests", "../artifacts/api-server/tests/openclaw-chat.test.ts"],
         ["private document storage tests", "../artifacts/api-server/tests/documents.test.ts"],
         ["concurrent opportunity/prompt deduplication tests", "../artifacts/api-server/tests/record-deduplication.test.ts"],
       ] as const) {
-        runCommand(label, "pnpm", ["--filter", "@workspace/scripts", "exec", "tsx", testPath], testEnv);
+        const result = runCommand(label, "pnpm", ["--filter", "@workspace/scripts", "exec", "tsx", testPath], testEnv);
+        if (testPath.endsWith("openclaw-chat.test.ts")) {
+          for (const sentinel of [
+            "OPENCLAW_TEST_GATEWAY_TOKEN_SENTINEL",
+            "OPENCLAW_TEST_PRIVATE_PROMPT_SENTINEL",
+            "OPENCLAW_TEST_RAW_RESPONSE_SENTINEL",
+          ]) {
+            assert.equal(result.output.includes(sentinel), false,
+              `OpenClaw request logs must not contain sensitive test sentinel: ${sentinel}`);
+          }
+        }
       }
 
       phase = "isolated backend CRM and activity tests";
