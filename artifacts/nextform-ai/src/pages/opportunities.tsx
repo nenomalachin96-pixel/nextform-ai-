@@ -506,7 +506,7 @@ export default function Opportunities() {
 
     <section className="panel space-y-3 p-3 md:p-4">
       <div className="flex flex-col gap-3 xl:flex-row xl:items-center">
-        <div className="relative min-w-52 flex-1"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input value={search} onChange={(event) => setSearch(event.target.value)} className="pl-9" placeholder={t('Cerca azienda, contatto o responsabile', 'Buscar empresa, contacto o responsable')} /></div>
+        <div className="relative min-w-52 flex-1"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input data-testid="input-opportunity-search" value={search} onChange={(event) => setSearch(event.target.value)} className="pl-9" placeholder={t('Cerca azienda, contatto o responsabile', 'Buscar empresa, contacto o responsable')} /></div>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:flex">
           <Select value={stageFilter || 'all'} onValueChange={(value) => setStageFilter(value === 'all' ? '' : value)}><SelectTrigger className="min-w-36"><SelectValue placeholder={t('Tutte le fasi', 'Todas las fases')} /></SelectTrigger><SelectContent><SelectItem value="all">{t('Tutte le fasi', 'Todas las fases')}</SelectItem>{stages.map((stage) => <SelectItem key={stage.value} value={stage.value}>{t(...stage.label)}</SelectItem>)}</SelectContent></Select>
           <Select value={sourceFilter || 'all'} onValueChange={(value) => setSourceFilter(value === 'all' ? '' : value)}><SelectTrigger className="min-w-36"><SelectValue placeholder={t('Tutte le fonti', 'Todas las fuentes')} /></SelectTrigger><SelectContent><SelectItem value="all">{t('Tutte le fonti', 'Todas las fuentes')}</SelectItem>{sources.map((source) => <SelectItem key={source} value={source}>{source}</SelectItem>)}</SelectContent></Select>
@@ -622,7 +622,7 @@ export default function Opportunities() {
           <div className="sm:col-span-2">
             <Field label={t('Cliente collegato', 'Cliente vinculado')}>
               <Select value={form.clientId || 'none'} onValueChange={(clientId) => setForm({ ...form, clientId: clientId === 'none' ? '' : clientId })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectTrigger data-testid="select-opportunity-client"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">{t('Nessun cliente', 'Sin cliente')}</SelectItem>
                   {(clientList.data ?? []).filter((record) => record.kind === 'client').map((record) => (
@@ -634,12 +634,12 @@ export default function Opportunities() {
           </div>
           <div className="sm:col-span-2"><Field label={t('Esigenza', 'Necesidad')}><Textarea maxLength={10000} rows={3} value={form.need} onChange={(event) => setForm({ ...form, need: event.target.value })} /></Field></div>
           <div className="sm:col-span-2"><Field label={t('Servizio interessato', 'Servicio de interés')}><Textarea maxLength={3000} rows={2} value={form.interestedService} onChange={(event) => setForm({ ...form, interestedService: event.target.value })} /></Field></div>
-          <Field label={t('Fase', 'Fase')}><Select value={form.status} onValueChange={(status) => setForm({ ...form, status })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{stages.map((stage) => <SelectItem key={stage.value} value={stage.value}>{t(...stage.label)}</SelectItem>)}</SelectContent></Select></Field>
-          <Field label={t('Fonte *', 'Fuente *')}><Input value={form.source} onChange={(event) => setForm({ ...form, source: event.target.value })} /></Field>
+          <Field label={t('Fase', 'Fase')}><Select value={form.status} onValueChange={(status) => setForm({ ...form, status })}><SelectTrigger data-testid="select-opportunity-form-stage"><SelectValue /></SelectTrigger><SelectContent>{stages.map((stage) => <SelectItem key={stage.value} value={stage.value}>{t(...stage.label)}</SelectItem>)}</SelectContent></Select></Field>
+          <Field label={t('Fonte *', 'Fuente *')}><Input data-testid="input-opportunity-source" value={form.source} onChange={(event) => setForm({ ...form, source: event.target.value })} /></Field>
           <Field label={t('Valore stimato (€)', 'Valor estimado (€)')}><Input data-testid="input-opportunity-estimated-value" type="number" min="0" max="1000000000" step="100" value={form.estimatedValue} onChange={(event) => setForm({ ...form, estimatedValue: event.target.value })} /></Field>
           <Field label={t('Probabilità (%)', 'Probabilidad (%)')}><Input type="number" min="0" max="100" step="1" value={form.probability} onChange={(event) => setForm({ ...form, probability: event.target.value })} /></Field>
-          <Field label={t('Prossima azione', 'Siguiente acción')} hint={stageRequiresAction(form.status) ? t('Obbligatoria per le fasi attive.', 'Obligatoria en las fases activas.') : undefined}><Input value={form.nextAction} onChange={(event) => setForm({ ...form, nextAction: event.target.value })} /></Field>
-          <Field label={t('Data prossima azione', 'Fecha de siguiente acción')}><Input type="date" value={form.nextActionDate} onChange={(event) => setForm({ ...form, nextActionDate: event.target.value })} /></Field>
+          <Field label={t('Prossima azione', 'Siguiente acción')} hint={stageRequiresAction(form.status) ? t('Obbligatoria per le fasi attive.', 'Obligatoria en las fases activas.') : undefined}><Input data-testid="input-opportunity-next-action" value={form.nextAction} onChange={(event) => setForm({ ...form, nextAction: event.target.value })} /></Field>
+          <Field label={t('Data prossima azione', 'Fecha de siguiente acción')}><Input data-testid="input-opportunity-next-action-date" type="date" value={form.nextActionDate} onChange={(event) => setForm({ ...form, nextActionDate: event.target.value })} /></Field>
           <Field label={t('Ultimo contatto', 'Último contacto')}><Input type="date" value={form.lastContactDate} onChange={(event) => setForm({ ...form, lastContactDate: event.target.value })} /></Field>
           <Field label={t('Responsabile', 'Responsable')}><Input value={form.owner} onChange={(event) => setForm({ ...form, owner: event.target.value })} /></Field>
           <Field label={t('Sito web', 'Sitio web')}><Input type="url" placeholder="https://" value={form.website} onChange={(event) => setForm({ ...form, website: event.target.value })} /></Field>

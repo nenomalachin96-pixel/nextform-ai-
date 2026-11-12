@@ -464,14 +464,62 @@ export async function runAgentChatCrmSmoke(
     await opportunitySave.click();
     const opportunityDialog = page.getByRole("dialog");
     await visible(opportunityDialog.getByTestId("button-save-agent-opportunity"));
+    const editedOpportunityName = `${active.names.opportunityCreate} reviewed`;
+    await opportunityDialog.getByRole("textbox").first().fill(editedOpportunityName);
+    const opportunityBeforeCancel = await page.request.get(`${webOrigin}/api/records?kind=opportunity`);
+    assert.equal(opportunityBeforeCancel.status(), 200);
+    const opportunityRowsBeforeCancel = await opportunityBeforeCancel.json() as Array<{ title?: string }>;
+    assert.ok(!opportunityRowsBeforeCancel.some((record) =>
+      record.title === active.names.opportunityCreate || record.title === editedOpportunityName),
+    "editing the agent proposal does not write an opportunity");
+    const activitiesBeforeCancel = await page.request.get(`${webOrigin}/api/activities`);
+    assert.equal(activitiesBeforeCancel.status(), 200);
+    const activityRowsBeforeCancel = await activitiesBeforeCancel.json() as unknown[];
+    await opportunityDialog.getByRole("button", { name: /Annulla|Cancelar/ }).click();
+    await opportunityDialog.waitFor({ state: "hidden" });
+    const opportunitiesAfterCancel = await page.request.get(`${webOrigin}/api/records?kind=opportunity`);
+    const opportunityRowsAfterCancel = await opportunitiesAfterCancel.json() as Array<{ title?: string }>;
+    assert.ok(!opportunityRowsAfterCancel.some((record) =>
+      record.title === active.names.opportunityCreate || record.title === editedOpportunityName),
+    "canceling the edited proposal leaves the CRM unchanged");
+    const activitiesAfterCancel = await page.request.get(`${webOrigin}/api/activities`);
+    assert.equal(activitiesAfterCancel.status(), 200);
+    assert.equal((await activitiesAfterCancel.json() as unknown[]).length, activityRowsBeforeCancel.length,
+      "canceling the proposal creates no follow-up");
+
+    await opportunitySave.click();
+    await visible(page.getByRole("dialog").getByTestId("button-save-agent-opportunity"));
+    const confirmedDialog = page.getByRole("dialog");
+    await confirmedDialog.getByRole("textbox").first().fill(editedOpportunityName);
     const opportunityBeforeConfirm = await page.request.get(`${webOrigin}/api/records?kind=opportunity`);
     assert.equal(opportunityBeforeConfirm.status(), 200);
     const opportunityRowsBeforeConfirm = await opportunityBeforeConfirm.json() as Array<{ title?: string }>;
-    assert.ok(!opportunityRowsBeforeConfirm.some((record) => record.title === active.names.opportunityCreate),
+    assert.ok(!opportunityRowsBeforeConfirm.some((record) =>
+      record.title === active.names.opportunityCreate || record.title === editedOpportunityName),
       "opening the editable preview does not write an opportunity");
-    await opportunityDialog.getByTestId("button-save-agent-opportunity").click();
+    const activitiesBeforeConfirm = await page.request.get(`${webOrigin}/api/activities`);
+    assert.equal(activitiesBeforeConfirm.status(), 200);
+    const activityRowsBeforeConfirmCount = (await activitiesBeforeConfirm.json() as unknown[]).length;
+    await confirmedDialog.getByTestId("button-save-agent-opportunity").click();
     await page.getByText(labels.opportunityToast, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
     await visible(opportunityCard.getByText(locale === "it" ? "Salvata nel CRM" : "Guardada en el CRM"));
+    const confirmedOpportunities = await page.request.get(`${webOrigin}/api/records?kind=opportunity`);
+    assert.equal(confirmedOpportunities.status(), 200);
+    const confirmedRows = await confirmedOpportunities.json() as Array<{ id: string; title?: string }>;
+    const savedOpportunity = confirmedRows.find((record) => record.title === editedOpportunityName);
+    assert.ok(savedOpportunity?.id, "confirmation saves the agent-edited value");
+    assert.ok(!confirmedRows.some((record) => record.title === active.names.opportunityCreate),
+      "the original suggestion is not saved instead of the edited value");
+    const followUpsForOpportunity = await page.request.get(
+      `${webOrigin}/api/activities?opportunityId=${encodeURIComponent(savedOpportunity.id)}`,
+    );
+    assert.equal(followUpsForOpportunity.status(), 200);
+    assert.deepEqual(await followUpsForOpportunity.json(), [],
+      "confirming an opportunity proposal does not silently create a follow-up");
+    const activityRowsAfterConfirm = await page.request.get(`${webOrigin}/api/activities`);
+    assert.equal(activityRowsAfterConfirm.status(), 200);
+    assert.equal((await activityRowsAfterConfirm.json() as unknown[]).length, activityRowsBeforeConfirmCount,
+      "opportunity confirmation creates no follow-up activity");
 
     const duplicateOpportunityCard = opportunityCards.nth(1);
     await duplicateOpportunityCard.getByTestId("button-save-agent-opportunity").click();

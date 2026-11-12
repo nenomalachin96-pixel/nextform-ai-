@@ -243,6 +243,45 @@ async function main() {
     }, cookie);
     assert.equal(opportunityResponse.status, 201);
     const opportunity = await opportunityResponse.json() as { id: string };
+    const clientTitle = `Isolated opportunity client ${randomUUID()}`;
+    const clientResponse = await post("/records", {
+      kind: "client",
+      title: clientTitle,
+      source: "authenticated test fixture",
+    }, cookie);
+    assert.equal(clientResponse.status, 201);
+    const client = await clientResponse.json() as { id: string };
+    const updatedOpportunityTitle = `Isolated persistence opportunity updated ${randomUUID()}`;
+    const opportunityUpdate = await api(`/records/${opportunity.id}`, "PUT", {
+      kind: "opportunity",
+      title: updatedOpportunityTitle,
+      clientId: client.id,
+      source: "authenticated test fixture",
+      status: "qualified",
+      nextAction: "Review the isolated opportunity",
+      nextActionDate: "2026-11-13",
+    }, cookie);
+    assert.equal(opportunityUpdate.status, 200, "An authenticated owner can update an opportunity");
+    const updatedOpportunity = await opportunityUpdate.json() as {
+      id: string; title: string; kind: string; clientId?: string; status: string;
+    };
+    assert.deepEqual(
+      [updatedOpportunity.id, updatedOpportunity.kind, updatedOpportunity.title, updatedOpportunity.clientId, updatedOpportunity.status],
+      [opportunity.id, "opportunity", updatedOpportunityTitle, client.id, "qualified"],
+      "The opportunity edit persists its linked client and stage",
+    );
+    const opportunitySearch = await api(
+      `/records?kind=opportunity&search=${encodeURIComponent(updatedOpportunityTitle)}`,
+      "GET",
+      undefined,
+      cookie,
+    );
+    assert.equal(opportunitySearch.status, 200);
+    assert.deepEqual(
+      ((await opportunitySearch.json()) as Array<{ id: string }>).map((record) => record.id),
+      [opportunity.id],
+      "An authenticated opportunity search returns the matching updated record",
+    );
     const activityResponse = await post(`/opportunities/${opportunity.id}/activities`, {
       type: "follow_up",
       title: "Isolated persistence follow-up",
@@ -301,6 +340,37 @@ async function main() {
     const isolated = await api("/records", "GET", undefined, secondCookie);
     assert.equal(isolated.status, 200);
     assert.deepEqual(await isolated.json(), [], "A different account cannot read the owner's records");
+    const crossAccountClientReference = await post("/records", {
+      kind: "opportunity",
+      title: `Cross-account client reference ${randomUUID()}`,
+      clientId: client.id,
+      source: "authenticated test fixture",
+      status: "qualified",
+      nextAction: "Review the isolated opportunity",
+      nextActionDate: "2026-11-13",
+    }, secondCookie);
+    assert.equal(crossAccountClientReference.status, 400,
+      "A second account cannot link an opportunity to another account's client");
+    assert.equal((await crossAccountClientReference.json()).error, "INVALID_REFERENCE");
+    const missingClientReference = await post("/records", {
+      kind: "opportunity",
+      title: `Missing client reference ${randomUUID()}`,
+      clientId: randomUUID(),
+      source: "authenticated test fixture",
+      status: "qualified",
+      nextAction: "Review the isolated opportunity",
+      nextActionDate: "2026-11-13",
+    }, cookie);
+    assert.equal(missingClientReference.status, 400, "An opportunity cannot link to a missing client");
+    assert.equal((await missingClientReference.json()).error, "INVALID_REFERENCE");
+    const ownerOpportunityRows = await api("/records?kind=opportunity", "GET", undefined, cookie);
+    const ownerOpportunities = await ownerOpportunityRows.json() as Array<{
+      id: string; title: string; clientId?: string; status: string;
+    }>;
+    assert.ok(ownerOpportunities.some((record) =>
+      record.id === opportunity.id && record.title === updatedOpportunityTitle
+      && record.clientId === client.id && record.status === "qualified"),
+    "Rejected cross-account and missing-client references do not alter the owner's opportunity");
     assert.equal((await api(`/records/${prompt.id}`, "PUT", {
       kind: "prompt", title: "Cross-account overwrite", content: "Must not persist",
     }, secondCookie)).status, 404, "A different account cannot update the owner's record");

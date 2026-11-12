@@ -1880,6 +1880,134 @@ async function exerciseActivityDeletion(page: Page, webOrigin: string, mark: (st
   console.log("PASS: isolated activity deletion for open/completed records, cancel, retry, 404, keyboard/mobile, bilingual warning, and linked-record preservation.");
 }
 
+async function exerciseOpportunityCycle(page: Page, webOrigin: string, mark: (step: string) => void) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const suffix = randomUUID();
+  const clientTitle = `E2E opportunity client ${suffix}`;
+  const opportunityTitle = `E2E opportunity cycle ${suffix}`;
+  const nextActionDate = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+  const headers = { origin: webOrigin, "sec-fetch-site": "same-origin" };
+  const setLocale = async (locale: "it" | "es") => {
+    const button = page.locator("aside").getByTestId(`button-lang-${locale}`);
+    await visible(button);
+    if (await button.getAttribute("aria-pressed") !== "true") {
+      const saved = page.waitForResponse((response) =>
+        new URL(response.url()).pathname === "/api/settings"
+        && response.request().method() === "PUT", { timeout: 15_000 });
+      await button.click();
+      assert.equal((await saved).status(), 200, `persist ${locale} interface language`);
+    }
+  };
+
+  mark("create isolated client fixture and open linked opportunity form");
+  const clientResponse = await page.request.post(`${webOrigin}/api/records`, {
+    headers,
+    data: { kind: "client", title: clientTitle, source: "E2E test fixture" },
+  });
+  assert.equal(clientResponse.status(), 201);
+  const client = await clientResponse.json() as { id?: string };
+  assert.ok(client.id);
+
+  await setLocale("es");
+  await page.goto(`${webOrigin}/opportunities?new=1&clientId=${encodeURIComponent(client.id)}`);
+  const editor = page.getByTestId("dialog-edit-opportunity");
+  await visible(editor);
+  const titleField = editor.locator("input").first();
+  await waitForInputValue(titleField, clientTitle);
+  assert.ok(await page.getByTestId("select-opportunity-client").innerText().then((text) => text.includes(clientTitle)),
+    "Starting from a client preselects that client in the opportunity form");
+
+  mark("show Spanish validation and create the linked opportunity");
+  await titleField.fill(opportunityTitle);
+  await page.getByTestId("input-opportunity-source").fill("E2E test fixture");
+  await page.getByTestId("input-opportunity-next-action-date").fill(nextActionDate);
+  const nextActionField = page.getByTestId("input-opportunity-next-action");
+  await nextActionField.fill("");
+  await page.getByTestId("button-save-opportunity-edit").click();
+  const spanishValidation = editor.getByRole("alert");
+  await spanishValidation.waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal((await spanishValidation.innerText()).trim(),
+    "Para una fase activa, indica la siguiente acción.");
+  await nextActionField.fill("Review the isolated opportunity");
+  const createRequest = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/records"
+    && response.request().method() === "POST");
+  await page.getByTestId("button-save-opportunity-edit").click();
+  const createResponse = await createRequest;
+  assert.equal(createResponse.status(), 201);
+  const created = await createResponse.json() as { id?: string };
+  assert.ok(created.id);
+  await editor.waitFor({ state: "hidden" });
+  const cardTestId = `card-opportunity-${created.id}`;
+  await visible(page.getByTestId(cardTestId));
+
+  const recordsResponse = await page.request.get(`${webOrigin}/api/records?kind=opportunity`);
+  assert.equal(recordsResponse.status(), 200);
+  const createdRows = await recordsResponse.json() as Array<{
+    id: string; title: string; kind: string; clientId?: string; source?: string;
+  }>;
+  assert.ok(createdRows.some((record) => record.id === created.id
+    && record.kind === "opportunity" && record.title === opportunityTitle
+    && record.clientId === client.id && record.source === "E2E test fixture"),
+  "The confirmed opportunity is stored with its client link and source");
+  const searchResponse = await page.request.get(
+    `${webOrigin}/api/records?kind=opportunity&search=${encodeURIComponent(opportunityTitle)}`,
+  );
+  assert.equal(searchResponse.status(), 200);
+  assert.ok((await searchResponse.json() as Array<{ id: string }>).some((record) => record.id === created.id),
+    "The authenticated API search finds the opportunity");
+
+  mark("show filter empty states in Spanish and Italian");
+  const search = page.getByTestId("input-opportunity-search");
+  await search.fill(`no-match-${suffix}`);
+  const emptyState = page.getByTestId("state-empty");
+  await emptyState.waitFor({ state: "visible", timeout: 10_000 });
+  assert.ok((await emptyState.innerText()).includes("Sin resultados con estos filtros"));
+  await setLocale("it");
+  assert.ok((await emptyState.innerText()).includes("Nessun risultato con questi filtri"));
+  await search.fill(opportunityTitle);
+  await visible(page.getByTestId(cardTestId));
+
+  mark("edit the opportunity, change its phase, and verify reload persistence");
+  await page.getByTestId(cardTestId).getByText(opportunityTitle, { exact: true }).click();
+  await visible(editor);
+  assert.ok(await page.getByTestId("select-opportunity-client").innerText().then((text) => text.includes(clientTitle)),
+    "The linked client remains selected when editing the opportunity");
+  const updatedNotes = `Edited in authenticated browser smoke ${suffix}`;
+  await page.getByTestId("input-opportunity-notes").fill(updatedNotes);
+  const updateRequest = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === `/api/records/${created.id}`
+    && response.request().method() === "PUT");
+  await page.getByTestId("button-save-opportunity-edit").click();
+  assert.equal((await updateRequest).status(), 200);
+  await editor.waitFor({ state: "hidden" });
+
+  const card = page.getByTestId(cardTestId);
+  await card.getByRole("combobox").click();
+  await page.getByRole("option", { name: "Qualificata", exact: true }).click();
+  await visible(page.getByTestId("dialog-stage-change"));
+  const stageRequest = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === `/api/records/${created.id}`
+    && response.request().method() === "PUT");
+  await page.getByTestId("button-stage-only").click();
+  assert.equal((await stageRequest).status(), 200);
+
+  await page.reload();
+  await visible(page.getByTestId(cardTestId));
+  const persistedResponse = await page.request.get(
+    `${webOrigin}/api/records?kind=opportunity&search=${encodeURIComponent(opportunityTitle)}`,
+  );
+  assert.equal(persistedResponse.status(), 200);
+  const persistedRows = await persistedResponse.json() as Array<{
+    id: string; title: string; clientId?: string; status: string; notes?: string;
+  }>;
+  assert.ok(persistedRows.some((record) => record.id === created.id
+    && record.title === opportunityTitle && record.clientId === client.id
+    && record.status === "qualified" && record.notes === updatedNotes),
+  "The edited title, notes, phase, and client link survive a reload");
+  console.log("PASS: authenticated opportunity creation/edit, client link, phase change, search, reload, and bilingual empty/error states.");
+}
+
 async function exerciseOpportunityUnsavedChanges(page: Page, webOrigin: string, mark: (step: string) => void) {
   const suffix = randomUUID();
   const title = `Unsaved opportunity ${suffix}`;
@@ -2502,6 +2630,12 @@ async function runBrowserSmoke(
       assert.deepEqual(pageErrors, [], "the activity delete flow should not trigger browser errors");
       return;
     }
+    if (process.env.NEXTFORM_OPPORTUNITY_CYCLE_ONLY === "1") {
+      mark("targeted authenticated opportunity lifecycle");
+      await exerciseOpportunityCycle(page, webOrigin, mark);
+      assert.deepEqual(pageErrors, [], "the opportunity lifecycle should not trigger browser errors");
+      return;
+    }
     if (process.env.NEXTFORM_OUTLOOK_CALENDAR_ONLY === "1") {
       mark("targeted authenticated Outlook Calendar read and confirmed creation");
       await exerciseOutlookCalendarFlow(page, webOrigin, mark);
@@ -3034,6 +3168,8 @@ async function runBrowserSmoke(
     assert.ok(await kanban.evaluate((element) =>
       (element as unknown as { scrollLeft: number }).scrollLeft > 0));
 
+    await exerciseOpportunityCycle(page, webOrigin, mark);
+
     mark("get opportunity to link document");
     const opportunityResponse = await page.request.get(`${webOrigin}/api/records?kind=opportunity`);
     assert.equal(opportunityResponse.status(), 200);
@@ -3057,11 +3193,12 @@ async function main() {
   const openAIKeyConfigured = Boolean(process.env.OPENAI_API_KEY?.trim());
   const messageEditOnly = process.env.NEXTFORM_MESSAGE_EDIT_ONLY === "1";
   const activityDeleteOnly = process.env.NEXTFORM_ACTIVITY_DELETE_ONLY === "1";
+  const opportunityCycleOnly = process.env.NEXTFORM_OPPORTUNITY_CYCLE_ONLY === "1";
   const opportunityUnsavedOnly = process.env.NEXTFORM_OPPORTUNITY_UNSAVED_ONLY === "1";
   const agentCrmOnly = process.env.NEXTFORM_AGENT_CRM_ONLY === "1";
   const outlookCalendarOnly = process.env.NEXTFORM_OUTLOOK_CALENDAR_ONLY === "1";
   const microsoftOAuthOnly = process.env.NEXTFORM_MICROSOFT_OAUTH_ONLY === "1";
-  const focusedFlowOnly = messageEditOnly || activityDeleteOnly || opportunityUnsavedOnly || agentCrmOnly || outlookCalendarOnly || microsoftOAuthOnly;
+  const focusedFlowOnly = messageEditOnly || activityDeleteOnly || opportunityCycleOnly || opportunityUnsavedOnly || agentCrmOnly || outlookCalendarOnly || microsoftOAuthOnly;
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), "nextform-quick-actions-e2e-"));
   const pgData = path.join(tempRoot, "postgres");
   const pgSocket = path.join(tempRoot, "socket");
@@ -3177,6 +3314,11 @@ async function main() {
       runCommand("isolated workspace activity deletion tests", "pnpm", [
         "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/workspace.test.ts",
       ], testEnv);
+    } else if (opportunityCycleOnly) {
+      phase = "isolated authenticated opportunity lifecycle API tests";
+      runCommand("isolated authenticated opportunity lifecycle API tests", "pnpm", [
+        "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/auth.test.ts",
+      ], testEnv);
     } else if (opportunityUnsavedOnly) {
       phase = "isolated opportunity unsaved-changes browser tests";
     } else if (microsoftOAuthOnly) {
@@ -3228,6 +3370,9 @@ async function main() {
         console.log("PASS: isolated authenticated manual-message edit flow, retry/error handling, and external-message protection.");
       } else if (activityDeleteOnly) {
         console.log("PASS: isolated authenticated activity deletion, confirmation, and linked-record preservation.");
+      } else if (opportunityCycleOnly) {
+        console.log("PASS: isolated authenticated opportunity API creation, updates, search, and cross-account reference rejection.");
+        console.log("PASS: authenticated opportunity browser create/edit, client linking, stage changes, search, reload, and bilingual feedback.");
       } else if (opportunityUnsavedOnly) {
         console.log("PASS: isolated authenticated opportunity unsaved-changes, confirmation, focus, bilingual, and save-retry flows.");
       } else if (agentCrmOnly) {
