@@ -1571,6 +1571,8 @@ async function exerciseOutlookCalendarFlow(page: Page, webOrigin: string, mark: 
       body: JSON.stringify(operationRecord),
     });
   };
+  const operationsMatcher = (url: URL) =>
+    url.pathname.includes("/api/integration-hub/outlook-calendar/event-operations");
   const operationsHandler = async (route: Route) => {
     if (route.request().method() === "GET") {
       await route.fulfill({
@@ -1601,7 +1603,7 @@ async function exerciseOutlookCalendarFlow(page: Page, webOrigin: string, mark: 
   };
   await page.route("**/api/integration-hub", hubHandler);
   await page.route("**/api/integration-hub/outlook-calendar/events**", eventsHandler);
-  await page.route("**/api/integration-hub/outlook-calendar/event-operations**", operationsHandler);
+  await page.route(operationsMatcher, operationsHandler);
   try {
     mark("Outlook Calendar operation status survives reload, retries from saved intent, and never reports failure as success");
     await page.goto(`${webOrigin}/connections`);
@@ -1628,11 +1630,20 @@ async function exerciseOutlookCalendarFlow(page: Page, webOrigin: string, mark: 
     assert.equal(eventCreates, 1, "Only the explicit final confirmation sends the event request");
     await page.keyboard.press("Escape");
     await page.reload();
+    await page.getByTestId("panel-integration-hub").locator("summary").first().click();
     const operationList = page.getByTestId("outlook-calendar-operations");
     await visible(operationList);
     assert.match(await operationList.innerText(), /Resultado pendiente de verificar/,
       "A reload restores the pending operation from the API");
-    await operationList.getByRole("button", { name: "Verificar / reintentar" }).click();
+    const retryResponsePromise = page.waitForResponse((response) =>
+      new URL(response.url()).pathname.includes("/outlook-calendar/event-operations/")
+      && response.request().method() === "POST");
+    await operationList.getByRole("button").click();
+    const retryResponse = await retryResponsePromise;
+    assert.equal(retryCalls, 1,
+      `The retry request should be handled by the isolated fixture (${new URL(retryResponse.url()).pathname})`);
+    assert.equal(retryResponse.status(), 200, "The retry endpoint returns its reconciled operation");
+    assert.equal((await retryResponse.json() as { status: string }).status, "saved");
     await visible(operationList.getByText("Guardado"));
     assert.equal(retryCalls, 1, "The explicit retry reconciles the saved operation");
     assert.equal(eventCreates, 1, "Recovery does not post a new event");
@@ -1643,7 +1654,7 @@ async function exerciseOutlookCalendarFlow(page: Page, webOrigin: string, mark: 
     nextCreateStatus = "failed";
     await page.getByTestId("button-create-outlook-event").click();
     await page.getByLabel("Titolo").fill("Cita rechazada de prueba");
-    await page.getByLabel("Inicio").fill("2030-01-03T11:00");
+    await page.getByLabel("Inizio").fill("2030-01-03T11:00");
     await page.getByLabel("Fine").fill("2030-01-03T11:30");
     await page.getByTestId("button-preview-outlook-event").click();
     await page.getByTestId("button-confirm-create-outlook-event").click();
@@ -1652,11 +1663,10 @@ async function exerciseOutlookCalendarFlow(page: Page, webOrigin: string, mark: 
     assert.equal(await page.getByText("Evento salvato in Outlook Calendar").count(), 0,
       "A failed operation never displays a saved-success message");
     assert.equal(eventCreates, 2);
-    await page.locator("aside").getByTestId("button-lang-it").click();
   } finally {
     await page.unroute("**/api/integration-hub", hubHandler);
     await page.unroute("**/api/integration-hub/outlook-calendar/events**", eventsHandler);
-    await page.unroute("**/api/integration-hub/outlook-calendar/event-operations**", operationsHandler);
+    await page.unroute(operationsMatcher, operationsHandler);
   }
 }
 
