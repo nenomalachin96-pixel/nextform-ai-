@@ -608,8 +608,20 @@ export async function syncOutlookInboxForUser(userId: string, mode: SyncMode): P
 let workerTimer: NodeJS.Timeout | null = null;
 let workerRunning = false;
 
+export function scheduledOutlookSyncEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env.NODE_ENV === "test") return false;
+  return env.NODE_ENV === "production" || env.NEXTFORM_ENABLE_SCHEDULED_OUTLOOK_SYNC === "1";
+}
+
 export function startOutlookEmailSyncWorker(): void {
   if (workerTimer) return;
+  if (!scheduledOutlookSyncEnabled()) {
+    logger.info(
+      { code: "OUTLOOK_SCHEDULED_SYNC_DISABLED" },
+      "scheduled Outlook sync is disabled outside production unless explicitly enabled",
+    );
+    return;
+  }
   const run = async () => {
     if (workerRunning) return;
     workerRunning = true;

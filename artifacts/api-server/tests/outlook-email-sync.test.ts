@@ -4,7 +4,23 @@ import {
   fetchOutlookGraphPage,
   OutlookEmailSyncError,
   outlookSyncBackoffMs,
+  scheduledOutlookSyncEnabled,
 } from "../src/lib/outlookEmailSync";
+
+assert.equal(scheduledOutlookSyncEnabled({ NODE_ENV: "development" }), false,
+  "the development server must not make automatic live Outlook requests by default");
+assert.equal(scheduledOutlookSyncEnabled({ NODE_ENV: "test" }), false,
+  "test environments never start the live Outlook scheduler by default");
+assert.equal(scheduledOutlookSyncEnabled({
+  NODE_ENV: "test",
+  NEXTFORM_ENABLE_SCHEDULED_OUTLOOK_SYNC: "1",
+}), false, "test mode cannot opt in to scheduled live Outlook requests");
+assert.equal(scheduledOutlookSyncEnabled({
+  NODE_ENV: "development",
+  NEXTFORM_ENABLE_SCHEDULED_OUTLOOK_SYNC: "1",
+}), true, "development can opt in explicitly when scheduled sync is authorized");
+assert.equal(scheduledOutlookSyncEnabled({ NODE_ENV: "production" }), true,
+  "production continues to run the configured incremental sync");
 
 assert.deepEqual(classifyOutlookMessage({
   sender: "prospect@example.test",
