@@ -278,6 +278,8 @@ export async function runAgentChatCrmSmoke(
   const qualificationRequests: Array<{ leadId: string; language?: string }> = [];
   const proposalSaveFailuresRemaining: Record<Locale, number> = { it: 0, es: 0 };
   const failedProposalSaveCounts: Record<Locale, number> = { it: 0, es: 0 };
+  let blockNextProposalSave = false;
+  const blockedProposalSave = { release: null as (() => void) | null };
   await page.route(`**/api/agents/${qualifierAgentId}/chat`, async (route) => {
     if (route.request().method() !== "GET") return route.continue();
     return route.fulfill({
@@ -344,6 +346,10 @@ export async function runAgentChatCrmSmoke(
         contentType: "application/json",
         body: JSON.stringify({ error: "TEMPORARY_TEST_FAILURE" }),
       });
+    }
+    if (blockNextProposalSave) {
+      blockNextProposalSave = false;
+      await new Promise<void>((resolve) => { blockedProposalSave.release = resolve; });
     }
     message.content = request.content ?? message.content;
     return route.fulfill({
@@ -610,7 +616,7 @@ export async function runAgentChatCrmSmoke(
     await visible(proposalDialog);
     const editedTitle = `${qualifierLeadNames[locale]} revised`;
     const editedActivity = `Follow up ${locale} revised`;
-    proposalSaveFailuresRemaining[locale] = locale === "it" ? 2 : 0;
+    proposalSaveFailuresRemaining[locale] = locale === "it" ? 1 : 0;
     await proposalDialog.getByTestId("input-approved-opportunity-title").fill(editedTitle);
     await proposalDialog.getByTestId("input-approved-activity-title").fill(editedActivity);
     if (locale === "it") {
@@ -620,34 +626,44 @@ export async function runAgentChatCrmSmoke(
         "the first proposal save fails while the provider is unavailable");
       assert.equal(qualifierMessages.find((message) => message.id === assistantMessageId)?.content.includes(editedTitle), false,
         "a failed save does not overwrite the persisted proposal");
-      const failedCloseSave = page.waitForResponse((response) =>
-        new URL(response.url()).pathname.endsWith(`/messages/${assistantMessageId}/proposal`)
-        && response.request().method() === "PATCH"
-        && response.status() === 503,
+      blockNextProposalSave = true;
+      const retryRequest = page.waitForRequest((request) =>
+        new URL(request.url()).pathname.endsWith(`/messages/${assistantMessageId}/proposal`)
+        && request.method() === "PATCH",
       { timeout: 15_000 });
-      await page.keyboard.press("Escape");
-      await failedCloseSave;
-      assert.equal(failedProposalSaveCounts.it, 2,
-        "closing retries the draft while the proposal service is still unavailable");
-      await visible(proposalDialog);
-      assert.equal(await proposalDialog.getByTestId("input-approved-opportunity-title").inputValue(), editedTitle,
-        "the edited opportunity remains visible after a failed close retry");
-      assert.equal(await proposalDialog.getByTestId("input-approved-activity-title").inputValue(), editedActivity,
-        "the edited activity remains visible after a failed close retry");
+      await proposalDialog.getByTestId("button-retry-agent-proposal-save").click();
+      await retryRequest;
       assert.equal(await saveError.isVisible(), true,
-        "the dialog explains that the draft still needs synchronization");
-      const recoveredCloseSave = page.waitForResponse((response) =>
+        "the save error remains visible until the retry is confirmed by the server");
+      const retryButton = proposalDialog.getByTestId("button-retry-agent-proposal-save");
+      for (let attempt = 0; attempt < 100 && !(await retryButton.isDisabled()); attempt++) {
+        await page.waitForTimeout(50);
+      }
+      assert.equal(await retryButton.isDisabled(), true,
+        "the explicit retry action indicates that the save is still in progress");
+      assert.ok(blockedProposalSave.release, "the mocked retry request is waiting for the test to release it");
+      const retryResponse = page.waitForResponse((response) =>
         new URL(response.url()).pathname.endsWith(`/messages/${assistantMessageId}/proposal`)
         && response.request().method() === "PATCH"
         && response.status() === 200,
       { timeout: 15_000 });
+      blockedProposalSave.release?.();
+      blockedProposalSave.release = null;
+      await retryResponse;
+      await saveError.waitFor({ state: "hidden", timeout: 15_000 });
+      assert.equal(failedProposalSaveCounts.it, 1,
+        "the explicit retry succeeds after one simulated failure");
+      await visible(proposalDialog);
+      assert.equal(await proposalDialog.getByTestId("input-approved-opportunity-title").inputValue(), editedTitle,
+        "the edited opportunity remains visible after the successful explicit retry");
+      assert.equal(await proposalDialog.getByTestId("input-approved-activity-title").inputValue(), editedActivity,
+        "the edited activity remains visible after the successful explicit retry");
+      assert.ok(qualifierMessages.find((message) => message.id === assistantMessageId)?.content.includes(editedTitle),
+        "the explicit retry persists the updated proposal on the server");
       await page.getByRole("button", { name: "Chiudi" }).click();
-      await recoveredCloseSave;
-      assert.equal(failedProposalSaveCounts.it, 2,
-        "the recovered save succeeds without another simulated failure");
       await proposalDialog.waitFor({ state: "hidden", timeout: 15_000 });
       assert.ok(qualifierMessages.find((message) => message.id === assistantMessageId)?.content.includes(editedTitle),
-        "closing after recovery persists the edited proposal");
+        "closing after a successful retry keeps the updated proposal persisted");
     } else {
       await page.waitForTimeout(500);
       assert.ok(qualifierMessages.find((message) => message.id === assistantMessageId)?.content.includes(editedTitle),

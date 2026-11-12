@@ -238,8 +238,6 @@ export function LeadApprovedNextSteps({
         activity: activityDismissedRef.current,
       },
     );
-    setProposalSaveError('');
-    proposalSaveErrorRef.current = false;
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(() => { void persistPendingProposal(); }, 350);
   };
@@ -475,7 +473,22 @@ export function LeadApprovedNextSteps({
           </div> : null}
         </section>}
       </div>
-      {proposalSaveError && <p className="text-xs text-destructive" role="alert" data-testid="text-agent-proposal-save-error">{proposalSaveError}</p>}
+      {proposalSaveError && <div className="flex flex-wrap items-center justify-between gap-3" role="alert" data-testid="text-agent-proposal-save-error">
+        <p className="text-xs text-destructive">{proposalSaveError}</p>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={updateProposal.isPending}
+          aria-busy={updateProposal.isPending}
+          onClick={() => { void persistPendingProposal(); }}
+          data-testid="button-retry-agent-proposal-save"
+        >
+          {updateProposal.isPending
+            ? t('Nuovo tentativo…', 'Reintentando…')
+            : t('Riprova salvataggio', 'Reintentar guardado')}
+        </Button>
+      </div>}
     </DialogContent>
   </Dialog>;
 }
