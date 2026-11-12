@@ -200,6 +200,8 @@ export function IntegrationHubControls({
       manual_confirmation_required: ['Conferma manuale obbligatoria.', 'Se requiere confirmación manual.'],
       business_account_setup_required: ['Richiede account e numero WhatsApp Business verificati.', 'Requiere una cuenta y un número de WhatsApp Business verificados.'],
       business_creator_account_required: ['Richiede profilo Instagram Business o Creator.', 'Requiere un perfil de Instagram Business o Creator.'],
+      instagram_message_receiver_not_implemented: ['Ricezione Instagram bloccata: il webhook/API provider non è ancora implementato.', 'Recepción de Instagram bloqueada: aún no está implementado el webhook/API del proveedor.'],
+      tiktok_message_receiver_not_implemented: ['Ricezione TikTok bloccata: il webhook/API provider non è ancora implementato.', 'Recepción de TikTok bloqueada: aún no está implementado el webhook/API del proveedor.'],
       business_api_review_required_for_messages: ['I messaggi TikTok richiedono approvazione e permessi Business API.', 'Los mensajes de TikTok requieren aprobación y permisos de Business API.'],
       profile_connection: ['Collega solo il profilo; non abilita messaggi.', 'Conecta solo el perfil; no habilita mensajes.'],
       inbound_email_read: ['Lettura email autorizzata; nessun invio.', 'Lectura de correo autorizada; no se envían mensajes.'],

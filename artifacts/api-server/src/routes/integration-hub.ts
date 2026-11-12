@@ -1,4 +1,4 @@
-import { and, count, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, isNotNull } from "drizzle-orm";
 import { Router, type IRouter } from "express";
 import { GetIntegrationHubResponse } from "@workspace/api-zod";
 import {
@@ -222,8 +222,12 @@ router.get("/integration-hub", async (req, res): Promise<void> => {
       revocable: instagramMessages.revocable || connectedInstagram,
       requiredSecrets: instagramMessages.requiredSecrets,
       callbackUri: INTEGRATION_PROVIDER_CONFIG.instagram_graph.redirectPath,
-      features: ["inbound_message_lead_preview"],
-      limitations: ["business_creator_account_required", "no_automatic_sends"],
+      features: ["profile_connection"],
+      limitations: [
+        "instagram_message_receiver_not_implemented",
+        "business_creator_account_required",
+        "no_automatic_sends",
+      ],
       accountName: instagramMessages.accountName ?? instagramAccountsForProvider[0]?.accountName ?? null,
     },
     {
@@ -238,7 +242,11 @@ router.get("/integration-hub", async (req, res): Promise<void> => {
       requiredSecrets: tiktokBusiness.requiredSecrets,
       callbackUri: INTEGRATION_PROVIDER_CONFIG.tiktok_business.redirectPath,
       features: ["profile_connection"],
-      limitations: ["business_api_review_required_for_messages", "no_automatic_sends"],
+      limitations: [
+        "tiktok_message_receiver_not_implemented",
+        "business_api_review_required_for_messages",
+        "no_automatic_sends",
+      ],
       accountName: tiktokBusiness.accountName,
     },
     {
@@ -312,30 +320,38 @@ router.post("/integration-hub/:provider/revoke", async (req, res): Promise<void>
     eq(integrationConnections.provider, internalProvider),
   )).limit(1);
   let revocationError: string | null = null;
+  const accessTokens: string[] = [];
   if (connection?.accessTokenCiphertext) {
     try {
-      const token = decryptProviderToken(
+      accessTokens.push(decryptProviderToken(
         connection.accessTokenCiphertext,
         connection.accessTokenIv,
         connection.accessTokenTag,
         internalProvider,
-      );
-      await revokeIntegrationProviderToken(internalProvider, token);
+      ));
     } catch {
       revocationError = "INTEGRATION_PROVIDER_REVOCATION_PENDING";
     }
-  } else if (providerId === "instagram") {
-    const [legacyAccount] = await db.select().from(socialAccounts).where(and(
+  }
+  if (providerId === "instagram") {
+    const legacyAccounts = await db.select().from(socialAccounts).where(and(
       eq(socialAccounts.userId, uid),
       eq(socialAccounts.platform, "instagram"),
-      eq(socialAccounts.status, "connected"),
-    )).orderBy(desc(socialAccounts.updatedAt)).limit(1);
-    if (legacyAccount?.accessTokenCiphertext) {
+      isNotNull(socialAccounts.accessTokenCiphertext),
+    )).orderBy(desc(socialAccounts.updatedAt));
+    for (const legacyAccount of legacyAccounts) {
       try {
-        await revokeIntegrationProviderToken("instagram_graph", decryptInstagramToken(legacyAccount));
+        accessTokens.push(decryptInstagramToken(legacyAccount));
       } catch {
         revocationError = "INTEGRATION_PROVIDER_REVOCATION_PENDING";
       }
+    }
+  }
+  for (const token of new Set(accessTokens)) {
+    try {
+      await revokeIntegrationProviderToken(internalProvider, token);
+    } catch {
+      revocationError = "INTEGRATION_PROVIDER_REVOCATION_PENDING";
     }
   }
   await db.transaction(async (tx) => {

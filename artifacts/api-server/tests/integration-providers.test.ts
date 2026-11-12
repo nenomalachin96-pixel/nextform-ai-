@@ -49,6 +49,20 @@ async function main() {
         "the default Microsoft authorization is the Email capability and excludes unrelated Calendar write access");
       assert.equal(scopes.includes("Mail.Send"), false, "Outlook authorization never requests send permission");
     }
+    if (provider === "instagram_graph") {
+      const scopes = authorization.searchParams.get("scope")?.split(" ") ?? [];
+      assert.deepEqual(scopes, [
+        "instagram_basic",
+        "instagram_manage_messages",
+        "pages_manage_metadata",
+        "pages_show_list",
+      ], "Instagram requests only its declared account and inbound-message permissions");
+      assert.equal(scopes.includes("instagram_content_publish"), false);
+    }
+    if (provider === "tiktok_business") {
+      assert.deepEqual(authorization.searchParams.get("scope")?.split(",") ?? [], ["user.info.basic"],
+        "TikTok authorization remains profile-only until message access is approved");
+    }
     if (config.usesPkce) {
       assert.ok(verifier, `${provider} returns a server-side PKCE verifier`);
       assert.ok(authorization.searchParams.get("code_challenge"));

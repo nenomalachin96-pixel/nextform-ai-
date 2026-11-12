@@ -38,7 +38,7 @@ import integrationAutomationsRouter from "../src/routes/integration-automations"
 import { decryptProviderToken, encryptProviderToken } from "../src/lib/integrationProviders";
 import { encryptIntegrationValue } from "../src/lib/integrationSecurity";
 import { AGENT_ACTIONS } from "../src/lib/agentActions";
-import { decryptInstagramToken } from "../src/lib/metaInstagram";
+import { decryptInstagramToken, hashOAuthState } from "../src/lib/metaInstagram";
 import type { Request, Response, NextFunction } from "express";
 
 // Route handlers are invoked directly here; auth.test.ts exercises real session middleware.
@@ -1024,6 +1024,8 @@ async function main() {
 
     assert.ok(socialRouter.stack.some((layer: any) => layer.handle === privateAccess),
       "Social API routes remain behind the existing private-access middleware");
+    assert.ok(integrationAutomationsRouter.stack.some((layer: any) => layer.handle === privateAccess),
+      "Social event previews remain behind authenticated private access");
     const socialDraft = await saveRecord(a, {
       kind: "draft", title: "Social queue fixture", content: "Private draft body for queue linkage",
     });
@@ -1169,6 +1171,24 @@ async function main() {
     process.env.META_APP_ID = "unit-test-meta-app-id";
     process.env.META_APP_SECRET = "unit-test-meta-app-secret";
     process.env.META_REDIRECT_URI = "https://test.invalid/api/social/instagram/oauth/callback";
+    const expiredOAuthState = "unit-test-expired-instagram-state";
+    await db.insert(socialOAuthStates).values({
+      id: randomUUID(),
+      userId: a,
+      platform: "instagram",
+      stateHash: hashOAuthState(expiredOAuthState),
+      createdAt: new Date(Date.now() - 11 * 60_000),
+      expiresAt: new Date(Date.now() - 60_000),
+    });
+    await assert.rejects(() => invoke(
+      socialRouter,
+      "/social/instagram/oauth/callback",
+      "get",
+      a,
+      {},
+      {},
+      { state: expiredOAuthState, code: "must-not-exchange" },
+    ), { code: "INVALID_OAUTH_STATE" }, "expired OAuth states cannot reach provider exchange");
     let metaCalls = 0;
     let rejectProfile = false;
     globalThis.fetch = async (input, init) => {
@@ -1217,8 +1237,11 @@ async function main() {
       assert.equal(authorization.origin, "https://www.instagram.com");
       assert.equal(authorization.searchParams.get("client_id"), "unit-test-meta-app-id");
       assert.equal(authorization.searchParams.get("redirect_uri"), process.env.META_REDIRECT_URI);
-      assert.match(authorization.searchParams.get("scope") ?? "", /instagram_business_basic/);
-      assert.match(authorization.searchParams.get("scope") ?? "", /instagram_business_manage_insights/);
+      assert.deepEqual(
+        authorization.searchParams.get("scope")?.split(","),
+        ["instagram_business_basic", "instagram_business_manage_insights"],
+        "Instagram OAuth requests only account basics and insights, not messaging or publishing permissions",
+      );
       assert.equal(authorization.searchParams.has("client_secret"), false);
       const rawState = authorization.searchParams.get("state")!;
       const pendingState = (await db.select().from(socialOAuthStates).where(eq(socialOAuthStates.userId, a)))[0];
@@ -1231,6 +1254,15 @@ async function main() {
         { state: rawState, code: "unit-test-code" });
       assert.equal(callback.status, 303);
       assert.equal(callback.location, "/nextform-ai/connections?instagram=connected");
+      await assert.rejects(() => invoke(
+        socialRouter,
+        "/social/instagram/oauth/callback",
+        "get",
+        a,
+        {},
+        {},
+        { state: rawState, code: "replayed-code" },
+      ), { code: "INVALID_OAUTH_STATE" }, "consumed OAuth state cannot be replayed");
       const connected = (await invoke(socialRouter, "/social/connections", "get", a)).body[0];
       assert.equal(connected.status, "connected");
       assert.equal(connected.accounts[0].accountType, "BUSINESS");
@@ -1262,6 +1294,33 @@ async function main() {
       assert.equal(failedState.status, "error");
       assert.equal(failedState.lastError, "META_TOKEN_EXPIRED");
       assert.equal(failedState.lastError?.includes("must never be stored"), false);
+      const revokeFetch = globalThis.fetch;
+      let revokeCalls = 0;
+      globalThis.fetch = async (input, init) => {
+        revokeCalls++;
+        assert.equal(String(input), "https://graph.facebook.com/v23.0/me/permissions");
+        assert.equal(init?.method, "DELETE");
+        assert.equal(new URLSearchParams(String(init?.body)).get("access_token"), "unit-test-refreshed-token");
+        return new Response(null, { status: 200 });
+      };
+      try {
+        const revoked = await invoke(
+          integrationHubRouter,
+          "/integration-hub/:provider/revoke",
+          "post",
+          a,
+          {},
+          { provider: "instagram" },
+        );
+        assert.equal(revoked.body.status, "not_connected");
+        assert.equal(revokeCalls, 1, "Instagram revocation reaches the provider only from the explicit revoke action");
+        const locallyRevokedAccount = (await db.select().from(socialAccounts).where(eq(socialAccounts.id, savedAccount.id)))[0]!;
+        assert.equal(locallyRevokedAccount.status, "not_connected");
+        assert.equal(locallyRevokedAccount.accessTokenCiphertext, null);
+        assert.equal(locallyRevokedAccount.tokenExpiresAt, null);
+      } finally {
+        globalThis.fetch = revokeFetch;
+      }
     } finally {
       globalThis.fetch = providerFetch;
     }
@@ -1555,6 +1614,12 @@ async function main() {
       assert.equal(savedConnection.accessTokenCiphertext.includes("unit-test-google-access-token"), false);
       const hubForOwner = await invoke(integrationHubRouter, "/integration-hub", "get", a);
       assert.equal(hubForOwner.body.providers.find((item: { id: string }) => item.id === "google_calendar").status, "connected");
+      const instagramProvider = hubForOwner.body.providers.find((item: { id: string }) => item.id === "instagram");
+      assert.equal(instagramProvider.features.includes("inbound_message_lead_preview"), false);
+      assert.ok(instagramProvider.limitations.includes("instagram_message_receiver_not_implemented"));
+      const tiktokProvider = hubForOwner.body.providers.find((item: { id: string }) => item.id === "tiktok");
+      assert.equal(tiktokProvider.features.includes("profile_connection"), true);
+      assert.ok(tiktokProvider.limitations.includes("tiktok_message_receiver_not_implemented"));
       assert.equal(JSON.stringify(hubForOwner.body).includes("unit-test-google-access-token"), false);
       const hubForOther = await invoke(integrationHubRouter, "/integration-hub", "get", b);
       assert.equal(hubForOther.body.providers.find((item: { id: string }) => item.id === "google_calendar").status, "not_connected");
@@ -2602,6 +2667,18 @@ async function main() {
           email: "fixture-lead@example.test", originalMessage: "Richiesta di informazioni",
         },
       };
+      await assert.rejects(() => invoke(integrationAutomationsRouter, "/integration-automations/events", "post", a, {
+        ...eventBody,
+        provider: "instagram",
+        eventId: "fixture-instagram-without-authorized-connection",
+      }), { code: "INTEGRATION_NOT_CONNECTED" },
+      "a legacy profile connection alone cannot authorize inbound Instagram message events");
+      await assert.rejects(() => invoke(integrationAutomationsRouter, "/integration-automations/events", "post", a, {
+        ...eventBody,
+        provider: "tiktok",
+        eventId: "fixture-tiktok-without-authorized-connection",
+      }), { code: "PROVIDER_PERMISSION_UNAVAILABLE" },
+      "TikTok message events remain blocked until an approved, connected provider exists");
       const [eventFirst, eventDuplicate] = await Promise.all([
         invoke(integrationAutomationsRouter, "/integration-automations/events", "post", a, eventBody),
         invoke(integrationAutomationsRouter, "/integration-automations/events", "post", a, eventBody),
