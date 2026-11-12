@@ -20,7 +20,7 @@ try {
       return new AbortController().signal;
     },
   });
-  assert.equal(OPENCLAW_CHAT_TIMEOUT_MS, 60_000);
+  assert.equal(OPENCLAW_CHAT_TIMEOUT_MS, 90_000);
 
   let requestCount = 0;
   globalThis.fetch = async (input, init) => {
@@ -68,6 +68,21 @@ try {
     },
   );
   console.log("PASS: OpenClaw output-limit errors are categorized without exposing provider text");
+
+  globalThis.fetch = async () => {
+    throw new DOMException("Sensitive upstream detail", "TimeoutError");
+  };
+  await assert.rejects(
+    () => completeWithOpenClaw([{ role: "user", content: "Timeout fixture." }], 1024),
+    (error: unknown) => {
+      assert.equal((error as { code?: string }).code, "OPENCLAW_TIMEOUT");
+      assert.equal((error as Error).message, "OPENCLAW_TIMEOUT");
+      assert.doesNotMatch((error as Error).message, /Sensitive upstream detail/);
+      return true;
+    },
+  );
+  assert.equal(appliedTimeoutMs, OPENCLAW_CHAT_TIMEOUT_MS);
+  console.log("PASS: timed-out Gateway calls map to OPENCLAW_TIMEOUT with the bounded 90-second timeout");
 } finally {
   globalThis.fetch = originalFetch;
   if (originalAbortSignalTimeout) {

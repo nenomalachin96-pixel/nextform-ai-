@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { AGENT_CHAT_ACTIVE_LEASE_MS, OPENCLAW_CHAT_TIMEOUT_MS } from "../src/lib/agentChatLimits";
 import { sanitizedAgentChatFailure } from "../src/lib/agentChatFailure";
 import {
   AGENT_CHAT_RESPONSE_POLICY,
@@ -31,5 +32,8 @@ assert.deepEqual(
   sanitizedAgentChatFailure("unknown-provider", Object.assign(new Error("sensitive"), { code: "provider raw body" })),
   { provider: "unknown", errorCode: "AI_REQUEST_FAILED" },
 );
+assert.equal(OPENCLAW_CHAT_TIMEOUT_MS, 90_000);
+assert.equal(AGENT_CHAT_ACTIVE_LEASE_MS, 120_000);
+assert.ok(AGENT_CHAT_ACTIVE_LEASE_MS > OPENCLAW_CHAT_TIMEOUT_MS, "the processing lock must outlast the provider timeout");
 
 console.info("PASS: global concise, natural, bilingual chat policy and sanitized provider failure diagnostics");

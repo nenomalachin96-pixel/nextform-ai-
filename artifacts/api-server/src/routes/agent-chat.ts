@@ -22,6 +22,7 @@ import {
   SendAgentChatMessageResponse,
 } from "@workspace/api-zod";
 import { privateAccess, userId } from "../middlewares/privateAccess";
+import { AGENT_CHAT_ACTIVE_LEASE_MS } from "../lib/agentChatLimits";
 import { providerAvailable, runMetered } from "../lib/aiProvider";
 import { sanitizedAgentChatFailure } from "../lib/agentChatFailure";
 import { completeWithOpenClaw, openClawConfigurationError } from "../lib/openclawProvider";
@@ -686,7 +687,7 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
 
   const now = new Date();
   const [claimed] = await db.update(agentChats).set({
-    activeUntil: new Date(now.getTime() + 90_000),
+    activeUntil: new Date(now.getTime() + AGENT_CHAT_ACTIVE_LEASE_MS),
   }).where(and(
     eq(agentChats.userId, uid),
     eq(agentChats.agentId, agentId),

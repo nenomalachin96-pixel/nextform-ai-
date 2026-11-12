@@ -1,5 +1,7 @@
 import { isIP } from "node:net";
+import { OPENCLAW_CHAT_TIMEOUT_MS } from "./agentChatLimits";
 import { fail } from "./workspace";
+export { OPENCLAW_CHAT_TIMEOUT_MS } from "./agentChatLimits";
 
 export type OpenClawMessage = {
   role: "system" | "user" | "assistant";
@@ -24,7 +26,6 @@ type GatewayConfig = { baseUrl: URL; token: string };
 type ConnectionMode = OpenClawHealthStatus["connectionMode"];
 const LOCAL_GATEWAY_URL = "http://127.0.0.1:18789";
 const OPENCLAW_GATEWAY_MODEL_ALIAS = "openclaw/default";
-export const OPENCLAW_CHAT_TIMEOUT_MS = 60_000;
 
 function localGatewayMode(): boolean {
   return process.env.OPENCLAW_GATEWAY_LOCAL_MODE?.trim() === "1";
