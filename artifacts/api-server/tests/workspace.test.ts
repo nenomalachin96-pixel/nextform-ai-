@@ -43,6 +43,7 @@ function request(uid: string | null, body: unknown = {}, params: object = {}, qu
   return {
     authUserId: uid ?? undefined, cookies: {},
     body, params, query, method, protocol: "https",
+    log: { trace() {}, debug() {}, info() {}, warn() {}, error() {}, fatal() {} },
     get: (name: string) => name.toLowerCase() === "host" ? "oauth.test"
       : name.toLowerCase() === "x-forwarded-proto" ? "https" : undefined,
   } as unknown as Request;
