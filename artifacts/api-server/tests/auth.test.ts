@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import {
-  authPasswordResetTokens, authRateLimits, authSessions, authUsers, db, pool, workRecords,
+  authPasswordResetTokens, authRateLimits, authSessions, authUsers, db, documentAttachments,
+  domainEvents, opportunityActivities, opportunityStageHistory, pool, webhookDeliveries, workRecords,
 } from "@workspace/db";
 import { createOpaqueToken, hashPasswordResetToken, hashSessionToken, issuePasswordResetToken } from "../src/lib/internalAuth";
 
@@ -28,16 +29,17 @@ async function main() {
   const address = server.address();
   assert.ok(address && typeof address !== "string");
   const origin = `http://127.0.0.1:${address.port}`;
-  const post = (path: string, body: unknown, cookie?: string) => fetch(`${origin}/api${path}`, {
-    method: "POST",
+  const api = (path: string, method = "GET", body?: unknown, cookie?: string) => fetch(`${origin}/api${path}`, {
+    method,
     headers: {
       origin,
       "x-forwarded-proto": "https",
-      "content-type": "application/json",
+      ...(body !== undefined ? { "content-type": "application/json" } : {}),
       ...(cookie ? { cookie } : {}),
     },
-    body: JSON.stringify(body),
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
+  const post = (path: string, body: unknown, cookie?: string) => api(path, "POST", body, cookie);
   let ownerId: string | undefined;
   let secondId: string | undefined;
   try {
@@ -78,7 +80,7 @@ async function main() {
     assert.match(setCookie, /SameSite=Lax/i);
     assert.match(setCookie, /Path=\//i);
     assert.match(setCookie, /Secure/i);
-    const cookie = setCookie.split(";")[0];
+    let cookie = setCookie.split(";")[0];
     const authStatus = await (await fetch(`${origin}/api/auth/status`, { headers: { cookie } })).json();
     assert.equal(authStatus.authenticated, true);
     assert.equal(authStatus.user.email, email);
@@ -89,6 +91,50 @@ async function main() {
     const authenticatedActivities = await fetch(`${origin}/api/activities`, { headers: { cookie } });
     assert.equal(authenticatedActivities.status, 200, "The owner can access the activity API after login");
     assert.deepEqual(await authenticatedActivities.json(), []);
+
+    const opportunityResponse = await post("/records", {
+      kind: "opportunity",
+      title: "Isolated persistence opportunity",
+      source: "manual",
+      status: "new",
+      nextAction: "Review synthetic request",
+      nextActionDate: "2026-11-12",
+    }, cookie);
+    assert.equal(opportunityResponse.status, 201);
+    const opportunity = await opportunityResponse.json() as { id: string };
+    const activityResponse = await post(`/opportunities/${opportunity.id}/activities`, {
+      type: "follow_up",
+      title: "Isolated persistence follow-up",
+      description: "Synthetic account isolation check",
+      dueDate: "2026-11-13",
+      priority: "normal",
+    }, cookie);
+    assert.equal(activityResponse.status, 201);
+    const activity = await activityResponse.json() as { id: string };
+    const documentId = randomUUID();
+    await db.insert(documentAttachments).values({
+      userId: ownerId,
+      id: documentId,
+      entityKind: "opportunity",
+      entityId: opportunity.id,
+      fileName: "isolated-proof.pdf",
+      category: "invoice",
+      documentDate: "2026-11-12",
+      description: "Synthetic persistence fixture",
+      mimeType: "application/pdf",
+      fileSize: 1,
+      objectPath: `/private/test/${documentId}`,
+      status: "ready",
+    });
+    assert.ok(((await (await api("/records?kind=opportunity", "GET", undefined, cookie)).json()) as Array<{ id: string }>)
+      .some((item) => item.id === opportunity.id), "The created opportunity can be read back from PostgreSQL");
+    assert.equal(((await (await api(`/activities?opportunityId=${opportunity.id}`, "GET", undefined, cookie)).json()) as Array<{ id: string }>)[0]?.id,
+      activity.id, "The activity is linked to the persisted opportunity");
+    assert.deepEqual(
+      ((await (await api(`/documents?opportunityId=${opportunity.id}`, "GET", undefined, cookie)).json()) as Array<{ id: string }>).map((item) => item.id),
+      [documentId],
+      "The private document metadata persists and is linked to the opportunity",
+    );
 
     secondId = `auth-isolation-${randomUUID()}`;
     const secondEmail = `auth-isolation-${randomUUID()}@example.test`;
@@ -101,17 +147,65 @@ async function main() {
       id: randomUUID(), userId: secondId, tokenHash: hashSessionToken(secondRawToken),
       expiresAt: new Date(now.getTime() + 60_000), createdAt: now, lastSeenAt: now,
     });
-    const isolated = await fetch(`${origin}/api/records`, { headers: { cookie: `nextform_session=${secondRawToken}` } });
+    const secondCookie = `nextform_session=${secondRawToken}`;
+    const isolated = await api("/records", "GET", undefined, secondCookie);
     assert.equal(isolated.status, 200);
     assert.deepEqual(await isolated.json(), [], "A different account cannot read the owner's records");
+    assert.equal((await api(`/opportunities/${opportunity.id}/history`, "GET", undefined, secondCookie)).status, 404,
+      "Opportunity history is scoped to the owning workspace");
+    assert.equal((await api(`/opportunities/${opportunity.id}/timeline`, "GET", undefined, secondCookie)).status, 404,
+      "Opportunity timelines are scoped to the owning workspace");
+    assert.deepEqual(await (await api(`/activities?opportunityId=${opportunity.id}`, "GET", undefined, secondCookie)).json(), [],
+      "A different workspace cannot list the opportunity's activities");
+    assert.equal((await post(`/opportunities/${opportunity.id}/activities`, {
+      type: "call", title: "Cross-workspace attempt", dueDate: "2026-11-14",
+    }, secondCookie)).status, 404, "An activity cannot be attached to another workspace's opportunity");
+    assert.equal((await api(`/activities/${activity.id}`, "PUT", {
+      type: "follow_up", title: "Cross-workspace attempt", description: "", dueDate: "2026-11-13",
+      status: "completed", priority: "normal",
+    }, secondCookie)).status, 404, "Another workspace cannot update the activity");
+    assert.equal((await api(`/activities/${activity.id}`, "DELETE", undefined, secondCookie)).status, 404,
+      "Another workspace cannot delete the activity");
+    assert.deepEqual(await (await api(`/documents?opportunityId=${opportunity.id}`, "GET", undefined, secondCookie)).json(), [],
+      "Document listing is scoped to the authenticated workspace");
+    assert.equal((await api(`/documents/${documentId}/file`, "GET", undefined, secondCookie)).status, 404,
+      "A private document cannot be previewed from another workspace");
+    assert.equal((await api(`/documents/${documentId}/download`, "GET", undefined, secondCookie)).status, 404,
+      "A private document cannot be downloaded from another workspace");
+    assert.equal((await post("/documents", {
+      fileName: "cross-workspace.pdf", fileSize: 1, entityKind: "opportunity",
+      entityId: opportunity.id, category: "invoice", documentDate: "2026-11-12",
+    }, secondCookie)).status, 404, "Document uploads cannot be linked to another workspace's record");
+    assert.equal((await api(`/documents/${documentId}`, "DELETE", undefined, secondCookie)).status, 204,
+      "Cross-workspace document deletion is indistinguishable from an absent id");
+    assert.equal((await db.select({ id: documentAttachments.id }).from(documentAttachments)
+      .where(eq(documentAttachments.id, documentId))).length, 1,
+      "An unauthorized document deletion leaves the owning workspace's row intact");
     await db.update(authSessions).set({ expiresAt: new Date(now.getTime() - 1_000) })
       .where(eq(authSessions.userId, secondId));
-    assert.equal((await fetch(`${origin}/api/records`, { headers: { cookie: `nextform_session=${secondRawToken}` } })).status, 401,
+    assert.equal((await api("/records", "GET", undefined, secondCookie)).status, 401,
       "Expired sessions cannot access private APIs");
+    assert.equal((await api("/activities", "GET", undefined, secondCookie)).status, 401);
+    assert.equal((await api("/documents", "GET", undefined, secondCookie)).status, 401);
 
     const logout = await post("/auth/logout", {}, cookie);
     assert.equal(logout.status, 204);
     assert.equal((await fetch(`${origin}/api/records`, { headers: { cookie } })).status, 401);
+    const relogin = await post("/auth/login", { email, password });
+    assert.equal(relogin.status, 200);
+    const reloginCookie = relogin.headers.get("set-cookie");
+    assert.ok(reloginCookie);
+    cookie = reloginCookie.split(";")[0];
+    assert.ok(((await (await api("/records?kind=opportunity", "GET", undefined, cookie)).json()) as Array<{ id: string }>)
+      .some((item) => item.id === opportunity.id),
+    "Opportunity data persists across logout and a new authenticated session");
+    assert.equal(((await (await api(`/activities?opportunityId=${opportunity.id}`, "GET", undefined, cookie)).json()) as Array<{ id: string }>)[0]?.id,
+      activity.id, "Activity data persists across login sessions");
+    assert.deepEqual(
+      ((await (await api(`/documents?opportunityId=${opportunity.id}`, "GET", undefined, cookie)).json()) as Array<{ id: string }>).map((item) => item.id),
+      [documentId],
+      "Document metadata persists across login sessions",
+    );
 
     const issued = await issuePasswordResetToken(email);
     const [storedReset] = await db.select().from(authPasswordResetTokens).where(eq(authPasswordResetTokens.userId, ownerId)).limit(1);
@@ -136,6 +230,13 @@ async function main() {
   } finally {
     await db.delete(authUsers).where(eq(authUsers.email, email));
     if (secondId) await db.delete(authUsers).where(eq(authUsers.id, secondId));
+    const testUserIds = [ownerId ?? "", secondId ?? ""];
+    await db.delete(webhookDeliveries).where(inArray(webhookDeliveries.userId, testUserIds));
+    await db.delete(domainEvents).where(inArray(domainEvents.userId, testUserIds));
+    await db.delete(documentAttachments).where(inArray(documentAttachments.userId, testUserIds));
+    await db.delete(opportunityActivities).where(inArray(opportunityActivities.userId, testUserIds));
+    await db.delete(opportunityStageHistory).where(inArray(opportunityStageHistory.userId, testUserIds));
+    await db.delete(workRecords).where(inArray(workRecords.userId, testUserIds));
     await db.delete(authPasswordResetTokens).where(inArray(authPasswordResetTokens.userId, [ownerId ?? "", secondId ?? ""]));
     const newRateKeys = (await db.select({ keyHash: authRateLimits.keyHash }).from(authRateLimits))
       .map((row) => row.keyHash).filter((key) => !previousRateKeys.has(key));
