@@ -1294,6 +1294,8 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
     const hubAuthorization = new URL(hubAuthPage.url());
     assert.equal(hubAuthorization.searchParams.get("redirect_uri"), `${webOrigin}/api/integration-hub/oauth/callback`);
     assert.ok(hubAuthorization.searchParams.get("scope")?.split(" ").includes("Mail.Read"));
+    assert.equal(hubAuthorization.searchParams.get("scope")?.split(" ").includes("Calendars.ReadWrite"), false,
+      "Outlook inbox OAuth asks for mailbox read access without unrelated Calendar write access");
     assert.equal(hubAuthorization.searchParams.get("scope")?.includes("Mail.Send"), false);
     assert.match(hubAuthorization.searchParams.get("state") ?? "", /\.email$/);
     await visible(page.getByTestId("oauth-new-tab-notice-email"));

@@ -7,6 +7,8 @@ Bind OAuth state to the logical provider selected in the UI, not only to the und
 
 Keep capability status separate when Email and Calendar share a Microsoft token. Derive each capability from its own granted scope and a read-only Graph permission probe; Calendar event creation must remain a separate, explicitly confirmed action.
 
+Request only the scopes needed by the selected capability: Email needs `Mail.Read` but not Calendar write access, while Calendar scopes belong to the Calendar flow.
+
 For Microsoft OAuth launched from Replit Preview, use an authenticated server authorization endpoint that redirects directly to Microsoft. Start it with an ordinary user-clicked anchor targeting a new tab (`target="_blank"`), not `window.open` or `target="_top"`. Keep the original Preview page open and return the authorization tab to `/connections` with the initiating capability and sanitized result.
 
 An anchor cannot reliably detect whether a browser blocked the new tab. Keep the link retryable, prevent only rapid duplicate clicks, and show neutral bilingual guidance rather than a timed navigation error. A Preview sandbox must permit popups and let them escape sandbox restrictions for Microsoft to load as a top-level page; verify this in the actual Preview environment when possible.

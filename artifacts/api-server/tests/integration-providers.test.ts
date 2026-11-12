@@ -43,7 +43,8 @@ async function main() {
       assert.equal(authorization.searchParams.get("redirect_uri"), `https://oauth.fixture.invalid${config.redirectPath}`);
       const scopes = authorization.searchParams.get("scope")?.split(" ") ?? [];
       assert.ok(scopes.includes("Mail.Read"), "Outlook authorization includes read-only Mail.Read");
-      assert.ok(scopes.includes("Calendars.ReadWrite"), "Calendar OAuth requests the actual read/write permission");
+      assert.equal(scopes.includes("Calendars.ReadWrite"), false,
+        "the default Microsoft authorization is the Email capability and excludes unrelated Calendar write access");
       assert.equal(scopes.includes("Mail.Send"), false, "Outlook authorization never requests send permission");
     }
     if (config.usesPkce) {

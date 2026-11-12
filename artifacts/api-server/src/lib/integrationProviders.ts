@@ -87,7 +87,7 @@ export function integrationConfigMissing(provider: AppIntegrationProvider): stri
 export function startIntegrationAuthorization(
   provider: AppIntegrationProvider,
   state: string,
-  requestedScopes?: readonly string[],
+  requestedScopes: readonly string[] = INTEGRATION_PROVIDER_CONFIG[provider].scopes,
 ) {
   const config = INTEGRATION_PROVIDER_CONFIG[provider];
   const missing = integrationConfigMissing(provider);
@@ -102,8 +102,7 @@ export function startIntegrationAuthorization(
   url.searchParams.set("client_id", clientId);
   url.searchParams.set("redirect_uri", redirectUri);
   url.searchParams.set("response_type", "code");
-  const scopes = requestedScopes ?? config.scopes;
-  url.searchParams.set("scope", provider === "tiktok_business" ? scopes.join(",") : scopes.join(" "));
+  url.searchParams.set("scope", provider === "tiktok_business" ? requestedScopes.join(",") : requestedScopes.join(" "));
   url.searchParams.set("state", state);
   if (provider === "microsoft_graph") url.searchParams.set("response_mode", "query");
   if (provider === "google_calendar") {

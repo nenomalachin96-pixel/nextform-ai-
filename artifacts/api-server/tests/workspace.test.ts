@@ -34,7 +34,7 @@ import integrationHubRouter from "../src/routes/integration-hub";
 import integrationOAuthRouter from "../src/routes/integration-oauth";
 import integrationCalendarRouter from "../src/routes/integration-calendar";
 import integrationAutomationsRouter from "../src/routes/integration-automations";
-import { encryptProviderToken } from "../src/lib/integrationProviders";
+import { decryptProviderToken, encryptProviderToken } from "../src/lib/integrationProviders";
 import { encryptIntegrationValue } from "../src/lib/integrationSecurity";
 import { decryptInstagramToken } from "../src/lib/metaInstagram";
 import type { Request, Response, NextFunction } from "express";
@@ -1273,6 +1273,9 @@ async function main() {
     let outlookNewEmailPending = false;
     let outlookExpireNextDeltaLink = false;
     let outlookRecoveryTransportFailure = false;
+    let outlookRefreshCalls = 0;
+    let outlookRefreshIssued = false;
+    let microsoftTokenExchangeCalls = 0;
     let outlookDeltaCalls = 0;
     let calendarGraphWrites = 0;
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -1295,6 +1298,19 @@ async function main() {
       if (url === "https://login.microsoftonline.com/common/oauth2/v2.0/token") {
         assert.equal(String(init?.body).includes("test-ms-client-secret"), true,
           "Microsoft OAuth secret is exchanged server-side only");
+        const fields = new URLSearchParams(String(init?.body));
+        if (fields.get("grant_type") === "refresh_token") {
+          outlookRefreshCalls += 1;
+          assert.equal(fields.get("refresh_token"), "fixture-outlook-refresh-token",
+            "the encrypted saved refresh token is used only by the server");
+          outlookRefreshIssued = true;
+          return new Response(JSON.stringify({
+            access_token: "fixture-outlook-refreshed-token",
+            refresh_token: "fixture-outlook-rotated-refresh-token",
+            expires_in: 3600,
+          }), { status: 200, headers: { "Content-Type": "application/json" } });
+        }
+        microsoftTokenExchangeCalls += 1;
         return new Response(JSON.stringify({
           access_token: "unit-test-ms-access-token",
           refresh_token: "unit-test-ms-refresh-token",
@@ -1317,7 +1333,12 @@ async function main() {
         return new Response(JSON.stringify({ id: "fixture-calendar", name: "Calendar" }), { status: 200 });
       }
       if (url.startsWith("https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta")) {
-        assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer fixture-outlook-token");
+        const deltaUrl = new URL(url);
+        if (!deltaUrl.searchParams.has("$deltatoken") && !deltaUrl.searchParams.has("$skiptoken")) {
+          assert.equal(deltaUrl.searchParams.get("$top"), "50", "the initial mailbox read requests a bounded page size");
+        }
+        assert.equal(new Headers(init?.headers).get("Authorization"), outlookRefreshIssued
+          ? "Bearer fixture-outlook-refreshed-token" : "Bearer fixture-outlook-token");
         assert.equal(init?.method ?? "GET", "GET", "Outlook mailbox access is read-only");
         assert.equal(init?.body, undefined, "Outlook mailbox access never sends a write body");
         assert.match(new Headers(init?.headers).get("Prefer") ?? "", /ImmutableId/);
@@ -1476,6 +1497,7 @@ async function main() {
       process.env.MS_CLIENT_ID = "test-ms-client";
       process.env.MS_CLIENT_SECRET = "test-ms-client-secret";
       process.env.MS_REDIRECT_URI = "https://oauth.test/api/integration-hub/oauth/callback";
+      microsoftGrantedScopes = "openid profile email offline_access User.Read Mail.Read";
       const emailOAuthStart = await invoke(integrationOAuthRouter, "/integration-hub/:provider/oauth/start", "post", a, {}, { provider: "email" });
       const emailAuthorization = new URL(emailOAuthStart.body.authorizationUrl);
       const emailOAuthState = emailAuthorization.searchParams.get("state")!;
@@ -1495,6 +1517,14 @@ async function main() {
       assert.equal(emailCallback.status, 303);
       assert.equal(emailCallback.location, "/connections?integration=email&status=connected",
         "Microsoft callback returns to the real root Connections route and preserves the Email/Inbox status");
+      const exchangedTokensAfterEmailCallback = microsoftTokenExchangeCalls;
+      const replayedEmailCallback = await invoke(integrationOAuthRouter, "/integration-hub/oauth/callback", "get", a, {}, {}, {
+        code: "replayed-fixture-ms-code",
+        state: emailOAuthState,
+      });
+      assert.equal(replayedEmailCallback.location, "/connections?integration=unknown&status=error");
+      assert.equal(microsoftTokenExchangeCalls, exchangedTokensAfterEmailCallback,
+        "a consumed one-time state cannot exchange another authorization code");
       const msConnection = (await db.select().from(integrationConnections).where(and(
         eq(integrationConnections.userId, a), eq(integrationConnections.provider, "microsoft_graph"),
       )))[0];
@@ -1510,6 +1540,7 @@ async function main() {
         "Email consent does not imply or falsely report Calendar permission");
       assert.equal(savedCalendarProvider.grantedScopes.includes("Calendars.ReadWrite"), false);
 
+      microsoftGrantedScopes = "openid profile email offline_access User.Read Mail.Read Calendars.ReadWrite";
       const calendarAuthorize = await invoke(
         integrationOAuthRouter,
         "/integration-hub/:provider/oauth/authorize",
@@ -1634,6 +1665,7 @@ async function main() {
       assert.equal(disconnectedEmailSync.body.error, "INTEGRATION_NOT_CONNECTED",
         "A disconnected mailbox never reports a successful sync");
       const outlookToken = encryptProviderToken("fixture-outlook-token", "microsoft_graph");
+      const outlookRefreshToken = encryptProviderToken("fixture-outlook-refresh-token", "microsoft_graph");
       await db.insert(integrationConnections).values({
         userId: a,
         provider: "microsoft_graph",
@@ -1643,6 +1675,9 @@ async function main() {
         accessTokenCiphertext: outlookToken.ciphertext,
         accessTokenIv: outlookToken.iv,
         accessTokenTag: outlookToken.tag,
+        refreshTokenCiphertext: outlookRefreshToken.ciphertext,
+        refreshTokenIv: outlookRefreshToken.iv,
+        refreshTokenTag: outlookRefreshToken.tag,
         tokenExpiresAt: new Date(Date.now() + 60 * 60_000),
         emailSyncBaselineAt: new Date("2026-10-01T00:00:00.000Z"),
         updatedAt: new Date(),
@@ -1805,12 +1840,31 @@ async function main() {
         { confirmed: true }, { runId: noStrategyPreview.id });
       assert.equal(approvedAgain.body.resultRecordId, noStrategyLead.id, "Repeated approval is idempotent");
       outlookNewEmailPending = true;
-      await db.update(integrationConnections).set({ lastEmailManualSyncAt: new Date(Date.now() - 61_000) })
+      await db.update(integrationConnections).set({
+        lastEmailManualSyncAt: new Date(Date.now() - 61_000),
+        tokenExpiresAt: new Date(Date.now() - 1_000),
+      })
         .where(and(eq(integrationConnections.userId, a), eq(integrationConnections.provider, "microsoft_graph")));
       const incrementalEmailSync = await invoke(integrationOAuthRouter, "/integration-hub/email/sync", "post", a);
       assert.equal(incrementalEmailSync.body.scanned, 1);
       assert.equal(incrementalEmailSync.body.candidatesCreated, 1, "Subsequent delta sync only creates previews for new commercial mail");
       assert.equal(incrementalEmailSync.body.pendingCandidates, 1);
+      assert.equal(outlookRefreshCalls, 1, "an expired access token is refreshed before the read-only mailbox request");
+      const refreshedOutlookConnection = (await db.select().from(integrationConnections).where(and(
+        eq(integrationConnections.userId, a), eq(integrationConnections.provider, "microsoft_graph"),
+      )))[0]!;
+      assert.equal(decryptProviderToken(
+        refreshedOutlookConnection.accessTokenCiphertext!,
+        refreshedOutlookConnection.accessTokenIv!,
+        refreshedOutlookConnection.accessTokenTag!,
+        "microsoft_graph",
+      ), "fixture-outlook-refreshed-token");
+      assert.equal(decryptProviderToken(
+        refreshedOutlookConnection.refreshTokenCiphertext!,
+        refreshedOutlookConnection.refreshTokenIv!,
+        refreshedOutlookConnection.refreshTokenTag!,
+        "microsoft_graph",
+      ), "fixture-outlook-rotated-refresh-token", "rotated refresh tokens replace the old encrypted value");
       const newEmailRun = (await db.select().from(integrationAutomationRuns).where(and(
         eq(integrationAutomationRuns.userId, a),
         eq(integrationAutomationRuns.provider, "email"),
