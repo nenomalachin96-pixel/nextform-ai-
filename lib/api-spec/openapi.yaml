@@ -2240,7 +2240,11 @@ components:
       required: [leadId, content]
       properties:
         leadId: { type: string, minLength: 1, maxLength: 200 }
-        content: { type: string, minLength: 1, maxLength: 60000 }
+        content:
+          type: string
+          minLength: 1
+          maxLength: 60000
+          description: Assistant prose and proposal drafts, including independent dismissal state; updating a proposal never writes CRM records.
     AgentChatOpenInput:
       type: object
       properties:

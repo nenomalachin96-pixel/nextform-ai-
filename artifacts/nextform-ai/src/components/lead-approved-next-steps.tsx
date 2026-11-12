@@ -70,10 +70,24 @@ function updateProposalBlock(
   });
 }
 
+function isProposalDismissed(content: string | undefined, type: 'OPPORTUNITY' | 'ACTIVITY') {
+  if (!content) return false;
+  const match = content.match(new RegExp(`<NEXTFORM_${type}_DRAFT>([\\s\\S]*?)<\\/NEXTFORM_${type}_DRAFT>`));
+  if (!match?.[1]) return false;
+  try {
+    const value: unknown = JSON.parse(match[1]);
+    return !!value && typeof value === 'object' && !Array.isArray(value) &&
+      (value as Record<string, unknown>).dismissed === true;
+  } catch {
+    return false;
+  }
+}
+
 function updatedProposalContent(
   content: string,
   opportunity: LeadInboxOpportunityInput,
   activity: ActivityDraft,
+  dismissed: { opportunity: boolean; activity: boolean },
 ) {
   return updateProposalBlock(
     updateProposalBlock(content, 'OPPORTUNITY', {
@@ -86,6 +100,7 @@ function updatedProposalContent(
       nextAction: opportunity.nextAction,
       nextActionDate: opportunity.nextActionDate,
       notes: opportunity.notes ?? '',
+      dismissed: dismissed.opportunity,
     }),
     'ACTIVITY',
     {
@@ -93,6 +108,7 @@ function updatedProposalContent(
       dueDate: activity.dueDate,
       priority: activity.priority,
       description: activity.description,
+      dismissed: dismissed.activity,
     },
   );
 }
@@ -139,17 +155,21 @@ export function LeadApprovedNextSteps({
   const updateProposal = useUpdateAgentChatProposal();
   const [opportunity, setOpportunity] = useState(() => ({ ...emptyOpportunity(lead), ...initialOpportunity }));
   const [opportunityState, setOpportunityState] = useState<'pending' | 'saved' | 'rejected' | 'existing'>(
-    lead.opportunityId ? 'existing' : 'pending',
+    lead.opportunityId ? 'existing' : isProposalDismissed(proposalContent, 'OPPORTUNITY') ? 'rejected' : 'pending',
   );
   const [opportunityId, setOpportunityId] = useState(lead.opportunityId ?? '');
   const [opportunityError, setOpportunityError] = useState('');
   const [activity, setActivity] = useState<ActivityDraft>(() => ({ ...emptyActivity(), ...initialActivity }));
-  const [activityState, setActivityState] = useState<'pending' | 'saved' | 'rejected'>('pending');
+  const [activityState, setActivityState] = useState<'pending' | 'saved' | 'rejected'>(
+    isProposalDismissed(proposalContent, 'ACTIVITY') ? 'rejected' : 'pending',
+  );
   const [activityError, setActivityError] = useState('');
   const [savedActivity, setSavedActivity] = useState<{ id: string; title: string; description: string; dueDate: string } | null>(null);
   const [proposalSaveError, setProposalSaveError] = useState('');
   const opportunityRef = useRef(opportunity);
   const activityRef = useRef(activity);
+  const opportunityDismissedRef = useRef(isProposalDismissed(proposalContent, 'OPPORTUNITY'));
+  const activityDismissedRef = useRef(isProposalDismissed(proposalContent, 'ACTIVITY'));
   const proposalContentRef = useRef(proposalContent ?? '');
   const lastSavedProposalRef = useRef(proposalContent ?? '');
   const pendingProposalRef = useRef<string | null>(null);
@@ -159,11 +179,13 @@ export function LeadApprovedNextSteps({
 
   useEffect(() => {
     setOpportunity({ ...emptyOpportunity(lead), ...initialOpportunity });
-    setOpportunityState(lead.opportunityId ? 'existing' : 'pending');
+    opportunityDismissedRef.current = isProposalDismissed(proposalContent, 'OPPORTUNITY');
+    activityDismissedRef.current = isProposalDismissed(proposalContent, 'ACTIVITY');
+    setOpportunityState(lead.opportunityId ? 'existing' : opportunityDismissedRef.current ? 'rejected' : 'pending');
     setOpportunityId(lead.opportunityId ?? '');
     setOpportunityError('');
     setActivity({ ...emptyActivity(), ...initialActivity });
-    setActivityState('pending');
+    setActivityState(activityDismissedRef.current ? 'rejected' : 'pending');
     setActivityError('');
     setSavedActivity(null);
     opportunityRef.current = { ...emptyOpportunity(lead), ...initialOpportunity };
@@ -173,7 +195,7 @@ export function LeadApprovedNextSteps({
     pendingProposalRef.current = null;
     setProposalSaveError('');
     proposalSaveErrorRef.current = false;
-  }, [lead.id, initialOpportunity, initialActivity]);
+  }, [lead.id, initialOpportunity, initialActivity, proposalContent]);
 
   const persistPendingProposal = async () => {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
@@ -211,6 +233,10 @@ export function LeadApprovedNextSteps({
       proposalContentRef.current,
       nextOpportunity,
       nextActivity,
+      {
+        opportunity: opportunityDismissedRef.current,
+        activity: activityDismissedRef.current,
+      },
     );
     setProposalSaveError('');
     proposalSaveErrorRef.current = false;
@@ -327,7 +353,8 @@ export function LeadApprovedNextSteps({
             </div>
             {opportunityState === 'saved' && <span className="inline-flex items-center gap-1 rounded border border-primary/25 px-2 py-1 text-xs text-primary" data-testid="badge-opportunity-proposal-saved"><Check className="h-3.5 w-3.5" />{t('Salvata', 'Guardada')}</span>}
             {opportunityState === 'existing' && <span className="rounded border border-border px-2 py-1 text-xs text-muted-foreground">{t('Già collegata', 'Ya vinculada')}</span>}
-            {opportunityState === 'rejected' && <span className="rounded border border-border px-2 py-1 text-xs text-muted-foreground">{t('Rifiutata', 'Rechazada')}</span>}
+            {opportunityState === 'pending' && <span className="rounded border border-border px-2 py-1 text-xs text-muted-foreground" data-testid="badge-opportunity-proposal-pending">{t('In attesa', 'Pendiente')}</span>}
+            {opportunityState === 'rejected' && <span className="rounded border border-border px-2 py-1 text-xs text-muted-foreground" data-testid="badge-opportunity-proposal-dismissed">{t('Rifiutata', 'Rechazada')}</span>}
           </div>
           {(opportunityState === 'pending') ? <>
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -361,7 +388,12 @@ export function LeadApprovedNextSteps({
             </p>}
             {opportunityError && <p className="mt-3 text-xs text-destructive" role="alert" data-testid="approved-opportunity-error">{opportunityError}</p>}
             <div className="mt-4 flex flex-wrap justify-end gap-2">
-              <Button type="button" variant="ghost" disabled={createOpportunity.isPending} onClick={() => setOpportunityState('rejected')} data-testid="button-reject-opportunity-proposal">{t('Rifiuta proposta', 'Rechazar propuesta')}</Button>
+              <Button type="button" variant="ghost" disabled={createOpportunity.isPending} onClick={() => {
+                opportunityDismissedRef.current = true;
+                setOpportunityState('rejected');
+                scheduleProposalSave(opportunityRef.current, activityRef.current);
+                void persistPendingProposal();
+              }} data-testid="button-reject-opportunity-proposal">{t('Rifiuta proposta', 'Rechazar propuesta')}</Button>
               <Button type="button" disabled={!!missingOpportunityFields.length || createOpportunity.isPending} aria-busy={createOpportunity.isPending} onClick={saveOpportunity} data-testid="button-accept-opportunity-proposal">
                 {createOpportunity.isPending ? t('Salvataggio…', 'Guardando…') : t('Conferma e crea opportunità', 'Confirmar y crear oportunidad')}
               </Button>
@@ -379,7 +411,8 @@ export function LeadApprovedNextSteps({
               <p className="mt-1 text-xs text-muted-foreground">{t('Il titolo e la scadenza non vengono indovinati. L’attività richiede un’opportunità collegata.', 'No se inventan el título ni la fecha. La actividad requiere una oportunidad vinculada.')}</p>
             </div>
             {activityState === 'saved' && <span className="inline-flex items-center gap-1 rounded border border-primary/25 px-2 py-1 text-xs text-primary" data-testid="badge-follow-up-saved"><Check className="h-3.5 w-3.5" />{t('Salvata', 'Guardada')}</span>}
-            {activityState === 'rejected' && <span className="rounded border border-border px-2 py-1 text-xs text-muted-foreground">{t('Rifiutata', 'Rechazada')}</span>}
+            {activityState === 'pending' && <span className="rounded border border-border px-2 py-1 text-xs text-muted-foreground" data-testid="badge-follow-up-pending">{t('In attesa', 'Pendiente')}</span>}
+            {activityState === 'rejected' && <span className="rounded border border-border px-2 py-1 text-xs text-muted-foreground" data-testid="badge-follow-up-dismissed">{t('Rifiutata', 'Rechazada')}</span>}
           </div>
           {activityState === 'pending' ? <>
             {!opportunityId && <p className="mt-3 text-xs text-muted-foreground" role="status" data-testid="activity-needs-opportunity">
@@ -411,7 +444,12 @@ export function LeadApprovedNextSteps({
             </p>}
             {activityError && <p className="mt-3 text-xs text-destructive" role="alert" data-testid="approved-activity-error">{activityError}</p>}
             <div className="mt-4 flex flex-wrap justify-end gap-2">
-              <Button type="button" variant="ghost" disabled={createActivity.isPending} onClick={() => setActivityState('rejected')} data-testid="button-reject-activity-proposal">{t('Rifiuta proposta', 'Rechazar propuesta')}</Button>
+              <Button type="button" variant="ghost" disabled={createActivity.isPending} onClick={() => {
+                activityDismissedRef.current = true;
+                setActivityState('rejected');
+                scheduleProposalSave(opportunityRef.current, activityRef.current);
+                void persistPendingProposal();
+              }} data-testid="button-reject-activity-proposal">{t('Rifiuta proposta', 'Rechazar propuesta')}</Button>
               <Button type="button" disabled={missingActivityFields.length > 0 || createActivity.isPending} aria-busy={createActivity.isPending} onClick={saveActivity} data-testid="button-accept-activity-proposal">
                 {createActivity.isPending ? t('Salvataggio…', 'Guardando…') : t('Conferma e salva attività', 'Confirmar y guardar actividad')}
               </Button>

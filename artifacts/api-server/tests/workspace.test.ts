@@ -751,6 +751,57 @@ async function main() {
         );
         assert.equal(savedProposal.body.content, editedProposalContent,
           "edits to qualification proposals persist on the assistant message");
+        const withDismissedOpportunity = editedProposalContent.replace(
+          /(<NEXTFORM_OPPORTUNITY_DRAFT>)([\s\S]*?)(<\/NEXTFORM_OPPORTUNITY_DRAFT>)/,
+          (_block: string, open: string, json: string, close: string) =>
+            `${open}${JSON.stringify({ ...JSON.parse(json), dismissed: true })}${close}`,
+        );
+        assert.equal(stripOpportunityDraftMetadata(editedProposalContent), stripOpportunityDraftMetadata(withDismissedOpportunity),
+          "dismissing a proposal must preserve all assistant prose");
+        assert.equal(canUpdateAgentProposal(editedProposalContent, withDismissedOpportunity), true,
+          "an opportunity proposal can be dismissed without changing assistant prose");
+        const dismissedOpportunity = await invoke(
+          agentChatRouter,
+          "/agents/:agentId/chat/messages/:messageId/proposal",
+          "patch",
+          a,
+          { leadId: qualifierLeadId, content: withDismissedOpportunity },
+          { agentId: qualifierAgent.id, messageId: proposalMessage.id },
+        );
+        assert.equal(dismissedOpportunity.body.content, withDismissedOpportunity);
+        const opportunityDraftAfterDismissal = JSON.parse(
+          withDismissedOpportunity.match(/<NEXTFORM_OPPORTUNITY_DRAFT>([\s\S]*?)<\/NEXTFORM_OPPORTUNITY_DRAFT>/)![1]!,
+        );
+        const activityDraftAfterOpportunityDismissal = JSON.parse(
+          withDismissedOpportunity.match(/<NEXTFORM_ACTIVITY_DRAFT>([\s\S]*?)<\/NEXTFORM_ACTIVITY_DRAFT>/)![1]!,
+        );
+        assert.equal(opportunityDraftAfterDismissal.dismissed, true);
+        assert.notEqual(activityDraftAfterOpportunityDismissal.dismissed, true,
+          "dismissing an opportunity leaves the activity proposal pending");
+        const withDismissedActivity = withDismissedOpportunity.replace(
+          /(<NEXTFORM_ACTIVITY_DRAFT>)([\s\S]*?)(<\/NEXTFORM_ACTIVITY_DRAFT>)/,
+          (_block: string, open: string, json: string, close: string) =>
+            `${open}${JSON.stringify({ ...JSON.parse(json), dismissed: true })}${close}`,
+        );
+        assert.equal(canUpdateAgentProposal(withDismissedOpportunity, withDismissedActivity), true,
+          "an activity proposal can be dismissed independently while preserving the opportunity state");
+        assert.equal(canUpdateAgentProposal(
+          withDismissedOpportunity,
+          withDismissedActivity.replace('"dismissed":true', '"dismissed":"yes"'),
+        ), false, "dismissal markers must be booleans");
+        const dismissedActivity = await invoke(
+          agentChatRouter,
+          "/agents/:agentId/chat/messages/:messageId/proposal",
+          "patch",
+          a,
+          { leadId: qualifierLeadId, content: withDismissedActivity },
+          { agentId: qualifierAgent.id, messageId: proposalMessage.id },
+        );
+        assert.equal(dismissedActivity.body.content, withDismissedActivity);
+        const activityDraftAfterDismissal = JSON.parse(
+          withDismissedActivity.match(/<NEXTFORM_ACTIVITY_DRAFT>([\s\S]*?)<\/NEXTFORM_ACTIVITY_DRAFT>/)![1]!,
+        );
+        assert.equal(activityDraftAfterDismissal.dismissed, true);
         await assert.rejects(() => invoke(
           agentChatRouter,
           "/agents/:agentId/chat/messages/:messageId/proposal",
@@ -763,7 +814,7 @@ async function main() {
         assert.equal(qualifierHistory.body.messages.length, 6);
         assert.ok(qualifierHistory.body.messages.every((message: any) => message.leadId === qualifierLeadId));
         assert.equal(qualifierHistory.body.messages.find((message: any) => message.id === proposalMessage.id)?.content,
-          editedProposalContent, "reopening the chat returns the edited proposal values");
+          withDismissedActivity, "reopening the chat restores each proposal's independently dismissed state");
         assert.equal((await db.select().from(workRecords).where(and(
           eq(workRecords.userId, a), eq(workRecords.kind, "opportunity"),
         ))).length, opportunitiesBefore, "Proposals and corrections must not write CRM opportunities");

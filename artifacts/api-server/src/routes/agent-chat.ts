@@ -273,13 +273,18 @@ export function stripOpportunityDraftMetadata(content: string): string {
 }
 
 function proposalDraftBlocks(content: string) {
-  const blocks: Array<{ type: string; keys: string[] }> = [];
+  const blocks: Array<{ type: string; keys: string[]; dismissed?: unknown }> = [];
   const pattern = /<NEXTFORM_(OPPORTUNITY|ACTIVITY)_DRAFT>([\s\S]*?)<\/NEXTFORM_\1_DRAFT>/g;
   for (const match of content.matchAll(pattern)) {
     try {
       const value: unknown = JSON.parse(match[2]!);
       if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-      blocks.push({ type: match[1]!, keys: Object.keys(value).sort() });
+      const draft = value as Record<string, unknown>;
+      blocks.push({
+        type: match[1]!,
+        keys: Object.keys(draft).sort(),
+        ...(Object.hasOwn(draft, "dismissed") ? { dismissed: draft.dismissed } : {}),
+      });
     } catch {
       return null;
     }
@@ -294,14 +299,15 @@ export function canUpdateAgentProposal(original: string, updated: string): boole
   const allowedKeys: Record<string, Set<string>> = {
     OPPORTUNITY: new Set([
       "companyName", "contact", "need", "service", "source", "status", "estimatedValue",
-      "probability", "nextAction", "nextActionDate", "notes",
+      "probability", "nextAction", "nextActionDate", "notes", "dismissed",
     ]),
-    ACTIVITY: new Set(["type", "title", "description", "dueDate", "priority"]),
+    ACTIVITY: new Set(["type", "title", "description", "dueDate", "priority", "dismissed"]),
   };
   if (!originalBlocks?.length || !updatedBlocks || originalBlocks.length !== updatedBlocks.length ||
     originalBlocks.some((block, index) => {
       const next = updatedBlocks[index];
       return !next || block.type !== next.type ||
+        (next.dismissed !== undefined && typeof next.dismissed !== "boolean") ||
         block.keys.some((key) => !next.keys.includes(key)) ||
         next.keys.some((key) => !allowedKeys[block.type]?.has(key));
     }) ||

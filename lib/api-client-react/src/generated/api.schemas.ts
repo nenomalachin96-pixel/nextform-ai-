@@ -1156,6 +1156,7 @@ export interface AgentChatProposalUpdate {
      */
   leadId: string;
   /**
+     * Assistant prose and proposal drafts, including independent dismissal state; updating a proposal never writes CRM records.
      * @minLength 1
      * @maxLength 60000
      */

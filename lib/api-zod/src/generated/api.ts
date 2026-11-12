@@ -4590,7 +4590,7 @@ export const updateAgentChatProposalBodyContentMax = 60000;
 
 export const UpdateAgentChatProposalBody = zod.object({
   "leadId": zod.string().min(1).max(updateAgentChatProposalBodyLeadIdMax),
-  "content": zod.string().min(1).max(updateAgentChatProposalBodyContentMax)
+  "content": zod.string().min(1).max(updateAgentChatProposalBodyContentMax).describe('Assistant prose and proposal drafts, including independent dismissal state; updating a proposal never writes CRM records.')
 })
 
 export const updateAgentChatProposalResponseContentMax = 60000;
