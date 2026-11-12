@@ -1,13 +1,26 @@
 # Pending document upload retention
 
-This describes the current behavior; it does not change the 24-hour retention policy.
+## Safe default
 
-- A pending upload expires 24 hours after its database `created_at` time.
-- Cleanup is automatic when the API starts, every five minutes while it runs, and before an authenticated request lists pending uploads.
-- Cleanup targets only `nextform_documents` rows whose status is `pending` and whose creation time is older than the cutoff. Ready documents are not selected.
-- The listing endpoint returns only the authenticated owner's pending uploads and does not return private storage paths. Expiry cleanup runs across owners but acts only on expired pending rows and their own private objects.
-- For each expired pending row, the service deletes its private object and then deletes its database row in one transaction. If storage deletion fails, the transaction rolls back, the row remains pending, and a later cleanup pass can retry.
-- Object storage and PostgreSQL cannot share one atomic transaction. If the object is deleted but the database delete or commit then fails, the pending row can remain without a usable file until a later cleanup pass.
-- When both deletions succeed, the application has no recovery path for that upload. The file and pending metadata are permanently removed from the application; external storage backup or version-retention behavior is not assumed.
+Automatic or age-triggered deletion of pending uploads is **off by default**. It is enabled only when the API process is explicitly configured with:
 
-Changing the retention period or adding recovery for expired uploads requires a separate retention decision before changing this behavior.
+```text
+NEXTFORM_PENDING_DOCUMENT_CLEANUP_ENABLED=true
+```
+
+This is a runtime configuration choice; it was not enabled in development or production as part of this change. The API must be restarted after an operator changes this setting. No configuration or Secrets were changed.
+
+When disabled, startup, the periodic worker, opening the pending-upload list, and retrying an old upload do not delete it because of age. The authenticated owner can still see and retry old pending uploads, or use the existing confirmed manual delete action. Invalid old uploads remain available for manual review/deletion rather than being silently removed during a retry.
+
+## Retention decision still required
+
+The existing implementation threshold remains 24 hours (`PENDING_DOCUMENT_RETENTION_MS`) but is **not a policy decision**. An explicit retention-duration decision is still required before enabling automatic cleanup. No new duration has been selected.
+
+## Behavior when explicitly enabled
+
+- A pending upload is considered expired 24 hours after its database `created_at` time.
+- Cleanup runs once at API startup, every five minutes while the API process is running, before an authenticated request lists pending uploads, and when finalizing an expired pending upload.
+- Cleanup targets only rows in `documentAttachments` with status `pending` and a creation time older than the cutoff. It deletes each row's private object and then that pending metadata row. Ready documents and linked CRM entities are not selected.
+- The pending-list endpoint remains scoped to the authenticated owner and does not return private storage paths. It lists any pending row left after cleanup, including one whose cleanup failed, so the owner can see it. The scheduled cleanup scans expired pending rows across accounts and acts only on each row and its associated private object.
+- If a storage/database operation fails, cleanup records a sanitized retry-deferred warning and keeps/retries the pending row. Object storage and PostgreSQL cannot share one atomic transaction, so a failure after object deletion but before database commit may leave a pending row without a usable file until a later pass.
+- Successful cleanup is permanent in the application; there is no trash or restore path for expired uploads. External storage backup/versioning is not assumed.

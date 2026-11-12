@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { writeFile, mkdir } from "node:fs/promises";
 import path from "node:path";
-import { and, desc, eq, gte, ilike, or, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
 import { Router, type IRouter, type Response } from "express";
 import {
   DeleteDocumentParams,
@@ -22,7 +22,11 @@ import { fail, isCalendarDate, record } from "../lib/workspace";
 import { PrivateObjectStorage } from "../lib/privateObjectStorage";
 import { actualDocumentMime, expectedDocumentMime } from "../lib/documentValidation";
 import { publishDomainEvent } from "../lib/webhookDelivery";
-import { cleanupExpiredPendingDocuments, PENDING_DOCUMENT_RETENTION_MS } from "../lib/pendingDocumentCleanup";
+import {
+  cleanupExpiredPendingDocuments,
+  pendingDocumentCleanupEnabled,
+  PENDING_DOCUMENT_RETENTION_MS,
+} from "../lib/pendingDocumentCleanup";
 
 const router: IRouter = Router();
 const storage = new PrivateObjectStorage();
@@ -132,20 +136,21 @@ router.get("/documents", async (req, res): Promise<void> => {
 });
 
 router.get("/documents/pending", async (req, res): Promise<void> => {
-  await cleanupExpiredPendingDocuments();
+  const cleanupEnabled = pendingDocumentCleanupEnabled();
+  if (cleanupEnabled) await cleanupExpiredPendingDocuments();
   const uid = userId(req);
-  const cutoff = new Date(Date.now() - PENDING_DOCUMENT_RETENTION_MS);
+  const filters = [
+    eq(documentAttachments.userId, uid),
+    eq(documentAttachments.status, "pending"),
+  ];
   const rows = await db.select({
     document: documentAttachments,
     entityTitle: sql<string>`coalesce(${workRecords.payload}->>'title', '')`,
   }).from(documentAttachments).leftJoin(workRecords, and(
     eq(documentAttachments.userId, workRecords.userId),
     eq(documentAttachments.entityId, workRecords.id),
-  )).where(and(
-    eq(documentAttachments.userId, uid),
-    eq(documentAttachments.status, "pending"),
-    gte(documentAttachments.createdAt, cutoff),
-  )).orderBy(desc(documentAttachments.createdAt), desc(documentAttachments.id));
+  )).where(and(...filters))
+    .orderBy(desc(documentAttachments.createdAt), desc(documentAttachments.id));
   res.json(ListDocumentsResponse.parse(rows.map(({ document, entityTitle }) =>
     itemResponse(document, entityTitle),
   )));
@@ -202,11 +207,16 @@ router.post("/documents/:documentId/finalize", async (req, res): Promise<void> =
     eq(documentAttachments.id, documentId),
   )).limit(1);
   if (!row) fail(404, "NOT_FOUND");
-  if (row.status === "pending" &&
-      row.createdAt.getTime() < Date.now() - PENDING_DOCUMENT_RETENTION_MS) {
+  const pendingExpired = row.status === "pending" &&
+    row.createdAt.getTime() < Date.now() - PENDING_DOCUMENT_RETENTION_MS;
+  const cleanupEnabled = pendingDocumentCleanupEnabled();
+  if (pendingExpired && cleanupEnabled) {
     await removePending(uid, row.id, row.objectPath);
     fail(410, "UPLOAD_EXPIRED");
   }
+  const preserveExpiredPending = pendingExpired && !cleanupEnabled;
+  const removeInvalidPendingIfAllowed = (objectPath?: string) =>
+    preserveExpiredPending ? Promise.resolve() : removePending(uid, row.id, objectPath);
   const parent = await record(uid, row.entityId);
   if (parent.kind !== row.entityKind) fail(404, "NOT_FOUND");
   if (row.status === "ready") {
@@ -221,11 +231,11 @@ router.post("/documents/:documentId/finalize", async (req, res): Promise<void> =
     const [metadata] = await file.getMetadata();
     const size = Number(metadata.size);
     if (Number.isSafeInteger(size) && size > MAX_FILE_SIZE) {
-      await removePending(uid, row.id, row.objectPath);
+      await removeInvalidPendingIfAllowed(row.objectPath);
       fail(413, "FILE_TOO_LARGE");
     }
     if (!Number.isSafeInteger(size) || size !== row.fileSize) {
-      await removePending(uid, row.id, row.objectPath);
+      await removeInvalidPendingIfAllowed(row.objectPath);
       fail(400, "UPLOAD_SIZE_MISMATCH");
     }
     [buffer] = await file.download();
@@ -233,7 +243,7 @@ router.post("/documents/:documentId/finalize", async (req, res): Promise<void> =
     if (error && typeof error === "object" && "code" in error) {
       const code = (error as { code?: unknown }).code;
       if (code === 404) {
-        await removePending(uid, row.id);
+        await removeInvalidPendingIfAllowed();
         fail(400, "UPLOAD_NOT_FOUND");
       }
     }
@@ -243,7 +253,7 @@ router.post("/documents/:documentId/finalize", async (req, res): Promise<void> =
   if (!buffer) fail(400, "UPLOAD_NOT_FOUND");
   const detectedMime = await actualDocumentMime(buffer, row.fileName);
   if (detectedMime !== row.mimeType) {
-    await removePending(uid, row.id, row.objectPath);
+    await removeInvalidPendingIfAllowed(row.objectPath);
     fail(400, "FILE_TYPE_MISMATCH");
   }
 

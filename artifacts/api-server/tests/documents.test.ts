@@ -10,7 +10,11 @@ import {
 import { RequestDocumentUploadBody } from "@workspace/api-zod";
 import { actualDocumentMime, expectedDocumentMime } from "../src/lib/documentValidation";
 import { createOpaqueToken, hashSessionToken } from "../src/lib/internalAuth";
-import { cleanupExpiredPendingDocuments, PENDING_DOCUMENT_RETENTION_MS } from "../src/lib/pendingDocumentCleanup";
+import {
+  cleanupExpiredPendingDocuments,
+  pendingDocumentCleanupEnabled,
+  PENDING_DOCUMENT_RETENTION_MS,
+} from "../src/lib/pendingDocumentCleanup";
 
 let documentsRouter: typeof import("../src/routes/documents").default;
 
@@ -94,6 +98,11 @@ async function tryDeleteForUser(uid: string, documentId: string) {
 }
 
 async function main() {
+  process.env.NEXTFORM_PENDING_DOCUMENT_CLEANUP_ENABLED = "false";
+  assert.equal(pendingDocumentCleanupEnabled(), false,
+    "automatic pending-upload cleanup is disabled unless explicitly enabled");
+  assert.equal(pendingDocumentCleanupEnabled({ NEXTFORM_PENDING_DOCUMENT_CLEANUP_ENABLED: "true" }), true,
+    "cleanup activation requires the explicit true setting");
   assert.equal(process.env.NEXTFORM_ISOLATED_DATABASE, "1",
     "document tests must run against the disposable PostgreSQL instance");
   const databaseUrl = process.env.DATABASE_URL;
@@ -409,6 +418,71 @@ async function main() {
         "the recovered upload appears in the ready archive",
       );
 
+      const disabledCleanupNow = new Date();
+      const oldRecoverableId = randomUUID();
+      const oldInvalidId = randomUUID();
+      const oldCreatedAt = new Date(disabledCleanupNow.getTime() - PENDING_DOCUMENT_RETENTION_MS - 60_000);
+      const oldRecoverablePath = `${process.env.PRIVATE_OBJECT_DIR}/documents/${oldRecoverableId}`;
+      const oldInvalidPath = `${process.env.PRIVATE_OBJECT_DIR}/documents/${oldInvalidId}`;
+      const invalidBytes = Buffer.from("not a PDF");
+      await db.insert(documentAttachments).values([
+        {
+          userId: apiUserId, id: oldRecoverableId, entityKind: "opportunity", entityId: apiOpportunityId,
+          fileName: "old-recoverable.pdf", category: "invoice", documentDate: "2026-10-14",
+          description: "", mimeType: "application/pdf", fileSize: pdfBytes.length,
+          objectPath: oldRecoverablePath, status: "pending", createdAt: oldCreatedAt,
+        },
+        {
+          userId: apiUserId, id: oldInvalidId, entityKind: "opportunity", entityId: apiOpportunityId,
+          fileName: "old-invalid.pdf", category: "invoice", documentDate: "2026-10-14",
+          description: "", mimeType: "application/pdf", fileSize: invalidBytes.length,
+          objectPath: oldInvalidPath, status: "pending", createdAt: oldCreatedAt,
+        },
+      ]);
+      await Promise.all([
+        writeFile(path.join(testStorageDir, `${oldRecoverableId}.bin`), pdfBytes),
+        writeFile(path.join(testStorageDir, `${oldInvalidId}.bin`), invalidBytes),
+      ]);
+      assert.deepEqual(await cleanupExpiredPendingDocuments(disabledCleanupNow), { deleted: 0, failed: 0 },
+        "direct cleanup calls are no-ops while automatic cleanup is disabled");
+      const oldPendingResponse = await apiRequest(`${base}/documents/pending`);
+      assert.equal(oldPendingResponse.status, 200);
+      const oldPendingItems = await oldPendingResponse.json() as Array<{ id: string }>;
+      assert.ok(oldPendingItems.some((item) => item.id === oldRecoverableId));
+      assert.ok(oldPendingItems.some((item) => item.id === oldInvalidId),
+        "opening the pending-upload list preserves and shows old uploads while cleanup is disabled");
+      assert.ok((await readdir(testStorageDir)).includes(`${oldRecoverableId}.bin`));
+      assert.ok((await readdir(testStorageDir)).includes(`${oldInvalidId}.bin`));
+
+      const oldRecoveryResponse = await apiRequest(`${base}/documents/${oldRecoverableId}/finalize`, ownerCookie, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      assert.equal(oldRecoveryResponse.status, 200,
+        "the owner can successfully recover an upload older than 24 hours while cleanup is disabled");
+      const oldRecoveredRow = await db.select({ status: documentAttachments.status })
+        .from(documentAttachments)
+        .where(and(eq(documentAttachments.userId, apiUserId), eq(documentAttachments.id, oldRecoverableId)));
+      assert.equal(oldRecoveredRow[0]?.status, "ready");
+      assert.ok((await readdir(testStorageDir)).includes(`${oldRecoverableId}.bin`),
+        "successful recovery keeps the uploaded object");
+
+      const oldInvalidRecoveryResponse = await apiRequest(`${base}/documents/${oldInvalidId}/finalize`, ownerCookie, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      assert.equal(oldInvalidRecoveryResponse.status, 400,
+        "invalid old content reports a validation error without triggering age cleanup");
+      const preservedInvalidRow = await db.select({ id: documentAttachments.id, status: documentAttachments.status })
+        .from(documentAttachments)
+        .where(and(eq(documentAttachments.userId, apiUserId), eq(documentAttachments.id, oldInvalidId)));
+      assert.deepEqual(preservedInvalidRow, [{ id: oldInvalidId, status: "pending" }],
+        "failed verification does not remove old pending metadata while cleanup is disabled");
+      assert.ok((await readdir(testStorageDir)).includes(`${oldInvalidId}.bin`),
+        "failed verification does not remove the old private object while cleanup is disabled");
+      assert.equal(await tryDeleteForUser(apiUserId, oldInvalidId), 204,
+        "the existing explicit owner delete remains available for an old pending upload");
+
       const cleanupNow = new Date();
       const expiredPendingId = randomUUID();
       const freshOtherPendingId = randomUUID();
@@ -441,6 +515,9 @@ async function main() {
         writeFile(path.join(testStorageDir, `${expiredPendingId}.bin`), pdfBytes),
         writeFile(path.join(testStorageDir, `${freshOtherPendingId}.bin`), pdfBytes),
       ]);
+      process.env.NEXTFORM_PENDING_DOCUMENT_CLEANUP_ENABLED = "true";
+      assert.equal(pendingDocumentCleanupEnabled(), true,
+        "automatic cleanup is enabled only by the explicit opt-in");
       const cleanupResult = await cleanupExpiredPendingDocuments(cleanupNow);
       assert.deepEqual(cleanupResult, { deleted: 1, failed: 0 },
         "the retention cleanup deletes expired pending uploads but keeps fresh ones");
@@ -460,6 +537,71 @@ async function main() {
       );
       assert.equal((await readdir(testStorageDir)).includes(`${freshOtherPendingId}.bin`), true,
         "a fresh private object remains available after cleanup");
+
+      const cleanupFailureId = randomUUID();
+      await db.insert(documentAttachments).values({
+        userId: apiUserId, id: cleanupFailureId, entityKind: "opportunity", entityId: apiOpportunityId,
+        fileName: "cleanup-failure.pdf", category: "invoice", documentDate: "2026-10-14",
+        description: "", mimeType: "application/pdf", fileSize: pdfBytes.length,
+        objectPath: `${process.env.PRIVATE_OBJECT_DIR}/documents/not-a-uuid`,
+        status: "pending", createdAt: new Date(Date.now() - PENDING_DOCUMENT_RETENTION_MS - 60_000),
+      });
+      assert.deepEqual(await cleanupExpiredPendingDocuments(), { deleted: 0, failed: 1 },
+        "failed storage cleanup leaves the pending row for a later retry");
+      const pendingAfterCleanupFailure = await apiRequest(`${base}/documents/pending`);
+      assert.equal(pendingAfterCleanupFailure.status, 200);
+      const pendingAfterCleanupFailureItems =
+        await pendingAfterCleanupFailure.json() as Array<{ id: string }>;
+      assert.ok(pendingAfterCleanupFailureItems.some((item) => item.id === cleanupFailureId),
+        "the owner can still see an old pending row when automatic cleanup fails");
+      assert.equal(
+        (await db.select({ id: documentAttachments.id }).from(documentAttachments)
+          .where(and(eq(documentAttachments.userId, apiUserId), eq(documentAttachments.id, cleanupFailureId)))).length,
+        1,
+      );
+
+      const expiredViaListId = randomUUID();
+      const expiredViaListPath = `${process.env.PRIVATE_OBJECT_DIR}/documents/${expiredViaListId}`;
+      await db.insert(documentAttachments).values({
+        userId: apiUserId, id: expiredViaListId, entityKind: "opportunity", entityId: apiOpportunityId,
+        fileName: "expired-via-list.pdf", category: "invoice", documentDate: "2026-10-14",
+        description: "", mimeType: "application/pdf", fileSize: pdfBytes.length,
+        objectPath: expiredViaListPath, status: "pending",
+        createdAt: new Date(Date.now() - PENDING_DOCUMENT_RETENTION_MS - 60_000),
+      });
+      await writeFile(path.join(testStorageDir, `${expiredViaListId}.bin`), pdfBytes);
+      assert.equal((await apiRequest(`${base}/documents/pending`)).status, 200);
+      assert.deepEqual(
+        await db.select({ id: documentAttachments.id }).from(documentAttachments)
+          .where(and(eq(documentAttachments.userId, apiUserId), eq(documentAttachments.id, expiredViaListId))),
+        [],
+        "the pending-list endpoint performs cleanup only after explicit opt-in",
+      );
+      assert.equal((await readdir(testStorageDir)).includes(`${expiredViaListId}.bin`), false,
+        "enabled pending-list cleanup removes the expired private object");
+
+      const expiredFinalizeId = randomUUID();
+      const expiredFinalizePath = `${process.env.PRIVATE_OBJECT_DIR}/documents/${expiredFinalizeId}`;
+      await db.insert(documentAttachments).values({
+        userId: apiUserId, id: expiredFinalizeId, entityKind: "opportunity", entityId: apiOpportunityId,
+        fileName: "expired-finalize.pdf", category: "invoice", documentDate: "2026-10-14",
+        description: "", mimeType: "application/pdf", fileSize: pdfBytes.length,
+        objectPath: expiredFinalizePath, status: "pending",
+        createdAt: new Date(Date.now() - PENDING_DOCUMENT_RETENTION_MS - 60_000),
+      });
+      await writeFile(path.join(testStorageDir, `${expiredFinalizeId}.bin`), pdfBytes);
+      const expiredFinalizeResponse = await apiRequest(`${base}/documents/${expiredFinalizeId}/finalize`, ownerCookie, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      assert.equal(expiredFinalizeResponse.status, 410,
+        "explicitly enabled retention removes an expired upload when its owner retries verification");
+      assert.deepEqual(
+        await db.select({ id: documentAttachments.id }).from(documentAttachments)
+          .where(and(eq(documentAttachments.userId, apiUserId), eq(documentAttachments.id, expiredFinalizeId))),
+        [],
+      );
+      assert.equal((await readdir(testStorageDir)).includes(`${expiredFinalizeId}.bin`), false);
     } finally {
       await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     }

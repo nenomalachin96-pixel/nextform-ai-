@@ -4,10 +4,17 @@ import { logger } from "./logger";
 import { PrivateObjectStorage } from "./privateObjectStorage";
 
 export const PENDING_DOCUMENT_RETENTION_MS = 24 * 60 * 60 * 1000;
+export const PENDING_DOCUMENT_CLEANUP_ENV = "NEXTFORM_PENDING_DOCUMENT_CLEANUP_ENABLED";
 
 const storage = new PrivateObjectStorage();
 
+export function pendingDocumentCleanupEnabled(env: NodeJS.ProcessEnv = process.env) {
+  return env[PENDING_DOCUMENT_CLEANUP_ENV] === "true";
+}
+
 export async function cleanupExpiredPendingDocuments(now = new Date()) {
+  if (!pendingDocumentCleanupEnabled()) return { deleted: 0, failed: 0 };
+
   const cutoff = new Date(now.getTime() - PENDING_DOCUMENT_RETENTION_MS);
   const expired = await db.select({
     userId: documentAttachments.userId,
