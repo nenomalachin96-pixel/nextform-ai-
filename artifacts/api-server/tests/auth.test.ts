@@ -2,13 +2,23 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import {
-  authPasswordResetTokens, authRateLimits, authSessions, authUsers, db, documentAttachments,
+  agentChatMessages, agentChats, authPasswordResetTokens, authRateLimits, authSessions, authUsers, db, documentAttachments,
   domainEvents, opportunityActivities, opportunityStageHistory, pool, webhookDeliveries, workRecords,
+  workSettings,
 } from "@workspace/db";
 import { createOpaqueToken, hashPasswordResetToken, hashSessionToken, issuePasswordResetToken } from "../src/lib/internalAuth";
 
 async function main() {
+  if (process.env.NEXTFORM_ISOLATED_DATABASE !== "1") {
+    throw new Error("authentication persistence suite requires NEXTFORM_ISOLATED_DATABASE=1");
+  }
+  const databaseUrl = new URL(process.env.DATABASE_URL ?? "");
+  if (!["127.0.0.1", "localhost", "::1"].includes(databaseUrl.hostname)) {
+    throw new Error("authentication persistence suite requires a loopback PostgreSQL database");
+  }
   process.env.NODE_ENV = "test";
+  delete process.env.OPENAI_API_KEY;
+  delete process.env.AI_PROVIDER;
   process.env.SESSION_SECRET = "test-only-secret-with-at-least-thirty-two-bytes";
   const [{ default: app }, bcrypt] = await Promise.all([
     import("../src/app"),
@@ -86,6 +96,8 @@ async function main() {
     assert.equal((await hostileLogin.json()).error, "FORBIDDEN_ORIGIN");
 
     assert.equal((await fetch(`${origin}/api/records`)).status, 401, "Private data APIs reject unauthenticated requests");
+    assert.equal((await fetch(`${origin}/api/settings`)).status, 401, "Language preferences require authentication");
+    assert.equal((await fetch(`${origin}/api/documents`)).status, 401, "Private document metadata requires authentication");
     assert.equal((await fetch(`${origin}/api/activities`)).status, 401, "The activity list requires authentication");
     assert.equal((await fetch(`${origin}/api/opportunities/unauthenticated/timeline`)).status, 401,
       "Opportunity timelines require authentication");
@@ -122,9 +134,93 @@ async function main() {
     assert.equal(authStatus.authenticated, true);
     assert.equal(authStatus.user.email, email);
 
+    const initialSettings = await (await api("/settings", "GET", undefined, cookie)).json() as {
+      language: string; model: string; maxTokens: number; maxMonthlyTokens: number;
+    };
+    assert.equal(initialSettings.language, "it");
+    const spanishSettings = await api("/settings", "PUT", {
+      language: "es", model: initialSettings.model, maxTokens: initialSettings.maxTokens,
+      maxMonthlyTokens: initialSettings.maxMonthlyTokens,
+    }, cookie);
+    assert.equal(spanishSettings.status, 200);
+    assert.equal((await spanishSettings.json()).language, "es");
+
     const authenticatedRecords = await fetch(`${origin}/api/records`, { headers: { cookie } });
     assert.equal(authenticatedRecords.status, 200);
     assert.equal((await authenticatedRecords.json()).length, preservedRecords.length, "The owner retains access to existing records");
+    const promptResponse = await post("/records", {
+      kind: "prompt", title: "Isolated persistent prompt", content: "First saved version",
+    }, cookie);
+    assert.equal(promptResponse.status, 201);
+    const prompt = await promptResponse.json() as { id: string; content: string; versions: Array<{ content: string }> };
+    const promptUpdate = await api(`/records/${prompt.id}`, "PUT", {
+      kind: "prompt", title: "Updated persistent prompt", content: "Second saved version",
+    }, cookie);
+    assert.equal(promptUpdate.status, 200);
+    assert.deepEqual((await promptUpdate.json() as typeof prompt).versions.map((version) => version.content),
+      ["First saved version", "Second saved version"]);
+    const anonymousPromptWrite = await api(`/records/${prompt.id}`, "PUT", {
+      kind: "prompt", title: "Anonymous overwrite", content: "Must not persist",
+    });
+    assert.equal(anonymousPromptWrite.status, 401, "Anonymous requests cannot update persistent records");
+    const anonymousPromptCreate = await post("/records", {
+      kind: "prompt", title: "Anonymous record", content: "Must not persist",
+    });
+    assert.equal(anonymousPromptCreate.status, 401, "Anonymous requests cannot create records");
+    const anonymousSettingsWrite = await api("/settings", "PUT", {
+      language: "it", model: initialSettings.model, maxTokens: initialSettings.maxTokens,
+      maxMonthlyTokens: initialSettings.maxMonthlyTokens,
+    });
+    assert.equal(anonymousSettingsWrite.status, 401, "Anonymous requests cannot change language preferences");
+    assert.equal((await (await api("/settings", "GET", undefined, cookie)).json()).language, "es",
+      "Rejected anonymous preference writes leave the owner's setting unchanged");
+
+    const agentResponse = await post("/records", {
+      kind: "agent", title: "Isolated persistent chat", content: "Answer briefly.", agentType: "conversational",
+    }, cookie);
+    assert.equal(agentResponse.status, 201);
+    const agent = await agentResponse.json() as { id: string };
+    const openedChat = await post(`/agents/${agent.id}/chat`, {}, cookie);
+    assert.equal(openedChat.status, 200);
+    assert.deepEqual((await openedChat.json()).messages, []);
+    const anonymousChatRead = await api(`/agents/${agent.id}/chat`);
+    assert.equal(anonymousChatRead.status, 401, "Anonymous requests cannot read persistent conversations");
+    const anonymousChatOpen = await post(`/agents/${agent.id}/chat`, {});
+    assert.equal(anonymousChatOpen.status, 401, "Anonymous requests cannot create conversations");
+    const anonymousChatSend = await post(`/agents/${agent.id}/chat/messages`, { content: "Anonymous message" });
+    assert.equal(anonymousChatSend.status, 401, "Anonymous requests cannot write conversation messages");
+
+    const originalNodeEnv = process.env.NODE_ENV;
+    const originalProvider = process.env.AI_PROVIDER;
+    const originalFetch = globalThis.fetch;
+    let externalProviderCalls = 0;
+    process.env.NODE_ENV = "development";
+    process.env.AI_PROVIDER = "mock";
+    globalThis.fetch = async (input, init) => {
+      if (String(input).startsWith("https://api.openai.com/")) {
+        externalProviderCalls++;
+        throw new Error("External AI requests are forbidden in the persistence test");
+      }
+      return originalFetch(input, init);
+    };
+    try {
+      const sent = await post(`/agents/${agent.id}/chat/messages`, { content: "Persistent test question" }, cookie);
+      assert.equal(sent.status, 200);
+      const turn = await sent.json() as {
+        userMessage: { content: string };
+        assistantMessage: { content: string; status: string };
+      };
+      assert.equal(turn.userMessage.content, "Persistent test question");
+      assert.equal(turn.assistantMessage.status, "complete");
+      assert.match(turn.assistantMessage.content, /^\[SVILUPPO MOCK\]/);
+      assert.equal(externalProviderCalls, 0, "The chat test uses only the local mock provider");
+    } finally {
+      globalThis.fetch = originalFetch;
+      process.env.NODE_ENV = originalNodeEnv ?? "test";
+      if (originalProvider === undefined) delete process.env.AI_PROVIDER;
+      else process.env.AI_PROVIDER = originalProvider;
+    }
+
     const hostileLogout = await fetch(`${origin}/api/auth/logout`, {
       method: "POST",
       headers: { ...hostileOriginHeaders, cookie },
@@ -171,6 +267,11 @@ async function main() {
       objectPath: `/private/test/${documentId}`,
       status: "ready",
     });
+    assert.equal((await api(`/documents/${documentId}`, "DELETE")).status, 401,
+      "An anonymous request cannot delete a private document");
+    assert.equal((await db.select({ id: documentAttachments.id }).from(documentAttachments)
+      .where(eq(documentAttachments.id, documentId))).length, 1,
+      "Rejected anonymous document deletion leaves the owner's file metadata untouched");
     assert.ok(((await (await api("/records?kind=opportunity", "GET", undefined, cookie)).json()) as Array<{ id: string }>)
       .some((item) => item.id === opportunity.id), "The created opportunity can be read back from PostgreSQL");
     assert.equal(((await (await api(`/activities?opportunityId=${opportunity.id}`, "GET", undefined, cookie)).json()) as Array<{ id: string }>)[0]?.id,
@@ -193,9 +294,26 @@ async function main() {
       expiresAt: new Date(now.getTime() + 60_000), createdAt: now, lastSeenAt: now,
     });
     const secondCookie = `nextform_session=${secondRawToken}`;
+    const secondSettings = await api("/settings", "GET", undefined, secondCookie);
+    assert.equal(secondSettings.status, 200);
+    assert.equal((await secondSettings.json()).language, "it",
+      "A second account receives its own Italian preference instead of the owner's Spanish value");
     const isolated = await api("/records", "GET", undefined, secondCookie);
     assert.equal(isolated.status, 200);
     assert.deepEqual(await isolated.json(), [], "A different account cannot read the owner's records");
+    assert.equal((await api(`/records/${prompt.id}`, "PUT", {
+      kind: "prompt", title: "Cross-account overwrite", content: "Must not persist",
+    }, secondCookie)).status, 404, "A different account cannot update the owner's record");
+    assert.equal((await api(`/agents/${agent.id}/chat`, "GET", undefined, secondCookie)).status, 404,
+      "A different account cannot read the owner's conversation");
+    assert.equal((await api(`/agents/${agent.id}/chat`, "POST", {}, secondCookie)).status, 404,
+      "A different account cannot open the owner's conversation");
+    assert.equal((await api(`/agents/${agent.id}/chat/messages`, "POST", {
+      content: "Cross-account message",
+    }, secondCookie)).status, 404, "A different account cannot write to the owner's conversation");
+    assert.equal((await api(`/agents/${agent.id}/chat`, "GET", undefined, cookie)).status, 200);
+    assert.equal(((await (await api(`/agents/${agent.id}/chat`, "GET", undefined, cookie)).json()).messages as unknown[]).length, 2,
+      "Rejected anonymous and cross-account requests do not add messages");
     assert.equal((await api(`/opportunities/${opportunity.id}/history`, "GET", undefined, secondCookie)).status, 404,
       "Opportunity history is scoped to the owning workspace");
     assert.equal((await api(`/opportunities/${opportunity.id}/timeline`, "GET", undefined, secondCookie)).status, 404,
@@ -241,6 +359,24 @@ async function main() {
     const reloginCookie = relogin.headers.get("set-cookie");
     assert.ok(reloginCookie);
     cookie = reloginCookie.split(";")[0];
+    assert.equal((await (await api("/settings", "GET", undefined, cookie)).json()).language, "es",
+      "The owner's Spanish preference persists across logout and a new login");
+    const reloadedPrompt = ((await (await api("/records", "GET", undefined, cookie)).json()) as Array<{
+      id: string; title: string; content: string; versions: Array<{ content: string }>;
+    }>).find((record) => record.id === prompt.id);
+    assert.ok(reloadedPrompt);
+    assert.equal(reloadedPrompt.title, "Updated persistent prompt");
+    assert.equal(reloadedPrompt.content, "Second saved version");
+    assert.deepEqual(reloadedPrompt.versions.map((version) => version.content),
+      ["First saved version", "Second saved version"],
+      "Record creation and updates persist across logout and a new login");
+    const reloadedChat = await api(`/agents/${agent.id}/chat`, "GET", undefined, cookie);
+    assert.equal(reloadedChat.status, 200);
+    const reloadedMessages = (await reloadedChat.json()).messages as Array<{ role: string; content: string }>;
+    assert.deepEqual(reloadedMessages.map((message) => message.role), ["user", "assistant"]);
+    assert.equal(reloadedMessages[0]?.content, "Persistent test question");
+    assert.match(reloadedMessages[1]?.content ?? "", /^\[SVILUPPO MOCK\]/,
+      "Conversation messages persist across logout and a new login");
     assert.ok(((await (await api("/records?kind=opportunity", "GET", undefined, cookie)).json()) as Array<{ id: string }>)
       .some((item) => item.id === opportunity.id),
     "Opportunity data persists across logout and a new authenticated session");
@@ -279,8 +415,11 @@ async function main() {
     await db.delete(webhookDeliveries).where(inArray(webhookDeliveries.userId, testUserIds));
     await db.delete(domainEvents).where(inArray(domainEvents.userId, testUserIds));
     await db.delete(documentAttachments).where(inArray(documentAttachments.userId, testUserIds));
+    await db.delete(agentChatMessages).where(inArray(agentChatMessages.userId, testUserIds));
+    await db.delete(agentChats).where(inArray(agentChats.userId, testUserIds));
     await db.delete(opportunityActivities).where(inArray(opportunityActivities.userId, testUserIds));
     await db.delete(opportunityStageHistory).where(inArray(opportunityStageHistory.userId, testUserIds));
+    await db.delete(workSettings).where(inArray(workSettings.userId, testUserIds));
     await db.delete(workRecords).where(inArray(workRecords.userId, testUserIds));
     await db.delete(authPasswordResetTokens).where(inArray(authPasswordResetTokens.userId, [ownerId ?? "", secondId ?? ""]));
     const newRateKeys = (await db.select({ keyHash: authRateLimits.keyHash }).from(authRateLimits))

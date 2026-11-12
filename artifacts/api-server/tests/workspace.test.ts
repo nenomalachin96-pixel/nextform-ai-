@@ -80,6 +80,13 @@ async function invoke(router: any, path: string, method: string, uid: string, bo
 }
 
 async function main() {
+  if (process.env.NEXTFORM_ISOLATED_DATABASE !== "1") {
+    throw new Error("workspace persistence suite requires NEXTFORM_ISOLATED_DATABASE=1");
+  }
+  const databaseUrl = new URL(process.env.DATABASE_URL ?? "");
+  if (!["127.0.0.1", "localhost", "::1"].includes(databaseUrl.hostname)) {
+    throw new Error("workspace persistence suite requires a loopback PostgreSQL database");
+  }
   const a = `verification-a-${randomUUID()}`, b = `verification-b-${randomUUID()}`;
   assert.equal(clampChatMaxTokens(64), 1024);
   assert.equal(clampChatMaxTokens(256), 1024);
