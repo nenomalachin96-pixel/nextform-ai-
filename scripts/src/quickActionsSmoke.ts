@@ -259,7 +259,11 @@ async function openQuickAction(page: Page, action: "lead" | "opportunity" | "act
   if (action === "document") await visible(page.getByTestId("input-document-file"));
 }
 
-async function testAuth(page: Page, webOrigin: string, mark: (step: string) => void): Promise<string> {
+async function testAuth(
+  page: Page,
+  webOrigin: string,
+  mark: (step: string) => void,
+): Promise<{ email: string; password: string }> {
   const email = `smoke-${randomUUID()}@example.test`;
   const password = `Smoke-${randomBytes(16).toString("hex")}!A2b`;
 
@@ -275,6 +279,26 @@ async function testAuth(page: Page, webOrigin: string, mark: (step: string) => v
   await page.getByRole("button", { name: "Crea account", exact: true }).click();
   mark("wait for owner setup confirmation");
   await page.waitForURL("**/sign-in?setup=done", { timeout: 20_000 });
+
+  mark("reject unauthenticated access to a private page and API");
+  const privateApi = await page.request.get(`${webOrigin}/api/records`);
+  assert.equal(privateApi.status(), 401, "private APIs reject browser requests without a session");
+  await page.goto(`${webOrigin}/dashboard`);
+  await page.waitForURL("**/sign-in", { timeout: 20_000 });
+
+  mark("show invalid login errors in Italian and Spanish");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill("Wrong-password-123!");
+  await page.getByRole("button", { name: "Accedi", exact: true }).click();
+  const italianLoginError = page.getByRole("alert").filter({ hasText: "Email o password non corretti." });
+  await visible(italianLoginError);
+  await page.getByTestId("button-lang-es").click();
+  await page.getByRole("button", { name: "Acceder", exact: true }).click();
+  await visible(page.getByRole("alert").filter({ hasText: "Correo o contraseña incorrectos." }));
+  await page.getByTestId("button-lang-it").click();
+  await page.getByRole("button", { name: "Accedi", exact: true }).click();
+  await visible(italianLoginError);
+
   mark("submit browser login");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
@@ -282,7 +306,44 @@ async function testAuth(page: Page, webOrigin: string, mark: (step: string) => v
   mark("wait for authenticated dashboard");
   await page.waitForURL("**/dashboard", { timeout: 20_000 });
   await visible(page.getByTestId("global-quick-create"));
-  return email;
+  return { email, password };
+}
+
+async function verifyBrowserSessionEnd(
+  page: Page,
+  webOrigin: string,
+  pgBinDir: string,
+  databaseUrl: string,
+  credentials: { email: string; password: string },
+  mark: (step: string) => void,
+) {
+  mark("logout clears the browser session and protects private routes");
+  const logoutResponse = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/auth/logout"
+    && response.request().method() === "POST", { timeout: 15_000 });
+  await page.getByTestId("button-signout").click();
+  assert.equal((await logoutResponse).status(), 204);
+  await page.waitForURL("**/sign-in", { timeout: 20_000 });
+  assert.equal((await page.context().cookies(webOrigin)).some((cookie) => cookie.name === "nextform_session"), false,
+    "logout removes the browser session cookie");
+  assert.equal((await page.request.get(`${webOrigin}/api/records`)).status(), 401,
+    "private APIs reject the logged-out browser");
+  await page.goto(`${webOrigin}/dashboard`);
+  await page.waitForURL("**/sign-in", { timeout: 20_000 });
+
+  mark("expired browser session returns to sign-in");
+  await page.getByLabel("Email").fill(credentials.email);
+  await page.getByLabel("Password", { exact: true }).fill(credentials.password);
+  await page.getByRole("button", { name: "Accedi", exact: true }).click();
+  await page.waitForURL("**/dashboard", { timeout: 20_000 });
+  isolatedPsql(pgBinDir, databaseUrl,
+    `UPDATE nextform_auth_sessions SET expires_at = now() - interval '1 second' WHERE user_id = (
+      SELECT id FROM nextform_auth_users WHERE email = ${sqlText(credentials.email)} LIMIT 1
+    );`);
+  await page.reload();
+  await page.waitForURL("**/sign-in", { timeout: 20_000 });
+  assert.equal((await page.request.get(`${webOrigin}/api/records`)).status(), 401,
+    "an expired browser session cannot access private APIs");
 }
 
 function sqlText(value: string) {
@@ -2427,7 +2488,8 @@ async function runBrowserSmoke(
 
   try {
     mark("browser launch and owner setup");
-    const ownerEmail = await testAuth(page, webOrigin, mark);
+    const authCredentials = await testAuth(page, webOrigin, mark);
+    const ownerEmail = authCredentials.email;
     if (process.env.NEXTFORM_MESSAGE_EDIT_ONLY === "1") {
       mark("targeted authenticated manual-message edit");
       await exerciseManualLeadMessageEditing(page, webOrigin, mark);
@@ -2983,6 +3045,7 @@ async function runBrowserSmoke(
     await runAgentChatCrmSmoke(page, webOrigin, opportunityId, mark);
     await runAcquisitionStrategySmoke(page, webOrigin, mark);
     await exerciseBusinessScraperProvenance(page, webOrigin, pgBinDir, databaseUrl, ownerEmail, mark);
+    await verifyBrowserSessionEnd(page, webOrigin, pgBinDir, databaseUrl, authCredentials, mark);
     assert.deepEqual(pageErrors, [], "no uncaught browser errors");
   } finally {
     await context.close();

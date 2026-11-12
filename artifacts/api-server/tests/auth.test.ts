@@ -48,6 +48,43 @@ async function main() {
     const initialState = await initial.json();
     assert.equal(initialState.setupRequired, true);
     assert.equal(initialState.authReady, true);
+
+    const originalSessionSecret = process.env.SESSION_SECRET;
+    try {
+      process.env.SESSION_SECRET = "too-short";
+      const unavailableStatus = await (await fetch(`${origin}/api/auth/status`)).json();
+      assert.equal(unavailableStatus.authReady, false, "status reports incomplete auth configuration");
+      assert.equal((await fetch(`${origin}/api/records`)).status, 503,
+        "private APIs fail closed when the session secret is unavailable");
+      assert.equal((await post("/auth/login", { email, password })).status, 503,
+        "login fails explicitly when the session secret is unavailable");
+      assert.equal((await post("/auth/setup", { email, password, confirmPassword: password })).status, 503,
+        "owner setup fails explicitly when the session secret is unavailable");
+    } finally {
+      if (originalSessionSecret === undefined) delete process.env.SESSION_SECRET;
+      else process.env.SESSION_SECRET = originalSessionSecret;
+    }
+
+    const hostileOriginHeaders = {
+      origin: "https://attacker.example",
+      "sec-fetch-site": "cross-site",
+      "content-type": "application/json",
+    };
+    const hostileSetup = await fetch(`${origin}/api/auth/setup`, {
+      method: "POST",
+      headers: hostileOriginHeaders,
+      body: JSON.stringify({ email, password, confirmPassword: password }),
+    });
+    assert.equal(hostileSetup.status, 403, "owner setup rejects cross-site origins");
+    assert.equal((await hostileSetup.json()).error, "FORBIDDEN_ORIGIN");
+    const hostileLogin = await fetch(`${origin}/api/auth/login`, {
+      method: "POST",
+      headers: hostileOriginHeaders,
+      body: JSON.stringify({ email, password }),
+    });
+    assert.equal(hostileLogin.status, 403, "login rejects cross-site origins");
+    assert.equal((await hostileLogin.json()).error, "FORBIDDEN_ORIGIN");
+
     assert.equal((await fetch(`${origin}/api/records`)).status, 401, "Private data APIs reject unauthenticated requests");
     assert.equal((await fetch(`${origin}/api/activities`)).status, 401, "The activity list requires authentication");
     assert.equal((await fetch(`${origin}/api/opportunities/unauthenticated/timeline`)).status, 401,
@@ -88,6 +125,14 @@ async function main() {
     const authenticatedRecords = await fetch(`${origin}/api/records`, { headers: { cookie } });
     assert.equal(authenticatedRecords.status, 200);
     assert.equal((await authenticatedRecords.json()).length, preservedRecords.length, "The owner retains access to existing records");
+    const hostileLogout = await fetch(`${origin}/api/auth/logout`, {
+      method: "POST",
+      headers: { ...hostileOriginHeaders, cookie },
+      body: "{}",
+    });
+    assert.equal(hostileLogout.status, 403, "logout rejects cross-site origins");
+    assert.equal((await fetch(`${origin}/api/records`, { headers: { cookie } })).status, 200,
+      "a rejected cross-site logout does not revoke the session");
     const authenticatedActivities = await fetch(`${origin}/api/activities`, { headers: { cookie } });
     assert.equal(authenticatedActivities.status, 200, "The owner can access the activity API after login");
     assert.deepEqual(await authenticatedActivities.json(), []);
