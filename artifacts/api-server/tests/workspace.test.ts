@@ -1267,7 +1267,7 @@ async function main() {
     process.env.GOOGLE_CLIENT_ID = "test-google-client";
     process.env.GOOGLE_CLIENT_SECRET = "test-google-secret";
     process.env.GOOGLE_REDIRECT_URI = "https://oauth.test/api/integration-hub/oauth/callback";
-    let microsoftGrantedScopes = "openid profile email offline_access User.Read Mail.Read Calendars.ReadWrite";
+    let microsoftGrantedScopes = "openid profile email offline_access User.Read Mail.Read";
     let failOAuthTokenExchange = false;
     let outlookPermissionFailure = false;
     let outlookNewEmailPending = false;
@@ -1481,9 +1481,11 @@ async function main() {
       const emailOAuthState = emailAuthorization.searchParams.get("state")!;
       assert.equal(emailAuthorization.origin, "https://login.microsoftonline.com");
       assert.equal(emailAuthorization.searchParams.get("redirect_uri"), process.env.MS_REDIRECT_URI);
-      assert.ok(emailAuthorization.searchParams.get("scope")?.split(" ").includes("Mail.Read"));
-      assert.ok(emailAuthorization.searchParams.get("scope")?.split(" ").includes("Calendars.ReadWrite"),
-        "Microsoft consent requests Calendar write/read capability only for the calendar workflow");
+      assert.deepEqual(
+        emailAuthorization.searchParams.get("scope")?.split(" ").sort(),
+        ["openid", "profile", "email", "offline_access", "User.Read", "Mail.Read"].sort(),
+        "Email consent requests only authentication, account identity, and read-only mailbox scopes",
+      );
       assert.equal(emailAuthorization.searchParams.get("scope")?.includes("Mail.Send"), false);
       assert.match(emailOAuthState, /\.email$/, "one-time state binds the logical Email entry point");
       const emailCallback = await invoke(integrationOAuthRouter, "/integration-hub/oauth/callback", "get", a, {}, {}, {
@@ -1504,8 +1506,9 @@ async function main() {
         "The Email integration remains connected in the persisted Integration Hub state");
       assert.equal(savedEmailProvider.accountName, "Microsoft test fixture");
       const savedCalendarProvider = hubAfterEmailOAuth.body.providers.find((item: { id: string }) => item.id === "outlook_calendar");
-      assert.equal(savedCalendarProvider.status, "connected", "Calendar gets its own state after read permission probe and granted-scope check");
-      assert.ok(savedCalendarProvider.grantedScopes.includes("Calendars.ReadWrite"));
+      assert.equal(savedCalendarProvider.status, "reconnect_required",
+        "Email consent does not imply or falsely report Calendar permission");
+      assert.equal(savedCalendarProvider.grantedScopes.includes("Calendars.ReadWrite"), false);
 
       const calendarAuthorize = await invoke(
         integrationOAuthRouter,
@@ -1519,10 +1522,16 @@ async function main() {
       const calendarAuthorizationUrl = new URL(calendarAuthorize.location!);
       assert.equal(calendarAuthorizationUrl.origin, "https://login.microsoftonline.com");
       assert.equal(calendarAuthorizationUrl.searchParams.get("redirect_uri"), process.env.MS_REDIRECT_URI);
-      assert.ok(calendarAuthorizationUrl.searchParams.get("scope")?.split(" ").includes("Calendars.ReadWrite"));
+      assert.deepEqual(
+        calendarAuthorizationUrl.searchParams.get("scope")?.split(" ").sort(),
+        ["openid", "profile", "email", "offline_access", "User.Read", "Calendars.ReadWrite"].sort(),
+        "Calendar consent is requested separately and does not request mailbox access",
+      );
       assert.equal(calendarAuthorizationUrl.searchParams.get("scope")?.includes("Mail.Send"), false);
+      assert.equal(calendarAuthorizationUrl.searchParams.get("scope")?.split(" ").includes("Mail.Read"), false);
       const calendarState = calendarAuthorizationUrl.searchParams.get("state")!;
       assert.match(calendarState, /\.outlook_calendar$/, "the OAuth state retains the Calendar entry point");
+      microsoftGrantedScopes = "openid profile email offline_access User.Read Mail.Read Calendars.ReadWrite";
       const calendarCallback = await invoke(integrationOAuthRouter, "/integration-hub/oauth/callback", "get", a, {}, {}, {
         code: "fixture-ms-calendar-code",
         state: calendarState,

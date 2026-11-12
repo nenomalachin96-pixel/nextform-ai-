@@ -21,6 +21,7 @@ import {
   exchangeIntegrationCode,
   INTEGRATION_PROVIDER_CONFIG,
   integrationConfigMissing,
+  MICROSOFT_CAPABILITY_SCOPES,
   probeIntegrationConnection,
   refreshIntegrationAccessToken,
   startIntegrationAuthorization,
@@ -133,7 +134,10 @@ async function preserveMicrosoftCapabilityOnAuthFailure(
 
 async function createOAuthAuthorization(uid: string, providerId: string, provider: AppIntegrationProvider) {
   const state = `${randomBytes(32).toString("base64url")}.${providerId}`;
-  const { authorizationUrl, verifier } = startIntegrationAuthorization(provider, state);
+  const requestedScopes = provider === "microsoft_graph"
+    ? providerId === "email" ? MICROSOFT_CAPABILITY_SCOPES.email : MICROSOFT_CAPABILITY_SCOPES.outlook_calendar
+    : undefined;
+  const { authorizationUrl, verifier } = startIntegrationAuthorization(provider, state, requestedScopes);
   const expiresAt = new Date(Date.now() + 10 * 60_000);
   const encryptedVerifier = verifier ? encryptOAuthVerifier(verifier, provider) : null;
   await db.insert(integrationOAuthStates).values({

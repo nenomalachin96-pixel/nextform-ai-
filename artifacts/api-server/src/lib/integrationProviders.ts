@@ -2,12 +2,19 @@ import { createHash, randomBytes } from "node:crypto";
 import type { AppIntegrationProvider } from "@workspace/db";
 import { decryptIntegrationValue, encryptIntegrationValue } from "./integrationSecurity";
 
+const MICROSOFT_AUTH_SCOPES = ["openid", "profile", "email", "offline_access", "User.Read"] as const;
+
+export const MICROSOFT_CAPABILITY_SCOPES = {
+  email: [...MICROSOFT_AUTH_SCOPES, "Mail.Read"],
+  outlook_calendar: [...MICROSOFT_AUTH_SCOPES, "Calendars.ReadWrite"],
+} as const;
+
 export const INTEGRATION_PROVIDER_CONFIG = {
   microsoft_graph: {
     label: "Microsoft Graph",
     env: ["MS_CLIENT_ID", "MS_CLIENT_SECRET", "MS_REDIRECT_URI"],
     redirectPath: "/api/integration-hub/oauth/callback",
-    scopes: ["openid", "profile", "email", "offline_access", "User.Read", "Mail.Read", "Calendars.ReadWrite"],
+    scopes: [...MICROSOFT_CAPABILITY_SCOPES.email],
     authUrl: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
     tokenUrl: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
     usesPkce: true,
@@ -77,7 +84,11 @@ export function integrationConfigMissing(provider: AppIntegrationProvider): stri
   return missing;
 }
 
-export function startIntegrationAuthorization(provider: AppIntegrationProvider, state: string) {
+export function startIntegrationAuthorization(
+  provider: AppIntegrationProvider,
+  state: string,
+  requestedScopes?: readonly string[],
+) {
   const config = INTEGRATION_PROVIDER_CONFIG[provider];
   const missing = integrationConfigMissing(provider);
   if (missing.length) throw Object.assign(new Error("INTEGRATION_NOT_CONFIGURED"), {
@@ -91,7 +102,8 @@ export function startIntegrationAuthorization(provider: AppIntegrationProvider, 
   url.searchParams.set("client_id", clientId);
   url.searchParams.set("redirect_uri", redirectUri);
   url.searchParams.set("response_type", "code");
-  url.searchParams.set("scope", provider === "tiktok_business" ? config.scopes.join(",") : config.scopes.join(" "));
+  const scopes = requestedScopes ?? config.scopes;
+  url.searchParams.set("scope", provider === "tiktok_business" ? scopes.join(",") : scopes.join(" "));
   url.searchParams.set("state", state);
   if (provider === "microsoft_graph") url.searchParams.set("response_mode", "query");
   if (provider === "google_calendar") {
