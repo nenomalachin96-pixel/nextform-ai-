@@ -2640,6 +2640,93 @@ export interface ApiKeyInput {
   scopes: ApiKeyScope[];
 }
 
+export interface WebsiteLeadSourceInput {
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  name: string;
+  /**
+     * @minLength 9
+     * @maxLength 300
+     */
+  origin: string;
+  /**
+     * @minLength 1
+     * @maxLength 5000
+     */
+  privacyNotice: string;
+  /**
+     * @minLength 1
+     * @maxLength 50
+     */
+  privacyNoticeVersion: string;
+}
+
+export interface WebsiteLeadSource {
+  id: string;
+  name: string;
+  origin: string;
+  privacyNotice: string;
+  privacyNoticeVersion: string;
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+  /** @nullable */
+  domainVerifiedAt: string | null;
+  /** @nullable */
+  privacyReviewedAt: string | null;
+  /** @nullable */
+  signingSecretInstalledAt: string | null;
+  /** @nullable */
+  revokedAt: string | null;
+}
+
+export type WebsiteLeadSources = WebsiteLeadSource[];
+
+export interface WebsiteLeadSourceCreated {
+  source: WebsiteLeadSource;
+  signingSecret: string;
+}
+
+export interface WebsiteLeadSourceActivationInput {
+  enabled: boolean;
+  domainVerified: boolean;
+  privacyReviewed: boolean;
+  signingSecretInstalled: boolean;
+}
+
+export interface WebsiteLeadSubmission {
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  name: string;
+  /** @maxLength 200 */
+  companyName?: string;
+  /** @maxLength 254 */
+  email?: string;
+  /** @maxLength 80 */
+  phone?: string;
+  /**
+     * @minLength 1
+     * @maxLength 5000
+     */
+  message: string;
+  consent: boolean;
+  /**
+     * @minLength 1
+     * @maxLength 50
+     */
+  privacyNoticeVersion: string;
+  /** @maxLength 200 */
+  website?: string;
+}
+
+export interface WebsiteLeadAccepted {
+  accepted: true;
+}
+
 export interface ApiKey {
   id: string;
   name: string;

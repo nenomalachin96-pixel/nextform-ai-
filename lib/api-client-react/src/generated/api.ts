@@ -136,6 +136,13 @@ import type {
   TestDataSessionGrant,
   UpdateIntegrationAutomationsInput,
   UpdateSocialQueueItem,
+  WebsiteLeadAccepted,
+  WebsiteLeadSource,
+  WebsiteLeadSourceActivationInput,
+  WebsiteLeadSourceCreated,
+  WebsiteLeadSourceInput,
+  WebsiteLeadSources,
+  WebsiteLeadSubmission,
   WorkRecord
 } from './api.schemas';
 
@@ -8302,6 +8309,334 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       return useMutation(getRevokeDeveloperApiKeyMutationOptions(options), queryClient);
     }
 
+export const getListWebsiteLeadSourcesUrl = () => {
+
+
+
+
+  return `/api/developer/website-lead-sources`
+}
+
+export const listWebsiteLeadSources = async ( options?: Parameters<typeof customFetch>[1]): Promise<WebsiteLeadSources> => {
+
+  return customFetch<WebsiteLeadSources>(getListWebsiteLeadSourcesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListWebsiteLeadSourcesQueryKey = () => {
+    return [
+    `/api/developer/website-lead-sources`
+    ] as const;
+    }
+
+
+export const getListWebsiteLeadSourcesQueryOptions = <TData = Awaited<ReturnType<typeof listWebsiteLeadSources>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWebsiteLeadSources>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListWebsiteLeadSourcesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listWebsiteLeadSources>>> = ({ signal }) => listWebsiteLeadSources({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listWebsiteLeadSources>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListWebsiteLeadSourcesQueryResult = NonNullable<Awaited<ReturnType<typeof listWebsiteLeadSources>>>
+export type ListWebsiteLeadSourcesQueryError = ErrorType<unknown>
+
+
+export function useListWebsiteLeadSources<TData = Awaited<ReturnType<typeof listWebsiteLeadSources>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWebsiteLeadSources>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listWebsiteLeadSources>>,
+          TError,
+          Awaited<ReturnType<typeof listWebsiteLeadSources>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListWebsiteLeadSources<TData = Awaited<ReturnType<typeof listWebsiteLeadSources>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWebsiteLeadSources>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listWebsiteLeadSources>>,
+          TError,
+          Awaited<ReturnType<typeof listWebsiteLeadSources>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListWebsiteLeadSources<TData = Awaited<ReturnType<typeof listWebsiteLeadSources>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWebsiteLeadSources>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useListWebsiteLeadSources<TData = Awaited<ReturnType<typeof listWebsiteLeadSources>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWebsiteLeadSources>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListWebsiteLeadSourcesQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateWebsiteLeadSourceUrl = () => {
+
+
+
+
+  return `/api/developer/website-lead-sources`
+}
+
+export const createWebsiteLeadSource = async (websiteLeadSourceInput: WebsiteLeadSourceInput, options?: Parameters<typeof customFetch>[1]): Promise<WebsiteLeadSourceCreated> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<WebsiteLeadSourceCreated>(getCreateWebsiteLeadSourceUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(websiteLeadSourceInput)
+  }
+);}
+
+
+
+
+
+export const getCreateWebsiteLeadSourceMutationKey = () => ['createWebsiteLeadSource'] as const;
+
+export const getCreateWebsiteLeadSourceMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createWebsiteLeadSource>>, TError,CreateWebsiteLeadSourceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createWebsiteLeadSource>>, TError,CreateWebsiteLeadSourceMutationVariables, TContext> => {
+
+const mutationKey = getCreateWebsiteLeadSourceMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createWebsiteLeadSource>>, CreateWebsiteLeadSourceMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createWebsiteLeadSource(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateWebsiteLeadSourceMutationResult = NonNullable<Awaited<ReturnType<typeof createWebsiteLeadSource>>>
+    export type CreateWebsiteLeadSourceMutationBody = BodyType<WebsiteLeadSourceInput>
+    export type CreateWebsiteLeadSourceMutationError = ErrorType<unknown>
+    export type CreateWebsiteLeadSourceMutationVariables = {data: BodyType<WebsiteLeadSourceInput>}
+
+    export const useCreateWebsiteLeadSource = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createWebsiteLeadSource>>, TError,CreateWebsiteLeadSourceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createWebsiteLeadSource>>,
+        TError,
+        CreateWebsiteLeadSourceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateWebsiteLeadSourceMutationOptions(options), queryClient);
+    }
+
+export const getUpdateWebsiteLeadSourceActivationUrl = (sourceId: string,) => {
+
+
+
+
+  return `/api/developer/website-lead-sources/${sourceId}/activation`
+}
+
+export const updateWebsiteLeadSourceActivation = async (sourceId: string,
+    websiteLeadSourceActivationInput: WebsiteLeadSourceActivationInput, options?: Parameters<typeof customFetch>[1]): Promise<WebsiteLeadSource> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<WebsiteLeadSource>(getUpdateWebsiteLeadSourceActivationUrl(sourceId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(websiteLeadSourceActivationInput)
+  }
+);}
+
+
+
+
+
+export const getUpdateWebsiteLeadSourceActivationMutationKey = () => ['updateWebsiteLeadSourceActivation'] as const;
+
+export const getUpdateWebsiteLeadSourceActivationMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateWebsiteLeadSourceActivation>>, TError,UpdateWebsiteLeadSourceActivationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateWebsiteLeadSourceActivation>>, TError,UpdateWebsiteLeadSourceActivationMutationVariables, TContext> => {
+
+const mutationKey = getUpdateWebsiteLeadSourceActivationMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateWebsiteLeadSourceActivation>>, UpdateWebsiteLeadSourceActivationMutationVariables> = (props) => {
+          const {sourceId,data} = props ?? {};
+
+          return  updateWebsiteLeadSourceActivation(sourceId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateWebsiteLeadSourceActivationMutationResult = NonNullable<Awaited<ReturnType<typeof updateWebsiteLeadSourceActivation>>>
+    export type UpdateWebsiteLeadSourceActivationMutationBody = BodyType<WebsiteLeadSourceActivationInput>
+    export type UpdateWebsiteLeadSourceActivationMutationError = ErrorType<void>
+    export type UpdateWebsiteLeadSourceActivationMutationVariables = {sourceId: string;data: BodyType<WebsiteLeadSourceActivationInput>}
+
+    export const useUpdateWebsiteLeadSourceActivation = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateWebsiteLeadSourceActivation>>, TError,UpdateWebsiteLeadSourceActivationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateWebsiteLeadSourceActivation>>,
+        TError,
+        UpdateWebsiteLeadSourceActivationMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateWebsiteLeadSourceActivationMutationOptions(options), queryClient);
+    }
+
+export const getRevokeWebsiteLeadSourceUrl = (sourceId: string,) => {
+
+
+
+
+  return `/api/developer/website-lead-sources/${sourceId}`
+}
+
+export const revokeWebsiteLeadSource = async (sourceId: string, options?: Parameters<typeof customFetch>[1]): Promise<WebsiteLeadSource> => {
+
+  return customFetch<WebsiteLeadSource>(getRevokeWebsiteLeadSourceUrl(sourceId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getRevokeWebsiteLeadSourceMutationKey = () => ['revokeWebsiteLeadSource'] as const;
+
+export const getRevokeWebsiteLeadSourceMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revokeWebsiteLeadSource>>, TError,RevokeWebsiteLeadSourceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof revokeWebsiteLeadSource>>, TError,RevokeWebsiteLeadSourceMutationVariables, TContext> => {
+
+const mutationKey = getRevokeWebsiteLeadSourceMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof revokeWebsiteLeadSource>>, RevokeWebsiteLeadSourceMutationVariables> = (props) => {
+          const {sourceId} = props ?? {};
+
+          return  revokeWebsiteLeadSource(sourceId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RevokeWebsiteLeadSourceMutationResult = NonNullable<Awaited<ReturnType<typeof revokeWebsiteLeadSource>>>
+
+    export type RevokeWebsiteLeadSourceMutationError = ErrorType<void>
+    export type RevokeWebsiteLeadSourceMutationVariables = {sourceId: string}
+
+    export const useRevokeWebsiteLeadSource = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revokeWebsiteLeadSource>>, TError,RevokeWebsiteLeadSourceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof revokeWebsiteLeadSource>>,
+        TError,
+        RevokeWebsiteLeadSourceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRevokeWebsiteLeadSourceMutationOptions(options), queryClient);
+    }
+
 export const getListDeveloperWebhooksUrl = () => {
 
 
@@ -8731,6 +9066,160 @@ export function useReadApiEvents<TData = Awaited<ReturnType<typeof readApiEvents
 
 
 
+
+export const getPreflightWebsiteLeadUrl = (sourceId: string,) => {
+
+
+
+
+  return `/api/v1/website-leads/${sourceId}`
+}
+
+export const preflightWebsiteLead = async (sourceId: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getPreflightWebsiteLeadUrl(sourceId),
+  {
+    ...options,
+    method: 'OPTIONS'
+
+
+  }
+);}
+
+
+
+
+
+export const getPreflightWebsiteLeadMutationKey = () => ['preflightWebsiteLead'] as const;
+
+export const getPreflightWebsiteLeadMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof preflightWebsiteLead>>, TError,PreflightWebsiteLeadMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof preflightWebsiteLead>>, TError,PreflightWebsiteLeadMutationVariables, TContext> => {
+
+const mutationKey = getPreflightWebsiteLeadMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof preflightWebsiteLead>>, PreflightWebsiteLeadMutationVariables> = (props) => {
+          const {sourceId} = props ?? {};
+
+          return  preflightWebsiteLead(sourceId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PreflightWebsiteLeadMutationResult = NonNullable<Awaited<ReturnType<typeof preflightWebsiteLead>>>
+
+    export type PreflightWebsiteLeadMutationError = ErrorType<void>
+    export type PreflightWebsiteLeadMutationVariables = {sourceId: string}
+
+    export const usePreflightWebsiteLead = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof preflightWebsiteLead>>, TError,PreflightWebsiteLeadMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof preflightWebsiteLead>>,
+        TError,
+        PreflightWebsiteLeadMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPreflightWebsiteLeadMutationOptions(options), queryClient);
+    }
+
+export const getReceiveWebsiteLeadUrl = (sourceId: string,) => {
+
+
+
+
+  return `/api/v1/website-leads/${sourceId}`
+}
+
+/**
+ * Accepts only an active source's exact configured HTTPS Origin. The raw JSON body must be signed as HMAC-SHA256 over timestamp + "." + nonce + "." + rawBody, using the one-time source secret. Requests require X-Nextform-Timestamp (Unix seconds), X-Nextform-Nonce (unique UUID), X-Nextform-Signature (sha256=hex), explicit consent, and the currently configured privacyNoticeVersion. Timestamp tolerance is five minutes. Successful submissions create Inbox previews only; they do not create CRM records or trigger lead-created events.
+ */
+export const receiveWebsiteLead = async (sourceId: string,
+    websiteLeadSubmission: WebsiteLeadSubmission, options?: Parameters<typeof customFetch>[1]): Promise<WebsiteLeadAccepted> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<WebsiteLeadAccepted>(getReceiveWebsiteLeadUrl(sourceId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(websiteLeadSubmission)
+  }
+);}
+
+
+
+
+
+export const getReceiveWebsiteLeadMutationKey = () => ['receiveWebsiteLead'] as const;
+
+export const getReceiveWebsiteLeadMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof receiveWebsiteLead>>, TError,ReceiveWebsiteLeadMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof receiveWebsiteLead>>, TError,ReceiveWebsiteLeadMutationVariables, TContext> => {
+
+const mutationKey = getReceiveWebsiteLeadMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof receiveWebsiteLead>>, ReceiveWebsiteLeadMutationVariables> = (props) => {
+          const {sourceId,data} = props ?? {};
+
+          return  receiveWebsiteLead(sourceId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReceiveWebsiteLeadMutationResult = NonNullable<Awaited<ReturnType<typeof receiveWebsiteLead>>>
+    export type ReceiveWebsiteLeadMutationBody = BodyType<WebsiteLeadSubmission>
+    export type ReceiveWebsiteLeadMutationError = ErrorType<void>
+    export type ReceiveWebsiteLeadMutationVariables = {sourceId: string;data: BodyType<WebsiteLeadSubmission>}
+
+    export const useReceiveWebsiteLead = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof receiveWebsiteLead>>, TError,ReceiveWebsiteLeadMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof receiveWebsiteLead>>,
+        TError,
+        ReceiveWebsiteLeadMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReceiveWebsiteLeadMutationOptions(options), queryClient);
+    }
 
 export const getCreateApiLeadUrl = () => {
 

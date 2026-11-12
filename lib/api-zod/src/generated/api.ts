@@ -5660,6 +5660,107 @@ export const RevokeDeveloperApiKeyResponse = zod.object({
 })
 
 
+export const ListWebsiteLeadSourcesResponseItem = zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string(),
+  "origin": zod.string().url(),
+  "privacyNotice": zod.string(),
+  "privacyNoticeVersion": zod.string(),
+  "enabled": zod.boolean(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date(),
+  "domainVerifiedAt": zod.coerce.date().nullable(),
+  "privacyReviewedAt": zod.coerce.date().nullable(),
+  "signingSecretInstalledAt": zod.coerce.date().nullable(),
+  "revokedAt": zod.coerce.date().nullable()
+})
+export const ListWebsiteLeadSourcesResponse = zod.array(ListWebsiteLeadSourcesResponseItem)
+
+
+export const createWebsiteLeadSourceBodyNameMax = 100;
+
+export const createWebsiteLeadSourceBodyOriginMin = 9;
+export const createWebsiteLeadSourceBodyOriginMax = 300;
+
+export const createWebsiteLeadSourceBodyPrivacyNoticeMax = 5000;
+
+export const createWebsiteLeadSourceBodyPrivacyNoticeVersionMax = 50;
+
+
+
+export const CreateWebsiteLeadSourceBody = zod.object({
+  "name": zod.string().min(1).max(createWebsiteLeadSourceBodyNameMax),
+  "origin": zod.string().url().min(createWebsiteLeadSourceBodyOriginMin).max(createWebsiteLeadSourceBodyOriginMax),
+  "privacyNotice": zod.string().min(1).max(createWebsiteLeadSourceBodyPrivacyNoticeMax),
+  "privacyNoticeVersion": zod.string().min(1).max(createWebsiteLeadSourceBodyPrivacyNoticeVersionMax)
+})
+
+export const CreateWebsiteLeadSourceResponse = zod.object({
+  "source": zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string(),
+  "origin": zod.string().url(),
+  "privacyNotice": zod.string(),
+  "privacyNoticeVersion": zod.string(),
+  "enabled": zod.boolean(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date(),
+  "domainVerifiedAt": zod.coerce.date().nullable(),
+  "privacyReviewedAt": zod.coerce.date().nullable(),
+  "signingSecretInstalledAt": zod.coerce.date().nullable(),
+  "revokedAt": zod.coerce.date().nullable()
+}),
+  "signingSecret": zod.string()
+})
+
+
+export const UpdateWebsiteLeadSourceActivationParams = zod.object({
+  "sourceId": zod.coerce.string().uuid()
+})
+
+export const UpdateWebsiteLeadSourceActivationBody = zod.object({
+  "enabled": zod.boolean(),
+  "domainVerified": zod.boolean(),
+  "privacyReviewed": zod.boolean(),
+  "signingSecretInstalled": zod.boolean()
+})
+
+export const UpdateWebsiteLeadSourceActivationResponse = zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string(),
+  "origin": zod.string().url(),
+  "privacyNotice": zod.string(),
+  "privacyNoticeVersion": zod.string(),
+  "enabled": zod.boolean(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date(),
+  "domainVerifiedAt": zod.coerce.date().nullable(),
+  "privacyReviewedAt": zod.coerce.date().nullable(),
+  "signingSecretInstalledAt": zod.coerce.date().nullable(),
+  "revokedAt": zod.coerce.date().nullable()
+})
+
+
+export const RevokeWebsiteLeadSourceParams = zod.object({
+  "sourceId": zod.coerce.string().uuid()
+})
+
+export const RevokeWebsiteLeadSourceResponse = zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string(),
+  "origin": zod.string().url(),
+  "privacyNotice": zod.string(),
+  "privacyNoticeVersion": zod.string(),
+  "enabled": zod.boolean(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date(),
+  "domainVerifiedAt": zod.coerce.date().nullable(),
+  "privacyReviewedAt": zod.coerce.date().nullable(),
+  "signingSecretInstalledAt": zod.coerce.date().nullable(),
+  "revokedAt": zod.coerce.date().nullable()
+})
+
+
 export const ListDeveloperWebhooksResponseItem = zod.object({
   "id": zod.string(),
   "name": zod.string(),
@@ -5778,6 +5879,62 @@ export const ReadApiEventsResponse = zod.object({
   "createdAt": zod.coerce.date()
 })),
   "nextCursor": zod.string().nullable()
+})
+
+
+export const PreflightWebsiteLeadParams = zod.object({
+  "sourceId": zod.coerce.string().uuid()
+})
+
+export const PreflightWebsiteLeadResponse = zod.void()
+
+
+/**
+ * Accepts only an active source's exact configured HTTPS Origin. The raw JSON body must be signed as HMAC-SHA256 over timestamp + "." + nonce + "." + rawBody, using the one-time source secret. Requests require X-Nextform-Timestamp (Unix seconds), X-Nextform-Nonce (unique UUID), X-Nextform-Signature (sha256=hex), explicit consent, and the currently configured privacyNoticeVersion. Timestamp tolerance is five minutes. Successful submissions create Inbox previews only; they do not create CRM records or trigger lead-created events.
+ */
+export const ReceiveWebsiteLeadParams = zod.object({
+  "sourceId": zod.coerce.string().uuid()
+})
+
+export const receiveWebsiteLeadHeaderXNextformTimestampRegExp = new RegExp('^[0-9]{10,13}$');
+export const receiveWebsiteLeadHeaderXNextformSignatureRegExp = new RegExp('^sha256=[a-fA-F0-9]{64}$');
+
+
+export const ReceiveWebsiteLeadHeader = zod.object({
+  "X-Nextform-Timestamp": zod.string().regex(receiveWebsiteLeadHeaderXNextformTimestampRegExp),
+  "X-Nextform-Nonce": zod.string().uuid(),
+  "X-Nextform-Signature": zod.string().regex(receiveWebsiteLeadHeaderXNextformSignatureRegExp)
+})
+
+export const receiveWebsiteLeadBodyNameMax = 200;
+
+export const receiveWebsiteLeadBodyCompanyNameMax = 200;
+
+export const receiveWebsiteLeadBodyEmailMax = 254;
+
+export const receiveWebsiteLeadBodyPhoneMax = 80;
+
+export const receiveWebsiteLeadBodyMessageMax = 5000;
+
+export const receiveWebsiteLeadBodyPrivacyNoticeVersionMax = 50;
+
+export const receiveWebsiteLeadBodyWebsiteMax = 200;
+
+
+
+export const ReceiveWebsiteLeadBody = zod.object({
+  "name": zod.string().min(1).max(receiveWebsiteLeadBodyNameMax),
+  "companyName": zod.string().max(receiveWebsiteLeadBodyCompanyNameMax).optional(),
+  "email": zod.string().email().max(receiveWebsiteLeadBodyEmailMax).optional(),
+  "phone": zod.string().max(receiveWebsiteLeadBodyPhoneMax).optional(),
+  "message": zod.string().min(1).max(receiveWebsiteLeadBodyMessageMax),
+  "consent": zod.boolean(),
+  "privacyNoticeVersion": zod.string().min(1).max(receiveWebsiteLeadBodyPrivacyNoticeVersionMax),
+  "website": zod.string().max(receiveWebsiteLeadBodyWebsiteMax).optional()
+})
+
+export const ReceiveWebsiteLeadResponse = zod.object({
+  "accepted": zod.literal(true)
 })
 
 

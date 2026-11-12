@@ -68,3 +68,30 @@ export function verifyMetaWebhookSignature(
   const received = Buffer.from(match[1]!, "hex");
   return received.length === expected.length && timingSafeEqual(received, expected);
 }
+
+export function createWebsiteLeadSignature(
+  rawBody: Buffer,
+  timestamp: string,
+  nonce: string,
+  secret: string,
+): string {
+  return `sha256=${createHmac("sha256", secret)
+    .update(`${timestamp}.${nonce}.`)
+    .update(rawBody)
+    .digest("hex")}`;
+}
+
+export function verifyWebsiteLeadSignature(
+  rawBody: Buffer,
+  timestamp: string,
+  nonce: string,
+  signature: string | null | undefined,
+  secret: string,
+): boolean {
+  if (!Buffer.isBuffer(rawBody) || !secret) return false;
+  const match = /^sha256=([a-f0-9]{64})$/i.exec(signature ?? "");
+  if (!match) return false;
+  const expected = Buffer.from(createWebsiteLeadSignature(rawBody, timestamp, nonce, secret).slice(7), "hex");
+  const received = Buffer.from(match[1]!, "hex");
+  return received.length === expected.length && timingSafeEqual(received, expected);
+}

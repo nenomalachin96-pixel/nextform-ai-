@@ -29,6 +29,8 @@ const USER_DATA_TABLES = [
   "nextform_ai_diagnostic_runs",
   "nextform_lead_inbox_messages",
   "nextform_lead_inbox",
+  "nextform_website_lead_submission_receipts",
+  "nextform_website_lead_sources",
   "nextform_business_scraper_candidates",
   "nextform_business_scraper_targets",
   "nextform_business_scraper_scans",

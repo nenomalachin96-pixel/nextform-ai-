@@ -2,14 +2,18 @@ import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   createDeveloperApiKey, createDeveloperWebhook, deleteDeveloperWebhook,
+  createWebsiteLeadSource, getListWebsiteLeadSourcesQueryKey, revokeWebsiteLeadSource,
+  updateWebsiteLeadSourceActivation, useListWebsiteLeadSources,
   getListDeveloperApiKeysQueryKey, getListDeveloperWebhooksQueryKey,
   revokeDeveloperApiKey, updateDeveloperWebhook, useListDeveloperApiKeys,
   useListDeveloperWebhooks,
   type ApiKeyInput, type ApiKeyScope, type DeveloperWebhookInput, type DeveloperWebhookUpdate,
+  type WebsiteLeadSourceActivationInput, type WebsiteLeadSourceInput,
 } from '@workspace/api-client-react';
-import { Check, Copy, KeyRound, Pencil, Plus, Trash2, Webhook, X } from 'lucide-react';
+import { Check, Copy, KeyRound, Pencil, Plus, ShieldCheck, Trash2, Webhook, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { Field, LoadingRows, PageHeader } from '@/components/kit';
 import { useI18n } from '@/lib/i18n';
 import { useSignedIn } from '@/lib/use-auth-query';
@@ -25,11 +29,17 @@ export default function ApiWebhooks() {
   const qc = useQueryClient();
   const keys = useListDeveloperApiKeys({ query: { enabled: signedIn, queryKey: getListDeveloperApiKeysQueryKey() } });
   const hooks = useListDeveloperWebhooks({ query: { enabled: signedIn, queryKey: getListDeveloperWebhooksQueryKey() } });
+  const websiteSources = useListWebsiteLeadSources({ query: { enabled: signedIn, queryKey: getListWebsiteLeadSourcesQueryKey() } });
   const createKey = useMutation({ mutationFn: (body: ApiKeyInput) => createDeveloperApiKey(body) });
   const revokeKey = useMutation({ mutationFn: (id: string) => revokeDeveloperApiKey(id) });
   const createHook = useMutation({ mutationFn: (body: DeveloperWebhookInput) => createDeveloperWebhook(body) });
   const updateHook = useMutation({ mutationFn: ({ id, body }: { id: string; body: DeveloperWebhookUpdate }) => updateDeveloperWebhook(id, body) });
   const deleteHook = useMutation({ mutationFn: (id: string) => deleteDeveloperWebhook(id) });
+  const createWebsiteSource = useMutation({ mutationFn: (body: WebsiteLeadSourceInput) => createWebsiteLeadSource(body) });
+  const activateWebsiteSource = useMutation({
+    mutationFn: ({ id, body }: { id: string; body: WebsiteLeadSourceActivationInput }) => updateWebsiteLeadSourceActivation(id, body),
+  });
+  const revokeWebsiteSource = useMutation({ mutationFn: (id: string) => revokeWebsiteLeadSource(id) });
   const [keyForm, setKeyForm] = useState(false);
   const [hookForm, setHookForm] = useState(false);
   const [keyName, setKeyName] = useState('');
@@ -41,12 +51,19 @@ export default function ApiWebhooks() {
   const [editName, setEditName] = useState('');
   const [editUrl, setEditUrl] = useState('');
   const [editEvents, setEditEvents] = useState<string[]>([]);
+  const [websiteSourceForm, setWebsiteSourceForm] = useState(false);
+  const [websiteSourceName, setWebsiteSourceName] = useState('');
+  const [websiteSourceOrigin, setWebsiteSourceOrigin] = useState('');
+  const [websitePrivacyNotice, setWebsitePrivacyNotice] = useState('');
+  const [websitePrivacyVersion, setWebsitePrivacyVersion] = useState('1');
+  const [websiteSourceChecks, setWebsiteSourceChecks] = useState<Record<string, { domain: boolean; privacy: boolean; secret: boolean }>>({});
   const [formError, setFormError] = useState('');
-  const [oneTime, setOneTime] = useState<{ kind: 'key' | 'webhook'; secret: string } | null>(null);
+  const [oneTime, setOneTime] = useState<{ kind: 'key' | 'webhook' | 'website'; secret: string } | null>(null);
   const [copied, setCopied] = useState(false);
 
   const refreshKeys = () => qc.invalidateQueries({ queryKey: getListDeveloperApiKeysQueryKey() });
   const refreshHooks = () => qc.invalidateQueries({ queryKey: getListDeveloperWebhooksQueryKey() });
+  const refreshWebsiteSources = () => qc.invalidateQueries({ queryKey: getListWebsiteLeadSourcesQueryKey() });
   const submitKey = () => {
     const name = keyName.trim();
     if (!name) { setFormError(t('Inserisci un nome per la chiave.', 'Escribe un nombre para la clave.')); return; }
@@ -111,6 +128,58 @@ export default function ApiWebhooks() {
       onError: (error) => setFormError(errMsg(error)),
     });
   };
+  const submitWebsiteSource = () => {
+    const name = websiteSourceName.trim();
+    const originText = websiteSourceOrigin.trim();
+    let origin: URL;
+    try { origin = new URL(originText); } catch { setFormError(t('Inserisci l’origine HTTPS esatta del sito.', 'Escribe el origen HTTPS exacto del sitio.')); return; }
+    if (!name || origin.protocol !== 'https:' || origin.origin !== originText || !websitePrivacyNotice.trim() || !websitePrivacyVersion.trim()) {
+      setFormError(t('Verifica nome, origine HTTPS, informativa e versione.', 'Comprueba el nombre, el origen HTTPS, el aviso y la versión.'));
+      return;
+    }
+    setFormError('');
+    createWebsiteSource.mutate({
+      name,
+      origin: origin.origin,
+      privacyNotice: websitePrivacyNotice.trim(),
+      privacyNoticeVersion: websitePrivacyVersion.trim(),
+    }, {
+      onSuccess: (result) => {
+        setOneTime({ kind: 'website', secret: result.signingSecret });
+        setCopied(false);
+        setWebsiteSourceForm(false);
+        setWebsiteSourceName('');
+        setWebsiteSourceOrigin('');
+        setWebsitePrivacyNotice('');
+        setWebsitePrivacyVersion('1');
+        void refreshWebsiteSources();
+      },
+      onError: (error) => setFormError(errMsg(error)),
+    });
+  };
+  const setWebsiteSourceActive = (id: string, enabled: boolean) => {
+    const checks = websiteSourceChecks[id] ?? { domain: false, privacy: false, secret: false };
+    if (enabled && !(checks.domain && checks.privacy && checks.secret)) {
+      setFormError(t('Conferma tutti i prerequisiti prima di attivare.', 'Confirma todos los requisitos antes de activar.'));
+      return;
+    }
+    setFormError('');
+    activateWebsiteSource.mutate({
+      id,
+      body: {
+        enabled,
+        domainVerified: enabled && checks.domain,
+        privacyReviewed: enabled && checks.privacy,
+        signingSecretInstalled: enabled && checks.secret,
+      },
+    }, {
+      onSuccess: () => {
+        setWebsiteSourceChecks((current) => { const next = { ...current }; delete next[id]; return next; });
+        void refreshWebsiteSources();
+      },
+      onError: (error) => setFormError(errMsg(error)),
+    });
+  };
 
   return <div>
     <PageHeader kicker={t('Accesso sviluppatore', 'Acceso de desarrollador')} title={t('API e webhook', 'API y webhooks')}
@@ -138,7 +207,7 @@ export default function ApiWebhooks() {
         <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
         <div className="min-w-0 flex-1">
           <h2 className="font-semibold">{t('Segreto mostrato una sola volta', 'Secreto visible una sola vez')}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">{oneTime.kind === 'key' ? t('Copia e conserva ora questa chiave API. Non sarà più recuperabile.', 'Copia y guarda ahora esta clave API. No volverá a estar disponible.') : t('Copia e conserva ora il signing secret. Non sarà più recuperabile.', 'Copia y guarda ahora el signing secret. No volverá a estar disponible.')}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{oneTime.kind === 'key' ? t('Copia e conserva ora questa chiave API. Non sarà più recuperabile.', 'Copia y guarda ahora esta clave API. No volverá a estar disponible.') : oneTime.kind === 'website' ? t('Conservalo solo nel backend del tuo sito. Non inserirlo nel codice eseguito dal browser; non sarà più recuperabile.', 'Guárdalo solo en el backend de tu sitio. No lo incluyas en código ejecutado en el navegador; no volverá a estar disponible.') : t('Copia e conserva ora il signing secret. Non sarà più recuperabile.', 'Copia y guarda ahora el signing secret. No volverá a estar disponible.')}</p>
           <code className="mt-3 block max-w-full overflow-x-auto rounded border border-border bg-background p-3 font-mono text-xs text-foreground" data-testid="text-one-time-secret">{oneTime.secret}</code>
           {formError && <p className="mt-2 text-xs text-destructive" role="alert">{formError}</p>}
           <div className="mt-3 flex flex-wrap gap-2">
@@ -205,6 +274,48 @@ export default function ApiWebhooks() {
         </div>
       </section>
     </div>
+    <section className="panel mt-5 p-5" data-testid="panel-website-lead-sources">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex items-center gap-3"><span className="flex h-9 w-9 items-center justify-center rounded-md border border-primary/25 bg-primary/10 text-primary"><ShieldCheck className="h-4 w-4" /></span><div><h2 className="font-semibold">{t('Moduli del sito', 'Formularios del sitio')}</h2><p className="text-xs text-muted-foreground">{t('Riceve richieste consensuali come anteprime Inbox; non scrive nel CRM.', 'Recibe solicitudes consentidas como vistas previas en Inbox; no escribe en el CRM.')}</p></div></div>
+        <Button size="sm" onClick={() => { setWebsiteSourceForm((value) => !value); setFormError(''); }} data-testid="button-new-website-source"><Plus className="mr-1.5 h-3.5 w-3.5" />{t('Aggiungi modulo', 'Añadir formulario')}</Button>
+      </div>
+      <div className="mt-3 rounded-md border border-border bg-muted/20 p-3 text-xs leading-relaxed text-muted-foreground">
+        {t('La sorgente nasce disattivata. Prima dell’attivazione devi verificare il dominio, far revisionare l’informativa e installare il segreto nel backend del sito. Nessun modulo viene pubblicato da qui.', 'La fuente se crea desactivada. Antes de activarla, debes verificar el dominio, revisar el aviso e instalar el secreto en el backend del sitio. Aquí no se publica ningún formulario.')}
+      </div>
+      {websiteSourceForm && <div className="mt-4 space-y-3 rounded-md border border-border bg-muted/20 p-4">
+        <Field label={t('Nome del modulo', 'Nombre del formulario')}><Input value={websiteSourceName} onChange={(event) => setWebsiteSourceName(event.target.value)} maxLength={100} data-testid="input-website-source-name" /></Field>
+        <Field label={t('Origine HTTPS esatta', 'Origen HTTPS exacta')}><Input type="url" value={websiteSourceOrigin} onChange={(event) => setWebsiteSourceOrigin(event.target.value)} maxLength={300} placeholder="https://example.com" data-testid="input-website-source-origin" /></Field>
+        <Field label={t('Informativa mostrata nel modulo', 'Aviso mostrado en el formulario')}><Textarea rows={4} value={websitePrivacyNotice} onChange={(event) => setWebsitePrivacyNotice(event.target.value)} maxLength={5000} data-testid="input-website-privacy-notice" /></Field>
+        <Field label={t('Versione informativa', 'Versión del aviso')}><Input value={websitePrivacyVersion} onChange={(event) => setWebsitePrivacyVersion(event.target.value)} maxLength={50} data-testid="input-website-privacy-version" /></Field>
+        {formError && !oneTime && <p className="text-sm text-destructive" role="alert">{formError}</p>}
+        <div className="flex gap-2"><Button onClick={submitWebsiteSource} disabled={createWebsiteSource.isPending} data-testid="button-submit-website-source">{createWebsiteSource.isPending ? t('Creazione...', 'Creando...') : t('Crea disattivato', 'Crear desactivado')}</Button><Button variant="ghost" onClick={() => setWebsiteSourceForm(false)}>{t('Annulla', 'Cancelar')}</Button></div>
+      </div>}
+      <div className="mt-4">
+        {websiteSources.isLoading ? <LoadingRows n={2} /> : websiteSources.isError ? <div className="rounded-md border border-destructive/30 p-3 text-sm text-destructive" role="alert"><p>{t('Impossibile caricare i moduli del sito.', 'No se pudieron cargar los formularios del sitio.')}</p><Button className="mt-2" size="sm" variant="outline" onClick={() => websiteSources.refetch()}>{t('Riprova', 'Reintentar')}</Button></div> : !websiteSources.data?.length ? <div className="rounded-md border border-dashed border-border p-5 text-center text-sm text-muted-foreground">{t('Nessun modulo configurato.', 'No hay formularios configurados.')}</div> :
+          <div className="divide-y divide-border">{websiteSources.data.map((source) => {
+            const checks = websiteSourceChecks[source.id] ?? { domain: false, privacy: false, secret: false };
+            return <article key={source.id} className="py-4 first:pt-0 last:pb-0" data-testid={`row-website-source-${source.id}`}>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="font-medium">{source.name}</span><span className={`rounded-sm border px-2 py-0.5 font-mono text-[10px] uppercase ${source.revokedAt ? 'border-destructive/30 text-destructive' : source.enabled ? 'border-primary/30 text-primary' : 'border-border text-muted-foreground'}`}>{source.revokedAt ? t('Revocato', 'Revocado') : source.enabled ? t('Attivo', 'Activo') : t('Disattivato', 'Desactivado')}</span></div><code className="mt-1 block break-all font-mono text-xs text-muted-foreground">{source.origin}</code><code className="mt-1 block break-all font-mono text-[11px] text-muted-foreground">/api/v1/website-leads/{source.id}</code><p className="mt-1 text-[11px] text-muted-foreground">{t('Informativa', 'Aviso')} {source.privacyNoticeVersion} · {source.privacyNotice}</p></div>
+                {!source.revokedAt && <div className="flex shrink-0 gap-2">
+                  {source.enabled
+                    ? <Button size="sm" variant="outline" disabled={activateWebsiteSource.isPending} onClick={() => setWebsiteSourceActive(source.id, false)}>{t('Metti in pausa', 'Pausar')}</Button>
+                    : <Button size="sm" variant="outline" disabled={activateWebsiteSource.isPending || !(checks.domain && checks.privacy && checks.secret)} onClick={() => setWebsiteSourceActive(source.id, true)}>{t('Attiva', 'Activar')}</Button>}
+                  <Button size="sm" variant="ghost" disabled={revokeWebsiteSource.isPending} onClick={() => { if (window.confirm(t(`Revocare “${source.name}”? La chiave non sarà più accettata.`, `¿Revocar “${source.name}”? La clave dejará de aceptarse.`))) revokeWebsiteSource.mutate(source.id, { onSuccess: () => void refreshWebsiteSources(), onError: (error) => toast({ variant: 'destructive', title: errMsg(error) }) }); }}>{t('Revoca', 'Revocar')}</Button>
+                </div>}
+              </div>
+              {!source.enabled && !source.revokedAt && <fieldset className="mt-3 space-y-2">
+                <legend className="text-xs font-medium">{t('Prerequisiti per attivare', 'Requisitos para activar')}</legend>
+                <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={checks.domain} onChange={(event) => setWebsiteSourceChecks((current) => ({ ...current, [source.id]: { ...checks, domain: event.target.checked } }))} />{t('Ho verificato di controllare questo dominio.', 'He verificado que controlo este dominio.')}</label>
+                <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={checks.privacy} onChange={(event) => setWebsiteSourceChecks((current) => ({ ...current, [source.id]: { ...checks, privacy: event.target.checked } }))} />{t('L’informativa è stata revisionata e approvata.', 'El aviso se ha revisado y aprobado.')}</label>
+                <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={checks.secret} onChange={(event) => setWebsiteSourceChecks((current) => ({ ...current, [source.id]: { ...checks, secret: event.target.checked } }))} />{t('Il segreto è installato solo nel backend del modulo.', 'El secreto está instalado solo en el backend del formulario.')}</label>
+              </fieldset>}
+            </article>;
+          })}</div>}
+      </div>
+      <p className="mt-3 text-xs text-muted-foreground">{t('Firma lato server: HMAC-SHA256 di timestamp + punto + nonce + punto + corpo JSON grezzo. Timestamp entro 5 minuti; nonce UUID monouso; massimo 10 richieste al minuto per sorgente. Risposte valide solo per origine configurata.', 'Firma en el servidor: HMAC-SHA256 de timestamp + punto + nonce + punto + cuerpo JSON sin procesar. Timestamp dentro de 5 minutos; nonce UUID de un solo uso; máximo 10 solicitudes por minuto por fuente. Solo se aceptan solicitudes del origen configurado.')}</p>
+      {formError && !websiteSourceForm && !oneTime && <p className="mt-2 text-sm text-destructive" role="alert">{formError}</p>}
+    </section>
     <section className="mt-5 rounded-md border border-border bg-muted/20 p-4 text-xs leading-relaxed text-muted-foreground">
       <p className="font-medium text-foreground">{t('Sicurezza delle credenziali', 'Seguridad de credenciales')}</p>
       <p className="mt-1">{t('Le chiavi complete e i signing secret non vengono salvati nel browser né mostrati nelle liste. Conserva i segreti in un vault; se una chiave è esposta, revocala subito.', 'Las claves completas y los signing secrets no se guardan en el navegador ni aparecen en las listas. Guarda los secretos en un vault; si una clave queda expuesta, revócala de inmediato.')}</p>

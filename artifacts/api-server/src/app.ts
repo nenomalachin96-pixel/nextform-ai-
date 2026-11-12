@@ -34,7 +34,12 @@ app.use((req, res, next) => {
   if (/^[A-Za-z0-9_-]{1,64}$/.test(requestId)) res.setHeader("X-Request-Id", requestId);
   next();
 });
-app.use(express.json({ limit: "8mb" }));
+app.use(express.json({
+  limit: "8mb",
+  verify: (req, _res, buffer) => {
+    (req as express.Request & { rawBody?: Buffer }).rawBody = Buffer.from(buffer);
+  },
+}));
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 app.use("/api", router);

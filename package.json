@@ -20,8 +20,9 @@
     "test:openai:live": "NEXTFORM_OPENAI_LIVE_TEST=1 NEXTFORM_SKIP_BROWSER_E2E=1 pnpm --filter @workspace/scripts exec tsx src/quickActionsSmoke.ts",
     "test:osm:live": "RUN_OSM_LIVE_TEST=1 pnpm --filter @workspace/scripts exec tsx ../artifacts/api-server/tests/business-scraper-osm-live-check.ts",
     "test:quick-action-ux": "pnpm --filter @workspace/scripts exec tsx ../artifacts/nextform-ai/tests/quick-action-ux.test.ts",
+    "test:website-leads": "bash scripts/test-website-leads.sh",
     "test:data-isolation": "NEXTFORM_TEST_DATA_ONLY=1 pnpm --filter @workspace/scripts exec tsx src/quickActionsSmoke.ts",
-    "test:e2e:quick-actions": "pnpm run test:agent-crm && pnpm run test:agent-opportunity && pnpm run test:agent-chat-policy && pnpm run test:acquisition-strategy && pnpm run test:quick-action-ux && pnpm --filter @workspace/scripts exec tsx ../artifacts/nextform-ai/tests/opportunity-automation.test.ts && pnpm --filter @workspace/scripts exec tsx src/quickActionsSmoke.ts"
+    "test:e2e:quick-actions": "pnpm run test:agent-crm && pnpm run test:agent-opportunity && pnpm run test:agent-chat-policy && pnpm run test:acquisition-strategy && pnpm run test:quick-action-ux && pnpm run test:website-leads && pnpm --filter @workspace/nextform-ai exec tsx tests/opportunity-automation.test.ts && pnpm --filter @workspace/scripts exec tsx src/quickActionsSmoke.ts"
   },
   "private": true,
   "dependencies": {

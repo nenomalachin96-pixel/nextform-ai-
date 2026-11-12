@@ -1466,6 +1466,65 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ApiKey" }
+  /developer/website-lead-sources:
+    get:
+      operationId: listWebsiteLeadSources
+      responses:
+        "200":
+          description: User-owned website form sources without signing secrets
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WebsiteLeadSources" }
+    post:
+      operationId: createWebsiteLeadSource
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WebsiteLeadSourceInput" }
+      responses:
+        "201":
+          description: Source created disabled; signing secret is returned once
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WebsiteLeadSourceCreated" }
+  /developer/website-lead-sources/{sourceId}/activation:
+    parameters:
+      - in: path
+        name: sourceId
+        required: true
+        schema: { type: string, format: uuid }
+    patch:
+      operationId: updateWebsiteLeadSourceActivation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WebsiteLeadSourceActivationInput" }
+      responses:
+        "200":
+          description: Source enabled or paused
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WebsiteLeadSource" }
+        "400": { description: Required live prerequisites are not confirmed }
+        "404": { description: Source not found in the current account }
+        "409": { description: Source has been revoked }
+  /developer/website-lead-sources/{sourceId}:
+    parameters:
+      - in: path
+        name: sourceId
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      operationId: revokeWebsiteLeadSource
+      responses:
+        "200":
+          description: Source permanently revoked
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WebsiteLeadSource" }
+        "404": { description: Source not found in the current account }
   /developer/webhooks:
     get:
       operationId: listDeveloperWebhooks
@@ -1534,6 +1593,55 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ApiEventPage" }
+  /v1/website-leads/{sourceId}:
+    parameters:
+      - in: path
+        name: sourceId
+        required: true
+        schema: { type: string, format: uuid }
+    options:
+      operationId: preflightWebsiteLead
+      responses:
+        "204": { description: Allowed exact-origin preflight for an active source }
+        "403": { description: Request rejected }
+    post:
+      operationId: receiveWebsiteLead
+      description: >
+        Accepts only an active source's exact configured HTTPS Origin. The raw JSON body must
+        be signed as HMAC-SHA256 over timestamp + "." + nonce + "." + rawBody, using the
+        one-time source secret. Requests require X-Nextform-Timestamp (Unix seconds),
+        X-Nextform-Nonce (unique UUID), X-Nextform-Signature (sha256=hex), explicit consent,
+        and the currently configured privacyNoticeVersion. Timestamp tolerance is five minutes.
+        Successful submissions create Inbox previews only; they do not create CRM records or
+        trigger lead-created events.
+      parameters:
+        - in: header
+          name: X-Nextform-Timestamp
+          required: true
+          schema: { type: string, pattern: "^[0-9]{10,13}$" }
+        - in: header
+          name: X-Nextform-Nonce
+          required: true
+          schema: { type: string, format: uuid }
+        - in: header
+          name: X-Nextform-Signature
+          required: true
+          schema: { type: string, pattern: "^sha256=[a-fA-F0-9]{64}$" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WebsiteLeadSubmission" }
+      responses:
+        "202":
+          description: Accepted into the Inbox for review (or silently discarded as spam)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WebsiteLeadAccepted" }
+        "400": { description: Request rejected }
+        "401": { description: Request rejected }
+        "409": { description: Request rejected }
+        "429": { description: Request rejected }
   /v1/leads:
     post:
       operationId: createApiLead
@@ -2887,6 +2995,64 @@ components:
       properties:
         name: { type: string, minLength: 1, maxLength: 100 }
         scopes: { type: array, minItems: 1, maxItems: 2, items: { $ref: "#/components/schemas/ApiKeyScope" } }
+    WebsiteLeadSourceInput:
+      type: object
+      required: [name, origin, privacyNotice, privacyNoticeVersion]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        origin: { type: string, format: uri, minLength: 9, maxLength: 300 }
+        privacyNotice: { type: string, minLength: 1, maxLength: 5000 }
+        privacyNoticeVersion: { type: string, minLength: 1, maxLength: 50 }
+    WebsiteLeadSource:
+      type: object
+      required: [id, name, origin, privacyNotice, privacyNoticeVersion, enabled, createdAt, updatedAt, domainVerifiedAt, privacyReviewedAt, signingSecretInstalledAt, revokedAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        origin: { type: string, format: uri }
+        privacyNotice: { type: string }
+        privacyNoticeVersion: { type: string }
+        enabled: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        domainVerifiedAt: { type: ["string", "null"], format: date-time }
+        privacyReviewedAt: { type: ["string", "null"], format: date-time }
+        signingSecretInstalledAt: { type: ["string", "null"], format: date-time }
+        revokedAt: { type: ["string", "null"], format: date-time }
+    WebsiteLeadSources:
+      type: array
+      items: { $ref: "#/components/schemas/WebsiteLeadSource" }
+    WebsiteLeadSourceCreated:
+      type: object
+      required: [source, signingSecret]
+      properties:
+        source: { $ref: "#/components/schemas/WebsiteLeadSource" }
+        signingSecret: { type: string }
+    WebsiteLeadSourceActivationInput:
+      type: object
+      required: [enabled, domainVerified, privacyReviewed, signingSecretInstalled]
+      properties:
+        enabled: { type: boolean }
+        domainVerified: { type: boolean }
+        privacyReviewed: { type: boolean }
+        signingSecretInstalled: { type: boolean }
+    WebsiteLeadSubmission:
+      type: object
+      required: [name, message, consent, privacyNoticeVersion]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        companyName: { type: string, maxLength: 200 }
+        email: { type: string, format: email, maxLength: 254 }
+        phone: { type: string, maxLength: 80 }
+        message: { type: string, minLength: 1, maxLength: 5000 }
+        consent: { type: boolean }
+        privacyNoticeVersion: { type: string, minLength: 1, maxLength: 50 }
+        website: { type: string, maxLength: 200 }
+    WebsiteLeadAccepted:
+      type: object
+      required: [accepted]
+      properties:
+        accepted: { type: boolean, enum: [true] }
     ApiKey:
       type: object
       required: [id, name, keyPrefix, scopes, createdAt, lastUsedAt, revokedAt]

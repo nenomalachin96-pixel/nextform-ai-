@@ -207,6 +207,20 @@ async function visible(locator: ReturnType<Page["getByTestId"]>) {
   await locator.waitFor({ state: "visible", timeout: 15_000 });
 }
 
+async function waitForSmokeSignal(signal: Promise<void>, description: string) {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      signal,
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => reject(new Error(`${description} was not reached within 15 seconds.`)), 15_000);
+      }),
+    ]);
+  } finally {
+    if (timeout) clearTimeout(timeout);
+  }
+}
+
 function documentFileInput(page: Page) {
   return page.getByTestId("dialog-document-upload").getByTestId("input-document-file");
 }
@@ -3133,7 +3147,7 @@ async function testUpload(
   mark("show transfer progress and recover from a temporary storage error");
   await page.setViewportSize({ width: 390, height: 760 });
   await uploadButton.click();
-  await uploadRouteReached;
+  await waitForSmokeSignal(uploadRouteReached, "The retried private-storage request");
   const progressBar = uploadDialog.getByRole("progressbar");
   await progressBar.waitFor({ state: "visible" });
   assert.equal(await progressBar.getAttribute("aria-label"), "Progreso de carga");
@@ -3157,7 +3171,7 @@ async function testUpload(
   assert.equal(await page.getByTestId("select-document-entity").innerText(), opportunityTitle,
     "the upload keeps its selected record after attempted action changes");
   releaseTransfer?.();
-  await verificationRouteReached;
+  await waitForSmokeSignal(verificationRouteReached, "The retried document-verification request");
   await page.waitForFunction(() => {
     const progress = (globalThis as unknown as { document: { querySelector: (selector: string) => { getAttribute: (name: string) => string | null } | null } })
       .document.querySelector('[role="progressbar"]');
@@ -3519,7 +3533,10 @@ async function runBrowserSmoke(
   pgBinDir: string,
   databaseUrl: string,
 ) {
-  const mark = (step: string) => { setPhase(step); };
+  const mark = (step: string) => {
+    setPhase(step);
+    if (process.env.E2E_DEBUG === "1") console.log(`DEBUG browser smoke step: ${step}`);
+  };
   let resolvedExecutable = process.env.CHROMIUM_PATH ?? "";
   if (!resolvedExecutable) {
     try {
@@ -4141,7 +4158,17 @@ async function runBrowserSmoke(
     const linkedOpportunity = opportunities.find((item) => item.id === opportunityId);
     assert.ok(linkedOpportunity, "test opportunity remains available in the isolated account");
 
-    await testUpload(page, webOrigin, opportunityId, linkedOpportunity.title, mark);
+    mark("run document upload smoke in a fresh authenticated page");
+    const uploadPage = await context.newPage();
+    uploadPage.setDefaultTimeout(15_000);
+    const uploadPageErrors: string[] = [];
+    uploadPage.on("pageerror", (error) => uploadPageErrors.push(error.name));
+    try {
+      await testUpload(uploadPage, webOrigin, opportunityId, linkedOpportunity.title, mark);
+      assert.deepEqual(uploadPageErrors, [], "the document archive flow should not trigger browser errors");
+    } finally {
+      await uploadPage.close();
+    }
     await runAgentChatCrmSmoke(page, webOrigin, opportunityId, mark);
     await runAcquisitionStrategySmoke(page, webOrigin, mark);
     await exerciseBusinessScraperProvenance(page, webOrigin, pgBinDir, databaseUrl, ownerEmail, mark);
