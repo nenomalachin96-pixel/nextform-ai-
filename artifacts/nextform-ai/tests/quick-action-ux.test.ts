@@ -70,6 +70,7 @@ const expectedPairs = [
   ['Apri esistente', 'Abrir existente'],
   ['Riprova', 'Reintentar'],
   ['Salvataggio…', 'Guardando…'],
+  ['Non è stato possibile creare il prompt.', 'No se pudo crear el prompt.'],
 ];
 for (const pair of expectedPairs) {
   assert.ok(translations.some(([it, es]) => it === pair[0] && es === pair[1]), `missing bilingual copy: ${pair.join(' / ')}`);
@@ -81,6 +82,7 @@ const quickActionSource = readFileSync(
 );
 assert.match(quickActionSource, /role="alert"/, 'validation and submission errors should be announced');
 assert.match(quickActionSource, /disabled=\{pending/, 'save actions should disable while a request is pending');
+assert.match(quickActionSource, /if \(pending\) return;/, 'quick actions cannot switch while a request or upload is pending');
 assert.match(quickActionSource, /autoFocus/, 'each quick form should focus its first field');
 assert.match(quickActionSource, /max-h-\[92dvh\] overflow-y-auto/, 'the dialog should scroll within a mobile viewport');
 assert.doesNotMatch(quickActionSource, /\bDUPLICATE\b/, 'technical duplicate codes must not be rendered in UI copy');

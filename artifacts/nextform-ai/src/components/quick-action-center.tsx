@@ -108,6 +108,7 @@ export function QuickActionCenter() {
   };
 
   const openAction = (next: Action, context?: Omit<QuickContext, 'action'>) => {
+    if (pending) return;
     if (!quickDialogActive.current) {
       returnFocusTarget.current = document.activeElement instanceof HTMLElement
         ? document.activeElement
@@ -150,7 +151,7 @@ export function QuickActionCenter() {
     window.addEventListener('nextform:quick-action', openQuick);
     window.addEventListener('keydown', keyboard);
     return () => { window.removeEventListener('nextform:quick-action', openQuick); window.removeEventListener('keydown', keyboard); };
-  }, [auth.user?.email, t]);
+  }, [auth.user?.email, pending, t]);
   useEffect(() => {
     retryCount.current = 0;
     setRetryable(false);

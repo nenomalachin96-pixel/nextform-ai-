@@ -259,6 +259,36 @@ async function openQuickAction(page: Page, action: "lead" | "opportunity" | "act
   if (action === "document") await visible(page.getByTestId("input-document-file"));
 }
 
+async function assertQuickActionFitsViewport(page: Page, action: "lead" | "opportunity" | "activity" | "document" | "prompt") {
+  await page.waitForTimeout(300);
+  const viewport = page.viewportSize();
+  const dialogs = page.getByRole("dialog");
+  const count = await dialogs.count();
+  assert.ok(count > 0 && viewport, `${action} dialog should have measurable mobile/desktop bounds`);
+  for (let index = 0; index < count; index += 1) {
+    const bounds = await dialogs.nth(index).boundingBox();
+    assert.ok(bounds, `${action} dialog ${index + 1} should have visible bounds`);
+    assert.ok(bounds.x >= 0 && bounds.y >= 0
+      && bounds.x + bounds.width <= viewport.width
+      && bounds.y + bounds.height <= viewport.height,
+    `${action} dialog fits ${viewport.width}x${viewport.height}: ${JSON.stringify(bounds)}`);
+  }
+}
+
+async function assertQuickActionInitialFocus(page: Page, action: "lead" | "opportunity" | "activity" | "document" | "prompt") {
+  const testIds = {
+    lead: "quick-lead-name",
+    opportunity: "quick-opportunity-title",
+    activity: "quick-activity-opportunity",
+    document: "input-document-file",
+    prompt: "quick-prompt-title",
+  } as const;
+  const field = page.getByTestId(testIds[action]);
+  await visible(field);
+  assert.equal(await field.evaluate((element) => element === element.ownerDocument.activeElement),
+    true, `${action} quick action focuses its first field`);
+}
+
 async function testAuth(
   page: Page,
   webOrigin: string,
@@ -666,7 +696,17 @@ async function assertDuplicateUiResponse(
     await page.getByTestId("quick-opportunity-need").fill("Test-only qualification");
     await page.getByTestId("quick-opportunity-next-action").fill("Test-only follow-up");
     await page.getByTestId("quick-opportunity-next-date").fill(nextDate);
+    const duplicateResponsePromise = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/api/records"
+      && response.request().method() === "POST"
+      && (response.request().postData() ?? "").includes(title));
     await page.getByTestId("quick-save-opportunity").click();
+    const duplicateResponse = await duplicateResponsePromise;
+    assert.equal(duplicateResponse.status(), 409, "the server resolves the competing opportunity create as a duplicate");
+    assert.equal(
+      (await duplicateResponse.json() as { existingRecordId?: string }).existingRecordId,
+      seedRecord.id,
+    );
     const openExisting = page.getByTestId("quick-open-duplicate-opportunity");
     await visible(openExisting);
     await openExisting.click();
@@ -678,7 +718,17 @@ async function assertDuplicateUiResponse(
     await editDialog.waitFor({ state: "hidden" });
   } else {
     await page.getByTestId("quick-prompt-title").fill(title);
+    const duplicateResponsePromise = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/api/records"
+      && response.request().method() === "POST"
+      && (response.request().postData() ?? "").includes(title));
     await page.getByTestId("quick-save-prompt").click();
+    const duplicateResponse = await duplicateResponsePromise;
+    assert.equal(duplicateResponse.status(), 409, "the server resolves the competing prompt create as a duplicate");
+    assert.equal(
+      (await duplicateResponse.json() as { existingRecordId?: string }).existingRecordId,
+      seedRecord.id,
+    );
     const openExisting = page.getByTestId("quick-open-duplicate-prompt");
     await visible(openExisting);
     await openExisting.click();
@@ -2644,13 +2694,24 @@ async function exerciseQuickActionCreateFlows(page: Page, webOrigin: string, mar
     new URL(response.url()).pathname === "/api/records"
     && response.request().method() === "POST"
     && (response.request().postData() ?? "").includes(opportunityTitle));
-  await page.getByTestId("quick-save-opportunity").click();
+  await page.getByTestId("quick-save-opportunity").evaluate((element) => {
+    const button = element as unknown as { click: () => void };
+    button.click();
+    button.click();
+  });
   const opportunityResponse = await opportunityResponsePromise;
   assert.equal(opportunityResponse.status(), 201);
   const opportunity = await opportunityResponse.json() as { id?: string; kind?: string; title?: string };
   assert.ok(opportunity.id);
   assert.equal(opportunity.kind, "opportunity");
   assert.equal(opportunity.title, opportunityTitle);
+  const savedOpportunities = await page.request.get(`${webOrigin}/api/records?kind=opportunity`);
+  assert.equal(savedOpportunities.status(), 200);
+  assert.equal(
+    (await savedOpportunities.json() as Array<{ title: string }>).filter((record) => record.title === opportunityTitle).length,
+    1,
+    "repeated opportunity submits must leave one record",
+  );
   await waitForPathname(page, "/opportunities");
 
   mark("create linked activity through quick action");
@@ -2664,13 +2725,24 @@ async function exerciseQuickActionCreateFlows(page: Page, webOrigin: string, mar
   const activityResponsePromise = page.waitForResponse((response) =>
     new URL(response.url()).pathname === `/api/opportunities/${convertedOpportunityId}/activities`
     && response.request().method() === "POST");
-  await page.getByTestId("quick-save-activity").click();
+  await page.getByTestId("quick-save-activity").evaluate((element) => {
+    const button = element as unknown as { click: () => void };
+    button.click();
+    button.click();
+  });
   const activityResponse = await activityResponsePromise;
   assert.equal(activityResponse.status(), 201);
   const activity = await activityResponse.json() as { id?: string; title?: string; opportunityId?: string };
   assert.ok(activity.id);
   assert.equal(activity.title, activityTitle);
   assert.equal(activity.opportunityId, convertedOpportunityId);
+  const activitiesResponse = await page.request.get(`${webOrigin}/api/activities`);
+  assert.equal(activitiesResponse.status(), 200);
+  assert.equal(
+    (await activitiesResponse.json() as Array<{ title: string }>).filter((item) => item.title === activityTitle).length,
+    1,
+    "repeated activity submits must leave one record",
+  );
   await waitForPathname(page, "/activities");
 
   mark("create prompt through quick action with one controlled retry");
@@ -2701,12 +2773,17 @@ async function exerciseQuickActionCreateFlows(page: Page, webOrigin: string, mar
     await page.getByTestId("quick-save-prompt").click();
     assert.equal((await failedSave).status(), 503);
     await visible(page.getByTestId("quick-action-retry"));
+    await visible(page.getByTestId("quick-action-error").getByText("Non è stato possibile creare il prompt.", { exact: true }));
     assert.equal(await page.getByTestId("quick-prompt-title").inputValue(), promptTitle);
     const retriedSave = page.waitForResponse((response) =>
       new URL(response.url()).pathname === "/api/records"
       && response.request().method() === "POST"
       && (response.request().postData() ?? "").includes(promptTitle));
-    await page.getByTestId("quick-action-retry").click();
+    await page.getByTestId("quick-action-retry").evaluate((element) => {
+      const button = element as unknown as { click: () => void };
+      button.click();
+      button.click();
+    });
     const promptResponse = await retriedSave;
     assert.equal(promptResponse.status(), 201);
     const prompt = await promptResponse.json() as { id?: string; kind?: string; title?: string };
@@ -2714,10 +2791,65 @@ async function exerciseQuickActionCreateFlows(page: Page, webOrigin: string, mar
     assert.equal(prompt.kind, "prompt");
     assert.equal(prompt.title, promptTitle);
     assert.equal(transientFailureSent, true);
+    const savedPrompts = await page.request.get(`${webOrigin}/api/records?kind=prompt`);
+    assert.equal(savedPrompts.status(), 200);
+    assert.equal(
+      (await savedPrompts.json() as Array<{ title: string }>).filter((record) => record.title === promptTitle).length,
+      1,
+      "repeated prompt retries must leave one record",
+    );
     await waitForPathname(page, "/prompts");
   } finally {
     await page.unroute("**/api/records");
   }
+
+  mark("show Spanish quick-action server error without losing the draft");
+  const spanishSave = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/settings"
+    && response.request().method() === "PUT"
+    && response.ok(), { timeout: 15_000 });
+  await page.locator("aside").getByTestId("button-lang-es").click();
+  await spanishSave;
+  const spanishPromptTitle = `E2E quick prompt error ${suffix}`;
+  await page.goto(`${webOrigin}/dashboard`);
+  await openQuickAction(page, "prompt");
+  await page.getByTestId("quick-prompt-title").fill(spanishPromptTitle);
+  let spanishFailureSent = false;
+  const promptCreateRoute = async (route: Route) => {
+    if (!spanishFailureSent && route.request().method() === "POST"
+      && (route.request().postData() ?? "").includes(spanishPromptTitle)) {
+      spanishFailureSent = true;
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "TEMPORARY_UNAVAILABLE" }),
+      });
+      return;
+    }
+    await route.continue();
+  };
+  await page.route("**/api/records", promptCreateRoute);
+  try {
+    const failedSpanishSave = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/api/records"
+      && response.request().method() === "POST"
+      && (response.request().postData() ?? "").includes(spanishPromptTitle));
+    await page.getByTestId("quick-save-prompt").click();
+    assert.equal((await failedSpanishSave).status(), 503);
+    await visible(page.getByTestId("quick-action-error").getByText("No se pudo crear el prompt.", { exact: true }));
+    assert.equal(await page.getByTestId("quick-prompt-title").inputValue(), spanishPromptTitle,
+      "a failed Spanish save preserves the user's prompt draft");
+  } finally {
+    await page.unroute("**/api/records", promptCreateRoute);
+  }
+  assert.equal(spanishFailureSent, true);
+  await closeQuickAction(page);
+  const italianSave = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/settings"
+    && response.request().method() === "PUT"
+    && response.ok(), { timeout: 15_000 });
+  await page.locator("aside").getByTestId("button-lang-it").click();
+  await italianSave;
 
   return { convertedOpportunityId, opportunityId: opportunity.id };
 }
@@ -2852,11 +2984,32 @@ async function testUpload(
   assert.equal(await page.getByTestId("select-document-category").innerText(), "Fattura");
 
   mark("show transfer progress and recover from a temporary storage error");
+  await page.setViewportSize({ width: 390, height: 760 });
   await uploadButton.click();
   await uploadRouteReached;
   const progressBar = uploadDialog.getByRole("progressbar");
   await progressBar.waitFor({ state: "visible" });
   assert.equal(await progressBar.getAttribute("aria-label"), "Avanzamento caricamento");
+  await page.waitForFunction(() => {
+    const tab = (globalThis as unknown as { document: { querySelector: (selector: string) => { disabled?: boolean } | null } })
+      .document.querySelector('[data-testid="quick-tab-lead"]');
+    return tab?.disabled === true;
+  });
+  await page.keyboard.press("Control+j");
+  await page.evaluate(() => {
+    const runtime = globalThis as unknown as {
+      window: { dispatchEvent: (event: unknown) => boolean };
+      CustomEvent: new (type: string, init: { detail: string }) => unknown;
+    };
+    runtime.window.dispatchEvent(new runtime.CustomEvent("nextform:quick-action", { detail: "prompt" }));
+  });
+  assert.equal(await page.getByTestId("quick-tab-document").getAttribute("aria-pressed"), "true",
+    "keyboard shortcuts and external open events cannot switch actions during upload");
+  assert.equal(await page.getByTestId("input-document-description").inputValue(), description,
+    "the upload keeps its description after attempted action changes");
+  assert.equal(await page.getByTestId("select-document-entity").innerText(), opportunityTitle,
+    "the upload keeps its selected record after attempted action changes");
+  await page.setViewportSize({ width: 1440, height: 720 });
   releaseTransfer?.();
   await uploadError.getByText(
     "Archivio file non disponibile. Riprova più tardi.",
@@ -3414,12 +3567,27 @@ async function runBrowserSmoke(
     console.log(`PASS: ${protectedRoutes.length} authenticated routes rendered on desktop/mobile; max route navigation ${Math.max(...routeDurations)} ms.`);
     await page.setViewportSize({ width: 1440, height: 720 });
 
-    for (const action of ["lead", "opportunity", "activity", "document", "prompt"] as const) {
-      mark(`open quick-action modal: ${action}`);
-      await openQuickAction(page, action);
-      mark(`close quick-action modal: ${action}`);
-      await closeQuickAction(page);
+    for (const viewport of [
+      { name: "desktop", width: 1440, height: 900 },
+      { name: "mobile", width: 390, height: 760 },
+    ] as const) {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await page.goto(`${webOrigin}/dashboard`);
+      for (const action of ["lead", "opportunity", "activity", "document", "prompt"] as const) {
+        mark(`open ${viewport.name} quick-action modal: ${action}`);
+        await openQuickAction(page, action);
+        await assertQuickActionInitialFocus(page, action);
+        await assertQuickActionFitsViewport(page, action);
+        mark(`close ${viewport.name} quick-action modal: ${action}`);
+        await closeQuickAction(page);
+        await page.waitForFunction((testId) => {
+          const active = (globalThis as unknown as { document: { activeElement: unknown; querySelector: (selector: string) => unknown } }).document;
+          return active.activeElement === active.querySelector(`[data-testid="${testId}"]`);
+        }, `global-quick-action-${action}`);
+      }
     }
+    await page.setViewportSize({ width: 1440, height: 720 });
+    await page.goto(`${webOrigin}/dashboard`);
 
     mark("quick-action validation");
     await openQuickAction(page, "lead");
