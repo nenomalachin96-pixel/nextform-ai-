@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import type { ReactNode } from 'react';
 import { AlertTriangle, Inbox } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -99,9 +100,24 @@ export function ConfirmDialog({ open, onOpenChange, title, desc, confirmLabel, o
   confirmDisabled?: boolean; cancelDisabled?: boolean; preventCloseOnConfirm?: boolean;
 }) {
   const { t } = useI18n();
+  const returnFocusTo = useRef<HTMLElement | null>(null);
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+      <AlertDialogContent
+        className="max-w-[calc(100vw_-_2rem)] sm:max-w-lg"
+        onOpenAutoFocus={() => {
+          const active = document.activeElement;
+          if (active instanceof HTMLElement) returnFocusTo.current = active;
+        }}
+        onCloseAutoFocus={(event) => {
+          const target = returnFocusTo.current;
+          returnFocusTo.current = null;
+          if (!target?.isConnected) return;
+          event.preventDefault();
+          target.focus();
+        }}
+        onEscapeKeyDown={(event) => event.stopPropagation()}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{desc}</AlertDialogDescription>

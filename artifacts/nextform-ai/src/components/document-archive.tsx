@@ -42,7 +42,8 @@ function apiCode(error: unknown): string {
 function uploadError(error: unknown, t: (it: string, es: string) => string) {
   const code = apiCode(error);
   if (code.includes('FILE_TOO_LARGE')) return t('Il file supera il limite di 20 MB.', 'El archivo supera el límite de 20 MB.');
-  if (code.includes('UNSUPPORTED_FILE_TYPE') || code.includes('FILE_TYPE_MISMATCH')) return t('Il contenuto non corrisponde a un formato supportato.', 'El contenido no coincide con un formato compatible.');
+  if (code.includes('UNSUPPORTED_FILE_TYPE')) return t('Formato file non supportato. Scegli PNG, JPG, WEBP, PDF, DOCX, XLSX o CSV.', 'Formato de archivo no compatible. Elige PNG, JPG, WEBP, PDF, DOCX, XLSX o CSV.');
+  if (code.includes('FILE_TYPE_MISMATCH')) return t('Il contenuto del file non corrisponde al formato dichiarato.', 'El contenido del archivo no coincide con el formato indicado.');
   if (code.includes('INVALID_DATE')) return t('Inserisci una data valida.', 'Introduce una fecha válida.');
   if (code.includes('UPLOAD_SIZE_MISMATCH')) return t('La dimensione del file caricato non corrisponde.', 'El tamaño del archivo cargado no coincide.');
   if (code.includes('DOCUMENT_STORAGE_UNAVAILABLE') || code.includes('OBJECT_STORAGE')) return t('Archivio file non disponibile. Riprova più tardi.', 'El archivo no está disponible. Inténtalo más tarde.');
@@ -290,7 +291,7 @@ export function DocumentAttachments({
       return;
     }
     if (file.size <= 0 || file.size > maxBytes) {
-      setError(t('Il file deve essere inferiore a 20 MB.', 'El archivo debe ser menor de 20 MB.'));
+      setError(t('Il file non può superare 20 MB.', 'El archivo no puede superar los 20 MB.'));
       return;
     }
     setBusy(true);

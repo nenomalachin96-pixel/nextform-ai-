@@ -2744,23 +2744,280 @@ async function testUpload(
   await page.goto(`${webOrigin}/dashboard`);
   await visible(page.getByTestId("global-quick-create"));
   await openQuickAction(page, "document");
+  const uploadDialog = page.getByRole("dialog").last();
+  const fileInput = page.getByTestId("input-document-file");
+  assert.equal(
+    await fileInput.evaluate((element) => element.matches(":focus")),
+    true,
+    "opening the upload modal focuses the file field",
+  );
+
   mark("link document to opportunity");
   await chooseOption(page, "select-document-entity-kind", "opportunity", "Opportunità");
   await chooseOption(page, "select-document-entity", opportunityId, opportunityTitle);
+  await chooseOption(page, "select-document-category", "invoice", "Fattura");
+  const documentDate = new Date().toISOString().slice(0, 10);
+  const description = "Private archive retry fixture";
+  await page.getByTestId("input-document-date").fill(documentDate);
+  await page.getByTestId("input-document-description").fill(description);
 
-  mark("select test image");
-  await page.getByTestId("input-document-file").setInputFiles({
+  mark("show recoverable unsupported-format and size errors");
+  await fileInput.setInputFiles({
+    name: "qa-unsupported.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("not a supported archive format"),
+  });
+  const uploadButton = uploadDialog.getByRole("button", { name: "Carica documento", exact: true });
+  await uploadButton.click();
+  const uploadError = page.getByTestId("document-upload-error");
+  await uploadError.getByText(
+    "Formato file non supportato. Scegli PNG, JPG, WEBP, PDF, DOCX, XLSX o CSV.",
+    { exact: true },
+  ).waitFor({ state: "visible" });
+  assert.equal(await page.getByTestId("input-document-description").inputValue(), description);
+  assert.equal(await page.getByTestId("input-document-date").inputValue(), documentDate);
+  assert.equal(await page.getByTestId("select-document-entity").innerText(), opportunityTitle);
+  assert.equal(await page.getByTestId("select-document-category").innerText(), "Fattura");
+
+  await fileInput.setInputFiles({
+    name: "qa-oversized.png",
+    mimeType: "image/png",
+    buffer: Buffer.alloc(20 * 1024 * 1024 + 1, 0),
+  });
+  await uploadButton.click();
+  await uploadError.getByText("Il file non può superare 20 MB.", { exact: true }).waitFor({ state: "visible" });
+  assert.equal(await page.getByTestId("input-document-description").inputValue(), description);
+  assert.equal(await page.getByTestId("select-document-entity").innerText(), opportunityTitle);
+
+  const requestHeaders = { origin: webOrigin, "sec-fetch-site": "same-origin" };
+  const rejectedBySizeLimit = await page.request.post(`${webOrigin}/api/documents`, {
+    headers: requestHeaders,
+    data: {
+      fileName: "qa-server-oversized.png",
+      fileSize: 20 * 1024 * 1024 + 1,
+      entityKind: "opportunity",
+      entityId: opportunityId,
+      category: "invoice",
+      documentDate,
+    },
+  });
+  assert.equal(rejectedBySizeLimit.status(), 413, "the server enforces the 20 MB limit independently");
+  assert.equal((await rejectedBySizeLimit.json() as { error?: string }).error, "FILE_TOO_LARGE");
+
+  mark("retain upload context after an interrupted transfer");
+  await fileInput.setInputFiles({
     name: "qa-smoke.png",
     mimeType: "image/png",
     buffer: Buffer.from(base64Png, "base64"),
   });
 
-  const uploadDialog = page.getByRole("dialog").last();
-  mark("upload and finalize test image");
-  await uploadDialog.getByRole("button", { name: "Carica documento", exact: true }).click();
+  let transferAttempts = 0;
+  let releaseTransfer: (() => void) | undefined;
+  let uploadRouteReachedResolve: (() => void) | undefined;
+  const uploadRouteReached = new Promise<void>((resolve) => { uploadRouteReachedResolve = resolve; });
+  await page.route("**/api/__e2e/storage/**", async (route) => {
+    transferAttempts += 1;
+    if (transferAttempts === 1) {
+      await route.abort("connectionreset");
+      return;
+    }
+    uploadRouteReachedResolve?.();
+    await new Promise<void>((resolve) => { releaseTransfer = resolve; });
+    await route.continue();
+  });
+
+  let verificationAttempts = 0;
+  await page.route("**/api/documents/*/finalize", async (route) => {
+    verificationAttempts += 1;
+    if (verificationAttempts === 1) {
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "DOCUMENT_STORAGE_UNAVAILABLE" }),
+      });
+      return;
+    }
+    await route.continue();
+  });
+
+  await uploadButton.click();
+  await uploadError.getByText(
+    "Operazione non riuscita. Controlla la connessione e riprova.",
+    { exact: true },
+  ).waitFor({ state: "visible" });
+  assert.match(await fileInput.inputValue(), /qa-smoke\.png$/);
+  assert.equal(await page.getByTestId("input-document-description").inputValue(), description);
+  assert.equal(await page.getByTestId("input-document-date").inputValue(), documentDate);
+  assert.equal(await page.getByTestId("select-document-entity").innerText(), opportunityTitle);
+  assert.equal(await page.getByTestId("select-document-category").innerText(), "Fattura");
+
+  mark("show transfer progress and recover from a temporary storage error");
+  await uploadButton.click();
+  await uploadRouteReached;
+  const progressBar = uploadDialog.getByRole("progressbar");
+  await progressBar.waitFor({ state: "visible" });
+  assert.equal(await progressBar.getAttribute("aria-label"), "Avanzamento caricamento");
+  releaseTransfer?.();
+  await uploadError.getByText(
+    "Archivio file non disponibile. Riprova più tardi.",
+    { exact: true },
+  ).waitFor({ state: "visible" });
+  await uploadDialog.getByText(
+    "File caricato. Completa la verifica prima di salvarlo.",
+    { exact: true },
+  ).waitFor({ state: "visible" });
+  assert.equal(await page.getByTestId("input-document-description").inputValue(), description);
+  assert.equal(await page.getByTestId("input-document-date").inputValue(), documentDate);
+  assert.equal(await page.getByTestId("select-document-entity").innerText(), opportunityTitle);
+  assert.equal(await page.getByTestId("select-document-category").innerText(), "Fattura");
+
+  await uploadDialog.getByRole("button", { name: "Riprova verifica", exact: true }).click();
   await waitForPathname(page, "/documents");
+  await page.unroute("**/api/__e2e/storage/**");
+  await page.unroute("**/api/documents/*/finalize");
+
   mark("verify uploaded file appears in Documents");
   await page.getByText("qa-smoke.png", { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+  const imageBytes = Buffer.from(base64Png, "base64");
+  const listedDocumentsResponse = await page.request.get(`${webOrigin}/api/documents?opportunityId=${opportunityId}`);
+  assert.equal(listedDocumentsResponse.status(), 200);
+  const listedDocuments = await listedDocumentsResponse.json() as Array<Record<string, unknown> & {
+    id: string;
+    fileName: string;
+  }>;
+  const uploadedDocument = listedDocuments.find((document) => document.fileName === "qa-smoke.png");
+  assert.ok(uploadedDocument, "the owner can list the completed upload");
+  assert.equal(uploadedDocument.category, "invoice", "invoice remains document metadata");
+  assert.equal(uploadedDocument.documentDate, documentDate);
+  assert.equal(uploadedDocument.description, description);
+  assert.equal("objectPath" in uploadedDocument, false, "private storage paths are not exposed in document metadata");
+  assert.equal("uploadUrl" in uploadedDocument, false, "upload URLs are not persisted as public document links");
+  assert.equal("signatureStatus" in uploadedDocument, false, "a contract category does not create a signing status");
+  assert.equal("issuedAt" in uploadedDocument, false, "an invoice category does not issue an invoice");
+
+  mark("verify private preview, download, and anonymous denial");
+  const browser = page.context().browser();
+  assert.ok(browser);
+  const anonymousContext = await browser.newContext();
+  try {
+    const anonymousResponses = await Promise.all([
+      anonymousContext.request.get(`${webOrigin}/api/documents`),
+      anonymousContext.request.get(`${webOrigin}/api/documents/${uploadedDocument.id}/file`),
+      anonymousContext.request.get(`${webOrigin}/api/documents/${uploadedDocument.id}/download`),
+      anonymousContext.request.delete(`${webOrigin}/api/documents/${uploadedDocument.id}`),
+    ]);
+    assert.ok(anonymousResponses.every((response) => response.status() === 401),
+      "anonymous users cannot list, preview, download, or delete private documents");
+  } finally {
+    await anonymousContext.close();
+  }
+
+  const previewResponse = await page.request.get(`${webOrigin}/api/documents/${uploadedDocument.id}/file`);
+  assert.equal(previewResponse.status(), 200);
+  assert.match(previewResponse.headers()["content-disposition"] ?? "", /^inline;/);
+  assert.equal(previewResponse.headers()["cache-control"], "private, no-store");
+  assert.doesNotMatch(previewResponse.headers()["cache-control"] ?? "", /public/i);
+  assert.deepEqual(Buffer.from(await previewResponse.body()), imageBytes);
+
+  const downloadResponse = await page.request.get(`${webOrigin}/api/documents/${uploadedDocument.id}/download`);
+  assert.equal(downloadResponse.status(), 200);
+  assert.match(downloadResponse.headers()["content-disposition"] ?? "", /^attachment;/);
+  assert.equal(downloadResponse.headers()["cache-control"], "private, no-store");
+  assert.deepEqual(Buffer.from(await downloadResponse.body()), imageBytes);
+
+  const attachmentCard = page.getByTestId(`document-${uploadedDocument.id}`);
+  await attachmentCard.getByRole("button", { name: "Anteprima", exact: true }).click();
+  const previewDialog = page.getByRole("dialog").last();
+  await previewDialog.locator('img[alt="qa-smoke.png"]').waitFor({ state: "visible" });
+  assert.equal(
+    await previewDialog.locator('img[alt="qa-smoke.png"]').evaluate((image) =>
+      (image as unknown as { naturalWidth: number }).naturalWidth),
+    1,
+    "the private image preview renders for its owner",
+  );
+  await page.keyboard.press("Escape");
+  await previewDialog.waitFor({ state: "hidden" });
+
+  mark("delete the private document and restore dialog focus");
+  const deleteButton = attachmentCard.getByRole("button", { name: "Elimina allegato", exact: true });
+  await deleteButton.click();
+  const deleteConfirmation = page.getByRole("alertdialog");
+  await deleteConfirmation.getByRole("button", { name: "Annulla", exact: true }).click();
+  await deleteConfirmation.waitFor({ state: "hidden" });
+  assert.equal(
+    await deleteButton.evaluate((element) => element.matches(":focus")),
+    true,
+    "canceling the confirmation returns focus to its invoking control",
+  );
+
+  await deleteButton.click();
+  await page.keyboard.press("Escape");
+  await deleteConfirmation.waitFor({ state: "hidden" });
+  assert.equal(
+    await deleteButton.evaluate((element) => element.matches(":focus")),
+    true,
+    "Escape closes the confirmation without moving focus into the parent page",
+  );
+
+  const previousViewport = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 640 });
+  await deleteButton.click();
+  const narrowConfirmation = page.getByRole("alertdialog");
+  await narrowConfirmation.waitFor({ state: "visible" });
+  await page.waitForTimeout(300);
+  const confirmationBounds = await narrowConfirmation.boundingBox();
+  assert.ok(confirmationBounds);
+  assert.ok(confirmationBounds.x >= 0 && confirmationBounds.x + confirmationBounds.width <= 320,
+    `the confirmation fits inside narrow mobile viewport gutters (x=${confirmationBounds.x}, width=${confirmationBounds.width}, viewport=${page.viewportSize()?.width})`);
+  await page.keyboard.press("Escape");
+  await narrowConfirmation.waitFor({ state: "hidden" });
+  assert.equal(
+    await deleteButton.evaluate((element) => element.matches(":focus")),
+    true,
+    "mobile confirmation Escape restores focus to the invoking control",
+  );
+  if (previousViewport) await page.setViewportSize(previousViewport);
+
+  await deleteButton.click();
+  const confirmedDelete = page.waitForResponse((response) =>
+    response.url().endsWith(`/api/documents/${uploadedDocument.id}`)
+    && response.request().method() === "DELETE");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Elimina", exact: true }).click();
+  assert.equal((await confirmedDelete).status(), 204);
+  await attachmentCard.waitFor({ state: "detached" });
+
+  mark("clean up a file whose contents do not match its extension");
+  const mismatchGrantResponse = await page.request.post(`${webOrigin}/api/documents`, {
+    headers: requestHeaders,
+    data: {
+      fileName: "qa-mismatch.pdf",
+      fileSize: imageBytes.length,
+      entityKind: "opportunity",
+      entityId: opportunityId,
+      category: "contract",
+      documentDate,
+      description: "Validation cleanup fixture",
+    },
+  });
+  assert.equal(mismatchGrantResponse.status(), 201);
+  const mismatchGrant = await mismatchGrantResponse.json() as { id: string; uploadUrl: string; contentType: string };
+  const privateUploadUrl = new URL(mismatchGrant.uploadUrl, webOrigin);
+  assert.equal(privateUploadUrl.origin, new URL(webOrigin).origin);
+  assert.match(privateUploadUrl.pathname, /^\/api\/__e2e\/storage\//);
+  assert.doesNotMatch(privateUploadUrl.pathname, /public-objects/i);
+  const mismatchStorageResponse = await page.request.put(privateUploadUrl.toString(), {
+    headers: { "content-type": mismatchGrant.contentType },
+    data: imageBytes,
+  });
+  assert.equal(mismatchStorageResponse.status(), 204);
+  const mismatchFinalizeResponse = await page.request.post(
+    `${webOrigin}/api/documents/${mismatchGrant.id}/finalize`,
+    { headers: requestHeaders },
+  );
+  assert.equal(mismatchFinalizeResponse.status(), 400);
+  assert.equal((await mismatchFinalizeResponse.json() as { error?: string }).error, "FILE_TYPE_MISMATCH");
+  assert.equal((await page.request.get(`${webOrigin}/api/documents/${mismatchGrant.id}/file`)).status(), 404,
+    "failed content validation removes the pending document and its private bytes");
 }
 
 async function runBrowserSmoke(
