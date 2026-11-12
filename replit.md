@@ -55,6 +55,7 @@ Workspace operativo per consulenza IA: prompt, agenti testuali, opportunità, cl
 ## Pointers
 
 - See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details
+- Internal MVP acceptance checklist and evidence: `docs/nextform-mvp-acceptance.md`
 
 ## Mandato operativo persistente — NEXTFORM-CODEX-20261112
 
