@@ -1277,6 +1277,7 @@ async function main() {
     let outlookRefreshIssued = false;
     let microsoftTokenExchangeCalls = 0;
     let outlookDeltaCalls = 0;
+    let calendarGraphReads = 0;
     let calendarGraphWrites = 0;
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -1420,8 +1421,16 @@ async function main() {
         }), { status: 200, headers: { "Content-Type": "application/json" } });
       }
       if (url.startsWith("https://graph.microsoft.com/v1.0/me/calendarView?")) {
+        const calendarRequest = new URL(url);
         assert.equal(init?.method ?? "GET", "GET", "Calendar availability checks never create or modify events");
         assert.equal(init?.body, undefined);
+        assert.equal(calendarRequest.searchParams.get("startDateTime"), "2026-11-09T00:00:00.000Z");
+        assert.equal(calendarRequest.searchParams.get("endDateTime"), "2026-11-16T00:00:00.000Z");
+        assert.equal(calendarRequest.searchParams.get("$top"), "100");
+        assert.equal(calendarRequest.searchParams.get("$select"), "id,subject,start,end,showAs,isAllDay,location,isCancelled");
+        assert.equal(calendarRequest.searchParams.get("$orderby"), "start/dateTime");
+        assert.equal(new Headers(init?.headers).get("Prefer"), 'outlook.timezone="UTC"');
+        calendarGraphReads += 1;
         return new Response(JSON.stringify({ value: [{
           id: "fixture-calendar-event-1",
           subject: "Fixture consultation",
@@ -1438,6 +1447,8 @@ async function main() {
         const eventBody = JSON.parse(String(init?.body));
         assert.equal(eventBody.transactionId, "2da6df3f-2c55-4759-83c3-d25aaee77f2c");
         assert.equal(eventBody.subject, "Confirmed fixture appointment");
+        assert.deepEqual(eventBody.start, { dateTime: "2026-11-09T10:00:00.000Z", timeZone: "UTC" });
+        assert.deepEqual(eventBody.end, { dateTime: "2026-11-09T10:30:00.000Z", timeZone: "UTC" });
         return new Response(JSON.stringify({
           id: "fixture-created-event-1",
           subject: eventBody.subject,
@@ -1718,6 +1729,25 @@ async function main() {
       );
       assert.equal(calendarRead.body.events.length, 1, "Calendar reads only a bounded, user-requested calendar view");
       assert.equal(calendarRead.body.events[0].showAs, "busy");
+      assert.equal(calendarGraphReads, 1);
+      assert.equal(calendarGraphWrites, 0, "A calendar availability read never makes a Graph write");
+      await assert.rejects(
+        () => invoke(integrationCalendarRouter, "/integration-hub/outlook-calendar/events", "get", a, {}, {}, {
+          startDateTime: "2026-11-09T00:00:00.000Z",
+          endDateTime: "2026-11-24T00:00:00.000Z",
+        }),
+        { code: "OUTLOOK_CALENDAR_INVALID_RANGE" },
+        "Calendar reads are limited to fourteen days",
+      );
+      await assert.rejects(
+        () => invoke(integrationCalendarRouter, "/integration-hub/outlook-calendar/events", "get", a, {}, {}, {
+          startDateTime: "2026-11-16T00:00:00.000Z",
+          endDateTime: "2026-11-09T00:00:00.000Z",
+        }),
+        { code: "OUTLOOK_CALENDAR_INVALID_RANGE" },
+        "Calendar reads reject reversed ranges",
+      );
+      assert.equal(calendarGraphReads, 1, "Invalid read ranges never reach Microsoft Graph");
       await assert.rejects(
         () => invoke(integrationCalendarRouter, "/integration-hub/outlook-calendar/events", "get", b, {}, {}, calendarQuery),
         { code: "INTEGRATION_NOT_CONNECTED" },
@@ -1735,19 +1765,80 @@ async function main() {
         "Creation route rejects calls without explicit confirmation",
       );
       assert.equal(calendarGraphWrites, 0, "Unconfirmed event proposals never reach Microsoft Graph");
+      const confirmedCalendarEventInput = {
+        subject: "Confirmed fixture appointment",
+        startDateTime: "2026-11-09T10:00:00.000Z",
+        endDateTime: "2026-11-09T10:30:00.000Z",
+        timeZone: "UTC",
+        confirmed: true,
+        idempotencyKey: "2da6df3f-2c55-4759-83c3-d25aaee77f2c",
+      };
+      await db.update(integrationCapabilityStates).set({
+        status: "reconnect_required",
+        lastError: "OUTLOOK_CALENDAR_PERMISSION_REQUIRED",
+        updatedAt: new Date(),
+      }).where(and(
+        eq(integrationCapabilityStates.userId, a),
+        eq(integrationCapabilityStates.capability, "outlook_calendar"),
+      ));
+      await assert.rejects(
+        () => invoke(integrationCalendarRouter, "/integration-hub/outlook-calendar/events", "get", a, {}, {}, calendarQuery),
+        { code: "OUTLOOK_CALENDAR_REAUTH_REQUIRED" },
+        "Calendar reads stop while Calendar permission requires reconnection",
+      );
+      await assert.rejects(
+        () => invoke(integrationCalendarRouter, "/integration-hub/outlook-calendar/events", "post", a, confirmedCalendarEventInput),
+        { code: "OUTLOOK_CALENDAR_REAUTH_REQUIRED" },
+        "Calendar writes stop while Calendar permission requires reconnection",
+      );
+      assert.equal(calendarGraphReads, 1);
+      assert.equal(calendarGraphWrites, 0);
+      const emailWhileCalendarReconnects = (await db.select().from(integrationCapabilityStates).where(and(
+        eq(integrationCapabilityStates.userId, a),
+        eq(integrationCapabilityStates.capability, "email"),
+      )))[0];
+      assert.equal(emailWhileCalendarReconnects.status, "connected",
+        "Calendar reconnect state does not change the separately authorized Email capability");
+      await db.update(integrationCapabilityStates).set({
+        status: "connected",
+        lastError: null,
+        updatedAt: new Date(),
+      }).where(and(
+        eq(integrationCapabilityStates.userId, a),
+        eq(integrationCapabilityStates.capability, "outlook_calendar"),
+      ));
+      await assert.rejects(
+        () => invoke(integrationCalendarRouter, "/integration-hub/outlook-calendar/events", "post", a, {
+          ...confirmedCalendarEventInput,
+          timeZone: "Mars/Olympus",
+        }),
+        { code: "OUTLOOK_CALENDAR_INVALID_TIMEZONE" },
+        "Event creation validates timezone identifiers before calling Graph",
+      );
+      await assert.rejects(
+        () => invoke(integrationCalendarRouter, "/integration-hub/outlook-calendar/events", "post", a, {
+          ...confirmedCalendarEventInput,
+          startDateTime: "2026-11-09T10:30:00.000Z",
+          endDateTime: "2026-11-09T10:00:00.000Z",
+        }),
+        { code: "OUTLOOK_CALENDAR_INVALID_RANGE" },
+        "Event creation rejects reversed times",
+      );
+      await assert.rejects(
+        () => invoke(integrationCalendarRouter, "/integration-hub/outlook-calendar/events", "post", a, {
+          ...confirmedCalendarEventInput,
+          endDateTime: "2026-11-10T10:30:00.000Z",
+        }),
+        { code: "OUTLOOK_CALENDAR_INVALID_RANGE" },
+        "Event creation rejects durations longer than one day",
+      );
+      assert.equal(calendarGraphWrites, 0, "Invalid event inputs never reach Microsoft Graph");
       const createdCalendarEvent = await invoke(
         integrationCalendarRouter,
         "/integration-hub/outlook-calendar/events",
         "post",
         a,
-        {
-          subject: "Confirmed fixture appointment",
-          startDateTime: "2026-11-09T10:00:00.000Z",
-          endDateTime: "2026-11-09T10:30:00.000Z",
-          timeZone: "UTC",
-          confirmed: true,
-          idempotencyKey: "2da6df3f-2c55-4759-83c3-d25aaee77f2c",
-        },
+        confirmedCalendarEventInput,
       );
       assert.equal(createdCalendarEvent.status, 201);
       assert.equal(createdCalendarEvent.body.id, "fixture-created-event-1");
@@ -1756,6 +1847,8 @@ async function main() {
         eq(integrationAuditLogs.userId, a), eq(integrationAuditLogs.action, "calendar_event_create"),
       )))[0];
       assert.equal(calendarAudit.status, "success");
+      assert.doesNotMatch(JSON.stringify(calendarAudit), /fixture-calendar-token|Confirmed fixture appointment/,
+        "Calendar audit records contain neither provider tokens nor private event titles");
       const strategyId = randomUUID();
       await db.insert(acquisitionStrategies).values({
         userId: a,
