@@ -2,8 +2,10 @@ modules = ["nodejs-24", "python-base-3.13", "postgresql-16"]
 
 [deployment]
 router = "application"
-deploymentTarget = "autoscale"
-
+deploymentTarget = "gce"
+build = "cd artifacts/api-server && pnpm run build"
+run = "cd artifacts/api-server && pnpm run start:reserved-vm"
+ignorePorts = false
 [deployment.postBuild]
 args = ["pnpm", "store", "prune"]
 env = { "CI" = "true" }
@@ -45,3 +47,6 @@ channel = "stable-25_05"
 [userenv]
 
 [userenv.shared]
+
+[objectStorage]
+defaultBucketID = "replit-objstore-260c7675-ae11-4c5f-aba7-08ad5fea15e9"
