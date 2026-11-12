@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { completeWithOpenClaw } from "../src/lib/openclawProvider";
+import { completeWithOpenClaw, OPENCLAW_CHAT_TIMEOUT_MS } from "../src/lib/openclawProvider";
 
 const originalFetch = globalThis.fetch;
+const originalAbortSignalTimeout = Object.getOwnPropertyDescriptor(AbortSignal, "timeout");
 const originalLocalMode = process.env.OPENCLAW_GATEWAY_LOCAL_MODE;
 const originalGatewayUrl = process.env.OPENCLAW_GATEWAY_URL;
 const originalGatewayToken = process.env.OPENCLAW_GATEWAY_TOKEN;
@@ -10,6 +11,16 @@ try {
   process.env.OPENCLAW_GATEWAY_LOCAL_MODE = "1";
   delete process.env.OPENCLAW_GATEWAY_URL;
   process.env.OPENCLAW_GATEWAY_TOKEN = "unit-test-only-gateway-token";
+
+  let appliedTimeoutMs: number | undefined;
+  Object.defineProperty(AbortSignal, "timeout", {
+    configurable: true,
+    value: (milliseconds: number) => {
+      appliedTimeoutMs = milliseconds;
+      return new AbortController().signal;
+    },
+  });
+  assert.equal(OPENCLAW_CHAT_TIMEOUT_MS, 60_000);
 
   let requestCount = 0;
   globalThis.fetch = async (input, init) => {
@@ -21,6 +32,7 @@ try {
     assert.equal(payload.model === "openai/gpt-6-luna", false);
     assert.equal(payload.max_tokens, 32);
     assert.equal(payload.stream, false);
+    assert.ok(init?.signal instanceof AbortSignal);
     return new Response(JSON.stringify({
       choices: [{ message: { content: "mock response" } }],
     }), {
@@ -35,6 +47,7 @@ try {
   );
   assert.equal(reply, "mock response");
   assert.equal(requestCount, 1);
+  assert.equal(appliedTimeoutMs, OPENCLAW_CHAT_TIMEOUT_MS);
   console.log("PASS: application OpenClaw client sends openclaw/default with internal loopback auth");
 
   globalThis.fetch = async () => new Response(JSON.stringify({
@@ -57,6 +70,11 @@ try {
   console.log("PASS: OpenClaw output-limit errors are categorized without exposing provider text");
 } finally {
   globalThis.fetch = originalFetch;
+  if (originalAbortSignalTimeout) {
+    Object.defineProperty(AbortSignal, "timeout", originalAbortSignalTimeout);
+  } else {
+    Reflect.deleteProperty(AbortSignal, "timeout");
+  }
   if (originalLocalMode === undefined) delete process.env.OPENCLAW_GATEWAY_LOCAL_MODE;
   else process.env.OPENCLAW_GATEWAY_LOCAL_MODE = originalLocalMode;
   if (originalGatewayUrl === undefined) delete process.env.OPENCLAW_GATEWAY_URL;

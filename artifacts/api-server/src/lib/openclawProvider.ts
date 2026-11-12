@@ -24,6 +24,7 @@ type GatewayConfig = { baseUrl: URL; token: string };
 type ConnectionMode = OpenClawHealthStatus["connectionMode"];
 const LOCAL_GATEWAY_URL = "http://127.0.0.1:18789";
 const OPENCLAW_GATEWAY_MODEL_ALIAS = "openclaw/default";
+export const OPENCLAW_CHAT_TIMEOUT_MS = 60_000;
 
 function localGatewayMode(): boolean {
   return process.env.OPENCLAW_GATEWAY_LOCAL_MODE?.trim() === "1";
@@ -162,7 +163,7 @@ async function request(
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
       redirect: "manual",
-      signal: AbortSignal.timeout(body ? 30_000 : 5_000),
+      signal: AbortSignal.timeout(body ? OPENCLAW_CHAT_TIMEOUT_MS : 5_000),
     });
   } catch (error) {
     const name = error && typeof error === "object" && "name" in error
