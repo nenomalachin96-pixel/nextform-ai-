@@ -51,13 +51,15 @@ function uploadError(error: unknown, t: (it: string, es: string) => string) {
   return t('Operazione non riuscita. Controlla la connessione e riprova.', 'No se pudo completar. Comprueba la conexión e inténtalo de nuevo.');
 }
 
-function uploadWithProgress(url: string, file: File, contentType: string, onProgress: (percent: number) => void) {
+function uploadWithProgress(url: string, file: File, contentType: string, onProgress: (percent: number | null) => void) {
   return new Promise<void>((resolve, reject) => {
     const request = new XMLHttpRequest();
     request.open('PUT', url);
     request.setRequestHeader('Content-Type', contentType);
     request.upload.onprogress = (event) => {
-      if (event.lengthComputable) onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+      onProgress(event.lengthComputable && event.total > 0
+        ? Math.min(100, Math.round((event.loaded / event.total) * 100))
+        : null);
     };
     request.onload = () => {
       if (request.status >= 200 && request.status < 300) resolve();
@@ -320,7 +322,7 @@ export function DocumentAttachments({
     setBusy(true);
     setCleanupNeeded(false);
     setVerifying(false);
-    setProgress(0);
+    setProgress(null);
     setError('');
     let id: string | null = null;
     let uploadedToStorage = false;
@@ -460,7 +462,7 @@ export function DocumentAttachments({
               <Textarea value={description} disabled={busy || !!pendingId} maxLength={2000} rows={3} onChange={(event) => setDescription(event.target.value)} data-testid="input-document-description" />
             </Field>
           </div>
-          {progress !== null && (busy || !!pendingId) && (
+          {(busy || (!!pendingId && !cleanupNeeded)) && (
             <div className="space-y-2" aria-live="polite">
               <Progress value={progress} aria-label={verifying ? t('Verifica del file', 'Verificación del archivo') : t('Avanzamento caricamento', 'Progreso de carga')} />
               <p className="text-xs text-muted-foreground">
@@ -468,7 +470,9 @@ export function DocumentAttachments({
                   ? t('Verifica del file e salvataggio…', 'Verificando y guardando el archivo…')
                   : pendingId
                     ? t('File trasferito al 100%.', 'Archivo transferido al 100%.')
-                    : `${t('Caricamento', 'Cargando')} ${progress}%`}
+                    : progress === null
+                      ? t('Caricamento in corso…', 'Carga en curso…')
+                      : `${t('Caricamento', 'Cargando')} ${progress}%`}
               </p>
             </div>
           )}

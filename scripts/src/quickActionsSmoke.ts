@@ -3168,11 +3168,46 @@ async function testUpload(
 
   mark("show transfer progress and recover from a temporary storage error");
   await page.setViewportSize({ width: 390, height: 760 });
+  await page.evaluate(() => {
+    const runtime = globalThis as unknown as {
+      XMLHttpRequest: { prototype: { send: (...args: unknown[]) => unknown } };
+      ProgressEvent: new (type: string, init: {
+        lengthComputable: boolean;
+        loaded: number;
+        total: number;
+      }) => unknown;
+    };
+    const prototype = runtime.XMLHttpRequest.prototype;
+    const send = prototype.send;
+    prototype.send = function (this: unknown, body?: unknown) {
+      const request = this as {
+        upload: {
+          onprogress: unknown;
+          dispatchEvent: (event: unknown) => boolean;
+        };
+      };
+      if (request.upload.onprogress) {
+        setTimeout(() => {
+          request.upload.dispatchEvent(new runtime.ProgressEvent("progress", {
+            lengthComputable: false,
+            loaded: 1024,
+            total: 0,
+          }));
+        }, 0);
+      }
+      return send.call(this, body);
+    };
+  });
   await uploadButton.click();
   await waitForSmokeSignal(uploadRouteReached, "The retried private-storage request");
   const progressBar = uploadDialog.getByRole("progressbar");
   await progressBar.waitFor({ state: "visible" });
   assert.equal(await progressBar.getAttribute("aria-label"), "Progreso de carga");
+  assert.equal(await progressBar.getAttribute("data-state"), "indeterminate",
+    "a progress event without a computable total renders an indeterminate bar");
+  assert.equal(await progressBar.getAttribute("aria-valuenow"), null,
+    "an unknown transfer total does not expose a misleading percentage");
+  await uploadDialog.getByText("Carga en curso…", { exact: true }).waitFor({ state: "visible" });
   await page.waitForFunction(() => {
     const tab = (globalThis as unknown as { document: { querySelector: (selector: string) => { disabled?: boolean } | null } })
       .document.querySelector('[data-testid="quick-tab-lead"]');
@@ -3199,6 +3234,7 @@ async function testUpload(
       .document.querySelector('[role="progressbar"]');
     return progress?.getAttribute("aria-label") === "Verificación del archivo";
   });
+  await uploadDialog.getByText("Verificando y guardando el archivo…", { exact: true }).waitFor({ state: "visible" });
   assert.equal(await progressBar.getAttribute("aria-valuenow"), "100",
     "the transfer progress reaches 100% before verification completes");
   releaseVerification?.();
