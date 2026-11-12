@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { and, eq, inArray } from "drizzle-orm";
@@ -310,6 +310,48 @@ async function main() {
         "deleted documents disappear from subsequent list requests");
       assert.equal((await apiRequest(`${base}/documents/${contract.id}/file`)).status, 404,
         "deleting a document also removes its private file");
+
+      const pendingGrantResponse = await apiRequest(`${base}/documents`, ownerCookie, {
+        method: "POST",
+        body: JSON.stringify({
+          fileName: "pending-cleanup.pdf",
+          fileSize: pdfBytes.length,
+          entityKind: "opportunity",
+          entityId: apiOpportunityId,
+          category: "invoice",
+          documentDate: "2026-10-12",
+          description: "Pending upload cleanup fixture",
+        }),
+      });
+      assert.equal(pendingGrantResponse.status, 201, "an isolated pending upload can be created");
+      const pendingGrant = await pendingGrantResponse.json() as { id: string; uploadUrl: string };
+      const pendingStorageResponse = await apiRequest(pendingGrant.uploadUrl, ownerCookie, {
+        method: "PUT",
+        headers: { "content-type": "application/pdf" },
+        body: pdfBytes,
+      });
+      assert.equal(pendingStorageResponse.status, 204, "the incomplete-upload fixture is stored privately");
+      const pendingRowBeforeDelete = await db.select({ status: documentAttachments.status })
+        .from(documentAttachments)
+        .where(and(
+          eq(documentAttachments.userId, apiUserId),
+          eq(documentAttachments.id, pendingGrant.id),
+        ));
+      assert.equal(pendingRowBeforeDelete[0]?.status, "pending");
+      assert.ok((await readdir(testStorageDir)).includes(`${pendingGrant.id}.bin`),
+        "the pending upload has a temporary private object before cancellation");
+      assert.equal((await apiRequest(`${base}/documents/${pendingGrant.id}`, ownerCookie, {
+        method: "DELETE",
+      })).status, 204, "the owner can cancel an incomplete upload");
+      const pendingRowAfterDelete = await db.select({ id: documentAttachments.id })
+        .from(documentAttachments)
+        .where(and(
+          eq(documentAttachments.userId, apiUserId),
+          eq(documentAttachments.id, pendingGrant.id),
+        ));
+      assert.deepEqual(pendingRowAfterDelete, [], "cancelling removes the pending database row");
+      assert.equal((await readdir(testStorageDir)).includes(`${pendingGrant.id}.bin`), false,
+        "cancelling removes the temporary private object");
     } finally {
       await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     }

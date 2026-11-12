@@ -489,16 +489,6 @@ export function QuickActionCenter() {
           <Button onClick={makeActivity} disabled={pending || !opportunities.data?.length} data-testid="quick-save-activity">{pending ? t('Salvataggio…', 'Guardando…') : t('Salva attività', 'Guardar actividad')}</Button>
           {!opportunities.data?.length && <p className="text-xs text-muted-foreground">{t('Crea prima un’opportunità per collegare un’attività.', 'Crea primero una oportunidad para vincular una actividad.')}</p>}
         </section>}
-        {action === 'document' && <DocumentAttachments mode="global" autoOpen onBusyChange={setDocumentBusy} onUploaded={(document) => {
-          invalidateCrm();
-          toast({ title: t('Documento caricato', 'Documento subido') });
-          reset();
-          setLocation(`/documents?open=${encodeURIComponent(document.id)}`);
-        }} initialEntityKind={documentContext?.kind} initialEntityId={documentContext?.id} records={{
-          client: (clients.data ?? []).map(({ id, title }) => ({ id, title })),
-          opportunity: (opportunities.data ?? []).map(({ id, title }) => ({ id, title })),
-          project: (allRecords.filter((r) => r.kind === 'project')).map(({ id, title }) => ({ id, title })),
-        }} />}
         {action === 'prompt' && <section className="space-y-3" data-testid="quick-form-prompt">
           <Field label={t('Titolo *', 'Título *')}><Input autoFocus value={prompt.title} onChange={(e) => { setPrompt({ ...prompt, title: e.target.value }); setDuplicatePrompt(null); setDuplicateTarget(null); setError(''); }} data-testid="quick-prompt-title" /></Field>
           <details><summary className="cursor-pointer text-xs text-muted-foreground" data-testid="quick-prompt-details-toggle">{t('Obiettivo opzionale', 'Objetivo opcional')}</summary>
@@ -518,6 +508,26 @@ export function QuickActionCenter() {
         </div>}
       </DialogContent>
     </Dialog>
+    <DocumentAttachments
+      mode="global"
+      autoOpen={open && action === 'document'}
+      active={open && action === 'document'}
+      hideTrigger
+      onBusyChange={setDocumentBusy}
+      onUploaded={(document) => {
+        invalidateCrm();
+        toast({ title: t('Documento caricato', 'Documento subido') });
+        reset();
+        setLocation(`/documents?open=${encodeURIComponent(document.id)}`);
+      }}
+      initialEntityKind={documentContext?.kind}
+      initialEntityId={documentContext?.id}
+      records={{
+        client: (clients.data ?? []).map(({ id, title }) => ({ id, title })),
+        opportunity: (opportunities.data ?? []).map(({ id, title }) => ({ id, title })),
+        project: (allRecords.filter((r) => r.kind === 'project')).map(({ id, title }) => ({ id, title })),
+      }}
+    />
     <Dialog open={searchOpen} onOpenChange={setSearchOpen}>
       <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-xl" data-testid="dialog-global-search">
         <DialogHeader><DialogTitle>{t('Cerca nel workspace', 'Buscar en el espacio')}</DialogTitle><DialogDescription>{t('Record privati e lead acquisiti. Usa Ctrl/⌘ K per aprire.', 'Registros privados y leads recibidos. Usa Ctrl/⌘ K para abrir.')}</DialogDescription></DialogHeader>

@@ -2892,6 +2892,10 @@ async function testUpload(
   const description = "Private archive retry fixture";
   await page.getByTestId("input-document-date").fill(documentDate);
   await page.getByTestId("input-document-description").fill(description);
+  const imageBytes = Buffer.concat([
+    Buffer.from(base64Png, "base64"),
+    Buffer.alloc(4 * 1024 * 1024),
+  ]);
 
   mark("show recoverable unsupported-format and size errors");
   await fileInput.setInputFiles({
@@ -2899,7 +2903,7 @@ async function testUpload(
     mimeType: "text/plain",
     buffer: Buffer.from("not a supported archive format"),
   });
-  const uploadButton = uploadDialog.getByRole("button", { name: "Carica documento", exact: true });
+  const uploadButton = uploadDialog.getByRole("button", { name: /Carica documento|Subir documento/ });
   await uploadButton.click();
   const uploadError = page.getByTestId("document-upload-error");
   await uploadError.getByText(
@@ -2937,11 +2941,7 @@ async function testUpload(
   assert.equal((await rejectedBySizeLimit.json() as { error?: string }).error, "FILE_TOO_LARGE");
 
   mark("retain upload context after an interrupted transfer");
-  await fileInput.setInputFiles({
-    name: "qa-smoke.png",
-    mimeType: "image/png",
-    buffer: Buffer.from(base64Png, "base64"),
-  });
+  await fileInput.setInputFiles({ name: "qa-smoke.png", mimeType: "image/png", buffer: imageBytes });
 
   let transferAttempts = 0;
   let releaseTransfer: (() => void) | undefined;
@@ -2957,11 +2957,31 @@ async function testUpload(
     await new Promise<void>((resolve) => { releaseTransfer = resolve; });
     await route.continue();
   });
+  const interruptedGrantResponse = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/documents"
+    && response.request().method() === "POST", { timeout: 15_000 });
+  let cleanupAttempts = 0;
+  await page.route("**/api/documents/*", async (route) => {
+    if (route.request().method() === "DELETE" && cleanupAttempts++ === 0) {
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "DOCUMENT_STORAGE_UNAVAILABLE" }),
+      });
+      return;
+    }
+    await route.continue();
+  });
 
   let verificationAttempts = 0;
+  let releaseVerification: (() => void) | undefined;
+  let verificationRouteReachedResolve: (() => void) | undefined;
+  const verificationRouteReached = new Promise<void>((resolve) => { verificationRouteReachedResolve = resolve; });
   await page.route("**/api/documents/*/finalize", async (route) => {
     verificationAttempts += 1;
     if (verificationAttempts === 1) {
+      verificationRouteReachedResolve?.();
+      await new Promise<void>((resolve) => { releaseVerification = resolve; });
       await route.fulfill({
         status: 503,
         contentType: "application/json",
@@ -2973,8 +2993,13 @@ async function testUpload(
   });
 
   await uploadButton.click();
+  const interruptedGrant = await (await interruptedGrantResponse).json() as { id: string };
   await uploadError.getByText(
-    "Operazione non riuscita. Controlla la connessione e riprova.",
+    "Archivio file non disponibile. Riprova più tardi.",
+    { exact: true },
+  ).waitFor({ state: "visible" });
+  await page.getByText(
+    "Caricamento interrotto. Nessun allegato è stato salvato; rimuovi il file temporaneo prima di riprovare.",
     { exact: true },
   ).waitFor({ state: "visible" });
   assert.match(await fileInput.inputValue(), /qa-smoke\.png$/);
@@ -2983,13 +3008,49 @@ async function testUpload(
   assert.equal(await page.getByTestId("select-document-entity").innerText(), opportunityTitle);
   assert.equal(await page.getByTestId("select-document-category").innerText(), "Fattura");
 
+  mark("retry cleanup after an interrupted transfer leaves a temporary record");
+  await uploadDialog.getByRole("button", { name: "Elimina caricamento", exact: true }).click();
+  await visible(page.getByRole("alertdialog"));
+  const cleanupRetryResponse = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === `/api/documents/${interruptedGrant.id}`
+    && response.request().method() === "DELETE", { timeout: 15_000 });
+  await page.getByTestId("button-confirm-ok").click();
+  assert.equal((await cleanupRetryResponse).status(), 204, "retrying cleanup removes the temporary row");
+  assert.equal((await page.request.get(`${webOrigin}/api/documents/${interruptedGrant.id}/file`)).status(), 404,
+    "retrying cleanup removes any partially uploaded object");
+  await page.unroute("**/api/documents/*");
+  await chooseOption(page, "select-document-category", "invoice", "Fattura");
+  await page.getByTestId("input-document-date").fill(documentDate);
+  await page.getByTestId("input-document-description").fill(description);
+  await fileInput.setInputFiles({ name: "qa-smoke.png", mimeType: "image/png", buffer: imageBytes });
+
+  mark("reopen the upload and switch to Spanish without losing retry data");
+  await closeQuickAction(page);
+  const spanishRetryLanguageButton = page.locator("aside").getByTestId("button-lang-es");
+  if (await spanishRetryLanguageButton.getAttribute("aria-pressed") !== "true") {
+    const spanishLanguageSaved = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/api/settings"
+      && response.request().method() === "PUT", { timeout: 15_000 });
+    await spanishRetryLanguageButton.click();
+    assert.equal((await spanishLanguageSaved).status(), 200, "Spanish is saved before retrying the upload");
+  }
+  await openQuickAction(page, "document");
+  await visible(fileInput);
+  await page.getByText("qa-smoke.png · 4.00 MB", { exact: true }).waitFor({ state: "visible" });
+  assert.equal(await page.getByTestId("input-document-description").inputValue(), description);
+  assert.equal(await page.getByTestId("input-document-date").inputValue(), documentDate);
+  assert.equal(await page.getByTestId("select-document-entity").innerText(), opportunityTitle);
+  assert.equal(await page.getByTestId("select-document-category").innerText(), "Factura");
+  assert.equal(await fileInput.evaluate((element) => element === element.ownerDocument.activeElement),
+    true, "reopening the upload restores focus to its file field");
+
   mark("show transfer progress and recover from a temporary storage error");
   await page.setViewportSize({ width: 390, height: 760 });
   await uploadButton.click();
   await uploadRouteReached;
   const progressBar = uploadDialog.getByRole("progressbar");
   await progressBar.waitFor({ state: "visible" });
-  assert.equal(await progressBar.getAttribute("aria-label"), "Avanzamento caricamento");
+  assert.equal(await progressBar.getAttribute("aria-label"), "Progreso de carga");
   await page.waitForFunction(() => {
     const tab = (globalThis as unknown as { document: { querySelector: (selector: string) => { disabled?: boolean } | null } })
       .document.querySelector('[data-testid="quick-tab-lead"]');
@@ -3009,29 +3070,79 @@ async function testUpload(
     "the upload keeps its description after attempted action changes");
   assert.equal(await page.getByTestId("select-document-entity").innerText(), opportunityTitle,
     "the upload keeps its selected record after attempted action changes");
-  await page.setViewportSize({ width: 1440, height: 720 });
   releaseTransfer?.();
+  await verificationRouteReached;
+  await page.waitForFunction(() => {
+    const progress = (globalThis as unknown as { document: { querySelector: (selector: string) => { getAttribute: (name: string) => string | null } | null } })
+      .document.querySelector('[role="progressbar"]');
+    return progress?.getAttribute("aria-label") === "Verificación del archivo";
+  });
+  assert.equal(await progressBar.getAttribute("aria-valuenow"), "100",
+    "the transfer progress reaches 100% before verification completes");
+  releaseVerification?.();
   await uploadError.getByText(
-    "Archivio file non disponibile. Riprova più tardi.",
+    "El archivo no está disponible. Inténtalo más tarde.",
     { exact: true },
   ).waitFor({ state: "visible" });
   await uploadDialog.getByText(
-    "File caricato. Completa la verifica prima di salvarlo.",
+    "Archivo cargado. Completa la verificación antes de guardarlo.",
     { exact: true },
   ).waitFor({ state: "visible" });
+  assert.equal(await progressBar.getAttribute("aria-label"), "Progreso de carga",
+    "after a failed check, the completed transfer is clearly distinguished from active verification");
   assert.equal(await page.getByTestId("input-document-description").inputValue(), description);
   assert.equal(await page.getByTestId("input-document-date").inputValue(), documentDate);
   assert.equal(await page.getByTestId("select-document-entity").innerText(), opportunityTitle);
-  assert.equal(await page.getByTestId("select-document-category").innerText(), "Fattura");
+  assert.equal(await page.getByTestId("select-document-category").innerText(), "Factura");
+  assert.equal(await page.getByTestId("quick-tab-lead").isEnabled(), true,
+    "quick actions unlock after verification settles even when an upload can be retried");
+  await assertQuickActionFitsViewport(page, "document");
 
-  await uploadDialog.getByRole("button", { name: "Riprova verifica", exact: true }).click();
+  mark("switch actions and reopen quick-create after verification fails");
+  const activeUploadDialog = page.getByTestId("dialog-document-upload");
+  await activeUploadDialog.getByRole("button", { name: /Chiudi|Cerrar/ }).click();
+  await activeUploadDialog.waitFor({ state: "hidden" });
+  await page.getByTestId("quick-tab-lead").click();
+  await visible(page.getByTestId("quick-form-lead"));
+  await page.getByTestId("quick-tab-document").click();
+  await visible(uploadDialog);
+  assert.equal(await page.getByTestId("input-document-description").inputValue(), description,
+    "switching actions preserves upload metadata and pending verification");
+  assert.equal(await page.getByTestId("select-document-entity").innerText(), opportunityTitle);
+  const retryVerificationButton = uploadDialog.getByRole("button", { name: /Riprova verifica|Reintentar verificación/ });
+  assert.equal(await retryVerificationButton.evaluate((element) => element === element.ownerDocument.activeElement),
+    true, "returning to a pending upload focuses the available verification retry");
+  await closeQuickAction(page);
+  await page.waitForFunction(() => {
+    const active = (globalThis as unknown as {
+      document: { activeElement: unknown; querySelector: (selector: string) => unknown };
+    }).document;
+    return active.activeElement === active.querySelector('[data-testid="global-quick-action-document"]');
+  });
+  await openQuickAction(page, "document");
+  await visible(fileInput);
+  assert.equal(await page.getByTestId("input-document-description").inputValue(), description);
+  assert.equal(await page.getByTestId("select-document-entity").innerText(), opportunityTitle);
+  assert.equal(await retryVerificationButton.evaluate((element) => element === element.ownerDocument.activeElement),
+    true, "reopening a pending upload focuses its available verification retry");
+
+  await uploadDialog.getByRole("button", { name: /Riprova verifica|Reintentar verificación/ }).click();
   await waitForPathname(page, "/documents");
+  await page.setViewportSize({ width: 1440, height: 720 });
+  const italianRetryLanguageButton = page.locator("aside").getByTestId("button-lang-it");
+  const italianLanguageSaved = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/settings"
+    && response.request().method() === "PUT", { timeout: 15_000 });
+  await italianRetryLanguageButton.click();
+  assert.equal((await italianLanguageSaved).status(), 200, "Italian is restored for the remaining smoke assertions");
+  await page.waitForFunction(() => (globalThis as unknown as {
+    document: { documentElement: { lang: string } };
+  }).document.documentElement.lang === "it");
   await page.unroute("**/api/__e2e/storage/**");
   await page.unroute("**/api/documents/*/finalize");
 
   mark("verify uploaded file appears in Documents");
   await page.getByText("qa-smoke.png", { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
-  const imageBytes = Buffer.from(base64Png, "base64");
   const listedDocumentsResponse = await page.request.get(`${webOrigin}/api/documents?opportunityId=${opportunityId}`);
   assert.equal(listedDocumentsResponse.status(), 200);
   const listedDocuments = await listedDocumentsResponse.json() as Array<Record<string, unknown> & {
@@ -3101,6 +3212,7 @@ async function testUpload(
   const deleteButton = attachmentCard.getByRole("button", { name: "Elimina allegato", exact: true });
   await deleteButton.click();
   const deleteConfirmation = page.getByRole("alertdialog");
+  mark("cancel document deletion and restore focus");
   await deleteConfirmation.getByRole("button", { name: "Annulla", exact: true }).click();
   await deleteConfirmation.waitFor({ state: "hidden" });
   assert.equal(
@@ -3109,6 +3221,7 @@ async function testUpload(
     "canceling the confirmation returns focus to its invoking control",
   );
 
+  mark("close the document deletion confirmation with Escape");
   await deleteButton.click();
   await page.keyboard.press("Escape");
   await deleteConfirmation.waitFor({ state: "hidden" });
@@ -3120,6 +3233,7 @@ async function testUpload(
 
   const previousViewport = page.viewportSize();
   await page.setViewportSize({ width: 320, height: 640 });
+  mark("cancel document deletion on a narrow screen");
   await deleteButton.click();
   const narrowConfirmation = page.getByRole("alertdialog");
   await narrowConfirmation.waitFor({ state: "visible" });
@@ -3187,6 +3301,69 @@ async function testUpload(
     await spanishLanguageButton.click();
     assert.equal((await spanishLanguageSaved).status(), 200, "Spanish is saved as the profile language");
   }
+  mark("cancel an upload after an invalid server response and verify cleanup");
+  await page.goto(`${webOrigin}/dashboard`);
+  await openQuickAction(page, "document");
+  await chooseOption(page, "select-document-entity-kind", "opportunity", "Oportunidad");
+  await chooseOption(page, "select-document-entity", opportunityId, opportunityTitle);
+  await chooseOption(page, "select-document-category", "invoice", "Factura");
+  const cancelledDescription = "Spanish incomplete upload cleanup";
+  await page.getByTestId("input-document-date").fill(documentDate);
+  await page.getByTestId("input-document-description").fill(cancelledDescription);
+  await page.getByTestId("input-document-file").setInputFiles({
+    name: "qa-cancel.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(base64Png, "base64"),
+  });
+  let cancelledGrantId = "";
+  const cancelledGrantResponse = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/documents"
+    && response.request().method() === "POST", { timeout: 15_000 });
+  await page.route("**/api/documents/*/finalize", async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", body: "{invalid-json" });
+  });
+  await page.getByRole("button", { name: "Subir documento", exact: true }).click();
+  const grantPayload = await (await cancelledGrantResponse).json() as { id: string };
+  cancelledGrantId = grantPayload.id;
+  const invalidResponseError = page.getByTestId("document-upload-error");
+  await invalidResponseError.getByText(
+    "No se pudo completar. Comprueba la conexión e inténtalo de nuevo.",
+    { exact: true },
+  ).waitFor({ state: "visible" });
+  await visible(page.getByText("Archivo cargado. Completa la verificación antes de guardarlo.", { exact: true }));
+  assert.equal(await page.getByTestId("input-document-description").inputValue(), cancelledDescription,
+    "the metadata remains available until the incomplete upload is cancelled");
+  assert.equal(await page.getByTestId("select-document-entity").innerText(), opportunityTitle);
+
+  await page.getByRole("button", { name: "Eliminar carga", exact: true }).click();
+  const cancelDialog = page.getByRole("alertdialog");
+  await visible(cancelDialog);
+  assert.match(await cancelDialog.innerText(), /¿Eliminar la carga incompleta\?/,
+    "the Spanish cancellation dialog explains what will be removed");
+  const deletePendingResponse = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === `/api/documents/${cancelledGrantId}`
+    && response.request().method() === "DELETE", { timeout: 15_000 });
+  await page.getByTestId("button-confirm-ok").click();
+  assert.equal((await deletePendingResponse).status(), 204, "cancelling removes the incomplete document record");
+  assert.equal((await page.request.get(`${webOrigin}/api/documents/${cancelledGrantId}/file`)).status(), 404,
+    "cancelling also removes the private temporary file");
+  const afterCancelRows = await page.request.get(`${webOrigin}/api/documents?opportunityId=${opportunityId}`);
+  assert.equal(afterCancelRows.status(), 200);
+  assert.equal(((await afterCancelRows.json()) as Array<{ id: string }>).some((row) => row.id === cancelledGrantId),
+    false, "the cancelled upload is absent from the ready archive");
+  await page.unroute("**/api/documents/*/finalize");
+  await page.waitForFunction(() => {
+    const tab = (globalThis as unknown as {
+      document: { querySelector: (selector: string) => { disabled?: boolean } | null };
+    }).document.querySelector('[data-testid="quick-tab-lead"]');
+    return tab?.disabled === false;
+  });
+  const cancelledUploadDialog = page.getByTestId("dialog-document-upload");
+  await cancelledUploadDialog.getByRole("button", { name: /Chiudi|Cerrar/ }).click();
+  await cancelledUploadDialog.waitFor({ state: "hidden" });
+  await page.getByTestId("quick-tab-lead").click();
+  await visible(page.getByTestId("quick-form-lead"));
+
   await page.goto(`${webOrigin}/documents`);
   await visible(page.getByText("No emite facturas ni gestiona cobros", { exact: false }));
   await page.getByTestId("button-global-document-upload").click();

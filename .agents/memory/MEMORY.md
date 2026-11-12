@@ -7,3 +7,4 @@
 - [Controlled confirmations](controlled-confirmations.md) — programmatic destructive dialogs must restore keyboard focus to their invoking control.
 - [Lead inbox response contracts](lead-inbox-contracts.md) — legacy lead details may have zero messages; keep API schemas compatible with that state.
 - [OAuth callback and Preview navigation](oauth-provider-state.md) — bind shared-provider state and use retryable new-tab OAuth from embedded Preview without false timeout errors.
+- [Quick-action upload state](quick-action-upload-state.md) — keep the document uploader mounted outside the quick-action dialog so pending retries survive action changes and reopening.

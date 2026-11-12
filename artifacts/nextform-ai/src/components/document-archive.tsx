@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, Eye, FileText, Image as ImageIcon, Plus, Trash2, Upload } from 'lucide-react';
 import {
@@ -181,6 +181,8 @@ export function DocumentAttachments({
   requestUpload = false,
   onRequestUploadHandled,
   autoOpen = false,
+  active = true,
+  hideTrigger = false,
   onUploaded,
   onBusyChange,
 }: {
@@ -195,6 +197,8 @@ export function DocumentAttachments({
   requestUpload?: boolean;
   onRequestUploadHandled?: () => void;
   autoOpen?: boolean;
+  active?: boolean;
+  hideTrigger?: boolean;
   onUploaded?: (document: { id: string; entityKind: DocumentEntityKind; entityId: string }) => void;
   onBusyChange?: (busy: boolean) => void;
 }) {
@@ -203,20 +207,24 @@ export function DocumentAttachments({
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [file, setFile] = useState<File | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const cancelPendingRef = useRef<HTMLButtonElement>(null);
+  const retryVerificationRef = useRef<HTMLButtonElement>(null);
   const [category, setCategory] = useState<DocumentCategory>('other');
   const [selectedKind, setSelectedKind] = useState<DocumentEntityKind>(initialEntityKind ?? 'client');
   const [selectedEntityId, setSelectedEntityId] = useState(initialEntityId ?? '');
   const [documentDate, setDocumentDate] = useState(new Date().toISOString().slice(0, 10));
   const [description, setDescription] = useState('');
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const [cleanupNeeded, setCleanupNeeded] = useState(false);
   const [cancelConfirm, setCancelConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
-    onBusyChange?.(busy || !!pendingId);
-  }, [busy, pendingId, onBusyChange]);
+    onBusyChange?.(busy);
+  }, [busy, onBusyChange]);
   useEffect(() => () => onBusyChange?.(false), [onBusyChange]);
   const globalMode = mode === 'global';
   const activeKind = entityKind ?? selectedKind;
@@ -238,15 +246,18 @@ export function DocumentAttachments({
     setDocumentDate(new Date().toISOString().slice(0, 10));
     setDescription('');
     setPendingId(null);
+    setCleanupNeeded(false);
     setProgress(null);
     setVerifying(false);
     setError('');
   };
   useEffect(() => {
     if (!autoOpen || !globalMode) return;
-    resetForm();
-    setSelectedKind(initialEntityKind ?? 'client');
-    setSelectedEntityId(initialEntityId ?? '');
+    if (!file && !pendingId) {
+      resetForm();
+      setSelectedKind(initialEntityKind ?? 'client');
+      setSelectedEntityId(initialEntityId ?? '');
+    }
     setOpen(true);
   }, [autoOpen, globalMode, initialEntityKind, initialEntityId]);
   const filteredDocuments = useMemo(() => {
@@ -282,6 +293,7 @@ export function DocumentAttachments({
       if (code.includes('FILE_TYPE_MISMATCH') || code.includes('UPLOAD_SIZE_MISMATCH') ||
           code.includes('UPLOAD_NOT_FOUND') || code.includes('UPLOAD_NOT_AVAILABLE')) {
         setPendingId(null);
+        setCleanupNeeded(false);
         setFile(null);
       }
       setError(uploadError(e, t));
@@ -305,6 +317,7 @@ export function DocumentAttachments({
       return;
     }
     setBusy(true);
+    setCleanupNeeded(false);
     setVerifying(false);
     setProgress(0);
     setError('');
@@ -328,7 +341,14 @@ export function DocumentAttachments({
       await finalize(grant.id);
     } catch (e) {
       if (id && !uploadedToStorage) {
-        await deleteDocument(id).catch(() => undefined);
+        try {
+          await deleteDocument(id);
+        } catch (cleanupError) {
+          setPendingId(id);
+          setCleanupNeeded(true);
+          setError(uploadError(cleanupError, t));
+          return;
+        }
       }
       setError(uploadError(e, t));
     } finally {
@@ -343,6 +363,7 @@ export function DocumentAttachments({
     try {
       await deleteDocument(pendingId);
       setPendingId(null);
+      setCleanupNeeded(false);
       setError('');
       resetForm();
     } catch (e) {
@@ -355,7 +376,7 @@ export function DocumentAttachments({
   return (
     <>
       {globalMode ? (
-        <Button type="button" onClick={() => { resetForm(); setSelectedKind(initialEntityKind ?? 'client'); setSelectedEntityId(initialEntityId ?? ''); setOpen(true); }} data-testid="button-global-document-upload">
+        !hideTrigger && <Button type="button" onClick={() => { resetForm(); setSelectedKind(initialEntityKind ?? 'client'); setSelectedEntityId(initialEntityId ?? ''); setOpen(true); }} data-testid="button-global-document-upload">
           <Upload className="mr-1.5 h-4 w-4" />{t('Carica documento', 'Subir documento')}
         </Button>
       ) : (
@@ -383,15 +404,27 @@ export function DocumentAttachments({
         </section>
       )}
 
-      <Dialog open={open} onOpenChange={(value) => { if (!busy && (!pendingId || value)) setOpen(value); }}>
-        <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-xl">
+      <Dialog open={open && (!globalMode || active)} onOpenChange={(value) => { if (!busy) setOpen(value); }}>
+        <DialogContent
+          className="max-h-[92dvh] overflow-y-auto sm:max-w-xl"
+          data-testid="dialog-document-upload"
+          onOpenAutoFocus={(event) => {
+            if (!globalMode) return;
+            event.preventDefault();
+            if (pendingId) {
+              (cleanupNeeded ? cancelPendingRef : retryVerificationRef).current?.focus();
+            } else {
+              fileInputRef.current?.focus();
+            }
+          }}
+        >
           <DialogHeader>
             <DialogTitle>{t('Carica documento', 'Subir documento')}</DialogTitle>
             <DialogDescription>{t('Archivio interno di file e metadati: non emette fatture, registra incassi o gestisce adempimenti fiscali, validità legale o firme elettroniche. PNG, JPG, WEBP, PDF, DOCX, XLSX o CSV, massimo 20 MB.', 'Archivo interno de archivos y metadatos: no emite facturas, registra cobros ni gestiona obligaciones fiscales, validez legal o firmas electrónicas. PNG, JPG, WEBP, PDF, DOCX, XLSX o CSV, máximo 20 MB.')}</DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <Field label={t('File', 'Archivo')}>
-              <Input autoFocus={autoOpen} type="file" accept={acceptedFiles} disabled={busy || !!pendingId} onChange={(event) => setFile(event.target.files?.[0] ?? null)} data-testid="input-document-file" />
+              <Input ref={fileInputRef} autoFocus={autoOpen} type="file" accept={acceptedFiles} disabled={busy || !!pendingId} onChange={(event) => setFile(event.target.files?.[0] ?? null)} data-testid="input-document-file" />
               {file && <p className="mt-1 text-xs text-muted-foreground">{file.name} · {(file.size / 1024 / 1024).toFixed(2)} MB</p>}
             </Field>
             {globalMode && (
@@ -439,12 +472,16 @@ export function DocumentAttachments({
             </div>
           )}
           {error && <p className="text-sm text-destructive" role="alert" data-testid="document-upload-error">{error}</p>}
-          {pendingId && <p className="text-xs text-muted-foreground">{t('File caricato. Completa la verifica prima di salvarlo.', 'Archivo cargado. Completa la verificación antes de guardarlo.')}</p>}
+            {pendingId && <p className="text-xs text-muted-foreground">
+              {cleanupNeeded
+                ? t('Caricamento interrotto. Nessun allegato è stato salvato; rimuovi il file temporaneo prima di riprovare.', 'Carga interrumpida. No se guardó ningún archivo; elimina el archivo temporal antes de volver a intentarlo.')
+                : t('File caricato. Completa la verifica prima di salvarlo.', 'Archivo cargado. Completa la verificación antes de guardarlo.')}
+            </p>}
           <DialogFooter className="flex-wrap">
             {pendingId ? (
               <>
-                <Button type="button" variant="ghost" disabled={busy} onClick={() => setCancelConfirm(true)}>{t('Elimina caricamento', 'Eliminar carga')}</Button>
-                <Button type="button" disabled={busy} onClick={() => void finalize(pendingId)}>{busy ? t('Verifica…', 'Verificando…') : t('Riprova verifica', 'Reintentar verificación')}</Button>
+                <Button ref={cancelPendingRef} type="button" variant="ghost" disabled={busy} onClick={() => setCancelConfirm(true)}>{t('Elimina caricamento', 'Eliminar carga')}</Button>
+                {!cleanupNeeded && <Button ref={retryVerificationRef} type="button" disabled={busy} onClick={() => void finalize(pendingId)}>{busy ? t('Verifica…', 'Verificando…') : t('Riprova verifica', 'Reintentar verificación')}</Button>}
               </>
             ) : (
               <>
@@ -459,7 +496,7 @@ export function DocumentAttachments({
       </Dialog>
       <ConfirmDialog open={cancelConfirm} onOpenChange={setCancelConfirm} onConfirm={() => void cancelPending()}
         title={t('Eliminare il caricamento incompleto?', '¿Eliminar la carga incompleta?')}
-        desc={t('Il file caricato e la relativa scheda verranno rimossi.', 'Se eliminarán el archivo cargado y su ficha.')}
+        desc={t('Il file temporaneo e la relativa scheda verranno rimossi.', 'Se eliminarán el archivo temporal y su ficha.')}
         confirmLabel={busy ? t('Eliminazione…', 'Eliminando…') : t('Elimina', 'Eliminar')} />
     </>
   );
