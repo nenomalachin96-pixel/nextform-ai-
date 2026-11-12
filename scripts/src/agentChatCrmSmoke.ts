@@ -276,6 +276,8 @@ export async function runAgentChatCrmSmoke(
   };
   const qualifierMessages: QualifierMessage[] = [];
   const qualificationRequests: Array<{ leadId: string; language?: string }> = [];
+  const proposalSaveFailuresRemaining: Record<Locale, number> = { it: 0, es: 0 };
+  const failedProposalSaveCounts: Record<Locale, number> = { it: 0, es: 0 };
   await page.route(`**/api/agents/${qualifierAgentId}/chat`, async (route) => {
     if (route.request().method() !== "GET") return route.continue();
     return route.fulfill({
@@ -333,6 +335,16 @@ export async function runAgentChatCrmSmoke(
     const messageId = new URL(route.request().url()).pathname.split("/").at(-2) ?? "";
     const message = qualifierMessages.find((entry) => entry.id === messageId && entry.leadId === request.leadId);
     assert.ok(message, "proposal update is scoped to the selected lead and assistant message");
+    const locale: Locale = request.leadId === qualifierLeadIds.it ? "it" : "es";
+    if (proposalSaveFailuresRemaining[locale] > 0) {
+      proposalSaveFailuresRemaining[locale] -= 1;
+      failedProposalSaveCounts[locale] += 1;
+      return route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "TEMPORARY_TEST_FAILURE" }),
+      });
+    }
     message.content = request.content ?? message.content;
     return route.fulfill({
       status: 200,
@@ -598,13 +610,51 @@ export async function runAgentChatCrmSmoke(
     await visible(proposalDialog);
     const editedTitle = `${qualifierLeadNames[locale]} revised`;
     const editedActivity = `Follow up ${locale} revised`;
+    proposalSaveFailuresRemaining[locale] = locale === "it" ? 2 : 0;
     await proposalDialog.getByTestId("input-approved-opportunity-title").fill(editedTitle);
     await proposalDialog.getByTestId("input-approved-activity-title").fill(editedActivity);
-    await page.waitForTimeout(500);
-    assert.ok(qualifierMessages.find((message) => message.id === assistantMessageId)?.content.includes(editedTitle),
-      "editing the proposal persists its updated value without creating CRM records");
-    await page.keyboard.press("Escape");
-    await proposalDialog.waitFor({ state: "hidden", timeout: 15_000 });
+    if (locale === "it") {
+      const saveError = proposalDialog.getByTestId("text-agent-proposal-save-error");
+      await visible(saveError);
+      assert.equal(failedProposalSaveCounts.it, 1,
+        "the first proposal save fails while the provider is unavailable");
+      assert.equal(qualifierMessages.find((message) => message.id === assistantMessageId)?.content.includes(editedTitle), false,
+        "a failed save does not overwrite the persisted proposal");
+      const failedCloseSave = page.waitForResponse((response) =>
+        new URL(response.url()).pathname.endsWith(`/messages/${assistantMessageId}/proposal`)
+        && response.request().method() === "PATCH"
+        && response.status() === 503,
+      { timeout: 15_000 });
+      await page.keyboard.press("Escape");
+      await failedCloseSave;
+      assert.equal(failedProposalSaveCounts.it, 2,
+        "closing retries the draft while the proposal service is still unavailable");
+      await visible(proposalDialog);
+      assert.equal(await proposalDialog.getByTestId("input-approved-opportunity-title").inputValue(), editedTitle,
+        "the edited opportunity remains visible after a failed close retry");
+      assert.equal(await proposalDialog.getByTestId("input-approved-activity-title").inputValue(), editedActivity,
+        "the edited activity remains visible after a failed close retry");
+      assert.equal(await saveError.isVisible(), true,
+        "the dialog explains that the draft still needs synchronization");
+      const recoveredCloseSave = page.waitForResponse((response) =>
+        new URL(response.url()).pathname.endsWith(`/messages/${assistantMessageId}/proposal`)
+        && response.request().method() === "PATCH"
+        && response.status() === 200,
+      { timeout: 15_000 });
+      await page.getByRole("button", { name: "Chiudi" }).click();
+      await recoveredCloseSave;
+      assert.equal(failedProposalSaveCounts.it, 2,
+        "the recovered save succeeds without another simulated failure");
+      await proposalDialog.waitFor({ state: "hidden", timeout: 15_000 });
+      assert.ok(qualifierMessages.find((message) => message.id === assistantMessageId)?.content.includes(editedTitle),
+        "closing after recovery persists the edited proposal");
+    } else {
+      await page.waitForTimeout(500);
+      assert.ok(qualifierMessages.find((message) => message.id === assistantMessageId)?.content.includes(editedTitle),
+        "editing the proposal persists its updated value without creating CRM records");
+      await page.keyboard.press("Escape");
+      await proposalDialog.waitFor({ state: "hidden", timeout: 15_000 });
+    }
 
     const opportunitiesBeforeResume = await page.request.get(`${webOrigin}/api/records?kind=opportunity`);
     assert.equal(opportunitiesBeforeResume.status(), 200);
