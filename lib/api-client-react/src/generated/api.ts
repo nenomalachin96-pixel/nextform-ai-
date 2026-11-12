@@ -3483,6 +3483,101 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       return useMutation(getRequestDocumentUploadMutationOptions(options), queryClient);
     }
 
+export const getListPendingDocumentsUrl = () => {
+
+
+
+
+  return `/api/documents/pending`
+}
+
+export const listPendingDocuments = async ( options?: Parameters<typeof customFetch>[1]): Promise<DocumentItem[]> => {
+
+  return customFetch<DocumentItem[]>(getListPendingDocumentsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListPendingDocumentsQueryKey = () => {
+    return [
+    `/api/documents/pending`
+    ] as const;
+    }
+
+
+export const getListPendingDocumentsQueryOptions = <TData = Awaited<ReturnType<typeof listPendingDocuments>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPendingDocuments>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListPendingDocumentsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPendingDocuments>>> = ({ signal }) => listPendingDocuments({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPendingDocuments>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListPendingDocumentsQueryResult = NonNullable<Awaited<ReturnType<typeof listPendingDocuments>>>
+export type ListPendingDocumentsQueryError = ErrorType<unknown>
+
+
+export function useListPendingDocuments<TData = Awaited<ReturnType<typeof listPendingDocuments>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPendingDocuments>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPendingDocuments>>,
+          TError,
+          Awaited<ReturnType<typeof listPendingDocuments>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListPendingDocuments<TData = Awaited<ReturnType<typeof listPendingDocuments>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPendingDocuments>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPendingDocuments>>,
+          TError,
+          Awaited<ReturnType<typeof listPendingDocuments>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListPendingDocuments<TData = Awaited<ReturnType<typeof listPendingDocuments>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPendingDocuments>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useListPendingDocuments<TData = Awaited<ReturnType<typeof listPendingDocuments>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPendingDocuments>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListPendingDocumentsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
 export const getDeleteDocumentUrl = (documentId: string,) => {
 
 

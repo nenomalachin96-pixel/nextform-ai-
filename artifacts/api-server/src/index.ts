@@ -3,6 +3,7 @@ import { logger } from "./lib/logger";
 import { startWebhookWorker } from "./lib/webhookDelivery";
 import { recoverInterruptedBusinessScans } from "./routes/business-scraper";
 import { cleanupExpiredTestSessions } from "./lib/testData";
+import { cleanupExpiredPendingDocuments } from "./lib/pendingDocumentCleanup";
 import { startOutlookEmailSyncWorker } from "./lib/outlookEmailSync";
 
 await recoverInterruptedBusinessScans();
@@ -14,8 +15,17 @@ const testDataCleanupTimer = setInterval(() => {
   });
 }, 5 * 60 * 1000);
 testDataCleanupTimer.unref();
+const pendingDocumentCleanupTimer = setInterval(() => {
+  void cleanupExpiredPendingDocuments().catch(() => {
+    logger.warn({ code: "PENDING_DOCUMENT_CLEANUP_RETRY_DEFERRED" }, "expired pending document cleanup will retry");
+  });
+}, 5 * 60 * 1000);
+pendingDocumentCleanupTimer.unref();
 void cleanupExpiredTestSessions().catch(() => {
   logger.warn({ code: "TEST_DATA_CLEANUP_RETRY_DEFERRED" }, "test namespace cleanup will retry");
+});
+void cleanupExpiredPendingDocuments().catch(() => {
+  logger.warn({ code: "PENDING_DOCUMENT_CLEANUP_RETRY_DEFERRED" }, "expired pending document cleanup will retry");
 });
 
 const rawPort = process.env["PORT"];

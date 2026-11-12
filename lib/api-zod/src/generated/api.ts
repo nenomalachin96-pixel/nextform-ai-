@@ -3783,6 +3783,27 @@ export const RequestDocumentUploadResponse = zod.object({
 })
 
 
+export const listPendingDocumentsResponseDocumentDateMin = 10;
+export const listPendingDocumentsResponseDocumentDateMax = 10;
+
+
+
+export const ListPendingDocumentsResponseItem = zod.object({
+  "id": zod.string(),
+  "fileName": zod.string(),
+  "entityKind": zod.enum(['client', 'opportunity', 'project']),
+  "entityId": zod.string(),
+  "entityTitle": zod.string(),
+  "category": zod.enum(['invoice', 'payment', 'contract', 'quote', 'client_document', 'image', 'other']),
+  "documentDate": zod.string().min(listPendingDocumentsResponseDocumentDateMin).max(listPendingDocumentsResponseDocumentDateMax),
+  "description": zod.string(),
+  "mimeType": zod.string(),
+  "fileSize": zod.number().int(),
+  "createdAt": zod.coerce.date()
+})
+export const ListPendingDocumentsResponse = zod.array(ListPendingDocumentsResponseItem)
+
+
 export const DeleteDocumentParams = zod.object({
   "documentId": zod.coerce.string()
 })

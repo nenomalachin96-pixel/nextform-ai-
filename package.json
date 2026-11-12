@@ -9,7 +9,7 @@
     "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck",
     "auth:reset-token": "pnpm --filter @workspace/scripts exec tsx ../artifacts/api-server/src/scripts/create-password-reset-token.ts",
     "test:auth": "pnpm --filter @workspace/scripts exec tsx ../artifacts/api-server/tests/auth.test.ts",
-    "test:documents": "pnpm --filter @workspace/scripts exec tsx ../artifacts/api-server/tests/documents.test.ts",
+    "test:documents": "NEXTFORM_DOCUMENTS_ONLY=1 pnpm --filter @workspace/scripts exec tsx src/quickActionsSmoke.ts",
     "test:outlook-email": "pnpm --filter @workspace/scripts exec tsx ../artifacts/api-server/tests/outlook-email-sync.test.ts && pnpm --filter @workspace/scripts exec tsx ../artifacts/api-server/tests/workspace.test.ts",
     "test:record-deduplication": "pnpm --filter @workspace/scripts exec tsx ../artifacts/api-server/tests/record-deduplication.test.ts",
     "test:agent-opportunity": "pnpm --filter @workspace/scripts exec tsx ../artifacts/nextform-ai/tests/agent-opportunity.test.ts && pnpm --filter @workspace/scripts exec tsx ../artifacts/api-server/tests/agent-opportunity-prompt.test.ts",

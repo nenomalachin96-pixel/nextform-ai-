@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, Eye, FileText, Image as ImageIcon, Plus, Trash2, Upload } from 'lucide-react';
 import {
-  deleteDocument, finalizeDocumentUpload, listDocuments, requestDocumentUpload,
+  deleteDocument, finalizeDocumentUpload, listDocuments, listPendingDocuments, requestDocumentUpload,
   type DocumentCategory, type DocumentEntityKind, type DocumentItem, type ListDocumentsParams,
   useListRecords,
 } from '@workspace/api-client-react';
@@ -46,6 +46,7 @@ function uploadError(error: unknown, t: (it: string, es: string) => string) {
   if (code.includes('FILE_TYPE_MISMATCH')) return t('Il contenuto del file non corrisponde al formato dichiarato.', 'El contenido del archivo no coincide con el formato indicado.');
   if (code.includes('INVALID_DATE')) return t('Inserisci una data valida.', 'Introduce una fecha válida.');
   if (code.includes('UPLOAD_SIZE_MISMATCH')) return t('La dimensione del file caricato non corrisponde.', 'El tamaño del archivo cargado no coincide.');
+  if (code.includes('UPLOAD_EXPIRED')) return t('Il caricamento è scaduto. Carica di nuovo il file.', 'La carga ha caducado. Vuelve a subir el archivo.');
   if (code.includes('DOCUMENT_STORAGE_UNAVAILABLE') || code.includes('OBJECT_STORAGE')) return t('Archivio file non disponibile. Riprova più tardi.', 'El archivo no está disponible. Inténtalo más tarde.');
   return t('Operazione non riuscita. Controlla la connessione e riprova.', 'No se pudo completar. Comprueba la conexión e inténtalo de nuevo.');
 }
@@ -532,6 +533,11 @@ export function DocumentsPage() {
     queryFn: () => listDocuments(params),
     enabled: signedIn,
   });
+  const pendingQuery = useQuery({
+    queryKey: ['documents', 'pending'],
+    queryFn: () => listPendingDocuments(),
+    enabled: signedIn,
+  });
   const pageRows = (query.data ?? []).slice(0, pageSize);
   const hasNext = (query.data?.length ?? 0) > pageSize;
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['documents'] });
@@ -551,6 +557,26 @@ export function DocumentsPage() {
           opportunity: (opportunities.data ?? []).map((item) => ({ id: item.id, title: item.title })),
           project: (projects.data ?? []).map((item) => ({ id: item.id, title: item.title })),
         }} />} />
+      {(pendingQuery.isLoading || pendingQuery.isError || (pendingQuery.data?.length ?? 0) > 0) && (
+        <section className="panel mb-5 space-y-3 p-4" aria-labelledby="pending-documents-title" data-testid="pending-documents">
+          <div>
+            <h2 id="pending-documents-title" className="text-sm font-semibold">
+              {t('Caricamenti da completare', 'Cargas pendientes')}
+            </h2>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {t('Riprendi la verifica o elimina un caricamento rimasto incompleto.', 'Reanuda la verificación o elimina una carga incompleta.')}
+            </p>
+          </div>
+          {pendingQuery.isLoading ? <LoadingRows n={1} /> : pendingQuery.isError ? (
+            <ErrorBlock
+              message={t('Impossibile caricare i caricamenti in sospeso.', 'No se pudieron cargar las cargas pendientes.')}
+              onRetry={() => void pendingQuery.refetch()}
+            />
+          ) : pendingQuery.data?.map((item) => (
+            <PendingDocumentCard key={item.id} document={item} onChanged={invalidate} />
+          ))}
+        </section>
+      )}
       <div className="panel mb-5 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
         <Field label={t('Cerca', 'Buscar')}>
           <Input value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} placeholder={t('Nome, descrizione o record', 'Nombre, descripción o registro')} data-testid="input-documents-search" />
@@ -573,5 +599,80 @@ export function DocumentsPage() {
           <EmptyBlock title={t('Nessun documento archiviato', 'No hay documentos archivados')} desc={t('Carica un file per archiviarlo e collegarlo a un cliente, un’opportunità o un progetto. Questa operazione non emette fatture.', 'Sube un archivo para archivarlo y vincularlo a un cliente, una oportunidad o un proyecto. Esta operación no emite facturas.')} />}
       {(pageRows.length > 0 || page > 0) && <PaginationControls page={page} hasNext={hasNext} onPrevious={() => setPage((current) => Math.max(0, current - 1))} onNext={() => setPage((current) => current + 1)} testid="pagination-documents" />}
     </div>
+  );
+}
+
+function PendingDocumentCard({
+  document,
+  onChanged,
+}: {
+  document: DocumentItem;
+  onChanged: () => Promise<unknown>;
+}) {
+  const { t, locale } = useI18n();
+  const [busy, setBusy] = useState<'retry' | 'delete' | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [error, setError] = useState('');
+
+  const retry = async () => {
+    setBusy('retry');
+    setError('');
+    try {
+      await finalizeDocumentUpload(document.id);
+      await onChanged();
+    } catch (e) {
+      setError(uploadError(e, t));
+      await onChanged();
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const remove = async () => {
+    setBusy('delete');
+    setError('');
+    try {
+      await deleteDocument(document.id);
+      setDeleteOpen(false);
+      await onChanged();
+    } catch (e) {
+      setError(uploadError(e, t));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <article className="rounded-md border border-border p-3" data-testid={`pending-document-${document.id}`}>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="truncate text-sm font-medium" title={document.fileName}>{document.fileName}</h3>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {entityKindLabel(document.entityKind, t)}: {document.entityTitle || t('Record non più disponibile', 'Registro no disponible')}
+            {' · '}{categoryLabel(document.category, t)}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {t('Creato', 'Creado')} {new Date(document.createdAt).toLocaleString(locale)}
+            {' · '}{(document.fileSize / 1024 / 1024).toFixed(2)} MB
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" size="sm" disabled={busy !== null} onClick={() => void retry()}
+            data-testid={`button-retry-pending-document-${document.id}`}>
+            {busy === 'retry' ? t('Verifica…', 'Verificando…') : t('Riprova verifica', 'Reintentar verificación')}
+          </Button>
+          <Button type="button" size="sm" variant="ghost" disabled={busy !== null}
+            onClick={() => setDeleteOpen(true)}
+            data-testid={`button-delete-pending-document-${document.id}`}>
+            {t('Elimina caricamento', 'Eliminar carga')}
+          </Button>
+        </div>
+      </div>
+      {error && <p className="mt-2 text-xs text-destructive" role="alert">{error}</p>}
+      <ConfirmDialog open={deleteOpen} onOpenChange={setDeleteOpen} onConfirm={() => void remove()}
+        title={t('Eliminare il caricamento incompleto?', '¿Eliminar la carga incompleta?')}
+        desc={document.fileName}
+        confirmLabel={busy === 'delete' ? t('Eliminazione…', 'Eliminando…') : t('Elimina', 'Eliminar')} />
+    </article>
   );
 }

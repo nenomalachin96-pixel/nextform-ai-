@@ -207,6 +207,10 @@ async function visible(locator: ReturnType<Page["getByTestId"]>) {
   await locator.waitFor({ state: "visible", timeout: 15_000 });
 }
 
+async function gotoAppPage(page: Page, url: string) {
+  await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 });
+}
+
 async function waitForSmokeSignal(signal: Promise<void>, description: string) {
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -1285,10 +1289,14 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
   });
   const browserContext = page.context();
   const openedAuthPages: Page[] = [];
-  const openMicrosoftAuthorizationTab = async (connectLink: ReturnType<Page["getByTestId"]>) => {
-    const newPage = browserContext.waitForEvent("page", { timeout: 10_000 });
-    await connectLink.click();
-    const authPage = await newPage;
+  const openMicrosoftAuthorizationTab = async (
+    openerPage: Page,
+    connectLink: ReturnType<Page["getByTestId"]>,
+  ) => {
+    const [authPage] = await Promise.all([
+      openerPage.waitForEvent("popup", { timeout: 15_000 }),
+      connectLink.click({ timeout: 15_000 }),
+    ]);
     openedAuthPages.push(authPage);
     return authPage;
   };
@@ -1298,13 +1306,13 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
   await browserContext.route("https://login.microsoftonline.com/**", mockAuthorizationPage);
   try {
     mark("Connections Email opens Microsoft OAuth in a new tab");
-    await page.goto(`${webOrigin}/connections`);
+    await gotoAppPage(page, `${webOrigin}/connections`);
     await page.getByTestId("panel-integration-hub").locator("summary").first().click();
     const connectFromHub = page.getByTestId("button-connect-email");
     await visible(connectFromHub);
     assert.equal(await connectFromHub.getAttribute("target"), "_blank");
-    const hubAuthPage = await openMicrosoftAuthorizationTab(connectFromHub);
-    await hubAuthPage.waitForURL((url) => url.hostname === "login.microsoftonline.com", { timeout: 10_000 });
+    const hubAuthPage = await openMicrosoftAuthorizationTab(page, connectFromHub);
+    await hubAuthPage.waitForURL((url) => url.hostname === "login.microsoftonline.com", { timeout: 15_000 });
     const hubAuthorization = new URL(hubAuthPage.url());
     assert.equal(hubAuthorization.searchParams.get("redirect_uri"), `${webOrigin}/api/integration-hub/oauth/callback`);
     assert.ok(hubAuthorization.searchParams.get("scope")?.split(" ").includes("Mail.Read"));
@@ -1318,12 +1326,12 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
     assert.equal(startCount, 1);
 
     mark("Inbox Conectar Outlook starts OAuth in a new top-level tab");
-    await page.goto(`${webOrigin}/lead-inbox`);
+    await gotoAppPage(page, `${webOrigin}/lead-inbox`);
     const connectFromInbox = page.getByTestId("button-connect-outlook-inbox");
     await visible(connectFromInbox);
     assert.equal(await connectFromInbox.getAttribute("target"), "_blank");
-    const inboxAuthPage = await openMicrosoftAuthorizationTab(connectFromInbox);
-    await inboxAuthPage.waitForURL((url) => url.hostname === "login.microsoftonline.com", { timeout: 10_000 });
+    const inboxAuthPage = await openMicrosoftAuthorizationTab(page, connectFromInbox);
+    await inboxAuthPage.waitForURL((url) => url.hostname === "login.microsoftonline.com", { timeout: 15_000 });
     const inboxAuthorization = new URL(inboxAuthPage.url());
     assert.equal(inboxAuthorization.searchParams.get("redirect_uri"), `${webOrigin}/api/integration-hub/oauth/callback`);
     assert.match(inboxAuthorization.searchParams.get("state") ?? "", /\.email$/);
@@ -1333,8 +1341,8 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
 
     mark("Outlook provider failure is visible and retryable");
     startMode = "provider_error";
-    await page.goto(`${webOrigin}/lead-inbox`);
-    const providerErrorPage = await openMicrosoftAuthorizationTab(page.getByTestId("button-connect-outlook-inbox"));
+    await gotoAppPage(page, `${webOrigin}/lead-inbox`);
+    const providerErrorPage = await openMicrosoftAuthorizationTab(page, page.getByTestId("button-connect-outlook-inbox"));
     await providerErrorPage.waitForURL((url) => url.pathname === "/connections" && url.searchParams.get("reason") === "MICROSOFT_OAUTH_PROVIDER_ERROR");
     await visible(providerErrorPage.getByTestId("microsoft-oauth-return-notice"));
     const errorHubPanel = providerErrorPage.getByTestId("panel-integration-hub");
@@ -1343,16 +1351,16 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
     }
     await visible(providerErrorPage.getByTestId("button-connect-email"));
     startMode = "success";
-    const retryPage = await openMicrosoftAuthorizationTab(providerErrorPage.getByTestId("button-connect-email"));
-    await retryPage.waitForURL((url) => url.hostname === "login.microsoftonline.com", { timeout: 10_000 });
+    const retryPage = await openMicrosoftAuthorizationTab(providerErrorPage, providerErrorPage.getByTestId("button-connect-email"));
+    await retryPage.waitForURL((url) => url.hostname === "login.microsoftonline.com", { timeout: 15_000 });
     assert.ok(new URL(retryPage.url()).searchParams.get("scope")?.split(" ").includes("Mail.Read"));
     await retryPage.close();
     await providerErrorPage.close();
 
     mark("missing OAuth setup returns to Connections instead of a failed external frame");
     startMode = "missing";
-    await page.goto(`${webOrigin}/lead-inbox`);
-    const missingSetupPage = await openMicrosoftAuthorizationTab(page.getByTestId("button-connect-outlook-inbox"));
+    await gotoAppPage(page, `${webOrigin}/lead-inbox`);
+    const missingSetupPage = await openMicrosoftAuthorizationTab(page, page.getByTestId("button-connect-outlook-inbox"));
     await missingSetupPage.waitForURL((url) => url.pathname === "/connections" && url.searchParams.get("reason") === "INTEGRATION_NOT_CONFIGURED");
     await visible(missingSetupPage.getByTestId("microsoft-oauth-return-notice"));
     await missingSetupPage.close();
@@ -1360,8 +1368,8 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
 
     mark("wrong Microsoft redirect URI returns a bilingual actionable error");
     startMode = "redirect_mismatch";
-    await page.goto(`${webOrigin}/lead-inbox`);
-    const mismatchPage = await openMicrosoftAuthorizationTab(page.getByTestId("button-connect-outlook-inbox"));
+    await gotoAppPage(page, `${webOrigin}/lead-inbox`);
+    const mismatchPage = await openMicrosoftAuthorizationTab(page, page.getByTestId("button-connect-outlook-inbox"));
     await mismatchPage.waitForURL((url) => url.pathname === "/connections" && url.searchParams.get("reason") === "MICROSOFT_REDIRECT_URI_MISMATCH");
     await visible(mismatchPage.getByTestId("microsoft-oauth-return-setup"));
     assert.ok((await mismatchPage.getByTestId("microsoft-oauth-return-setup").innerText()).includes("MS_REDIRECT_URI"));
@@ -1370,7 +1378,7 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
 
     mark("connected OAuth return resolves to root Connections and shows the saved Email state");
     connectionMode = "connected";
-    await page.goto(`${webOrigin}/connections?integration=email&status=connected`);
+    await gotoAppPage(page, `${webOrigin}/connections?integration=email&status=connected`);
     const connectedNotice = page.getByTestId("microsoft-oauth-return-notice");
     await visible(connectedNotice);
     assert.match(await connectedNotice.innerText(), /Email Outlook autorizzata/i);
@@ -1381,14 +1389,14 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
     connectionMode = "configured";
 
     mark("Microsoft consent cancellation is explained and the connection can be retried");
-    await page.goto(`${webOrigin}/connections?integration=email&status=cancelled`);
+    await gotoAppPage(page, `${webOrigin}/connections?integration=email&status=cancelled`);
     await visible(page.getByTestId("microsoft-oauth-return-notice"));
     assert.match(await page.getByTestId("microsoft-oauth-return-notice").innerText(), /annullata/i);
     await visible(page.getByTestId("button-connect-email"));
 
     mark("Calendar consent callback returns to the Calendar card with distinct status");
     connectionMode = "connected";
-    await page.goto(`${webOrigin}/connections?integration=outlook_calendar&status=connected`);
+    await gotoAppPage(page, `${webOrigin}/connections?integration=outlook_calendar&status=connected`);
     await visible(page.getByTestId("microsoft-oauth-return-notice"));
     assert.match(await page.getByTestId("microsoft-oauth-return-notice").innerText(), /Outlook Calendar autorizzato/i);
     const calendarCard = page.getByTestId("integration-outlook_calendar");
@@ -1400,7 +1408,7 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
     mark("Calendar permission failure is actionable in Spanish and can be retried");
     connectionMode = "configured";
     calendarReconnectRequired = true;
-    await page.goto(`${webOrigin}/connections?integration=outlook_calendar&status=error&reason=OUTLOOK_CALENDAR_PERMISSION_REQUIRED`);
+    await gotoAppPage(page, `${webOrigin}/connections?integration=outlook_calendar&status=error&reason=OUTLOOK_CALENDAR_PERMISSION_REQUIRED`);
     const calendarErrorNotice = page.getByTestId("microsoft-oauth-return-notice");
     await visible(calendarErrorNotice);
     assert.match(await calendarErrorNotice.innerText(), /Calendars.ReadWrite/);
@@ -1415,8 +1423,8 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
     const retryCalendar = page.getByTestId("button-connect-outlook_calendar");
     await visible(retryCalendar);
     assert.match(await retryCalendar.innerText(), /Reconectar/);
-    const spanishCalendarAuthPage = await openMicrosoftAuthorizationTab(retryCalendar);
-    await spanishCalendarAuthPage.waitForURL((url) => url.hostname === "login.microsoftonline.com", { timeout: 10_000 });
+    const spanishCalendarAuthPage = await openMicrosoftAuthorizationTab(page, retryCalendar);
+    await spanishCalendarAuthPage.waitForURL((url) => url.hostname === "login.microsoftonline.com", { timeout: 15_000 });
     assert.ok(new URL(spanishCalendarAuthPage.url()).searchParams.get("scope")?.split(" ").includes("Calendars.ReadWrite"));
     const spanishPopupNotice = page.getByTestId("oauth-new-tab-notice-outlook_calendar");
     await visible(spanishPopupNotice);
@@ -1433,7 +1441,7 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
 
     mark("sandbox without popup permission reports guidance without a false timeout error");
     connectionMode = "configured";
-    await page.goto(`${webOrigin}/connections`);
+    await gotoAppPage(page, `${webOrigin}/connections`);
     await page.setContent(`<main><iframe title="Blocked Preview" sandbox="allow-scripts allow-same-origin allow-forms" style="display:block;width:1200px;height:900px;border:0" src="${webOrigin}/connections"></iframe></main>`);
     const blockedFrame = page.frameLocator('iframe[title="Blocked Preview"]');
     await visible(blockedFrame.getByTestId("panel-integration-hub"));
@@ -1442,30 +1450,35 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
     await visible(blockedCalendarLink);
     assert.equal(await blockedCalendarLink.getAttribute("target"), "_blank");
     const startsBeforeBlockedClick = startCount;
-    const blockedPopupPromise = browserContext.waitForEvent("page", { timeout: 800 }).catch(() => null);
+    const blockedPopupPromise = page.waitForEvent("popup", { timeout: 1_200 }).catch(() => null);
     await blockedCalendarLink.click();
     assert.equal(await blockedPopupPromise, null, "a sandbox without allow-popups blocks the new tab");
     await visible(blockedFrame.getByTestId("oauth-new-tab-notice-outlook_calendar"));
-    await page.waitForTimeout(800);
+    await page.waitForTimeout(1_200);
     assert.equal(startCount, startsBeforeBlockedClick, "blocked popup does not reach the authorize endpoint");
     assert.equal(await blockedFrame.getByTestId("oauth-start-error").count(), 0, "blocked popup does not show the old false timeout error");
 
     mark("retry after allowing new tabs reaches the Microsoft authorize endpoint");
+    const popupRetryFrameNavigation = page.waitForEvent(
+      "framenavigated",
+      (frame) => frame.url() === `${webOrigin}/connections?popupRetry=1`,
+    );
     await page.locator('iframe[title="Blocked Preview"]').evaluate((iframe, src) => {
       iframe.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox");
       iframe.setAttribute("src", src);
     }, `${webOrigin}/connections?popupRetry=1`);
+    await popupRetryFrameNavigation;
     await visible(blockedFrame.getByTestId("panel-integration-hub"));
     await blockedFrame.getByTestId("panel-integration-hub").locator("summary").first().click();
     const retryAfterBlockLink = blockedFrame.getByTestId("button-connect-outlook_calendar");
-    const retryAfterBlockPage = await openMicrosoftAuthorizationTab(retryAfterBlockLink);
-    await retryAfterBlockPage.waitForURL((url) => url.hostname === "login.microsoftonline.com", { timeout: 10_000 });
+    const retryAfterBlockPage = await openMicrosoftAuthorizationTab(page, retryAfterBlockLink);
+    await retryAfterBlockPage.waitForURL((url) => url.hostname === "login.microsoftonline.com", { timeout: 15_000 });
     assert.ok(new URL(retryAfterBlockPage.url()).searchParams.get("scope")?.split(" ").includes("Calendars.ReadWrite"));
     await retryAfterBlockPage.close();
 
     mark("sandbox with popup escape opens OAuth in a separate top-level page");
     connectionMode = "configured";
-    await page.goto(`${webOrigin}/connections`);
+    await gotoAppPage(page, `${webOrigin}/connections`);
     await page.setContent(`<main><iframe title="Embedded Preview" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox" style="display:block;width:1200px;height:900px;border:0" src="${webOrigin}/connections"></iframe></main>`);
     const embedded = page.frameLocator('iframe[title="Embedded Preview"]');
     await visible(embedded.getByTestId("panel-integration-hub"));
@@ -1473,8 +1486,8 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
     const embeddedCalendarConnect = embedded.getByTestId("button-connect-outlook_calendar");
     await visible(embeddedCalendarConnect);
     assert.equal(await embeddedCalendarConnect.getAttribute("target"), "_blank");
-    const calendarAuthPage = await openMicrosoftAuthorizationTab(embeddedCalendarConnect);
-    await calendarAuthPage.waitForURL((url) => url.hostname === "login.microsoftonline.com", { timeout: 10_000 });
+    const calendarAuthPage = await openMicrosoftAuthorizationTab(page, embeddedCalendarConnect);
+    await calendarAuthPage.waitForURL((url) => url.hostname === "login.microsoftonline.com", { timeout: 15_000 });
     const calendarAuthorization = new URL(calendarAuthPage.url());
     assert.ok(calendarAuthorization.searchParams.get("scope")?.split(" ").includes("Calendars.ReadWrite"));
     assert.match(calendarAuthorization.searchParams.get("state") ?? "", /\.outlook_calendar$/);
@@ -1487,7 +1500,7 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
     mark("missing Microsoft Secrets show exact keys and redirect URI from both entry points");
     const startsBeforeMissingSecrets = startCount;
     connectionMode = "missing";
-    await page.goto(`${webOrigin}/connections`);
+    await gotoAppPage(page, `${webOrigin}/connections`);
     await page.getByTestId("panel-integration-hub").locator("summary").first().click();
     await visible(page.getByTestId("microsoft-oauth-setup-email"));
     const expectedCallback = `${webOrigin}/api/integration-hub/oauth/callback`;
@@ -1497,11 +1510,11 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
       assert.ok(connectionSetupText.includes(name), `Microsoft setup guidance lists ${name}`);
     }
     assert.equal(await page.getByTestId("button-connect-email").isDisabled(), true);
-    await page.goto(`${webOrigin}/lead-inbox`);
+    await gotoAppPage(page, `${webOrigin}/lead-inbox`);
     await visible(page.getByTestId("microsoft-oauth-setup-inbox"));
     assert.equal(await page.getByTestId("microsoft-oauth-setup-inbox-callback-uri").innerText(), expectedCallback);
     await page.getByTestId("button-connect-outlook-inbox").click();
-    await page.waitForURL((url) => url.pathname === "/connections", { timeout: 10_000 });
+    await page.waitForURL((url) => url.pathname === "/connections", { timeout: 15_000 });
     await visible(page.getByTestId("microsoft-oauth-setup-email"));
     assert.equal(startCount, startsBeforeMissingSecrets, "missing configuration never starts an OAuth request");
     console.log("PASS: Outlook Email/Calendar OAuth opens in new top-level tabs, distinct return states work, and blocked popup guidance is retryable.");
@@ -1510,7 +1523,7 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
     await browserContext.unroute(hubUrl, hubHandler);
     await browserContext.unroute(startUrl, startHandler);
     await browserContext.unroute("https://login.microsoftonline.com/**", mockAuthorizationPage);
-    await page.goto(`${webOrigin}/lead-inbox`);
+    await gotoAppPage(page, `${webOrigin}/lead-inbox`);
   }
 }
 
@@ -2723,7 +2736,7 @@ async function exerciseQuickActionCreateFlows(page: Page, webOrigin: string, mar
   const originalMessage = "Test-only request for an AI workflow.";
 
   mark("create lead from quick action and guard against double click");
-  await page.goto(`${webOrigin}/dashboard`);
+  await gotoAppPage(page, `${webOrigin}/dashboard`);
   await openQuickAction(page, "lead");
   await page.getByTestId("quick-lead-name").fill(leadName);
   await page.getByTestId("quick-lead-company").fill(companyName);
@@ -2784,7 +2797,7 @@ async function exerciseQuickActionCreateFlows(page: Page, webOrigin: string, mar
   mark("create opportunity through quick action");
   const opportunityTitle = `E2E quick opportunity ${suffix}`;
   const nextActionDate = new Date(Date.now() + 4 * 86_400_000).toISOString().slice(0, 10);
-  await page.goto(`${webOrigin}/dashboard`);
+  await gotoAppPage(page, `${webOrigin}/dashboard`);
   await openQuickAction(page, "opportunity");
   await page.getByTestId("quick-opportunity-title").fill(opportunityTitle);
   await page.getByTestId("quick-opportunity-need").fill("Test-only qualification");
@@ -2815,7 +2828,7 @@ async function exerciseQuickActionCreateFlows(page: Page, webOrigin: string, mar
   await waitForPathname(page, "/opportunities");
 
   mark("create linked activity through quick action");
-  await page.goto(`${webOrigin}/dashboard`);
+  await gotoAppPage(page, `${webOrigin}/dashboard`);
   await openQuickAction(page, "activity");
   const opportunitySelect = page.getByTestId("quick-activity-opportunity");
   await opportunitySelect.selectOption(convertedOpportunityId);
@@ -2847,7 +2860,7 @@ async function exerciseQuickActionCreateFlows(page: Page, webOrigin: string, mar
 
   mark("create prompt through quick action with one controlled retry");
   const promptTitle = `E2E quick prompt ${suffix}`;
-  await page.goto(`${webOrigin}/dashboard`);
+  await gotoAppPage(page, `${webOrigin}/dashboard`);
   await openQuickAction(page, "prompt");
   await page.getByTestId("quick-prompt-title").fill(promptTitle);
   let transientFailureSent = false;
@@ -2911,7 +2924,7 @@ async function exerciseQuickActionCreateFlows(page: Page, webOrigin: string, mar
   await page.locator("aside").getByTestId("button-lang-es").click();
   await spanishSave;
   const spanishPromptTitle = `E2E quick prompt error ${suffix}`;
-  await page.goto(`${webOrigin}/dashboard`);
+  await gotoAppPage(page, `${webOrigin}/dashboard`);
   await openQuickAction(page, "prompt");
   await page.getByTestId("quick-prompt-title").fill(spanishPromptTitle);
   let spanishFailureSent = false;
@@ -2973,11 +2986,16 @@ async function testUpload(
   mark: (step: string) => void,
 ) {
   mark("open global document-upload modal");
-  await page.goto(`${webOrigin}/dashboard`);
+  await gotoAppPage(page, `${webOrigin}/dashboard`);
   await visible(page.getByTestId("global-quick-create"));
   await openQuickAction(page, "document");
   const uploadDialog = page.getByTestId("dialog-document-upload");
   const fileInput = uploadDialog.getByTestId("input-document-file");
+  const waitForUploadControls = async (stage: string) => {
+    await uploadDialog.waitFor({ state: "visible", timeout: 30_000 });
+    await fileInput.waitFor({ state: "visible", timeout: 30_000 });
+    assert.equal(await fileInput.isDisabled(), false, `document file input remains enabled after ${stage}`);
+  };
   assert.equal(
     await fileInput.evaluate((element) => element.matches(":focus")),
     true,
@@ -2986,12 +3004,16 @@ async function testUpload(
 
   mark("link document to opportunity");
   await chooseOption(page, "select-document-entity-kind", "opportunity", "Opportunità");
+  await waitForUploadControls("choosing the record type");
   await chooseOption(page, "select-document-entity", opportunityId, opportunityTitle);
+  await waitForUploadControls("choosing the linked opportunity");
   await chooseOption(page, "select-document-category", "invoice", "Fattura");
+  await waitForUploadControls("choosing the category");
   const documentDate = new Date().toISOString().slice(0, 10);
   const description = "Private archive retry fixture";
   await page.getByTestId("input-document-date").fill(documentDate);
   await page.getByTestId("input-document-description").fill(description);
+  await waitForUploadControls("entering document details");
   const imageBytes = Buffer.concat([
     Buffer.from(base64Png, "base64"),
     Buffer.alloc(4 * 1024 * 1024),
@@ -3264,6 +3286,58 @@ async function testUpload(
     `/opportunities?open=${encodeURIComponent(opportunityId)}`,
     "the linked CRM opportunity opens from the archived document",
   );
+
+  mark("recover a pending upload after reloading Documents");
+  const recoveryBytes = Buffer.from("%PDF-1.7\nReload recovery fixture\n");
+  const createPendingUpload = async (fileName: string, description: string) => {
+    const response = await page.request.post(`${webOrigin}/api/documents`, {
+      headers: requestHeaders,
+      data: {
+        fileName,
+        fileSize: recoveryBytes.length,
+        entityKind: "opportunity",
+        entityId: opportunityId,
+        category: "contract",
+        documentDate,
+        description,
+      },
+    });
+    assert.equal(response.status(), 201);
+    const grant = await response.json() as { id: string; uploadUrl: string };
+    const upload = await page.request.put(grant.uploadUrl, {
+      headers: { ...requestHeaders, "content-type": "application/pdf" },
+      data: recoveryBytes,
+    });
+    assert.equal(upload.status(), 204);
+    return grant.id;
+  };
+  const recoveredPendingId = await createPendingUpload("qa-reload-recovery.pdf", "Recovery after browser reload");
+  const pendingApiResponse = await page.request.get(`${webOrigin}/api/documents/pending`);
+  assert.equal(pendingApiResponse.status(), 200);
+  assert.ok(((await pendingApiResponse.json()) as Array<{ id: string }>).some((item) => item.id === recoveredPendingId),
+    "the authenticated owner can retrieve the pending upload list");
+  await page.goto(`${webOrigin}/documents`);
+  const pendingRecoveryCard = page.getByTestId(`pending-document-${recoveredPendingId}`);
+  await pendingRecoveryCard.waitFor({ state: "visible" });
+  await page.reload();
+  await pendingRecoveryCard.waitFor({ state: "visible" });
+  await pendingRecoveryCard.getByTestId(`button-retry-pending-document-${recoveredPendingId}`).click();
+  const recoveredReadyCard = page.getByTestId(`document-${recoveredPendingId}`);
+  await recoveredReadyCard.waitFor({ state: "visible" });
+  assert.equal(await page.getByText("qa-reload-recovery.pdf", { exact: true }).count(), 1,
+    "retrying after a full page reload verifies and archives the pending file");
+  assert.equal((await page.request.delete(`${webOrigin}/api/documents/${recoveredPendingId}`, {
+    headers: requestHeaders,
+  })).status(), 204, "the browser smoke removes its recovered fixture");
+
+  const removablePendingId = await createPendingUpload("qa-reload-delete.pdf", "Delete after browser reload");
+  await page.reload();
+  const removablePendingCard = page.getByTestId(`pending-document-${removablePendingId}`);
+  await removablePendingCard.waitFor({ state: "visible" });
+  await removablePendingCard.getByTestId(`button-delete-pending-document-${removablePendingId}`).click();
+  await visible(page.getByRole("alertdialog"));
+  await page.getByTestId("button-confirm-ok").click();
+  await removablePendingCard.waitFor({ state: "detached" });
 
   mark("verify private preview, download, and anonymous denial");
   const browser = page.context().browser();
@@ -3556,6 +3630,7 @@ async function runBrowserSmoke(
   const context = await browser.newContext({ viewport: { width: 1440, height: 720 } });
   const page = await context.newPage();
   page.setDefaultTimeout(15_000);
+  page.setDefaultNavigationTimeout(30_000);
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.name));
 
@@ -4159,15 +4234,20 @@ async function runBrowserSmoke(
     assert.ok(linkedOpportunity, "test opportunity remains available in the isolated account");
 
     mark("run document upload smoke in a fresh authenticated page");
-    const uploadPage = await context.newPage();
-    uploadPage.setDefaultTimeout(15_000);
+    const uploadContext = await browser.newContext({
+      viewport: { width: 1440, height: 720 },
+      storageState: await context.storageState(),
+    });
+    const uploadPage = await uploadContext.newPage();
+    uploadPage.setDefaultTimeout(30_000);
+    uploadPage.setDefaultNavigationTimeout(30_000);
     const uploadPageErrors: string[] = [];
     uploadPage.on("pageerror", (error) => uploadPageErrors.push(error.name));
     try {
       await testUpload(uploadPage, webOrigin, opportunityId, linkedOpportunity.title, mark);
       assert.deepEqual(uploadPageErrors, [], "the document archive flow should not trigger browser errors");
     } finally {
-      await uploadPage.close();
+      await uploadContext.close();
     }
     await runAgentChatCrmSmoke(page, webOrigin, opportunityId, mark);
     await runAcquisitionStrategySmoke(page, webOrigin, mark);

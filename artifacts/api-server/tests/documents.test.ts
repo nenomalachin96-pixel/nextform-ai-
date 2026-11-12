@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { and, eq, inArray } from "drizzle-orm";
@@ -10,7 +10,9 @@ import {
 import { RequestDocumentUploadBody } from "@workspace/api-zod";
 import { actualDocumentMime, expectedDocumentMime } from "../src/lib/documentValidation";
 import { createOpaqueToken, hashSessionToken } from "../src/lib/internalAuth";
-import documentsRouter from "../src/routes/documents";
+import { cleanupExpiredPendingDocuments, PENDING_DOCUMENT_RETENTION_MS } from "../src/lib/pendingDocumentCleanup";
+
+let documentsRouter: typeof import("../src/routes/documents").default;
 
 function crc32(buffer: Buffer) {
   let crc = 0xffffffff;
@@ -92,6 +94,16 @@ async function tryDeleteForUser(uid: string, documentId: string) {
 }
 
 async function main() {
+  assert.equal(process.env.NEXTFORM_ISOLATED_DATABASE, "1",
+    "document tests must run against the disposable PostgreSQL instance");
+  const databaseUrl = process.env.DATABASE_URL;
+  assert.ok(databaseUrl && ["127.0.0.1", "localhost"].includes(new URL(databaseUrl).hostname),
+    "document tests refuse to connect to a non-local database");
+  const configuredStorage = process.env.NEXTFORM_TEST_STORAGE_DIR;
+  assert.ok(configuredStorage &&
+    path.resolve(configuredStorage).startsWith(`${path.resolve(os.tmpdir())}${path.sep}`),
+  "document tests require temporary private storage");
+
   assert.equal(expectedDocumentMime("scan.PNG"), "image/png");
   assert.equal(expectedDocumentMime("file.exe"), undefined);
   assert.equal(await actualDocumentMime(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), "x.png"), "image/png");
@@ -128,6 +140,11 @@ async function main() {
   let apiOpportunityId = "";
   let apiProjectId = "";
   try {
+    process.env.NODE_ENV = "test";
+    process.env.SESSION_SECRET = "document-test-session-secret-with-more-than-32-bytes";
+    process.env.PRIVATE_OBJECT_DIR = "nextform-document-test-bucket";
+    process.env.NEXTFORM_TEST_STORAGE_DIR = testStorageDir;
+    documentsRouter = (await import("../src/routes/documents")).default;
     await db.insert(workRecords).values([
       { userId: uidA, id: randomUUID(), kind: "client", payload: { title: "Private client A" } },
       { userId: uidB, id: randomUUID(), kind: "client", payload: { title: "Private client B" } },
@@ -158,10 +175,6 @@ async function main() {
       .where(and(eq(documentAttachments.userId, uidB), eq(documentAttachments.id, docB)));
     assert.equal(otherDocument.length, 1, "Attempted cross-account deletion leaves the owner's document untouched");
 
-    process.env.NODE_ENV = "test";
-    process.env.SESSION_SECRET = "document-test-session-secret-with-more-than-32-bytes";
-    process.env.PRIVATE_OBJECT_DIR = "nextform-document-test-bucket";
-    process.env.NEXTFORM_TEST_STORAGE_DIR = testStorageDir;
     const apiNow = new Date();
     await db.insert(authUsers).values(apiUserIds.map((id, index) => ({
       id,
@@ -209,8 +222,9 @@ async function main() {
           ...init.headers,
         },
       });
-      const protectedRequests = await Promise.all([
+    const protectedRequests = await Promise.all([
         fetch(`${base}/documents`),
+        fetch(`${base}/documents/pending`),
         fetch(`${base}/documents/not-a-real-id/file`),
         fetch(`${base}/documents/not-a-real-id/download`),
         fetch(`${base}/documents`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }),
@@ -352,12 +366,106 @@ async function main() {
       assert.deepEqual(pendingRowAfterDelete, [], "cancelling removes the pending database row");
       assert.equal((await readdir(testStorageDir)).includes(`${pendingGrant.id}.bin`), false,
         "cancelling removes the temporary private object");
+
+      const recoveryGrantResponse = await apiRequest(`${base}/documents`, ownerCookie, {
+        method: "POST",
+        body: JSON.stringify({
+          fileName: "reload-recovery.pdf",
+          fileSize: pdfBytes.length,
+          entityKind: "opportunity",
+          entityId: apiOpportunityId,
+          category: "invoice",
+          documentDate: "2026-10-13",
+          description: "Reload recovery fixture",
+        }),
+      });
+      assert.equal(recoveryGrantResponse.status, 201);
+      const recoveryGrant = await recoveryGrantResponse.json() as { id: string; uploadUrl: string };
+      assert.equal((await apiRequest(recoveryGrant.uploadUrl, ownerCookie, {
+        method: "PUT",
+        headers: { "content-type": "application/pdf" },
+        body: pdfBytes,
+      })).status, 204);
+      const ownerPendingResponse = await apiRequest(`${base}/documents/pending`);
+      assert.equal(ownerPendingResponse.status, 200);
+      const ownerPending = await ownerPendingResponse.json() as Array<Record<string, unknown> & { id: string }>;
+      assert.deepEqual(ownerPending.map((item) => item.id), [recoveryGrant.id],
+        "a fresh authenticated list request recovers the pending upload after reload");
+      assert.equal("objectPath" in ownerPending[0]!, false, "pending recovery does not expose a private storage path");
+      assert.equal("uploadUrl" in ownerPending[0]!, false, "pending recovery does not expose a signed upload URL");
+      assert.deepEqual(await (await apiRequest(`${base}/documents/pending`, otherCookie)).json(), [],
+        "another authenticated account cannot see the owner's pending upload");
+      const recoveredFinalize = await apiRequest(`${base}/documents/${recoveryGrant.id}/finalize`, ownerCookie, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      assert.equal(recoveredFinalize.status, 200, "the owner can retry verification after a fresh page session");
+      assert.deepEqual(await (await apiRequest(`${base}/documents/pending`)).json(), [],
+        "successfully verified uploads leave the pending recovery list");
+      assert.equal(
+        ((await (await apiRequest(`${base}/documents?opportunityId=${apiOpportunityId}`)).json()) as Array<{ id: string }>)
+          .some((row) => row.id === recoveryGrant.id),
+        true,
+        "the recovered upload appears in the ready archive",
+      );
+
+      const cleanupNow = new Date();
+      const expiredPendingId = randomUUID();
+      const freshOtherPendingId = randomUUID();
+      const expiredCreatedAt = new Date(cleanupNow.getTime() - PENDING_DOCUMENT_RETENTION_MS - 1);
+      const freshCreatedAt = new Date(cleanupNow.getTime() - PENDING_DOCUMENT_RETENTION_MS + 60_000);
+      const otherClientId = randomUUID();
+      await db.insert(workRecords).values({
+        userId: otherApiUserId,
+        id: otherClientId,
+        kind: "client",
+        payload: { title: "Other account cleanup fixture", versions: [] },
+      });
+      const expiredObjectPath = `${process.env.PRIVATE_OBJECT_DIR}/documents/${expiredPendingId}`;
+      const freshOtherObjectPath = `${process.env.PRIVATE_OBJECT_DIR}/documents/${freshOtherPendingId}`;
+      await db.insert(documentAttachments).values([
+        {
+          userId: apiUserId, id: expiredPendingId, entityKind: "opportunity", entityId: apiOpportunityId,
+          fileName: "expired-pending.pdf", category: "invoice", documentDate: "2026-10-14",
+          description: "", mimeType: "application/pdf", fileSize: pdfBytes.length,
+          objectPath: expiredObjectPath, status: "pending", createdAt: expiredCreatedAt,
+        },
+        {
+          userId: otherApiUserId, id: freshOtherPendingId, entityKind: "client", entityId: otherClientId,
+          fileName: "fresh-other-pending.pdf", category: "invoice", documentDate: "2026-10-14",
+          description: "", mimeType: "application/pdf", fileSize: pdfBytes.length,
+          objectPath: freshOtherObjectPath, status: "pending", createdAt: freshCreatedAt,
+        },
+      ]);
+      await Promise.all([
+        writeFile(path.join(testStorageDir, `${expiredPendingId}.bin`), pdfBytes),
+        writeFile(path.join(testStorageDir, `${freshOtherPendingId}.bin`), pdfBytes),
+      ]);
+      const cleanupResult = await cleanupExpiredPendingDocuments(cleanupNow);
+      assert.deepEqual(cleanupResult, { deleted: 1, failed: 0 },
+        "the retention cleanup deletes expired pending uploads but keeps fresh ones");
+      assert.deepEqual(
+        await db.select({ id: documentAttachments.id }).from(documentAttachments)
+          .where(and(eq(documentAttachments.userId, apiUserId), eq(documentAttachments.id, expiredPendingId))),
+        [],
+        "expiry removes the stale database record",
+      );
+      assert.equal((await readdir(testStorageDir)).includes(`${expiredPendingId}.bin`), false,
+        "expiry removes the stale private temporary object");
+      assert.equal(
+        (await db.select({ id: documentAttachments.id }).from(documentAttachments)
+          .where(and(eq(documentAttachments.userId, otherApiUserId), eq(documentAttachments.id, freshOtherPendingId)))).length,
+        1,
+        "expiry cleanup leaves another account's fresh upload untouched",
+      );
+      assert.equal((await readdir(testStorageDir)).includes(`${freshOtherPendingId}.bin`), true,
+        "a fresh private object remains available after cleanup");
     } finally {
       await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     }
   } finally {
-    await db.delete(documentAttachments).where(inArray(documentAttachments.userId, [uidA, uidB, apiUserId]));
-    await db.delete(workRecords).where(inArray(workRecords.userId, [uidA, uidB, apiUserId]));
+    await db.delete(documentAttachments).where(inArray(documentAttachments.userId, [uidA, uidB, ...apiUserIds]));
+    await db.delete(workRecords).where(inArray(workRecords.userId, [uidA, uidB, ...apiUserIds]));
     await db.delete(authSessions).where(inArray(authSessions.userId, apiUserIds));
     await db.delete(authUsers).where(inArray(authUsers.id, apiUserIds));
     await rm(testStorageDir, { recursive: true, force: true });

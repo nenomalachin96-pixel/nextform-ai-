@@ -666,6 +666,17 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/DocumentUploadGrant" }
+  /documents/pending:
+    get:
+      operationId: listPendingDocuments
+      responses:
+        "200":
+          description: Unexpired pending uploads owned by the authenticated user
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/DocumentItem" }
   /documents/{documentId}:
     parameters:
       - in: path
