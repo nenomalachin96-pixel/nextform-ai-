@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { and, eq, inArray } from "drizzle-orm";
 import {
-  db, documentAttachments, pool, workRecords,
+  authSessions, authUsers, db, documentAttachments, pool, workRecords,
 } from "@workspace/db";
+import { RequestDocumentUploadBody } from "@workspace/api-zod";
 import { actualDocumentMime, expectedDocumentMime } from "../src/lib/documentValidation";
+import { createOpaqueToken, hashSessionToken } from "../src/lib/internalAuth";
 import documentsRouter from "../src/routes/documents";
 
 function crc32(buffer: Buffer) {
@@ -114,6 +119,14 @@ async function main() {
   const uidB = `documents-test-b-${randomUUID()}`;
   const docA = randomUUID();
   const docB = randomUUID();
+  const apiUserId = `documents-api-${randomUUID()}`;
+  const otherApiUserId = `documents-api-other-${randomUUID()}`;
+  const apiSessionToken = createOpaqueToken();
+  const otherApiSessionToken = createOpaqueToken();
+  const testStorageDir = await mkdtemp(path.join(os.tmpdir(), "nextform-documents-test-"));
+  const apiUserIds = [apiUserId, otherApiUserId];
+  let apiOpportunityId = "";
+  let apiProjectId = "";
   try {
     await db.insert(workRecords).values([
       { userId: uidA, id: randomUUID(), kind: "client", payload: { title: "Private client A" } },
@@ -122,19 +135,19 @@ async function main() {
     const [clientA] = await db.select({ id: workRecords.id }).from(workRecords).where(eq(workRecords.userId, uidA)).limit(1);
     const [clientB] = await db.select({ id: workRecords.id }).from(workRecords).where(eq(workRecords.userId, uidB)).limit(1);
     assert.ok(clientA && clientB);
-    const now = new Date();
+    const fixtureCreatedAt = new Date();
     await db.insert(documentAttachments).values([
       {
         userId: uidA, id: docA, entityKind: "client", entityId: clientA.id,
         fileName: "a.pdf", category: "invoice", documentDate: "2026-01-01",
         description: "", mimeType: "application/pdf", fileSize: 10,
-        objectPath: `/private/documents/${randomUUID()}`, status: "ready", createdAt: now,
+        objectPath: `/private/documents/${randomUUID()}`, status: "ready", createdAt: fixtureCreatedAt,
       },
       {
         userId: uidB, id: docB, entityKind: "client", entityId: clientB.id,
         fileName: "b.pdf", category: "invoice", documentDate: "2026-01-01",
         description: "", mimeType: "application/pdf", fileSize: 10,
-        objectPath: `/private/documents/${randomUUID()}`, status: "ready", createdAt: now,
+        objectPath: `/private/documents/${randomUUID()}`, status: "ready", createdAt: fixtureCreatedAt,
       },
     ]);
     const visibleToA = await listForUser(uidA);
@@ -147,6 +160,32 @@ async function main() {
 
     process.env.NODE_ENV = "test";
     process.env.SESSION_SECRET = "document-test-session-secret-with-more-than-32-bytes";
+    process.env.PRIVATE_OBJECT_DIR = "nextform-document-test-bucket";
+    process.env.NEXTFORM_TEST_STORAGE_DIR = testStorageDir;
+    const apiNow = new Date();
+    await db.insert(authUsers).values(apiUserIds.map((id, index) => ({
+      id,
+      email: `documents-api-${index}-${randomUUID()}@example.test`,
+      passwordHash: "test-only-password-hash",
+    })));
+    await db.insert(authSessions).values([
+      {
+        id: randomUUID(), userId: apiUserId, tokenHash: hashSessionToken(apiSessionToken),
+        expiresAt: new Date(apiNow.getTime() + 60_000), createdAt: apiNow, lastSeenAt: apiNow,
+      },
+      {
+        id: randomUUID(), userId: otherApiUserId, tokenHash: hashSessionToken(otherApiSessionToken),
+        expiresAt: new Date(apiNow.getTime() + 60_000), createdAt: apiNow, lastSeenAt: apiNow,
+      },
+    ]);
+    const apiClientId = randomUUID();
+    apiOpportunityId = randomUUID();
+    apiProjectId = randomUUID();
+    await db.insert(workRecords).values([
+      { userId: apiUserId, id: apiClientId, kind: "client", payload: { title: "Archive test client", versions: [] } },
+      { userId: apiUserId, id: apiOpportunityId, kind: "opportunity", payload: { title: "Archive test opportunity", versions: [] } },
+      { userId: apiUserId, id: apiProjectId, kind: "project", payload: { title: "Archive test project", versions: [] } },
+    ]);
     const { default: app } = await import("../src/app");
     const server = app.listen(0, "127.0.0.1");
     await new Promise<void>((resolve, reject) => {
@@ -156,7 +195,20 @@ async function main() {
     const address = server.address();
     assert.ok(address && typeof address !== "string");
     try {
-      const base = `http://127.0.0.1:${address.port}/api`;
+      const origin = `http://127.0.0.1:${address.port}`;
+      process.env.NEXTFORM_TEST_WEB_ORIGIN = origin;
+      const base = `${origin}/api`;
+      const ownerCookie = `nextform_session=${apiSessionToken}`;
+      const otherCookie = `nextform_session=${otherApiSessionToken}`;
+      const apiRequest = (url: string, cookie = ownerCookie, init: RequestInit = {}) => fetch(url, {
+        ...init,
+        headers: {
+          origin,
+          cookie,
+          ...(init.body ? { "content-type": "application/json" } : {}),
+          ...init.headers,
+        },
+      });
       const protectedRequests = await Promise.all([
         fetch(`${base}/documents`),
         fetch(`${base}/documents/not-a-real-id/file`),
@@ -165,12 +217,108 @@ async function main() {
         fetch(`${base}/documents/not-a-real-id`, { method: "DELETE" }),
       ]);
       assert.ok(protectedRequests.every((item) => item.status === 401), "Document metadata, upload, preview, download, and delete reject unauthenticated access");
+
+      const pdfBytes = Buffer.from("%PDF-1.7\nSynthetic archive fixture\n");
+      const uploadFixture = async (input: {
+        fileName: string; category: "invoice" | "contract"; entityKind: "client" | "opportunity" | "project";
+        entityId: string; documentDate: string; description: string;
+      }) => {
+        const requestBody = RequestDocumentUploadBody.parse({ ...input, fileSize: pdfBytes.length });
+        const grantResponse = await apiRequest(`${base}/documents`, ownerCookie, {
+          method: "POST",
+          body: JSON.stringify(requestBody),
+        });
+        const grantPayload = await grantResponse.text();
+        assert.equal(grantResponse.status, 201,
+          `${input.category} upload grant is created (HTTP ${grantResponse.status}: ${grantPayload}; request ${JSON.stringify(requestBody)})`);
+        const grant = JSON.parse(grantPayload) as { id: string; uploadUrl: string };
+        const storageResponse = await apiRequest(grant.uploadUrl, ownerCookie, {
+          method: "PUT",
+          headers: { "content-type": "application/pdf", "sec-fetch-site": "same-origin" },
+          body: pdfBytes,
+        });
+        assert.equal(storageResponse.status, 204, "fixture bytes are written to isolated private storage");
+        const finalizeResponse = await apiRequest(`${base}/documents/${grant.id}/finalize`, ownerCookie, {
+          method: "POST",
+          body: JSON.stringify({}),
+        });
+        assert.equal(finalizeResponse.status, 200, `${input.category} metadata is finalized`);
+        return await finalizeResponse.json() as {
+          id: string; fileName: string; entityKind: string; entityId: string; entityTitle: string;
+          category: string; documentDate: string; description: string;
+        };
+      };
+
+      const invoice = await uploadFixture({
+        fileName: "synthetic-invoice.pdf", category: "invoice", entityKind: "opportunity",
+        entityId: apiOpportunityId, documentDate: "2026-10-09", description: "Invoice archive search fixture",
+      });
+      const contract = await uploadFixture({
+        fileName: "synthetic-contract.pdf", category: "contract", entityKind: "client",
+        entityId: apiClientId, documentDate: "2026-10-10", description: "Contract archive search fixture",
+      });
+      const projectInvoice = await uploadFixture({
+        fileName: "synthetic-project-invoice.pdf", category: "invoice", entityKind: "project",
+        entityId: apiProjectId, documentDate: "2026-10-11", description: "Project invoice archive fixture",
+      });
+      const invoiceListResponse = await apiRequest(`${base}/documents?category=invoice&opportunityId=${apiOpportunityId}`);
+      assert.equal(invoiceListResponse.status, 200);
+      const invoiceRows = await invoiceListResponse.json() as typeof invoice[];
+      assert.deepEqual(invoiceRows.map((item) => item.id), [invoice.id], "category and opportunity filters find only the linked invoice");
+      assert.deepEqual(
+        [invoiceRows[0]?.entityKind, invoiceRows[0]?.entityId, invoiceRows[0]?.entityTitle, invoiceRows[0]?.documentDate, invoiceRows[0]?.description],
+        ["opportunity", apiOpportunityId, "Archive test opportunity", "2026-10-09", "Invoice archive search fixture"],
+        "the API returns the CRM link, calendar date, and description",
+      );
+      const contractSearchResponse = await apiRequest(`${base}/documents?category=contract&search=Contract%20archive`);
+      assert.equal(contractSearchResponse.status, 200);
+      const contractRows = await contractSearchResponse.json() as typeof contract[];
+      assert.deepEqual(contractRows.map((item) => item.id), [contract.id], "search and category filters find the contract");
+      assert.equal(contractRows[0]?.entityTitle, "Archive test client", "contract remains linked to the correct client");
+      assert.deepEqual(
+        await (await apiRequest(`${base}/documents?clientId=${apiClientId}`)).json().then((rows) =>
+          (rows as typeof contract[]).map((item) => item.id)),
+        [contract.id],
+        "a fresh list request after upload reads the saved client document",
+      );
+      const projectListResponse = await apiRequest(`${base}/documents?projectId=${apiProjectId}`);
+      assert.equal(projectListResponse.status, 200);
+      const projectRows = await projectListResponse.json() as typeof invoice[];
+      assert.deepEqual(projectRows.map((item) => item.id), [projectInvoice.id],
+        "project-specific filtering returns its linked invoice");
+      assert.deepEqual(
+        [projectRows[0]?.entityKind, projectRows[0]?.entityTitle, projectRows[0]?.documentDate, projectRows[0]?.description],
+        ["project", "Archive test project", "2026-10-11", "Project invoice archive fixture"],
+        "the project invoice retains the correct CRM record and metadata",
+      );
+
+      assert.equal((await apiRequest(`${base}/documents/${contract.id}/file`, otherCookie)).status, 404,
+        "another account cannot preview the private contract");
+      assert.equal((await apiRequest(`${base}/documents/${contract.id}/download`, otherCookie)).status, 404,
+        "another account cannot download the private contract");
+      assert.equal((await apiRequest(`${base}/documents/${contract.id}`, otherCookie, { method: "DELETE" })).status, 204,
+        "cross-account deletion does not reveal whether the document exists");
+      assert.deepEqual(
+        await (await apiRequest(`${base}/documents?category=contract`)).json().then((rows) =>
+          (rows as typeof contract[]).map((item) => item.id)),
+        [contract.id],
+        "another account's delete attempt leaves the owner's metadata intact",
+      );
+      assert.equal((await apiRequest(`${base}/documents/${contract.id}`, ownerCookie, { method: "DELETE" })).status, 204,
+        "the owner can delete the archived contract");
+      assert.deepEqual(await (await apiRequest(`${base}/documents?category=contract`)).json(), [],
+        "deleted documents disappear from subsequent list requests");
+      assert.equal((await apiRequest(`${base}/documents/${contract.id}/file`)).status, 404,
+        "deleting a document also removes its private file");
     } finally {
       await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     }
   } finally {
-    await db.delete(documentAttachments).where(inArray(documentAttachments.userId, [uidA, uidB]));
-    await db.delete(workRecords).where(inArray(workRecords.userId, [uidA, uidB]));
+    await db.delete(documentAttachments).where(inArray(documentAttachments.userId, [uidA, uidB, apiUserId]));
+    await db.delete(workRecords).where(inArray(workRecords.userId, [uidA, uidB, apiUserId]));
+    await db.delete(authSessions).where(inArray(authSessions.userId, apiUserIds));
+    await db.delete(authUsers).where(inArray(authUsers.id, apiUserIds));
+    await rm(testStorageDir, { recursive: true, force: true });
     await pool.end();
   }
 

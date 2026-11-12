@@ -74,6 +74,11 @@ function entityKindLabel(kind: DocumentEntityKind, t: (it: string, es: string) =
   return t('Progetto', 'Proyecto');
 }
 
+function entityUrl(kind: DocumentEntityKind, id: string) {
+  const route = kind === 'client' ? 'clients' : kind === 'opportunity' ? 'opportunities' : 'projects';
+  return `/${route}?open=${encodeURIComponent(id)}`;
+}
+
 function categoryLabel(category: DocumentCategory, t: (it: string, es: string) => string) {
   return t(...(categories.find((item) => item.value === category)?.label ?? ['Altro', 'Otro']));
 }
@@ -123,7 +128,12 @@ function DocumentCard({ document, onDeleted }: { document: DocumentItem; onDelet
             {categoryLabel(document.category, t)} · {new Date(`${document.documentDate}T00:00:00`).toLocaleDateString(locale)}
           </div>
           <div className="mt-1 truncate text-xs text-muted-foreground">
-            {entityKindLabel(document.entityKind, t)}: {document.entityTitle || t('Record non più disponibile', 'Registro no disponible')}
+            {entityKindLabel(document.entityKind, t)}:{' '}
+            {document.entityTitle ? (
+              <a href={entityUrl(document.entityKind, document.entityId)} className="font-medium text-primary underline-offset-2 hover:underline" data-testid="document-record-link">
+                {document.entityTitle}
+              </a>
+            ) : t('Record non più disponibile', 'Registro no disponible')}
           </div>
           <div className="text-xs text-muted-foreground">{(document.fileSize / 1024 / 1024).toFixed(2)} MB</div>
         </div>
@@ -353,7 +363,7 @@ export function DocumentAttachments({
           <div className="flex items-center justify-between gap-3">
             <div>
               <h3 className="text-sm font-semibold">{t('Documenti e allegati', 'Documentos y archivos')}</h3>
-              <p className="text-xs text-muted-foreground">{t('File privati, massimo 20 MB ciascuno.', 'Archivos privados, máximo 20 MB cada uno.')}</p>
+              <p className="text-xs text-muted-foreground">{t('Archiviazione interna di file privati, massimo 20 MB ciascuno.', 'Archivo interno de documentos privados, máximo 20 MB cada uno.')}</p>
             </div>
             <Button type="button" size="sm" variant="outline" onClick={() => { resetForm(); setOpen(true); }}>
               <Plus className="mr-1.5 h-4 w-4" />{t('Allega', 'Adjuntar')}
@@ -369,7 +379,7 @@ export function DocumentAttachments({
             })}
           /> :
             filteredDocuments.length ? <div className="grid gap-3 sm:grid-cols-2">{filteredDocuments.map((item) => <DocumentCard key={item.id} document={item} onDeleted={() => void invalidate()} />)}</div> :
-              <p className="rounded-md border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">{searchTerm.trim() ? t('Nessun documento corrisponde alla ricerca.', 'Ningún documento coincide con la búsqueda.') : t('Nessun allegato collegato.', 'No hay archivos vinculados.')}</p>}
+              <p className="rounded-md border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">{searchTerm.trim() ? t('Nessun documento corrisponde alla ricerca.', 'Ningún documento coincide con la búsqueda.') : t('Nessun documento archiviato per questo record.', 'No hay documentos archivados para este registro.')}</p>}
         </section>
       )}
 
@@ -377,7 +387,7 @@ export function DocumentAttachments({
         <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>{t('Carica documento', 'Subir documento')}</DialogTitle>
-            <DialogDescription>{t('Immagini e documenti: PNG, JPG, WEBP, PDF, DOCX, XLSX o CSV. Massimo 20 MB.', 'Imágenes y documentos: PNG, JPG, WEBP, PDF, DOCX, XLSX o CSV. Máximo 20 MB.')}</DialogDescription>
+            <DialogDescription>{t('Archivio interno di file e metadati: non emette fatture, registra incassi o gestisce adempimenti fiscali, validità legale o firme elettroniche. PNG, JPG, WEBP, PDF, DOCX, XLSX o CSV, massimo 20 MB.', 'Archivo interno de archivos y metadatos: no emite facturas, registra cobros ni gestiona obligaciones fiscales, validez legal o firmas electrónicas. PNG, JPG, WEBP, PDF, DOCX, XLSX o CSV, máximo 20 MB.')}</DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <Field label={t('File', 'Archivo')}>
@@ -498,7 +508,7 @@ export function DocumentsPage() {
   return (
     <div>
       <PageHeader kicker={t('Archivio privato', 'Archivo privado')} title={t('Documenti', 'Documentos')}
-        desc={t('File collegati ai tuoi record.', 'Archivos vinculados a tus registros.')}
+        desc={t('File e metadati collegati ai record CRM. Non emette fatture e non gestisce incassi, adempimenti fiscali, validità legale o firme elettroniche.', 'Archivos y metadatos vinculados a registros CRM. No emite facturas ni gestiona cobros, obligaciones fiscales, validez legal o firmas electrónicas.')}
         actions={<DocumentAttachments mode="global" records={{
           client: (clients.data ?? []).map((item) => ({ id: item.id, title: item.title })),
           opportunity: (opportunities.data ?? []).map((item) => ({ id: item.id, title: item.title })),
@@ -523,7 +533,7 @@ export function DocumentsPage() {
       </div>
       {query.isLoading ? <LoadingRows /> : query.isError ? <ErrorBlock message={t('Impossibile caricare i documenti.', 'No se pudieron cargar los documentos.')} onRetry={() => void query.refetch()} /> :
         pageRows.length ? <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{pageRows.map((item) => <DocumentCard key={item.id} document={item} onDeleted={() => void invalidate()} />)}</div> :
-          <EmptyBlock title={t('Nessun documento trovato', 'No se encontraron documentos')} desc={t('Usa “Carica documento” per collegarlo a cliente, opportunità o progetto.', 'Usa “Subir documento” para vincularlo a un cliente, oportunidad o proyecto.')} />}
+          <EmptyBlock title={t('Nessun documento archiviato', 'No hay documentos archivados')} desc={t('Carica un file per archiviarlo e collegarlo a un cliente, un’opportunità o un progetto. Questa operazione non emette fatture.', 'Sube un archivo para archivarlo y vincularlo a un cliente, una oportunidad o un proyecto. Esta operación no emite facturas.')} />}
       {(pageRows.length > 0 || page > 0) && <PaginationControls page={page} hasNext={hasNext} onPrevious={() => setPage((current) => Math.max(0, current - 1))} onNext={() => setPage((current) => current + 1)} testid="pagination-documents" />}
     </div>
   );

@@ -2894,6 +2894,12 @@ async function testUpload(
   assert.equal("uploadUrl" in uploadedDocument, false, "upload URLs are not persisted as public document links");
   assert.equal("signatureStatus" in uploadedDocument, false, "a contract category does not create a signing status");
   assert.equal("issuedAt" in uploadedDocument, false, "an invoice category does not issue an invoice");
+  const invoiceCard = page.getByTestId(`document-${uploadedDocument.id}`);
+  assert.equal(
+    await invoiceCard.getByTestId("document-record-link").getAttribute("href"),
+    `/opportunities?open=${encodeURIComponent(opportunityId)}`,
+    "the linked CRM opportunity opens from the archived document",
+  );
 
   mark("verify private preview, download, and anonymous denial");
   const browser = page.context().browser();
@@ -3018,6 +3024,75 @@ async function testUpload(
   assert.equal((await mismatchFinalizeResponse.json() as { error?: string }).error, "FILE_TYPE_MISMATCH");
   assert.equal((await page.request.get(`${webOrigin}/api/documents/${mismatchGrant.id}/file`)).status(), 404,
     "failed content validation removes the pending document and its private bytes");
+
+  mark("archive a contract in Spanish and verify search, filters, reload, and CRM link");
+  const spanishLanguageButton = page.locator("aside").getByTestId("button-lang-es");
+  if (await spanishLanguageButton.getAttribute("aria-pressed") !== "true") {
+    const spanishLanguageSaved = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/api/settings"
+      && response.request().method() === "PUT", { timeout: 15_000 });
+    await spanishLanguageButton.click();
+    assert.equal((await spanishLanguageSaved).status(), 200, "Spanish is saved as the profile language");
+  }
+  await page.goto(`${webOrigin}/documents`);
+  await visible(page.getByText("No emite facturas ni gestiona cobros", { exact: false }));
+  await page.getByTestId("button-global-document-upload").click();
+  const contractDialog = page.getByRole("dialog").last();
+  await chooseOption(page, "select-document-entity-kind", "opportunity", "Oportunidad");
+  await chooseOption(page, "select-document-entity", opportunityId, opportunityTitle);
+  await chooseOption(page, "select-document-category", "contract", "Contrato");
+  const contractDate = "2026-10-12";
+  const contractDescription = "Spanish synthetic contract archive fixture";
+  await page.getByTestId("input-document-date").fill(contractDate);
+  await page.getByTestId("input-document-description").fill(contractDescription);
+  await page.getByTestId("input-document-file").setInputFiles({
+    name: "qa-contract.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("%PDF-1.7\nSynthetic contract archive fixture\n"),
+  });
+  const contractUpload = contractDialog.getByRole("button", { name: "Subir documento", exact: true });
+  await contractUpload.click();
+  await contractDialog.waitFor({ state: "hidden", timeout: 15_000 });
+  await page.getByText("qa-contract.pdf", { exact: true }).waitFor({ state: "visible" });
+
+  const contractSearch = page.getByTestId("input-documents-search");
+  await contractSearch.fill(contractDescription);
+  const contractCategoryFilter = page.getByTestId("filter-document-category");
+  await chooseOption(page, "filter-document-category", "contract", "Contrato");
+  const contractCard = page.locator('[data-testid^="document-"]').filter({ hasText: "qa-contract.pdf" }).first();
+  await contractCard.waitFor({ state: "visible" });
+  assert.ok((await contractCard.innerText()).includes("12/10/2026"), "Spanish UI displays the saved document date");
+  assert.ok((await contractCard.innerText()).includes("Oportunidad"), "the contract is linked to the selected opportunity");
+  assert.ok((await contractCard.innerText()).includes(contractDescription), "the description is visible in the archive");
+  assert.equal(
+    await contractCard.getByTestId("document-record-link").getAttribute("href"),
+    `/opportunities?open=${encodeURIComponent(opportunityId)}`,
+    "the contract links back to its CRM opportunity",
+  );
+  await contractSearch.fill("no matching archive document");
+  await page.getByText("No hay documentos archivados", { exact: true }).waitFor({ state: "visible" });
+  assert.equal(await contractCategoryFilter.innerText(), "Contrato");
+
+  await page.reload();
+  await visible(page.getByText("No emite facturas ni gestiona cobros", { exact: false }));
+  await page.getByText("qa-contract.pdf", { exact: true }).waitFor({ state: "visible" });
+  const reloadedContractCard = page.locator('[data-testid^="document-"]').filter({ hasText: "qa-contract.pdf" }).first();
+  await reloadedContractCard.getByTestId("document-record-link").click();
+  await waitForPathname(page, "/opportunities");
+  const linkedOpportunityDialog = page.getByTestId("dialog-edit-opportunity");
+  await visible(linkedOpportunityDialog);
+  assert.equal(await linkedOpportunityDialog.locator("input").first().inputValue(), opportunityTitle,
+    "the CRM link opens the exact linked opportunity after reload");
+
+  await page.goto(`${webOrigin}/documents`);
+  const italianLanguageButton = page.locator("aside").getByTestId("button-lang-it");
+  if (await italianLanguageButton.getAttribute("aria-pressed") !== "true") {
+    const italianLanguageSaved = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/api/settings"
+      && response.request().method() === "PUT", { timeout: 15_000 });
+    await italianLanguageButton.click();
+    assert.equal((await italianLanguageSaved).status(), 200, "the later smoke tests retain their Italian baseline");
+  }
 }
 
 async function runBrowserSmoke(
@@ -3053,6 +3128,27 @@ async function runBrowserSmoke(
     mark("browser launch and owner setup");
     const authCredentials = await testAuth(page, webOrigin, mark);
     const ownerEmail = authCredentials.email;
+    if (process.env.NEXTFORM_DOCUMENTS_ONLY === "1") {
+      mark("targeted authenticated document archive flow");
+      const opportunityResponse = await page.request.post(`${webOrigin}/api/records`, {
+        headers: { origin: webOrigin, "sec-fetch-site": "same-origin" },
+        data: {
+          kind: "opportunity",
+          title: `Document archive browser fixture ${randomUUID()}`,
+          source: "manual",
+          need: "Synthetic invoice and contract archive verification",
+          status: "new",
+          nextAction: "Review archive fixture",
+          nextActionDate: "2026-11-20",
+        },
+      });
+      assert.equal(opportunityResponse.status(), 201);
+      const opportunity = await opportunityResponse.json() as { id?: string; title?: string };
+      assert.ok(opportunity.id && opportunity.title);
+      await testUpload(page, webOrigin, opportunity.id, opportunity.title, mark);
+      assert.deepEqual(pageErrors, [], "the document archive flow should not trigger browser errors");
+      return;
+    }
     if (process.env.NEXTFORM_MESSAGE_EDIT_ONLY === "1") {
       mark("targeted authenticated manual-message edit");
       await exerciseManualLeadMessageEditing(page, webOrigin, mark);
@@ -3631,9 +3727,10 @@ async function main() {
   const opportunityCycleOnly = process.env.NEXTFORM_OPPORTUNITY_CYCLE_ONLY === "1";
   const opportunityUnsavedOnly = process.env.NEXTFORM_OPPORTUNITY_UNSAVED_ONLY === "1";
   const agentCrmOnly = process.env.NEXTFORM_AGENT_CRM_ONLY === "1";
+  const documentsOnly = process.env.NEXTFORM_DOCUMENTS_ONLY === "1";
   const outlookCalendarOnly = process.env.NEXTFORM_OUTLOOK_CALENDAR_ONLY === "1";
   const microsoftOAuthOnly = process.env.NEXTFORM_MICROSOFT_OAUTH_ONLY === "1";
-  const focusedFlowOnly = messageEditOnly || activityDeleteOnly || opportunityCycleOnly || opportunityUnsavedOnly || agentCrmOnly || outlookCalendarOnly || microsoftOAuthOnly;
+  const focusedFlowOnly = messageEditOnly || activityDeleteOnly || opportunityCycleOnly || opportunityUnsavedOnly || agentCrmOnly || documentsOnly || outlookCalendarOnly || microsoftOAuthOnly;
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), "nextform-quick-actions-e2e-"));
   const pgData = path.join(tempRoot, "postgres");
   const pgSocket = path.join(tempRoot, "socket");
@@ -3756,6 +3853,11 @@ async function main() {
       ], testEnv);
     } else if (opportunityUnsavedOnly) {
       phase = "isolated opportunity unsaved-changes browser tests";
+    } else if (documentsOnly) {
+      phase = "isolated private document API tests";
+      runCommand("isolated private document archive tests", "pnpm", [
+        "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/documents.test.ts",
+      ], testEnv);
     } else if (microsoftOAuthOnly) {
       phase = "isolated Microsoft OAuth route tests";
       runCommand("isolated Microsoft OAuth redirect, scope, callback, and retry tests", "pnpm", [
@@ -3810,6 +3912,8 @@ async function main() {
         console.log("PASS: authenticated opportunity browser create/edit, client linking, stage changes, search, reload, and bilingual feedback.");
       } else if (opportunityUnsavedOnly) {
         console.log("PASS: isolated authenticated opportunity unsaved-changes, confirmation, focus, bilingual, and save-retry flows.");
+      } else if (documentsOnly) {
+        console.log("PASS: isolated invoice/contract upload, metadata, category/search filters, CRM links, private-file isolation, deletion, reload, and Italian/Spanish archive UI.");
       } else if (agentCrmOnly) {
         console.log("PASS: isolated authenticated agent CRM activity intent, named opportunity, confirmation and persistence.");
       } else {
