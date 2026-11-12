@@ -1345,10 +1345,7 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
     const providerErrorPage = await openMicrosoftAuthorizationTab(page, page.getByTestId("button-connect-outlook-inbox"));
     await providerErrorPage.waitForURL((url) => url.pathname === "/connections" && url.searchParams.get("reason") === "MICROSOFT_OAUTH_PROVIDER_ERROR");
     await visible(providerErrorPage.getByTestId("microsoft-oauth-return-notice"));
-    const errorHubPanel = providerErrorPage.getByTestId("panel-integration-hub");
-    if (!(await providerErrorPage.getByTestId("button-connect-email").isVisible().catch(() => false))) {
-      await errorHubPanel.locator("summary").first().click();
-    }
+    await providerErrorPage.locator("#panel-integration-hub[open]").waitFor({ state: "visible", timeout: 15_000 });
     await visible(providerErrorPage.getByTestId("button-connect-email"));
     startMode = "success";
     const retryPage = await openMicrosoftAuthorizationTab(providerErrorPage, providerErrorPage.getByTestId("button-connect-email"));
