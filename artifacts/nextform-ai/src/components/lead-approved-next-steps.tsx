@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'wouter';
 import {
   getGetLeadInboxItemQueryKey,
+  getGetAgentChatQueryKey,
   getListLeadInboxQueryKey,
   getListRecordsQueryKey,
   useCreateLeadOpportunity,
   useCreateOpportunityActivity,
+  useUpdateAgentChatProposal,
   type IntegrationProvider,
   type LeadInboxItem,
   type LeadInboxOpportunityInput,
@@ -50,6 +52,51 @@ const emptyActivity = (): ActivityDraft => ({
   description: '',
 });
 
+function updateProposalBlock(
+  content: string,
+  type: 'OPPORTUNITY' | 'ACTIVITY',
+  updates: Record<string, unknown>,
+) {
+  const tag = `NEXTFORM_${type}_DRAFT`;
+  const pattern = new RegExp(`<${tag}>([\\s\\S]*?)<\\/${tag}>`);
+  return content.replace(pattern, (_block, json: string) => {
+    try {
+      const parsed: unknown = JSON.parse(json);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return _block;
+      return `<${tag}>${JSON.stringify({ ...parsed, ...updates })}</${tag}>`;
+    } catch {
+      return _block;
+    }
+  });
+}
+
+function updatedProposalContent(
+  content: string,
+  opportunity: LeadInboxOpportunityInput,
+  activity: ActivityDraft,
+) {
+  return updateProposalBlock(
+    updateProposalBlock(content, 'OPPORTUNITY', {
+      companyName: opportunity.companyName,
+      contact: opportunity.contactName ?? '',
+      need: opportunity.need,
+      service: opportunity.interestedService ?? '',
+      estimatedValue: opportunity.estimatedValue,
+      probability: opportunity.probability,
+      nextAction: opportunity.nextAction,
+      nextActionDate: opportunity.nextActionDate,
+      notes: opportunity.notes ?? '',
+    }),
+    'ACTIVITY',
+    {
+      title: activity.title,
+      dueDate: activity.dueDate,
+      priority: activity.priority,
+      description: activity.description,
+    },
+  );
+}
+
 function apiErrorCode(error: unknown): string {
   if (!error || typeof error !== 'object') return '';
   const value = error as { code?: unknown; message?: unknown; response?: { data?: { error?: unknown } } };
@@ -66,6 +113,9 @@ export function LeadApprovedNextSteps({
   onLeadUpdated,
   initialOpportunity,
   initialActivity,
+  proposalMessageId,
+  proposalContent,
+  agentId,
   showOpportunity = true,
   showActivity = true,
 }: {
@@ -76,6 +126,9 @@ export function LeadApprovedNextSteps({
   onLeadUpdated: (lead: LeadInboxItem) => void;
   initialOpportunity?: LeadInboxOpportunityInput;
   initialActivity?: ActivityDraft;
+  proposalMessageId?: string;
+  proposalContent?: string;
+  agentId?: string;
   showOpportunity?: boolean;
   showActivity?: boolean;
 }) {
@@ -83,6 +136,7 @@ export function LeadApprovedNextSteps({
   const qc = useQueryClient();
   const createOpportunity = useCreateLeadOpportunity();
   const createActivity = useCreateOpportunityActivity();
+  const updateProposal = useUpdateAgentChatProposal();
   const [opportunity, setOpportunity] = useState(() => ({ ...emptyOpportunity(lead), ...initialOpportunity }));
   const [opportunityState, setOpportunityState] = useState<'pending' | 'saved' | 'rejected' | 'existing'>(
     lead.opportunityId ? 'existing' : 'pending',
@@ -93,6 +147,15 @@ export function LeadApprovedNextSteps({
   const [activityState, setActivityState] = useState<'pending' | 'saved' | 'rejected'>('pending');
   const [activityError, setActivityError] = useState('');
   const [savedActivity, setSavedActivity] = useState<{ id: string; title: string; description: string; dueDate: string } | null>(null);
+  const [proposalSaveError, setProposalSaveError] = useState('');
+  const opportunityRef = useRef(opportunity);
+  const activityRef = useRef(activity);
+  const proposalContentRef = useRef(proposalContent ?? '');
+  const lastSavedProposalRef = useRef(proposalContent ?? '');
+  const pendingProposalRef = useRef<string | null>(null);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const proposalSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const proposalSaveErrorRef = useRef(false);
 
   useEffect(() => {
     setOpportunity({ ...emptyOpportunity(lead), ...initialOpportunity });
@@ -103,7 +166,82 @@ export function LeadApprovedNextSteps({
     setActivityState('pending');
     setActivityError('');
     setSavedActivity(null);
+    opportunityRef.current = { ...emptyOpportunity(lead), ...initialOpportunity };
+    activityRef.current = { ...emptyActivity(), ...initialActivity };
+    proposalContentRef.current = proposalContent ?? '';
+    lastSavedProposalRef.current = proposalContent ?? '';
+    pendingProposalRef.current = null;
+    setProposalSaveError('');
+    proposalSaveErrorRef.current = false;
   }, [lead.id, initialOpportunity, initialActivity]);
+
+  const persistPendingProposal = async () => {
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = null;
+    const content = pendingProposalRef.current;
+    if (!content || content === lastSavedProposalRef.current || !agentId || !proposalMessageId) return;
+    pendingProposalRef.current = null;
+    const save = proposalSaveQueueRef.current.then(async () => {
+      const saved = await updateProposal.mutateAsync({
+        agentId,
+        messageId: proposalMessageId,
+        data: { leadId: lead.id, content },
+      });
+      lastSavedProposalRef.current = saved.content;
+      proposalContentRef.current = saved.content;
+      void qc.invalidateQueries({ queryKey: getGetAgentChatQueryKey(agentId) });
+    });
+    proposalSaveQueueRef.current = save.then(() => {
+      setProposalSaveError('');
+      proposalSaveErrorRef.current = false;
+    }).catch(() => {
+      if (!pendingProposalRef.current) pendingProposalRef.current = content;
+      setProposalSaveError(t(
+        'Bozza non sincronizzata. Riprova prima di chiudere.',
+        'Borrador sin sincronizar. Vuelve a intentarlo antes de cerrar.',
+      ));
+      proposalSaveErrorRef.current = true;
+    });
+    await proposalSaveQueueRef.current;
+  };
+
+  const scheduleProposalSave = (nextOpportunity: LeadInboxOpportunityInput, nextActivity: ActivityDraft) => {
+    if (!proposalContentRef.current || !agentId || !proposalMessageId) return;
+    pendingProposalRef.current = updatedProposalContent(
+      proposalContentRef.current,
+      nextOpportunity,
+      nextActivity,
+    );
+    setProposalSaveError('');
+    proposalSaveErrorRef.current = false;
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => { void persistPendingProposal(); }, 350);
+  };
+
+  const changeOpportunity = (next: LeadInboxOpportunityInput) => {
+    opportunityRef.current = next;
+    setOpportunity(next);
+    scheduleProposalSave(next, activityRef.current);
+  };
+  const changeActivity = (next: ActivityDraft) => {
+    activityRef.current = next;
+    setActivity(next);
+    scheduleProposalSave(opportunityRef.current, next);
+  };
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (nextOpen) {
+      onOpenChange(true);
+      return;
+    }
+    void (async () => {
+      if (pendingProposalRef.current) await persistPendingProposal();
+      await proposalSaveQueueRef.current;
+      if (pendingProposalRef.current && !proposalSaveErrorRef.current) {
+        await persistPendingProposal();
+      }
+      if (!proposalSaveErrorRef.current && !pendingProposalRef.current) onOpenChange(false);
+    })();
+  };
 
   const missingOpportunityFields = [
     !opportunity.companyName.trim() ? t('azienda/titolo', 'empresa/título') : '',
@@ -171,7 +309,7 @@ export function LeadApprovedNextSteps({
     });
   };
 
-  return <Dialog open={open} onOpenChange={onOpenChange}>
+  return <Dialog open={open} onOpenChange={handleOpenChange}>
     <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-3xl" data-testid="dialog-lead-approved-next-steps">
       <DialogHeader>
         <DialogTitle>{t('Lead approvato · prossimi passi', 'Lead aprobado · próximos pasos')}</DialogTitle>
@@ -194,28 +332,28 @@ export function LeadApprovedNextSteps({
           {(opportunityState === 'pending') ? <>
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               <Field label={t('Azienda / titolo opportunità *', 'Empresa / título de oportunidad *')}>
-                <Input value={opportunity.companyName} onChange={(event) => setOpportunity({ ...opportunity, companyName: event.target.value })} data-testid="input-approved-opportunity-title" />
+                <Input value={opportunity.companyName} onChange={(event) => changeOpportunity({ ...opportunity, companyName: event.target.value })} data-testid="input-approved-opportunity-title" />
               </Field>
               <Field label={t('Contatto', 'Contacto')}>
-                <Input value={opportunity.contactName ?? ''} onChange={(event) => setOpportunity({ ...opportunity, contactName: event.target.value })} data-testid="input-approved-opportunity-contact" />
+                <Input value={opportunity.contactName ?? ''} onChange={(event) => changeOpportunity({ ...opportunity, contactName: event.target.value })} data-testid="input-approved-opportunity-contact" />
               </Field>
               <div className="sm:col-span-2"><Field label={t('Esigenza / servizio *', 'Necesidad / servicio *')}>
-                <Textarea rows={3} value={opportunity.need} onChange={(event) => setOpportunity({ ...opportunity, need: event.target.value })} data-testid="input-approved-opportunity-need" />
+                <Textarea rows={3} value={opportunity.need} onChange={(event) => changeOpportunity({ ...opportunity, need: event.target.value })} data-testid="input-approved-opportunity-need" />
               </Field></div>
               <Field label={t('Servizio interessato', 'Servicio de interés')}>
-                <Input value={opportunity.interestedService ?? ''} onChange={(event) => setOpportunity({ ...opportunity, interestedService: event.target.value })} data-testid="input-approved-opportunity-service" />
+                <Input value={opportunity.interestedService ?? ''} onChange={(event) => changeOpportunity({ ...opportunity, interestedService: event.target.value })} data-testid="input-approved-opportunity-service" />
               </Field>
               <Field label={t('Importo stimato · facoltativo', 'Importe estimado · opcional')}>
-                <Input type="number" min="0" step="0.01" value={opportunity.estimatedValue ?? ''} onChange={(event) => setOpportunity({ ...opportunity, estimatedValue: event.target.value ? Number(event.target.value) : undefined })} data-testid="input-approved-opportunity-value" />
+                <Input type="number" min="0" step="0.01" value={opportunity.estimatedValue ?? ''} onChange={(event) => changeOpportunity({ ...opportunity, estimatedValue: event.target.value ? Number(event.target.value) : undefined })} data-testid="input-approved-opportunity-value" />
               </Field>
               <Field label={t('Prossima azione *', 'Siguiente acción *')}>
-                <Input value={opportunity.nextAction} onChange={(event) => setOpportunity({ ...opportunity, nextAction: event.target.value })} data-testid="input-approved-opportunity-next-action" />
+                <Input value={opportunity.nextAction} onChange={(event) => changeOpportunity({ ...opportunity, nextAction: event.target.value })} data-testid="input-approved-opportunity-next-action" />
               </Field>
               <Field label={t('Data prossima azione *', 'Fecha de siguiente acción *')}>
-                <Input type="date" value={opportunity.nextActionDate} onChange={(event) => setOpportunity({ ...opportunity, nextActionDate: event.target.value })} data-testid="input-approved-opportunity-next-date" />
+                <Input type="date" value={opportunity.nextActionDate} onChange={(event) => changeOpportunity({ ...opportunity, nextActionDate: event.target.value })} data-testid="input-approved-opportunity-next-date" />
               </Field>
               <div className="sm:col-span-2"><Field label={t('Note', 'Notas')}>
-                <Textarea rows={2} value={opportunity.notes ?? ''} onChange={(event) => setOpportunity({ ...opportunity, notes: event.target.value })} data-testid="input-approved-opportunity-notes" />
+                <Textarea rows={2} value={opportunity.notes ?? ''} onChange={(event) => changeOpportunity({ ...opportunity, notes: event.target.value })} data-testid="input-approved-opportunity-notes" />
               </Field></div>
             </div>
             {missingOpportunityFields.length > 0 && <p className="mt-3 flex items-start gap-2 text-xs text-amber-700" role="status" data-testid="approved-opportunity-missing">
@@ -249,13 +387,13 @@ export function LeadApprovedNextSteps({
             </p>}
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               <div className="sm:col-span-2"><Field label={t('Titolo attività *', 'Título de actividad *')}>
-                <Input value={activity.title} onChange={(event) => setActivity({ ...activity, title: event.target.value })} placeholder={t('Inserisci un titolo', 'Escribe un título')} data-testid="input-approved-activity-title" />
+                <Input value={activity.title} onChange={(event) => changeActivity({ ...activity, title: event.target.value })} placeholder={t('Inserisci un titolo', 'Escribe un título')} data-testid="input-approved-activity-title" />
               </Field></div>
               <Field label={t('Scadenza *', 'Fecha límite *')}>
-                <Input type="date" value={activity.dueDate} onChange={(event) => setActivity({ ...activity, dueDate: event.target.value })} data-testid="input-approved-activity-date" />
+                <Input type="date" value={activity.dueDate} onChange={(event) => changeActivity({ ...activity, dueDate: event.target.value })} data-testid="input-approved-activity-date" />
               </Field>
               <Field label={t('Priorità', 'Prioridad')}>
-                <Select value={activity.priority} onValueChange={(value) => setActivity({ ...activity, priority: value as ActivityDraft['priority'] })}>
+                <Select value={activity.priority} onValueChange={(value) => changeActivity({ ...activity, priority: value as ActivityDraft['priority'] })}>
                   <SelectTrigger data-testid="select-approved-activity-priority"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="low">{t('Bassa', 'Baja')}</SelectItem>
@@ -265,7 +403,7 @@ export function LeadApprovedNextSteps({
                 </Select>
               </Field>
               <div className="sm:col-span-2"><Field label={t('Note', 'Notas')}>
-                <Textarea rows={2} value={activity.description} onChange={(event) => setActivity({ ...activity, description: event.target.value })} data-testid="input-approved-activity-notes" />
+                <Textarea rows={2} value={activity.description} onChange={(event) => changeActivity({ ...activity, description: event.target.value })} data-testid="input-approved-activity-notes" />
               </Field></div>
             </div>
             {missingActivityFields.length > 0 && <p className="mt-3 flex items-start gap-2 text-xs text-amber-700" role="status" data-testid="approved-activity-missing">
@@ -299,6 +437,7 @@ export function LeadApprovedNextSteps({
           </div> : null}
         </section>}
       </div>
+      {proposalSaveError && <p className="text-xs text-destructive" role="alert" data-testid="text-agent-proposal-save-error">{proposalSaveError}</p>}
     </DialogContent>
   </Dialog>;
 }

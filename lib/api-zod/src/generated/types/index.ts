@@ -39,6 +39,7 @@ export * from './agentChatMessageInputLanguage';
 export * from './agentChatMessageRole';
 export * from './agentChatMessageStatus';
 export * from './agentChatOpenInput';
+export * from './agentChatProposalUpdate';
 export * from './agentChatProvider';
 export * from './agentChatProviderInput';
 export * from './agentChatThread';

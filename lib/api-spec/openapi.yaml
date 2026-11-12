@@ -938,6 +938,29 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AgentChatTurn" }
+  /agents/{agentId}/chat/messages/{messageId}/proposal:
+    parameters:
+      - in: path
+        name: agentId
+        required: true
+        schema: { type: string }
+      - in: path
+        name: messageId
+        required: true
+        schema: { type: string }
+    patch:
+      operationId: updateAgentChatProposal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AgentChatProposalUpdate" }
+      responses:
+        "200":
+          description: Updated assistant proposal stored in the persistent conversation
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentChatMessage" }
   /agents/{agentId}/chat/provider:
     parameters:
       - in: path
@@ -2053,6 +2076,12 @@ components:
         clientId: { type: string, maxLength: 200 }
         leadId: { type: string, maxLength: 200 }
         language: { type: string, enum: [it, es] }
+    AgentChatProposalUpdate:
+      type: object
+      required: [leadId, content]
+      properties:
+        leadId: { type: string, minLength: 1, maxLength: 200 }
+        content: { type: string, minLength: 1, maxLength: 60000 }
     AgentChatOpenInput:
       type: object
       properties:

@@ -21,6 +21,7 @@ import agentChatRouter, {
   buildAgentChatRetryMessages,
   buildLeadQualifierContext,
   buildLeadQualifierInstruction,
+  canUpdateAgentProposal,
   clientPromptContext,
   clampChatMaxTokens,
   stripOpportunityDraftMetadata,
@@ -729,9 +730,38 @@ async function main() {
         }, { agentId: qualifierAgent.id });
         assert.match(correctedTurn.body.assistantMessage.content, /Automatizar solicitudes y citas/);
         assert.equal(correctedTurn.body.userMessage.leadId, qualifierLeadId);
+        const proposalMessage = correctedTurn.body.assistantMessage;
+        const editedProposalContent = proposalMessage.content
+          .replace('"need":"Automatizar solicitudes y citas"', '"need":"Necesidad revisada"')
+          .replace('"title":"Revisar propuesta corregida"', '"title":"Seguimiento revisado"');
+        assert.notEqual(editedProposalContent, proposalMessage.content);
+        assert.equal(canUpdateAgentProposal(proposalMessage.content, editedProposalContent), true,
+          "proposal edits may change editable values without changing assistant prose or draft shape");
+        assert.equal(canUpdateAgentProposal(proposalMessage.content, `${editedProposalContent} texto añadido`), false,
+          "proposal updates cannot rewrite assistant prose");
+        const savedProposal = await invoke(
+          agentChatRouter,
+          "/agents/:agentId/chat/messages/:messageId/proposal",
+          "patch",
+          a,
+          { leadId: qualifierLeadId, content: editedProposalContent },
+          { agentId: qualifierAgent.id, messageId: proposalMessage.id },
+        );
+        assert.equal(savedProposal.body.content, editedProposalContent,
+          "edits to qualification proposals persist on the assistant message");
+        await assert.rejects(() => invoke(
+          agentChatRouter,
+          "/agents/:agentId/chat/messages/:messageId/proposal",
+          "patch",
+          b,
+          { leadId: qualifierLeadId, content: editedProposalContent },
+          { agentId: qualifierAgent.id, messageId: proposalMessage.id },
+        ), { code: "NOT_FOUND" });
         const qualifierHistory = await invoke(agentChatRouter, "/agents/:agentId/chat", "get", a, {}, { agentId: qualifierAgent.id });
         assert.equal(qualifierHistory.body.messages.length, 6);
         assert.ok(qualifierHistory.body.messages.every((message: any) => message.leadId === qualifierLeadId));
+        assert.equal(qualifierHistory.body.messages.find((message: any) => message.id === proposalMessage.id)?.content,
+          editedProposalContent, "reopening the chat returns the edited proposal values");
         assert.equal((await db.select().from(workRecords).where(and(
           eq(workRecords.userId, a), eq(workRecords.kind, "opportunity"),
         ))).length, opportunitiesBefore, "Proposals and corrections must not write CRM opportunities");

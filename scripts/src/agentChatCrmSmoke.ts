@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import type { Page } from "playwright-core";
+import type { Page, Route } from "playwright-core";
 
 type Locale = "it" | "es";
 type SmokeMark = (step: string) => void;
@@ -210,6 +210,136 @@ export async function runAgentChatCrmSmoke(
   assert.equal(agentResponse.status(), 201, `create isolated conversational agent (sanitized code: ${responseCode ?? "UNAVAILABLE"})`);
   const agentId = typeof responseBody?.id === "string" ? responseBody.id : "";
   assert.ok(agentId);
+  const qualifierAgentResponse = await page.request.post(`${webOrigin}/api/records`, {
+    headers: originHeaders,
+    data: {
+      kind: "agent",
+      title: `E2E lead qualifier ${randomUUID()}`,
+      content: "Isolated browser fixture; provider requests are intercepted.",
+      agentType: "conversational",
+      aiProvider: "openai",
+      aiModel: "gpt-4o-mini",
+      allowedActions: ["crm.opportunity.create"],
+    },
+  });
+  assert.equal(qualifierAgentResponse.status(), 201, "create isolated lead qualifier agent");
+  const qualifierAgentBody = await qualifierAgentResponse.json() as { id?: string };
+  const qualifierAgentId = qualifierAgentBody.id ?? "";
+  assert.ok(qualifierAgentId);
+
+  const qualifierClientResponse = await page.request.post(`${webOrigin}/api/records`, {
+    headers: originHeaders,
+    data: { kind: "client", title: `E2E qualifier linked client ${randomUUID()}` },
+  });
+  assert.equal(qualifierClientResponse.status(), 201, "create isolated linked client");
+  const qualifierClientBody = await qualifierClientResponse.json() as { id?: string; title?: string };
+  assert.ok(qualifierClientBody.id);
+
+  const qualifierLeadIds: Record<Locale, string> = { it: "", es: "" };
+  const qualifierLeadNames: Record<Locale, string> = {
+    it: `E2E lead senza cliente ${randomUUID().slice(0, 8)}`,
+    es: `E2E lead con cliente ${randomUUID().slice(0, 8)}`,
+  };
+  for (const locale of ["it", "es"] as const) {
+    const leadResponse = await page.request.post(`${webOrigin}/api/lead-inbox`, {
+      headers: originHeaders,
+      data: {
+        source: "manual",
+        name: `Contact ${locale} ${randomUUID().slice(0, 6)}`,
+        companyName: qualifierLeadNames[locale],
+        email: `qualifier-${locale}-${randomUUID()}@example.test`,
+        originalMessage: locale === "it"
+          ? "Richiesta isolata per verificare la qualificazione."
+          : "Solicitud aislada para verificar la calificación.",
+      },
+    });
+    assert.equal(leadResponse.status(), 201, `create isolated ${locale} qualification lead`);
+    const body = await leadResponse.json() as { lead?: { id?: string } };
+    qualifierLeadIds[locale] = body.lead?.id ?? "";
+    assert.ok(qualifierLeadIds[locale]);
+  }
+  const linkedLeadResponse = await page.request.patch(
+    `${webOrigin}/api/lead-inbox/${encodeURIComponent(qualifierLeadIds.es)}`,
+    { headers: originHeaders, data: { clientId: qualifierClientBody.id } },
+  );
+  assert.equal(linkedLeadResponse.status(), 200, "link the Spanish lead to its isolated client");
+
+  type QualifierMessage = {
+    id: string;
+    role: "user" | "assistant";
+    content: string;
+    status: "complete";
+    createdAt: string;
+    opportunityId: null;
+    clientId: null;
+    leadId: string;
+  };
+  const qualifierMessages: QualifierMessage[] = [];
+  const qualificationRequests: Array<{ leadId: string; language?: string }> = [];
+  await page.route(`**/api/agents/${qualifierAgentId}/chat`, async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        agentId: qualifierAgentId,
+        provider: "openai",
+        opportunityId: null,
+        updatedAt: new Date().toISOString(),
+        isProcessing: false,
+        messages: qualifierMessages,
+      }),
+    });
+  });
+  await page.route(`**/api/agents/${qualifierAgentId}/chat/messages`, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const request = route.request().postDataJSON() as { content?: string; leadId?: string; language?: string };
+    const leadId = request.leadId ?? "";
+    const locale = request.language === "es" ? "es" : "it";
+    qualificationRequests.push({ leadId, language: request.language });
+    const now = new Date().toISOString();
+    const userMessage: QualifierMessage = {
+      id: `e2e-qualifier-user-${locale}`,
+      role: "user",
+      content: request.content ?? "",
+      status: "complete",
+      createdAt: now,
+      opportunityId: null,
+      clientId: null,
+      leadId,
+    };
+    const assistantMessage: QualifierMessage = {
+      id: `e2e-qualifier-assistant-${locale}`,
+      role: "assistant",
+      content: locale === "it"
+        ? `Proposta da verificare.\n<NEXTFORM_OPPORTUNITY_DRAFT>{"companyName":"${qualifierLeadNames[locale]}","contact":"Test contact","need":"Automatizzare le richieste","service":"Consulenza","status":"new","estimatedValue":100,"probability":25,"nextAction":"Ricontattare","nextActionDate":"2026-12-01"}</NEXTFORM_OPPORTUNITY_DRAFT>\n<NEXTFORM_ACTIVITY_DRAFT>{"type":"follow_up","title":"Ricontattare il lead","description":"Verificare la richiesta","dueDate":"2026-12-01","priority":"normal"}</NEXTFORM_ACTIVITY_DRAFT>`
+        : `Propuesta para revisar.\n<NEXTFORM_OPPORTUNITY_DRAFT>{"companyName":"${qualifierLeadNames[locale]}","contact":"Test contact","need":"Automatizar solicitudes","service":"Consultoría","status":"new","estimatedValue":100,"probability":25,"nextAction":"Volver a contactar","nextActionDate":"2026-12-01"}</NEXTFORM_OPPORTUNITY_DRAFT>\n<NEXTFORM_ACTIVITY_DRAFT>{"type":"follow_up","title":"Contactar al lead","description":"Revisar la solicitud","dueDate":"2026-12-01","priority":"normal"}</NEXTFORM_ACTIVITY_DRAFT>`,
+      status: "complete",
+      createdAt: now,
+      opportunityId: null,
+      clientId: null,
+      leadId,
+    };
+    qualifierMessages.push(userMessage, assistantMessage);
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ userMessage, assistantMessage }),
+    });
+  });
+  await page.route(`**/api/agents/${qualifierAgentId}/chat/messages/*/proposal`, async (route) => {
+    if (route.request().method() !== "PATCH") return route.continue();
+    const request = route.request().postDataJSON() as { leadId?: string; content?: string };
+    const messageId = new URL(route.request().url()).pathname.split("/").at(-2) ?? "";
+    const message = qualifierMessages.find((entry) => entry.id === messageId && entry.leadId === request.leadId);
+    assert.ok(message, "proposal update is scoped to the selected lead and assistant message");
+    message.content = request.content ?? message.content;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(message),
+    });
+  });
   const updateLeadEmail = `agent-update-${randomUUID()}@example.test`;
   const leadResponse = await page.request.post(`${webOrigin}/api/lead-inbox`, {
     headers: originHeaders,
@@ -413,6 +543,156 @@ export async function runAgentChatCrmSmoke(
     }
     return route.continue();
   });
+
+  const mockQualifierSettings = async (route: Route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const settings = await response.json() as Record<string, unknown>;
+    return route.fulfill({
+      response,
+      body: JSON.stringify({ ...settings, providerMode: "development_mock" }),
+    });
+  };
+  await page.route("**/api/settings", mockQualifierSettings);
+
+  for (const locale of ["it", "es"] as const) {
+    const leadId = qualifierLeadIds[locale];
+    const leadUrl = `${webOrigin}/lead-inbox?open=${encodeURIComponent(leadId)}`;
+    const chatUrlForLead = `${webOrigin}/agents/${encodeURIComponent(qualifierAgentId)}/chat?leadId=${encodeURIComponent(leadId)}`;
+    await setLocale(page, locale);
+    mark(`qualify selected ${locale} lead from Inbox and resume its proposal`);
+    await page.goto(leadUrl);
+    const qualifyButton = page.getByTestId("button-qualify-lead-with-agent");
+    await visible(qualifyButton);
+    assert.equal((await page.getByTestId("text-detail-lead-name").innerText()).trim().startsWith("Contact"), true,
+      "the requested Inbox record is the lead shown in its detail panel");
+    await qualifyButton.click();
+    await page.waitForURL(`**/agents?leadId=${encodeURIComponent(leadId)}`);
+    const openQualifierChat = page.getByTestId(`button-open-chat-${qualifierAgentId}`);
+    await visible(openQualifierChat);
+    await openQualifierChat.click();
+    await page.waitForURL(chatUrlForLead);
+    await visible(page.getByTestId("text-qualifier-lead-context"));
+    const leadContextText = await page.getByTestId("text-qualifier-lead-context").innerText();
+    assert.ok(leadContextText.includes(qualifierLeadNames[locale]), "chat context matches the lead selected in Inbox");
+    if (locale === "es") {
+      assert.ok(!leadContextText.includes(qualifierClientBody.title ?? ""),
+        "the linked customer is not substituted for the selected lead");
+    }
+    await visible(page.getByTestId("text-agent-chat-mock"));
+    const startQualification = page.getByTestId("button-start-lead-qualification");
+    await visible(startQualification);
+    assert.equal(await startQualification.isDisabled(), false,
+      "a lead with no prior agent messages remains openable and actionable");
+    await startQualification.click();
+    const assistantMessageId = `e2e-qualifier-assistant-${locale}`;
+    await visible(page.getByTestId(`message-chat-${assistantMessageId}`));
+    assert.deepEqual(qualificationRequests.at(-1), {
+      leadId,
+      language: locale,
+    }, "the mock provider receives the selected lead id and interface language");
+
+    const review = page.getByTestId(`button-review-lead-qualifier-proposal-${assistantMessageId}`);
+    await visible(review);
+    const proposalDialog = page.getByTestId("dialog-lead-approved-next-steps");
+    await visible(proposalDialog);
+    const editedTitle = `${qualifierLeadNames[locale]} revised`;
+    const editedActivity = `Follow up ${locale} revised`;
+    await proposalDialog.getByTestId("input-approved-opportunity-title").fill(editedTitle);
+    await proposalDialog.getByTestId("input-approved-activity-title").fill(editedActivity);
+    await page.waitForTimeout(500);
+    assert.ok(qualifierMessages.find((message) => message.id === assistantMessageId)?.content.includes(editedTitle),
+      "editing the proposal persists its updated value without creating CRM records");
+    await page.keyboard.press("Escape");
+    await proposalDialog.waitFor({ state: "hidden", timeout: 15_000 });
+
+    const opportunitiesBeforeResume = await page.request.get(`${webOrigin}/api/records?kind=opportunity`);
+    assert.equal(opportunitiesBeforeResume.status(), 200);
+    const opportunityRowsBeforeResume = await opportunitiesBeforeResume.json() as Array<{ title?: string }>;
+    assert.ok(!opportunityRowsBeforeResume.some((record) => record.title === editedTitle),
+      "closing an unconfirmed opportunity proposal does not save it");
+    const activitiesBeforeResume = await page.request.get(`${webOrigin}/api/activities`);
+    assert.equal(activitiesBeforeResume.status(), 200);
+    const activityRowsBeforeResume = await activitiesBeforeResume.json() as Array<{ title?: string }>;
+    assert.ok(!activityRowsBeforeResume.some((activity) => activity.title === editedActivity),
+      "closing an unconfirmed activity proposal does not save it");
+
+    await page.reload();
+    await visible(page.getByTestId(`message-chat-${assistantMessageId}`));
+    const resumeReview = page.getByTestId(`button-review-lead-qualifier-proposal-${assistantMessageId}`);
+    await visible(resumeReview);
+    await resumeReview.click();
+    const resumedDialog = page.getByTestId("dialog-lead-approved-next-steps");
+    await visible(resumedDialog);
+    assert.equal(await resumedDialog.getByTestId("input-approved-opportunity-title").inputValue(), editedTitle,
+      "the edited opportunity proposal is recoverable after closing and reloading the chat");
+    assert.equal(await resumedDialog.getByTestId("input-approved-activity-title").inputValue(), editedActivity,
+      "the edited activity proposal is recoverable after closing and reloading the chat");
+    if (locale === "es") {
+      let opportunityFailureCount = 0;
+      await page.route(`**/api/lead-inbox/${leadId}/opportunity`, async (route) => {
+        if (route.request().method() !== "POST") return route.continue();
+        opportunityFailureCount += 1;
+        if (opportunityFailureCount === 1) {
+          return route.fulfill({
+            status: 503,
+            contentType: "application/json",
+            body: JSON.stringify({ error: "TEMPORARY_TEST_FAILURE" }),
+          });
+        }
+        return route.continue();
+      });
+      await resumedDialog.getByTestId("button-accept-opportunity-proposal").click();
+      await visible(resumedDialog.getByTestId("approved-opportunity-error"));
+      assert.equal(opportunityFailureCount, 1, "the first opportunity confirmation is a controlled failure");
+      await resumedDialog.getByTestId("button-accept-opportunity-proposal").click();
+      await page.getByText("Oportunidad creada y vinculada al lead", { exact: true })
+        .waitFor({ state: "visible", timeout: 15_000 });
+      const savedOpportunities = await page.request.get(`${webOrigin}/api/records?kind=opportunity`);
+      const savedOpportunityRows = await savedOpportunities.json() as Array<{ id: string; title?: string }>;
+      const savedQualifierOpportunity = savedOpportunityRows.filter((record) => record.title === editedTitle);
+      assert.equal(savedQualifierOpportunity.length, 1,
+        "retry after a failed opportunity confirmation creates exactly one record");
+
+      let activityFailureCount = 0;
+      await page.route("**/api/opportunities/*/activities", async (route) => {
+        const request = route.request();
+        if (request.method() !== "POST" ||
+          (request.postDataJSON() as { title?: string }).title !== editedActivity) return route.fallback();
+        activityFailureCount += 1;
+        if (activityFailureCount === 1) {
+          return route.fulfill({
+            status: 503,
+            contentType: "application/json",
+            body: JSON.stringify({ error: "TEMPORARY_TEST_FAILURE" }),
+          });
+        }
+        return route.continue();
+      });
+      await resumedDialog.getByTestId("button-accept-activity-proposal").click();
+      await visible(resumedDialog.getByTestId("approved-activity-error"));
+      assert.equal(activityFailureCount, 1, "the first follow-up confirmation is a controlled failure");
+      await resumedDialog.getByTestId("button-accept-activity-proposal").click();
+      await page.getByText("Actividad de seguimiento guardada", { exact: true })
+        .waitFor({ state: "visible", timeout: 15_000 });
+      assert.equal(activityFailureCount, 2, "the failed follow-up is retried once");
+      const savedActivities = await page.request.get(
+        `${webOrigin}/api/activities?opportunityId=${encodeURIComponent(savedQualifierOpportunity[0]!.id)}`,
+      );
+      const savedActivityRows = await savedActivities.json() as Array<{ title: string }>;
+      assert.equal(savedActivityRows.filter((activity) => activity.title === editedActivity).length, 1,
+        "retry after a failed follow-up confirmation creates exactly one activity");
+    }
+    mark(`close reviewed ${locale} lead proposal after confirmation`);
+    const closeProposalDialog = page.getByRole("button", { name: locale === "it" ? "Chiudi" : "Cerrar" });
+    await closeProposalDialog.click();
+    const proposalSaveError = resumedDialog.getByTestId("text-agent-proposal-save-error");
+    if (await proposalSaveError.isVisible().catch(() => false)) {
+      throw new Error(`The edited ${locale} proposal could not be synchronized before close.`);
+    }
+    await resumedDialog.waitFor({ state: "hidden", timeout: 15_000 });
+  }
+  await page.unroute("**/api/settings", mockQualifierSettings);
 
   for (const locale of ["it", "es"] as const) {
     activeLocale = locale;

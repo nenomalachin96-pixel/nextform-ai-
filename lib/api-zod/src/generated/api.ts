@@ -4556,6 +4556,38 @@ export const SendAgentChatMessageResponse = zod.object({
 })
 
 
+export const UpdateAgentChatProposalParams = zod.object({
+  "agentId": zod.coerce.string(),
+  "messageId": zod.coerce.string()
+})
+
+export const updateAgentChatProposalBodyLeadIdMax = 200;
+
+export const updateAgentChatProposalBodyContentMax = 60000;
+
+
+
+export const UpdateAgentChatProposalBody = zod.object({
+  "leadId": zod.string().min(1).max(updateAgentChatProposalBodyLeadIdMax),
+  "content": zod.string().min(1).max(updateAgentChatProposalBodyContentMax)
+})
+
+export const updateAgentChatProposalResponseContentMax = 60000;
+
+
+
+export const UpdateAgentChatProposalResponse = zod.object({
+  "id": zod.string(),
+  "role": zod.enum(['user', 'assistant']),
+  "content": zod.string().max(updateAgentChatProposalResponseContentMax),
+  "status": zod.enum(['complete', 'failed']),
+  "createdAt": zod.coerce.date(),
+  "opportunityId": zod.string().nullable(),
+  "clientId": zod.string().nullable(),
+  "leadId": zod.string().nullish()
+})
+
+
 export const SetAgentChatProviderParams = zod.object({
   "agentId": zod.coerce.string()
 })

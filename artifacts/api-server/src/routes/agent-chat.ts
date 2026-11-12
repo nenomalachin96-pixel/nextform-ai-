@@ -15,6 +15,9 @@ import {
   ListAgentInstructionVersionsResponse,
   SetAgentChatProviderBody,
   SetAgentChatProviderResponse,
+  UpdateAgentChatProposalBody,
+  UpdateAgentChatProposalParams,
+  UpdateAgentChatProposalResponse,
   GetAgentChatResponse,
   OpenAgentChatBody,
   OpenAgentChatResponse,
@@ -267,6 +270,47 @@ export function buildAgentChatRetryMessages(
 
 export function stripOpportunityDraftMetadata(content: string): string {
   return content.replace(AGENT_CRM_DRAFT_BLOCK, "").trim();
+}
+
+function proposalDraftBlocks(content: string) {
+  const blocks: Array<{ type: string; keys: string[] }> = [];
+  const pattern = /<NEXTFORM_(OPPORTUNITY|ACTIVITY)_DRAFT>([\s\S]*?)<\/NEXTFORM_\1_DRAFT>/g;
+  for (const match of content.matchAll(pattern)) {
+    try {
+      const value: unknown = JSON.parse(match[2]!);
+      if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+      blocks.push({ type: match[1]!, keys: Object.keys(value).sort() });
+    } catch {
+      return null;
+    }
+  }
+  return blocks;
+}
+
+export function canUpdateAgentProposal(original: string, updated: string): boolean {
+  const originalBlocks = proposalDraftBlocks(original);
+  const updatedBlocks = proposalDraftBlocks(updated);
+  const allDraftOpeningTags = /<NEXTFORM_(?:OPPORTUNITY|ACTIVITY|LEAD)_DRAFT>/g;
+  const allowedKeys: Record<string, Set<string>> = {
+    OPPORTUNITY: new Set([
+      "companyName", "contact", "need", "service", "source", "status", "estimatedValue",
+      "probability", "nextAction", "nextActionDate", "notes",
+    ]),
+    ACTIVITY: new Set(["type", "title", "description", "dueDate", "priority"]),
+  };
+  if (!originalBlocks?.length || !updatedBlocks || originalBlocks.length !== updatedBlocks.length ||
+    originalBlocks.some((block, index) => {
+      const next = updatedBlocks[index];
+      return !next || block.type !== next.type ||
+        block.keys.some((key) => !next.keys.includes(key)) ||
+        next.keys.some((key) => !allowedKeys[block.type]?.has(key));
+    }) ||
+    (original.match(allDraftOpeningTags)?.length ?? 0) !== originalBlocks.length ||
+    (updated.match(allDraftOpeningTags)?.length ?? 0) !== updatedBlocks.length ||
+    stripOpportunityDraftMetadata(original) !== stripOpportunityDraftMetadata(updated)) return false;
+  const allDraftBlocks = /<NEXTFORM_(?:OPPORTUNITY|ACTIVITY)_DRAFT>/g;
+  return (original.match(allDraftBlocks)?.length ?? 0) === originalBlocks.length &&
+    (updated.match(allDraftBlocks)?.length ?? 0) === updatedBlocks.length;
 }
 
 function opportunityPromptContext(
@@ -549,6 +593,49 @@ async function thread(uid: string, agentId: string, schema: typeof GetAgentChatR
 
 router.get("/agents/:agentId/chat", async (req, res) => {
   res.json(await thread(userId(req), req.params.agentId, GetAgentChatResponse));
+});
+
+router.patch("/agents/:agentId/chat/messages/:messageId/proposal", async (req, res): Promise<void> => {
+  const uid = userId(req);
+  const params = UpdateAgentChatProposalParams.safeParse(req.params);
+  const input = UpdateAgentChatProposalBody.safeParse(req.body);
+  if (!params.success || !input.success) fail(400, "CHAT_PROPOSAL_INVALID");
+  await getAgent(uid, params.data.agentId);
+  const [message] = await db.select().from(agentChatMessages).where(and(
+    eq(agentChatMessages.userId, uid),
+    eq(agentChatMessages.agentId, params.data.agentId),
+    eq(agentChatMessages.id, params.data.messageId),
+    eq(agentChatMessages.leadId, input.data.leadId),
+    eq(agentChatMessages.role, "assistant"),
+    eq(agentChatMessages.status, "complete"),
+  )).limit(1);
+  if (!message) fail(404, "NOT_FOUND");
+  if (!canUpdateAgentProposal(message.content, input.data.content)) fail(400, "CHAT_PROPOSAL_INVALID");
+  const [updated] = await db.update(agentChatMessages).set({
+    content: input.data.content,
+  }).where(and(
+    eq(agentChatMessages.userId, uid),
+    eq(agentChatMessages.agentId, params.data.agentId),
+    eq(agentChatMessages.id, params.data.messageId),
+    eq(agentChatMessages.leadId, input.data.leadId),
+    eq(agentChatMessages.role, "assistant"),
+    eq(agentChatMessages.status, "complete"),
+  )).returning();
+  if (!updated) fail(404, "NOT_FOUND");
+  await db.update(agentChats).set({ updatedAt: new Date() }).where(and(
+    eq(agentChats.userId, uid),
+    eq(agentChats.agentId, params.data.agentId),
+  ));
+  res.json(UpdateAgentChatProposalResponse.parse({
+    id: updated.id,
+    role: updated.role,
+    content: updated.content,
+    status: updated.status,
+    createdAt: updated.createdAt.toISOString(),
+    opportunityId: updated.opportunityId ?? null,
+    clientId: updated.clientId ?? null,
+    leadId: updated.leadId ?? null,
+  }));
 });
 
 router.post("/agents/:agentId/chat", async (req, res) => {

@@ -159,6 +159,7 @@ export default function AgentChat() {
   } | null>(null);
   const [qualifierProposal, setQualifierProposal] = useState<{
     messageId: string;
+    content: string;
     opportunity?: LeadInboxOpportunityInput;
     activity?: ActivityDraft;
   } | null>(null);
@@ -244,6 +245,7 @@ export default function AgentChat() {
           if (opportunityProposal || activityProposal) {
             setQualifierProposal({
               messageId: result.assistantMessage.id,
+              content: result.assistantMessage.content,
               opportunity: opportunityProposal,
               activity: activityProposal,
             });
@@ -475,6 +477,7 @@ export default function AgentChat() {
                     <Button size="sm" variant="outline" className="mt-3" onClick={() => {
                       setQualifierProposal({
                         messageId: message.id,
+                        content: message.content,
                         opportunity: qualifierOpportunityInput,
                         activity: qualifierActivityInput,
                       });
@@ -579,6 +582,9 @@ export default function AgentChat() {
           calendarProvider={calendarProvider}
           initialOpportunity={qualifierProposal.opportunity}
           initialActivity={qualifierProposal.activity}
+          proposalMessageId={qualifierProposal.messageId}
+          proposalContent={qualifierProposal.content}
+          agentId={agentId}
           showOpportunity={!!qualifierProposal.opportunity}
           showActivity={!!qualifierProposal.activity}
           onLeadUpdated={(updatedLead) => {

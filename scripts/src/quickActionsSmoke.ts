@@ -207,6 +207,10 @@ async function visible(locator: ReturnType<Page["getByTestId"]>) {
   await locator.waitFor({ state: "visible", timeout: 15_000 });
 }
 
+function documentFileInput(page: Page) {
+  return page.getByTestId("dialog-document-upload").getByTestId("input-document-file");
+}
+
 async function waitForPathname(page: Page, pathname: string) {
   const deadline = Date.now() + 15_000;
   while (Date.now() < deadline) {
@@ -256,7 +260,10 @@ async function openQuickAction(page: Page, action: "lead" | "opportunity" | "act
   await page.getByTestId(`global-quick-action-${action}`).click();
   await visible(page.getByTestId("dialog-quick-action"));
   await visible(page.getByTestId(`quick-tab-${action}`));
-  if (action === "document") await visible(page.getByTestId("input-document-file"));
+  if (action === "document") {
+    await visible(page.getByTestId("dialog-document-upload"));
+    await visible(documentFileInput(page));
+  }
 }
 
 async function assertQuickActionFitsViewport(page: Page, action: "lead" | "opportunity" | "activity" | "document" | "prompt") {
@@ -2876,8 +2883,8 @@ async function testUpload(
   await page.goto(`${webOrigin}/dashboard`);
   await visible(page.getByTestId("global-quick-create"));
   await openQuickAction(page, "document");
-  const uploadDialog = page.getByRole("dialog").last();
-  const fileInput = page.getByTestId("input-document-file");
+  const uploadDialog = page.getByTestId("dialog-document-upload");
+  const fileInput = uploadDialog.getByTestId("input-document-file");
   assert.equal(
     await fileInput.evaluate((element) => element.matches(":focus")),
     true,
@@ -3304,13 +3311,14 @@ async function testUpload(
   mark("cancel an upload after an invalid server response and verify cleanup");
   await page.goto(`${webOrigin}/dashboard`);
   await openQuickAction(page, "document");
+  const cancelledUploadDialog = page.getByTestId("dialog-document-upload");
   await chooseOption(page, "select-document-entity-kind", "opportunity", "Oportunidad");
   await chooseOption(page, "select-document-entity", opportunityId, opportunityTitle);
   await chooseOption(page, "select-document-category", "invoice", "Factura");
   const cancelledDescription = "Spanish incomplete upload cleanup";
   await page.getByTestId("input-document-date").fill(documentDate);
   await page.getByTestId("input-document-description").fill(cancelledDescription);
-  await page.getByTestId("input-document-file").setInputFiles({
+  await cancelledUploadDialog.getByTestId("input-document-file").setInputFiles({
     name: "qa-cancel.png",
     mimeType: "image/png",
     buffer: Buffer.from(base64Png, "base64"),
@@ -3358,7 +3366,6 @@ async function testUpload(
     }).document.querySelector('[data-testid="quick-tab-lead"]');
     return tab?.disabled === false;
   });
-  const cancelledUploadDialog = page.getByTestId("dialog-document-upload");
   await cancelledUploadDialog.getByRole("button", { name: /Chiudi|Cerrar/ }).click();
   await cancelledUploadDialog.waitFor({ state: "hidden" });
   await page.getByTestId("quick-tab-lead").click();
@@ -3367,7 +3374,9 @@ async function testUpload(
   await page.goto(`${webOrigin}/documents`);
   await visible(page.getByText("No emite facturas ni gestiona cobros", { exact: false }));
   await page.getByTestId("button-global-document-upload").click();
-  const contractDialog = page.getByRole("dialog").last();
+  const contractDialog = page.getByTestId("dialog-document-upload");
+  await visible(contractDialog);
+  await visible(contractDialog.getByTestId("input-document-file"));
   await chooseOption(page, "select-document-entity-kind", "opportunity", "Oportunidad");
   await chooseOption(page, "select-document-entity", opportunityId, opportunityTitle);
   await chooseOption(page, "select-document-category", "contract", "Contrato");
@@ -3375,7 +3384,7 @@ async function testUpload(
   const contractDescription = "Spanish synthetic contract archive fixture";
   await page.getByTestId("input-document-date").fill(contractDate);
   await page.getByTestId("input-document-description").fill(contractDescription);
-  await page.getByTestId("input-document-file").setInputFiles({
+  await contractDialog.getByTestId("input-document-file").setInputFiles({
     name: "qa-contract.pdf",
     mimeType: "application/pdf",
     buffer: Buffer.from("%PDF-1.7\nSynthetic contract archive fixture\n"),

@@ -1149,6 +1149,19 @@ export interface AgentChatMessageInput {
   language?: AgentChatMessageInputLanguage;
 }
 
+export interface AgentChatProposalUpdate {
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  leadId: string;
+  /**
+     * @minLength 1
+     * @maxLength 60000
+     */
+  content: string;
+}
+
 export interface AgentChatOpenInput {
   /** @maxLength 200 */
   opportunityId?: string;
