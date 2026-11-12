@@ -198,8 +198,15 @@ router.get("/integration-hub", async (req, res): Promise<void> => {
       revocable: whatsapp.revocable,
       requiredSecrets: whatsapp.requiredSecrets,
       callbackUri: INTEGRATION_PROVIDER_CONFIG.whatsapp_cloud.redirectPath,
-      features: ["inbound_message_lead_preview"],
-      limitations: ["no_automatic_sends", "business_account_setup_required"],
+      features: ["oauth_authorization"],
+      limitations: [
+        "whatsapp_webhook_receiver_not_implemented",
+        "whatsapp_business_phone_number_mapping_required",
+        "whatsapp_public_webhook_setup_required",
+        "whatsapp_meta_review_required",
+        "whatsapp_scope_includes_message_send",
+        "no_automatic_sends",
+      ],
       accountName: whatsapp.accountName,
     },
     {

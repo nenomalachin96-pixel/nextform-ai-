@@ -32,6 +32,8 @@ export const INTEGRATION_PROVIDER_CONFIG = {
     label: "WhatsApp Cloud API",
     env: ["META_APP_ID", "META_APP_SECRET", "WHATSAPP_REDIRECT_URI"],
     redirectPath: "/api/integration-hub/oauth/callback",
+    // Meta requires both permissions for inbound message webhooks and Business asset access;
+    // the app still exposes no outbound WhatsApp send operation.
     scopes: ["whatsapp_business_management", "whatsapp_business_messaging"],
     authUrl: "https://www.facebook.com/v23.0/dialog/oauth",
     tokenUrl: "https://graph.facebook.com/v23.0/oauth/access_token",

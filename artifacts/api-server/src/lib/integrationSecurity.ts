@@ -2,8 +2,10 @@ import {
   createCipheriv,
   createDecipheriv,
   createHash,
+  createHmac,
   hkdfSync,
   randomBytes,
+  timingSafeEqual,
 } from "node:crypto";
 
 function keyFor(purpose: string): Buffer {
@@ -52,4 +54,17 @@ export function decryptIntegrationValue(
 
 export function hashIntegrationState(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
+}
+
+export function verifyMetaWebhookSignature(
+  rawBody: Buffer,
+  signature: string | null | undefined,
+  appSecret: string | null | undefined,
+): boolean {
+  if (!Buffer.isBuffer(rawBody) || !appSecret) return false;
+  const match = /^sha256=([a-f0-9]{64})$/i.exec(signature ?? "");
+  if (!match) return false;
+  const expected = createHmac("sha256", appSecret).update(rawBody).digest();
+  const received = Buffer.from(match[1]!, "hex");
+  return received.length === expected.length && timingSafeEqual(received, expected);
 }

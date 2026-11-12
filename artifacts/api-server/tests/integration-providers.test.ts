@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import {
   decryptProviderToken,
   encryptProviderToken,
@@ -8,6 +9,7 @@ import {
   revokeIntegrationProviderToken,
   startIntegrationAuthorization,
 } from "../src/lib/integrationProviders";
+import { verifyMetaWebhookSignature } from "../src/lib/integrationSecurity";
 import {
   createMicrosoftCalendarEvent,
   listMicrosoftCalendarEvents,
@@ -121,6 +123,29 @@ async function main() {
     }
   }
 
+  const whatsappConfig = INTEGRATION_PROVIDER_CONFIG.whatsapp_cloud;
+  for (const name of whatsappConfig.env) delete process.env[name];
+  assert.deepEqual(integrationConfigMissing("whatsapp_cloud"), [
+    "META_APP_ID", "META_APP_SECRET", "WHATSAPP_REDIRECT_URI",
+  ], "WhatsApp reports exact missing Secret names without exposing their values");
+  assert.throws(
+    () => startIntegrationAuthorization("whatsapp_cloud", "fixture-whatsapp-state"),
+    { code: "INTEGRATION_NOT_CONFIGURED" },
+    "WhatsApp OAuth cannot start while Meta configuration is missing",
+  );
+
+  const rawWebhookBody = Buffer.from('{"object":"whatsapp_business_account","entry":[]}', "utf8");
+  const appSecretFixture = "offline-meta-app-secret-fixture";
+  const validSignature = `sha256=${createHmac("sha256", appSecretFixture).update(rawWebhookBody).digest("hex")}`;
+  assert.equal(verifyMetaWebhookSignature(rawWebhookBody, validSignature, appSecretFixture), true,
+    "Meta HMAC SHA-256 signatures are checked against the exact raw request bytes");
+  assert.equal(verifyMetaWebhookSignature(Buffer.from(`${rawWebhookBody.toString()} `), validSignature, appSecretFixture), false,
+    "a valid signature cannot be replayed against a modified body");
+  assert.equal(verifyMetaWebhookSignature(rawWebhookBody, validSignature, "different-secret-fixture"), false);
+  assert.equal(verifyMetaWebhookSignature(rawWebhookBody, "sha256=invalid", appSecretFixture), false);
+  assert.equal(verifyMetaWebhookSignature(rawWebhookBody, validSignature, null), false,
+    "missing app secret fails closed");
+
   const calendarFetch: typeof fetch = async (input, init) => {
     const url = String(input);
     assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer fixture-calendar-token");
@@ -221,7 +246,7 @@ async function main() {
     else process.env.SESSION_SECRET = previousSessionSecret;
   }
 
-  console.log("PASS: mocked Outlook, Google Calendar, WhatsApp, Instagram, and TikTok OAuth configuration, PKCE policy, server-side exchange, token encryption, and revocation behavior; Microsoft remote revocation is explicitly manual.");
+  console.log("PASS: mocked provider OAuth/configuration and revocation checks; WhatsApp Meta signature verification is covered offline and fails closed without a secret.");
 }
 
 void main().catch((error) => {

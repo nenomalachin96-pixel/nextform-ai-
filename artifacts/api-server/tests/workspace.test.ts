@@ -37,6 +37,7 @@ import integrationCalendarRouter from "../src/routes/integration-calendar";
 import integrationAutomationsRouter from "../src/routes/integration-automations";
 import { decryptProviderToken, encryptProviderToken } from "../src/lib/integrationProviders";
 import { encryptIntegrationValue } from "../src/lib/integrationSecurity";
+import { AGENT_ACTIONS } from "../src/lib/agentActions";
 import { decryptInstagramToken } from "../src/lib/metaInstagram";
 import type { Request, Response, NextFunction } from "express";
 
@@ -1268,6 +1269,9 @@ async function main() {
     process.env.GOOGLE_CLIENT_ID = "test-google-client";
     process.env.GOOGLE_CLIENT_SECRET = "test-google-secret";
     process.env.GOOGLE_REDIRECT_URI = "https://oauth.test/api/integration-hub/oauth/callback";
+    process.env.META_APP_ID = "test-meta-client";
+    process.env.META_APP_SECRET = "test-meta-client-secret";
+    process.env.WHATSAPP_REDIRECT_URI = "https://oauth.test/api/integration-hub/oauth/callback";
     let microsoftGrantedScopes = "openid profile email offline_access User.Read Mail.Read";
     let failOAuthTokenExchange = false;
     let outlookPermissionFailure = false;
@@ -1277,6 +1281,8 @@ async function main() {
     let outlookRefreshCalls = 0;
     let outlookRefreshIssued = false;
     let microsoftTokenExchangeCalls = 0;
+    let whatsappTokenExchangeCalls = 0;
+    const whatsappProviderCalls: Array<{ url: string; method: string }> = [];
     let outlookDeltaCalls = 0;
     let calendarGraphReads = 0;
     let calendarGraphWrites = 0;
@@ -1300,6 +1306,32 @@ async function main() {
         return new Response(JSON.stringify({ sub: "google-account-fixture", email: "test-owner@example.test" }), {
           status: 200, headers: { "Content-Type": "application/json" },
         });
+      }
+      if (url === "https://graph.facebook.com/v23.0/oauth/access_token") {
+        whatsappProviderCalls.push({ url, method: init?.method ?? "GET" });
+        const fields = new URLSearchParams(String(init?.body));
+        assert.equal(fields.get("client_id"), "test-meta-client");
+        assert.equal(fields.get("client_secret"), "test-meta-client-secret",
+          "Meta client secret is exchanged only by the server-side adapter");
+        assert.equal(fields.get("grant_type"), "authorization_code");
+        whatsappTokenExchangeCalls += 1;
+        return new Response(JSON.stringify({
+          access_token: "unit-test-whatsapp-access-token",
+          expires_in: 3600,
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url === "https://graph.facebook.com/v23.0/me?fields=id,name") {
+        whatsappProviderCalls.push({ url, method: init?.method ?? "GET" });
+        assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer unit-test-whatsapp-access-token");
+        return new Response(JSON.stringify({ id: "meta-user-fixture", name: "Meta authorization fixture" }), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url === "https://graph.facebook.com/v23.0/me/permissions") {
+        whatsappProviderCalls.push({ url, method: init?.method ?? "GET" });
+        assert.equal(init?.method, "DELETE", "WhatsApp disconnect requests remote revocation");
+        assert.equal(String(init?.body).includes("unit-test-whatsapp-access-token"), true);
+        return new Response(JSON.stringify({ success: true }), { status: 200 });
       }
       if (url === "https://login.microsoftonline.com/common/oauth2/v2.0/token") {
         assert.equal(String(init?.body).includes("test-ms-client-secret"), true,
@@ -1526,6 +1558,182 @@ async function main() {
       assert.equal(JSON.stringify(hubForOwner.body).includes("unit-test-google-access-token"), false);
       const hubForOther = await invoke(integrationHubRouter, "/integration-hub", "get", b);
       assert.equal(hubForOther.body.providers.find((item: { id: string }) => item.id === "google_calendar").status, "not_connected");
+
+      const whatsappStart = await invoke(
+        integrationOAuthRouter,
+        "/integration-hub/:provider/oauth/start",
+        "post",
+        a,
+        {},
+        { provider: "whatsapp" },
+      );
+      const whatsappAuthorization = new URL(whatsappStart.body.authorizationUrl);
+      const whatsappOAuthState = whatsappAuthorization.searchParams.get("state")!;
+      assert.equal(whatsappAuthorization.origin, "https://www.facebook.com");
+      assert.equal(whatsappAuthorization.searchParams.get("client_id"), "test-meta-client");
+      assert.equal(whatsappAuthorization.searchParams.get("redirect_uri"), process.env.WHATSAPP_REDIRECT_URI);
+      assert.deepEqual(
+        whatsappAuthorization.searchParams.get("scope")?.split(" ").sort(),
+        ["whatsapp_business_management", "whatsapp_business_messaging"].sort(),
+        "Meta authorization requests the documented webhook/Business permissions and no unrelated scopes",
+      );
+      assert.equal(whatsappAuthorization.searchParams.has("client_secret"), false);
+      assert.match(whatsappOAuthState, /\.whatsapp$/, "one-time state binds the WhatsApp entry point");
+      const whatsappExchangesBeforeWrongUser = whatsappTokenExchangeCalls;
+      const wrongUserWhatsappCallback = await invoke(
+        integrationOAuthRouter,
+        "/integration-hub/oauth/callback",
+        "get",
+        b,
+        {},
+        {},
+        { code: "fixture-whatsapp-code", state: whatsappOAuthState },
+      );
+      assert.equal(wrongUserWhatsappCallback.location, "/connections?integration=unknown&status=error");
+      assert.equal(whatsappTokenExchangeCalls, whatsappExchangesBeforeWrongUser,
+        "another user's OAuth callback cannot exchange the authorization code");
+      const whatsappCallback = await invoke(
+        integrationOAuthRouter,
+        "/integration-hub/oauth/callback",
+        "get",
+        a,
+        {},
+        {},
+        { code: "fixture-whatsapp-code", state: whatsappOAuthState },
+      );
+      assert.equal(whatsappCallback.location, "/connections?integration=whatsapp&status=in_configuration");
+      const whatsappConnection = (await db.select().from(integrationConnections).where(and(
+        eq(integrationConnections.userId, a),
+        eq(integrationConnections.provider, "whatsapp_cloud"),
+      )))[0]!;
+      assert.equal(whatsappConnection.status, "in_configuration",
+        "OAuth authorization alone does not mark a WhatsApp business number ready to receive messages");
+      assert.equal(whatsappConnection.externalAccountId, "meta-user-fixture");
+      assert.ok(whatsappConnection.accessTokenCiphertext);
+      assert.equal(whatsappConnection.accessTokenCiphertext.includes("unit-test-whatsapp-access-token"), false);
+      const whatsappExchangesAfterCallback = whatsappTokenExchangeCalls;
+      const replayedWhatsappCallback = await invoke(
+        integrationOAuthRouter,
+        "/integration-hub/oauth/callback",
+        "get",
+        a,
+        {},
+        {},
+        { code: "replayed-whatsapp-code", state: whatsappOAuthState },
+      );
+      assert.equal(replayedWhatsappCallback.location, "/connections?integration=unknown&status=error");
+      assert.equal(whatsappTokenExchangeCalls, whatsappExchangesAfterCallback,
+        "a consumed WhatsApp OAuth state cannot exchange a second code");
+      const whatsappHubForOwner = await invoke(integrationHubRouter, "/integration-hub", "get", a);
+      const whatsappHubStatus = whatsappHubForOwner.body.providers.find((item: { id: string }) => item.id === "whatsapp");
+      assert.equal(whatsappHubStatus.status, "in_configuration");
+      assert.equal(whatsappHubStatus.features.includes("inbound_message_lead_preview"), false,
+        "the Integration Hub does not claim an inbound receiver that is not implemented");
+      assert.ok(whatsappHubStatus.limitations.includes("whatsapp_webhook_receiver_not_implemented"));
+      const whatsappHubForOther = await invoke(integrationHubRouter, "/integration-hub", "get", b);
+      assert.equal(whatsappHubForOther.body.providers.find((item: { id: string }) => item.id === "whatsapp").status, "not_connected");
+
+      const whatsappEvent = {
+        provider: "whatsapp",
+        eventId: "fixture-whatsapp-message-1",
+        eventType: "social.message_received",
+        payload: {
+          name: "WhatsApp test contact",
+          phone: "+34600000002",
+          originalMessage: "Vorrei ricevere informazioni sul servizio.",
+        },
+      };
+      await invoke(integrationAutomationsRouter, "/integration-automations", "get", a);
+      await assert.rejects(
+        () => invoke(integrationAutomationsRouter, "/integration-automations/events", "post", a, whatsappEvent),
+        { code: "AUTOMATION_RULE_PAUSED" },
+        "WhatsApp events are rejected while the user's preview rule is paused",
+      );
+      await invoke(integrationAutomationsRouter, "/integration-automations", "put", a, {
+        rules: [{ id: "social_message_to_lead_inbox", enabled: true, paused: false, retryLimit: 2 }],
+      });
+      await assert.rejects(
+        () => invoke(integrationAutomationsRouter, "/integration-automations/events", "post", a, whatsappEvent),
+        { code: "INTEGRATION_NOT_CONNECTED" },
+        "Meta OAuth in_configuration is not sufficient to accept inbound messages",
+      );
+      await db.update(integrationConnections).set({ status: "connected" }).where(and(
+        eq(integrationConnections.userId, a),
+        eq(integrationConnections.provider, "whatsapp_cloud"),
+      ));
+      const [whatsappFirst, whatsappDuplicate] = await Promise.all([
+        invoke(integrationAutomationsRouter, "/integration-automations/events", "post", a, whatsappEvent),
+        invoke(integrationAutomationsRouter, "/integration-automations/events", "post", a, whatsappEvent),
+      ]);
+      assert.deepEqual(
+        [whatsappFirst.status, whatsappDuplicate.status].sort((left, right) => left - right),
+        [200, 201],
+        "replayed WhatsApp event IDs resolve to one preview",
+      );
+      assert.equal(whatsappFirst.body.id, whatsappDuplicate.body.id);
+      const whatsappRun = (await db.select().from(integrationAutomationRuns).where(and(
+        eq(integrationAutomationRuns.userId, a),
+        eq(integrationAutomationRuns.id, whatsappFirst.body.id),
+      )))[0]!;
+      assert.equal(whatsappRun.externalAccountId, "meta-user-fixture",
+        "the server derives the external account scope from the saved connection, not event input");
+      assert.equal(whatsappRun.status, "awaiting_confirmation");
+      assert.equal((await db.select().from(leadInbox).where(eq(leadInbox.userId, a))).some((lead) =>
+        lead.phone === "+34600000002"), false, "receiving a message only queues a preview");
+      assert.equal((await invoke(integrationAutomationsRouter, "/integration-automations", "get", b)).body.runs.length, 0,
+        "another user cannot list WhatsApp previews");
+      await assert.rejects(
+        () => invoke(integrationAutomationsRouter, "/integration-automations/runs/:runId/confirm", "post", b,
+          { confirmed: true }, { runId: whatsappRun.id }),
+        { code: "NOT_FOUND" },
+        "another user cannot confirm a WhatsApp preview");
+
+      const opportunityCountBeforeWhatsappConfirmation = (await records(a))
+        .filter((item) => item.kind === "opportunity").length;
+      const confirmedWhatsappPreview = await invoke(
+        integrationAutomationsRouter,
+        "/integration-automations/runs/:runId/confirm",
+        "post",
+        a,
+        { confirmed: true },
+        { runId: whatsappRun.id },
+      );
+      assert.equal(confirmedWhatsappPreview.body.status, "confirmed");
+      const confirmedWhatsappLead = (await db.select().from(leadInbox).where(and(
+        eq(leadInbox.userId, a),
+        eq(leadInbox.id, confirmedWhatsappPreview.body.resultRecordId),
+      )))[0]!;
+      assert.equal(confirmedWhatsappLead.source, "whatsapp");
+      assert.equal(confirmedWhatsappLead.opportunityId, null,
+        "manual preview confirmation creates only an Inbox lead, never an opportunity");
+      assert.equal((await records(a)).filter((item) => item.kind === "opportunity").length,
+        opportunityCountBeforeWhatsappConfirmation);
+      assert.equal(AGENT_ACTIONS.find((item) => item.id === "whatsapp.message.send")?.available, false,
+        "WhatsApp message sending remains unavailable");
+
+      const whatsappRevocation = await invoke(
+        integrationHubRouter,
+        "/integration-hub/:provider/revoke",
+        "post",
+        a,
+        {},
+        { provider: "whatsapp" },
+      );
+      assert.equal(whatsappRevocation.body.status, "not_connected");
+      const revokedWhatsappConnection = (await db.select().from(integrationConnections).where(and(
+        eq(integrationConnections.userId, a),
+        eq(integrationConnections.provider, "whatsapp_cloud"),
+      )))[0]!;
+      assert.equal(revokedWhatsappConnection.accessTokenCiphertext, null);
+      await assert.rejects(
+        () => invoke(integrationAutomationsRouter, "/integration-automations/events", "post", a, {
+          ...whatsappEvent,
+          eventId: "fixture-whatsapp-after-revoke",
+        }),
+        { code: "INTEGRATION_NOT_CONNECTED" },
+        "revocation prevents new WhatsApp previews");
+      assert.equal(whatsappProviderCalls.some((call) => call.url.includes("/messages")), false,
+        "the offline WhatsApp flow never sends a message");
 
       await assert.rejects(
         () => invoke(integrationOAuthRouter, "/integration-hub/:provider/oauth/start", "post", a, {}, { provider: "email" }),

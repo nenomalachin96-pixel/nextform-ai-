@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, or } from "drizzle-orm";
+import { and, desc, eq, isNull, or } from "drizzle-orm";
 import { Router, type IRouter } from "express";
 import { z } from "zod";
 import {
@@ -238,6 +238,7 @@ router.post("/integration-automations/events", async (req, res): Promise<void> =
       : input.eventType === "social.message_received" ? ["instagram", "tiktok", "whatsapp", "api_webhook"].includes(input.provider)
         : input.provider === "internal" || input.provider === "api_webhook";
   if (!expectedProvider) fail(400, "AUTOMATION_EVENT_PROVIDER_MISMATCH");
+  let externalAccountId: string | null = null;
   const [rule] = await db.select().from(integrationAutomationRules).where(and(
     eq(integrationAutomationRules.userId, uid),
     eq(integrationAutomationRules.ruleKey, ruleKey),
@@ -250,6 +251,7 @@ router.post("/integration-automations/events", async (req, res): Promise<void> =
       eq(integrationConnections.status, "connected"),
     )).limit(1);
     if (!connection) fail(409, "INTEGRATION_NOT_CONNECTED");
+    externalAccountId = connection.externalAccountId;
   } else if (input.provider === "instagram" || input.provider === "tiktok" || input.provider === "whatsapp") {
     const internal = input.provider === "instagram" ? "instagram_graph"
       : input.provider === "tiktok" ? "tiktok_business" : "whatsapp_cloud";
@@ -259,6 +261,7 @@ router.post("/integration-automations/events", async (req, res): Promise<void> =
       eq(integrationConnections.status, "connected"),
     )).limit(1);
     if (!connection) fail(409, input.provider === "tiktok" ? "PROVIDER_PERMISSION_UNAVAILABLE" : "INTEGRATION_NOT_CONNECTED");
+    externalAccountId = connection.externalAccountId;
   }
   const encrypted = encryptIntegrationValue(
     JSON.stringify(input.payload),
@@ -269,6 +272,7 @@ router.post("/integration-automations/events", async (req, res): Promise<void> =
   await db.insert(integrationAutomationRuns).values({
     id,
     userId: uid,
+    externalAccountId,
     ruleKey,
     provider: input.provider,
     externalEventId: input.eventId,
@@ -285,6 +289,9 @@ router.post("/integration-automations/events", async (req, res): Promise<void> =
     eq(integrationAutomationRuns.userId, uid),
     eq(integrationAutomationRuns.provider, input.provider),
     eq(integrationAutomationRuns.ruleKey, ruleKey),
+    externalAccountId
+      ? eq(integrationAutomationRuns.externalAccountId, externalAccountId)
+      : isNull(integrationAutomationRuns.externalAccountId),
     eq(integrationAutomationRuns.externalEventId, input.eventId),
   )).limit(1);
   if (!row) fail(500, "AUTOMATION_PREVIEW_FAILED");
