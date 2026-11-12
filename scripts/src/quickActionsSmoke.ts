@@ -1733,8 +1733,168 @@ async function exerciseActivityDeletion(page: Page, webOrigin: string, mark: (st
     },
   });
   assert.equal(opportunityResponse.status(), 201);
-  const opportunity = await opportunityResponse.json() as { id: string };
+  const opportunity = await opportunityResponse.json() as { id: string; title: string };
+  const projectResponse = await page.request.post(`${webOrigin}/api/records`, {
+    headers,
+    data: { kind: "project", title: `Delete activity QA project ${suffix}`, clientId: client.id, status: "active" },
+  });
+  assert.equal(projectResponse.status(), 201);
+  const project = await projectResponse.json() as { id: string; title: string };
+  const emptyClientResponse = await page.request.post(`${webOrigin}/api/records`, {
+    headers, data: { kind: "client", title: `Empty timeline QA client ${suffix}` },
+  });
+  assert.equal(emptyClientResponse.status(), 201);
+  const emptyClient = await emptyClientResponse.json() as { id: string };
+  const updateOpportunityStage = async (status: "qualified" | "conversation") => {
+    const recordsResponse = await page.request.get(`${webOrigin}/api/records?kind=opportunity`);
+    assert.equal(recordsResponse.status(), 200);
+    const record = (await recordsResponse.json() as Array<Record<string, unknown>>).find((item) => item.id === opportunity.id);
+    assert.ok(record);
+    const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...data } = record;
+    const response = await page.request.put(`${webOrigin}/api/records/${opportunity.id}`, {
+      headers, data: { ...data, status },
+    });
+    assert.equal(response.status(), 200);
+  };
+  await updateOpportunityStage("qualified");
+  await updateOpportunityStage("conversation");
   const activityUrl = `${webOrigin}/api/opportunities/${opportunity.id}/activities`;
+  const openActivityTitle = `Manual activity ${suffix}`;
+  const dueDate = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+
+  mark("create a manual activity from the authenticated activity page");
+  await page.goto(`${webOrigin}/activities`);
+  await visible(page.getByTestId("button-new-activity"));
+  await page.getByTestId("button-new-activity").click();
+  await visible(page.getByTestId("quick-form-activity"));
+  await page.getByTestId("quick-activity-opportunity").selectOption(opportunity.id);
+  await page.getByTestId("quick-activity-title").fill(openActivityTitle);
+  await page.getByTestId("quick-activity-date").fill(dueDate);
+  const manualCreateResponse = page.waitForResponse((response) =>
+    response.url() === activityUrl && response.request().method() === "POST");
+  await page.getByTestId("quick-save-activity").click();
+  const manualCreate = await manualCreateResponse;
+  assert.equal(manualCreate.status(), 201);
+  const manualActivity = await manualCreate.json() as { id: string; title: string; status: string };
+  assert.equal(manualActivity.title, openActivityTitle);
+  await visible(page.getByTestId(`row-activity-${manualActivity.id}`));
+
+  mark("cancel manual edits, retry a failed save, and verify the saved title");
+  const manualRow = page.getByTestId(`row-activity-${manualActivity.id}`);
+  await manualRow.getByTestId(`button-edit-${manualActivity.id}`).click();
+  const activityEditor = page.getByTestId("dialog-activity-editor");
+  await visible(activityEditor);
+  await visible(activityEditor.getByTestId("input-activity-title"));
+  await activityEditor.getByTestId("input-activity-title").fill(`Cancelled ${suffix}`);
+  await activityEditor.getByTestId("button-cancel-activity").click();
+  await manualRow.getByTestId(`text-activity-title-${manualActivity.id}`).getByText(openActivityTitle, { exact: true }).waitFor();
+  await manualRow.getByTestId(`button-edit-${manualActivity.id}`).click();
+  await visible(activityEditor.getByTestId("input-activity-title"));
+  await activityEditor.getByTestId("input-activity-title").fill(`Edited activity ${suffix}`);
+  const updateUrl = `${webOrigin}/api/activities/${manualActivity.id}`;
+  let updateAttempts = 0;
+  await page.route(updateUrl, async (route) => {
+    if (route.request().method() !== "PUT") return route.continue();
+    updateAttempts++;
+    if (updateAttempts === 1) {
+      return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "TEMPORARY_FAILURE" }) });
+    }
+    return route.continue();
+  });
+  const failedUpdate = page.waitForResponse((response) =>
+    response.url() === updateUrl && response.request().method() === "PUT");
+  await activityEditor.getByTestId("button-save-activity").click();
+  assert.equal((await failedUpdate).status(), 503);
+  await visible(page.getByText("Salvataggio non riuscito", { exact: true }));
+  await visible(activityEditor);
+  const successfulUpdate = page.waitForResponse((response) =>
+    response.url() === updateUrl && response.request().method() === "PUT");
+  await activityEditor.getByTestId("button-save-activity").click();
+  assert.equal((await successfulUpdate).status(), 200);
+  await activityEditor.waitFor({ state: "hidden" });
+  await page.unroute(updateUrl);
+  await visible(page.getByTestId(`row-activity-${manualActivity.id}`).getByText(`Edited activity ${suffix}`, { exact: true }));
+  manualActivity.title = `Edited activity ${suffix}`;
+
+  mark("client timeline combines activity and stage changes and opens linked records in Spanish");
+  const spanishSettings = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/settings" && response.request().method() === "PUT" && response.ok());
+  await page.locator("aside").getByTestId("button-lang-es").click();
+  await spanishSettings;
+  await page.goto(`${webOrigin}/clients`);
+  await visible(page.getByTestId(`button-edit-${client.id}`));
+  await page.getByTestId(`button-edit-${client.id}`).click();
+  await visible(page.getByTestId("client-workspace"));
+  await page.getByRole("tab", { name: /Cronología/ }).click();
+  await visible(page.getByTestId("client-commercial-timeline"));
+  await visible(page.getByTestId(`client-timeline-entry-${manualActivity.id}`).getByText(manualActivity.title, { exact: true }));
+  const expectedTimelineResponse = await page.request.get(`${webOrigin}/api/opportunities/${opportunity.id}/timeline`);
+  assert.equal(expectedTimelineResponse.status(), 200);
+  const expectedTimeline = await expectedTimelineResponse.json() as Array<{ id: string; entryType: string; occurredAt: string }>;
+  assert.ok(expectedTimeline.some((entry) => entry.entryType === "stage_change"));
+  assert.ok(expectedTimeline.some((entry) => entry.id === manualActivity.id && entry.entryType === "activity"));
+  assert.deepEqual(
+    expectedTimeline.map((entry) => entry.occurredAt),
+    [...expectedTimeline.map((entry) => entry.occurredAt)].sort((left, right) => right.localeCompare(left)),
+    "the API timeline orders stage changes and activities newest first",
+  );
+  const renderedTimelineIds = await page.getByTestId("client-commercial-timeline")
+    .locator('[data-testid^="client-timeline-entry-"]')
+    .evaluateAll((nodes) => nodes.map((node) =>
+      (node as { getAttribute: (name: string) => string | null }).getAttribute("data-testid")?.replace("client-timeline-entry-", "")));
+  assert.deepEqual(renderedTimelineIds, expectedTimeline.map((entry) => entry.id),
+    "the client workspace displays activities and stage changes in the same chronological order");
+  assert.equal(await page.getByText("Actividad y etapas", { exact: true }).count(), 0);
+  const activityTimelineEntry = expectedTimeline.find((entry) => entry.id === manualActivity.id);
+  assert.ok(activityTimelineEntry);
+  await page.getByTestId(`button-open-timeline-opportunity-${manualActivity.id}`).click();
+  await page.waitForURL((url) => url.pathname === "/opportunities");
+  await visible(page.getByTestId(`timeline-opportunity-${opportunity.id}`));
+  await visible(page.getByTestId(`timeline-opportunity-${opportunity.id}`).getByText(manualActivity.title, { exact: true }));
+  assert.equal(await page.getByRole("tab", { name: /Cronología/ }).count(), 0,
+    "opening the related opportunity keeps the Spanish interface and opens the linked opportunity record");
+
+  await page.goto(`${webOrigin}/clients`);
+  await visible(page.getByTestId(`button-edit-${client.id}`));
+  await page.getByTestId(`button-edit-${client.id}`).click();
+  await visible(page.getByTestId("client-workspace"));
+  await page.getByRole("tab", { name: /Proyectos/ }).click();
+  await visible(page.getByTestId(`button-open-client-project-${project.id}`));
+  await page.getByTestId(`button-open-client-project-${project.id}`).click();
+  await page.waitForURL((url) => url.pathname === "/projects");
+  await visible(page.getByTestId("input-title"));
+  assert.equal(await page.getByTestId("input-title").inputValue(), project.title,
+    "project navigation opens the exact linked project while retaining the Spanish interface");
+
+  await page.getByTestId("button-cancel").click();
+  await page.goto(`${webOrigin}/clients`);
+  await visible(page.getByTestId(`button-edit-${emptyClient.id}`));
+  await page.getByTestId(`button-edit-${emptyClient.id}`).click();
+  await visible(page.getByTestId("client-workspace"));
+  await page.getByRole("tab", { name: /Cronología/ }).click();
+  await visible(page.getByTestId("empty-client-timeline"));
+  assert.ok((await page.getByTestId("empty-client-timeline").innerText()).includes(
+    "No hay actividad ni cambios de etapa registrados para este cliente.",
+  ));
+
+  await page.getByTestId("button-cancel").click();
+  const italianSettings = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/settings" && response.request().method() === "PUT" && response.ok());
+  await page.locator("aside").getByTestId("button-lang-it").click();
+  await italianSettings;
+  await page.goto(`${webOrigin}/clients`);
+  await visible(page.getByTestId(`button-edit-${emptyClient.id}`));
+  await page.getByTestId(`button-edit-${emptyClient.id}`).click();
+  await visible(page.getByTestId("client-workspace"));
+  await page.getByRole("tab", { name: /Cronologia/ }).click();
+  await visible(page.getByTestId("empty-client-timeline"));
+  assert.ok((await page.getByTestId("empty-client-timeline").innerText()).includes(
+    "Nessuna attività o transizione di fase registrata per questo cliente.",
+  ));
+  await page.getByTestId("button-cancel").click();
+  await page.goto(`${webOrigin}/activities`);
+  await visible(page.getByTestId(`row-activity-${manualActivity.id}`));
+
   const createActivity = async (title: string, status: "open" | "completed") => {
     const response = await page.request.post(activityUrl, {
       headers,
@@ -1746,11 +1906,12 @@ async function exerciseActivityDeletion(page: Page, webOrigin: string, mark: (st
     assert.equal(response.status(), 201);
     return await response.json() as { id: string; title: string; status: string };
   };
-  const openActivity = await createActivity(`Open delete ${suffix}`, "open");
+  const openActivity = manualActivity;
   const completedActivity = await createActivity(`Completed delete ${suffix}`, "completed");
+  await page.reload();
+  await visible(page.getByTestId(`row-activity-${completedActivity.id}`));
 
   mark("activity delete cancellation and exact-title warning");
-  await page.goto(`${webOrigin}/activities`);
   const openRow = page.getByTestId(`row-activity-${openActivity.id}`);
   const openDeleteButton = page.getByTestId(`button-delete-activity-${openActivity.id}`);
   await visible(openRow);
@@ -1766,6 +1927,13 @@ async function exerciseActivityDeletion(page: Page, webOrigin: string, mark: (st
   ));
   await page.getByTestId("button-cancel-delete-activity").click();
   assert.equal(await openRow.count(), 1, "Cancel leaves the activity untouched");
+  await page.waitForFunction((testId) => {
+    const browserDocument = (globalThis as unknown as {
+      document: { querySelector: (selector: string) => unknown; activeElement: unknown };
+    }).document;
+    const trigger = browserDocument.querySelector(`[data-testid="${testId}"]`);
+    return trigger === browserDocument.activeElement;
+  }, `button-delete-activity-${openActivity.id}`);
 
   mark("keyboard confirmation and activity deletion error/retry");
   const completedDeleteButton = page.getByTestId(`button-delete-activity-${completedActivity.id}`);
@@ -1797,10 +1965,20 @@ async function exerciseActivityDeletion(page: Page, webOrigin: string, mark: (st
   await openDeleteButton.click();
   const confirmDelete = page.getByTestId("button-confirm-delete-activity");
   const failedDelete = page.waitForResponse((response) =>
-    response.url() === deleteUrl && response.request().method() === "DELETE");
+    response.url() === deleteUrl && response.request().method() === "DELETE")
+    .then((response) => ({ response }), (error: Error) => ({ error }));
   await confirmDelete.click();
-  assert.equal(await confirmDelete.isDisabled(), true, "The delete button is disabled while the request is in flight");
-  assert.equal((await failedDelete).status(), 503);
+  await page.waitForFunction((testId) => {
+    const button = (globalThis as unknown as {
+      document: { querySelector: (selector: string) => { disabled?: boolean } | null };
+    }).document.querySelector(`[data-testid="${testId}"]`);
+    return button?.disabled === true;
+  }, "button-confirm-delete-activity", { timeout: 2_000 });
+  const failedDeleteResult = await failedDelete;
+  if ("error" in failedDeleteResult) {
+    throw new Error(`Activity delete response wait failed (closed=${page.isClosed()}, url=${page.url()}): ${failedDeleteResult.error.message}`);
+  }
+  assert.equal(failedDeleteResult.response.status(), 503);
   await visible(page.getByText("Eliminazione non riuscita. Riprova.", { exact: true }));
   assert.equal(await openRow.count(), 1, "A failed delete preserves the activity");
   const retriedDelete = page.waitForResponse((response) =>
@@ -1877,7 +2055,7 @@ async function exerciseActivityDeletion(page: Page, webOrigin: string, mark: (st
   assert.equal(await page.getByTestId(`row-activity-${openActivity.id}`).count(), 0);
   assert.equal(await page.getByTestId(`row-activity-${completedActivity.id}`).count(), 0);
   assert.equal(await page.getByTestId(`row-activity-${spanishActivity.id}`).count(), 0);
-  console.log("PASS: isolated activity deletion for open/completed records, cancel, retry, 404, keyboard/mobile, bilingual warning, and linked-record preservation.");
+  console.log("PASS: authenticated manual activity create/edit/cancel, transient save retry, unified client timeline, linked-record navigation, bilingual empty states, and isolated deletion confirmations.");
 }
 
 async function exerciseOpportunityCycle(page: Page, webOrigin: string, mark: (step: string) => void) {
@@ -3369,7 +3547,7 @@ async function main() {
       } else if (messageEditOnly) {
         console.log("PASS: isolated authenticated manual-message edit flow, retry/error handling, and external-message protection.");
       } else if (activityDeleteOnly) {
-        console.log("PASS: isolated authenticated activity deletion, confirmation, and linked-record preservation.");
+        console.log("PASS: isolated authenticated activity lifecycle, timeline ordering/navigation, bilingual empty states, and deletion safeguards.");
       } else if (opportunityCycleOnly) {
         console.log("PASS: isolated authenticated opportunity API creation, updates, search, and cross-account reference rejection.");
         console.log("PASS: authenticated opportunity browser create/edit, client linking, stage changes, search, reload, and bilingual feedback.");

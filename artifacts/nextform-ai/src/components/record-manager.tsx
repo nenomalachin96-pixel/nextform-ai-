@@ -1,11 +1,11 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import {
-  getListActivitiesQueryKey, getListRecordsQueryKey, listDocuments, useCreateOpportunityActivity,
+  getGetOpportunityTimelineQueryKey, getListActivitiesQueryKey, getListRecordsQueryKey, getOpportunityTimeline, listDocuments, useCreateOpportunityActivity,
   useCreateRecord, useDeleteRecord, useListActivities, useListRecords, useUpdateRecord,
   type ActivityInput, type ActivityUpdate, type RecordInput, type RecordKind, type WorkRecord,
 } from '@workspace/api-client-react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation } from 'wouter';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -66,6 +66,19 @@ export function RecordManager(p: Props) {
   const agents = useListRecords(agentParams, { query: { enabled: signedIn && isClientWorkspaceRecord, queryKey: getListRecordsQueryKey(agentParams) } });
   const activityList = useListActivities({}, { query: { enabled: signedIn && isClientWorkspaceRecord, queryKey: getListActivitiesQueryKey() } });
   const activeClient = isClientWorkspaceRecord && editing.kind === 'client' ? editing : undefined;
+  const linkedOpportunities = (opportunities.data ?? []).filter((record) => record.kind === 'opportunity' && record.clientId === activeClient?.id);
+  const opportunityTimelines = useQueries({
+    queries: linkedOpportunities.map((opportunity) => ({
+      queryKey: getGetOpportunityTimelineQueryKey(opportunity.id),
+      queryFn: () => getOpportunityTimeline(opportunity.id),
+      enabled: signedIn && isClientWorkspaceRecord,
+    })),
+  });
+  const clientTimeline = opportunityTimelines.flatMap((query, index) => (query.data ?? []).map((entry) => ({
+    ...entry,
+    opportunityId: linkedOpportunities[index]!.id,
+    opportunityTitle: linkedOpportunities[index]!.title,
+  }))).sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.id.localeCompare(a.id));
   const clientDocuments = useQuery({
     queryKey: ['documents', 'entity', 'client', activeClient?.id],
     queryFn: () => listDocuments({ clientId: activeClient!.id }),
@@ -79,6 +92,7 @@ export function RecordManager(p: Props) {
   const [delTarget, setDelTarget] = useState<WorkRecord | null>(null);
   const [err, setErr] = useState('');
   const [workspaceSection, setWorkspaceSection] = useState<ClientWorkspaceSection>('profile');
+  const requestedRecordOpen = useRef<string | null>(null);
   const [workspaceSearch, setWorkspaceSearch] = useState('');
   const [documentsCount, setDocumentsCount] = useState(0);
   const [uploadRequested, setUploadRequested] = useState(false);
@@ -99,6 +113,15 @@ export function RecordManager(p: Props) {
     setForm(f); setErr(''); setEditing(r); setWorkspaceSection('profile'); setWorkspaceSearch('');
     setDocumentsCount(0); setUploadRequested(false); setActivityError('');
   };
+  useEffect(() => {
+    const requestedId = new URLSearchParams(window.location.search).get('open');
+    if (!requestedId || !signedIn || !list.data || requestedRecordOpen.current === requestedId) return;
+    const record = list.data.find((item) => item.kind === p.kind && item.id === requestedId);
+    if (!record) return;
+    requestedRecordOpen.current = requestedId;
+    open(record);
+    setLocation(window.location.pathname);
+  }, [list.data, p.kind, setLocation, signedIn]);
   const missing = p.fields.some((fd) => fd.required && !(form[fd.key] ?? '').trim());
   const save = () => {
     if (missing) { setErr(t('Compila i campi obbligatori.', 'Completa los campos obligatorios.')); return; }
@@ -132,17 +155,19 @@ export function RecordManager(p: Props) {
     const o = statusFd?.options?.find((x) => x.value === v);
     return o ? t(o.label[0], o.label[1]) : v;
   };
-  const linkedOpportunities = (opportunities.data ?? []).filter((record) => record.kind === 'opportunity' && record.clientId === activeClient?.id);
   const linkedOpportunityIds = new Set(linkedOpportunities.map((record) => record.id));
   const linkedActivities = (activityList.data ?? []).filter((activity) => linkedOpportunityIds.has(activity.opportunityId));
   const linkedProjects = (projects.data ?? []).filter((record) => record.kind === 'project' && record.clientId === activeClient?.id);
   const linkedAgents = (agents.data ?? []).filter((record) =>
     record.kind === 'agent' && record.agentType !== 'tools' && (!record.clientId || record.clientId === activeClient?.id),
   );
-  const workspaceLoading = opportunities.isLoading || activityList.isLoading || projects.isLoading || agents.isLoading;
-  const workspaceError = opportunities.isError || activityList.isError || projects.isError || agents.isError;
+  const workspaceLoading = opportunities.isLoading || activityList.isLoading || projects.isLoading || agents.isLoading
+    || opportunityTimelines.some((query) => query.isLoading);
+  const workspaceError = opportunities.isError || activityList.isError || projects.isError || agents.isError
+    || opportunityTimelines.some((query) => query.isError);
   const retryWorkspace = () => {
     void Promise.all([opportunities.refetch(), activityList.refetch(), projects.refetch(), agents.refetch(), clientDocuments.refetch()]);
+    void Promise.all(opportunityTimelines.map((query) => query.refetch()));
   };
   const profileContent = (
     <div className="grid gap-4 sm:grid-cols-2">
@@ -241,6 +266,7 @@ export function RecordManager(p: Props) {
             <ClientWorkspace
               client={activeClient}
               opportunities={linkedOpportunities}
+              timeline={clientTimeline}
               activities={linkedActivities}
               projects={linkedProjects}
               agents={linkedAgents}
@@ -268,6 +294,14 @@ export function RecordManager(p: Props) {
               onUploadDocument={() => openQuickAction('document', { clientId: activeClient.id })}
               onOpenAgent={() => setAgentPickerOpen(true)}
               onSelectAgent={openClientAgent}
+              onOpenOpportunity={(opportunityId) => {
+                setEditing(null);
+                setLocation(`/opportunities?open=${encodeURIComponent(opportunityId)}`);
+              }}
+              onOpenProject={(projectId) => {
+                setEditing(null);
+                setLocation(`/projects?open=${encodeURIComponent(projectId)}`);
+              }}
             />
           ) : (
             <div className="grid gap-4 sm:grid-cols-2">

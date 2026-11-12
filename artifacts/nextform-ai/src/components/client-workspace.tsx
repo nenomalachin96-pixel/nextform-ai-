@@ -1,17 +1,19 @@
 import type { ReactNode } from 'react';
 import { ArrowUpRight, BriefcaseBusiness, CalendarClock, CheckCircle2, FileText, FolderKanban, Mail, MessageSquareText, Phone, Plus, Search, UserRound } from 'lucide-react';
-import type { ActivityListItem, WorkRecord } from '@workspace/api-client-react';
+import type { ActivityListItem, OpportunityTimelineEntry, WorkRecord } from '@workspace/api-client-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useI18n } from '@/lib/i18n';
 
-export type ClientWorkspaceSection = 'profile' | 'opportunities' | 'activities' | 'documents' | 'projects' | 'agent';
+export type ClientWorkspaceSection = 'profile' | 'opportunities' | 'timeline' | 'activities' | 'documents' | 'projects' | 'agent';
+export type ClientTimelineEntry = OpportunityTimelineEntry & { opportunityId: string; opportunityTitle: string };
 
 type Props = {
   client: WorkRecord;
   opportunities: WorkRecord[];
+  timeline: ClientTimelineEntry[];
   activities: ActivityListItem[];
   projects: WorkRecord[];
   agents: WorkRecord[];
@@ -30,6 +32,8 @@ type Props = {
   onUploadDocument: () => void;
   onOpenAgent: () => void;
   onSelectAgent: (agentId: string) => void;
+  onOpenOpportunity: (opportunityId: string) => void;
+  onOpenProject: (projectId: string) => void;
 };
 
 const stageLabels: Record<string, [string, string]> = {
@@ -50,8 +54,9 @@ function searchable(record: WorkRecord) {
 
 export function ClientWorkspace({
   client, opportunities, activities, projects, agents, activeSection, onSectionChange,
+  timeline,
   search, onSearchChange, documentsCount, isLoading, dataError, onRetry, profileContent, documentsContent,
-  onNewOpportunity, onNewActivity, onUploadDocument, onOpenAgent, onSelectAgent,
+  onNewOpportunity, onNewActivity, onUploadDocument, onOpenAgent, onSelectAgent, onOpenOpportunity, onOpenProject,
 }: Props) {
   const { t, locale } = useI18n();
   const term = search.trim().toLocaleLowerCase();
@@ -60,6 +65,10 @@ export function ClientWorkspace({
   const filteredActivities = activities.filter((item) =>
     opportunityIds.has(item.opportunityId) &&
     (!term || [item.title, item.description, item.opportunityTitle, item.status, item.priority].join(' ').toLocaleLowerCase().includes(term)),
+  );
+  const filteredTimeline = timeline.filter((entry) =>
+    !term || [entry.title, entry.description, entry.opportunityTitle, entry.fromStage, entry.toStage]
+      .filter(Boolean).join(' ').toLocaleLowerCase().includes(term),
   );
   const filteredProjects = projects.filter((item) => !term || searchable(item).includes(term));
   const filteredAgents = agents.filter((item) => !term || searchable(item).includes(term));
@@ -118,6 +127,7 @@ export function ClientWorkspace({
         <TabsList className="h-auto w-full flex-wrap justify-start">
           <TabsTrigger value="profile">{t('Dati', 'Datos')}</TabsTrigger>
           <TabsTrigger value="opportunities">{t('Opportunità', 'Oportunidades')} <Badge variant="secondary" className="ml-1.5">{opportunities.length}</Badge></TabsTrigger>
+          <TabsTrigger value="timeline">{t('Cronologia', 'Cronología')} <Badge variant="secondary" className="ml-1.5">{timeline.length}</Badge></TabsTrigger>
           <TabsTrigger value="activities">{t('Attività', 'Actividades')} <Badge variant="secondary" className="ml-1.5">{openActivities}</Badge></TabsTrigger>
           <TabsTrigger value="documents">{t('Documenti', 'Documentos')} <Badge variant="secondary" className="ml-1.5">{documentsCount}</Badge></TabsTrigger>
           <TabsTrigger value="projects">{t('Progetti', 'Proyectos')} <Badge variant="secondary" className="ml-1.5">{projects.length}</Badge></TabsTrigger>
@@ -140,10 +150,43 @@ export function ClientWorkspace({
                   </div>
                   {item.status && <Badge variant="outline">{stageLabel(item.status)}</Badge>}
                   {item.nextActionDate && <span className="text-xs text-muted-foreground">{dateLabel(item.nextActionDate)}</span>}
+                  <Button type="button" size="sm" variant="outline" onClick={() => onOpenOpportunity(item.id)} data-testid={`button-open-client-opportunity-${item.id}`}>
+                    {t('Apri', 'Abrir')} <ArrowUpRight className="ml-1 h-3.5 w-3.5" />
+                  </Button>
                 </li>
               ))}
             </ul> : <p className="rounded-md border border-dashed border-border p-4 text-center text-sm text-muted-foreground">
               {term ? t('Nessuna opportunità corrisponde alla ricerca.', 'Ninguna oportunidad coincide con la búsqueda.') : t('Nessuna opportunità collegata a questo cliente.', 'No hay oportunidades vinculadas a este cliente.')}
+            </p>}
+        </TabsContent>
+
+        <TabsContent value="timeline" className="pt-4">
+          {isLoading ? <p className="text-sm text-muted-foreground">{t('Caricamento…', 'Cargando…')}</p> :
+            filteredTimeline.length ? <ol className="relative ml-2 space-y-0 border-l border-border pl-5" data-testid="client-commercial-timeline">
+              {filteredTimeline.map((entry) => (
+                <li key={`${entry.opportunityId}-${entry.id}`} className="relative pb-3 last:pb-0" data-testid={`client-timeline-entry-${entry.id}`}>
+                  <span className={`absolute -left-[25px] top-2 h-2.5 w-2.5 rounded-full border-2 ${entry.entryType === 'activity' ? 'border-primary bg-primary/20' : 'border-muted-foreground/50 bg-background'}`} />
+                  <article className="rounded-md border border-border bg-card/60 p-3">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium">{entry.entryType === 'stage_change'
+                          ? <>{entry.fromStage ? stageLabel(entry.fromStage) : t('Creata', 'Creada')} <span className="px-1 text-muted-foreground">→</span>{entry.toStage ? stageLabel(entry.toStage) : '—'}</>
+                          : entry.title}</p>
+                        <p className="mt-1 text-xs text-muted-foreground">{entry.opportunityTitle}</p>
+                        {entry.description && <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">{entry.description}</p>}
+                      </div>
+                      <Button type="button" size="sm" variant="outline" onClick={() => onOpenOpportunity(entry.opportunityId)} data-testid={`button-open-timeline-opportunity-${entry.id}`}>
+                        {t('Apri opportunità', 'Abrir oportunidad')} <ArrowUpRight className="ml-1 h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                    <p className="mt-2 font-mono text-[10px] text-muted-foreground">
+                      {new Date(entry.occurredAt).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })}
+                    </p>
+                  </article>
+                </li>
+              ))}
+            </ol> : <p className="rounded-md border border-dashed border-border p-4 text-center text-sm text-muted-foreground" data-testid="empty-client-timeline">
+              {term ? t('Nessun elemento della cronologia corrisponde alla ricerca.', 'Ningún elemento de la cronología coincide con la búsqueda.') : t('Nessuna attività o transizione di fase registrata per questo cliente.', 'No hay actividad ni cambios de etapa registrados para este cliente.')}
             </p>}
         </TabsContent>
 
@@ -178,6 +221,9 @@ export function ClientWorkspace({
                   <span className="min-w-0 flex-1 truncate text-sm font-medium">{item.title}</span>
                   {item.status && <Badge variant="outline">{item.status}</Badge>}
                   {item.dueDate && <span className="text-xs text-muted-foreground">{dateLabel(item.dueDate)}</span>}
+                  <Button type="button" size="sm" variant="outline" onClick={() => onOpenProject(item.id)} data-testid={`button-open-client-project-${item.id}`}>
+                    {t('Apri', 'Abrir')} <ArrowUpRight className="ml-1 h-3.5 w-3.5" />
+                  </Button>
                 </li>
               ))}
             </ul> : <p className="rounded-md border border-dashed border-border p-4 text-center text-sm text-muted-foreground">

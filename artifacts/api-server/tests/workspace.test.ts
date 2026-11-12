@@ -328,6 +328,12 @@ async function main() {
     const activityTimeline = await invoke(activitiesRouter, "/opportunities/:opportunityId/timeline", "get", a, {}, { opportunityId });
     assert.equal(activityTimeline.body.filter((entry: { entryType: string }) => entry.entryType === "stage_change").length, 3);
     assert.equal(activityTimeline.body.some((entry: { id: string }) => entry.id === activity.body.id), true);
+    assert.deepEqual(
+      activityTimeline.body.map((entry: { occurredAt: string }) => entry.occurredAt),
+      [...activityTimeline.body.map((entry: { occurredAt: string }) => entry.occurredAt)]
+        .sort((left: string, right: string) => new Date(right).getTime() - new Date(left).getTime()),
+      "The opportunity timeline combines activities and phase changes in reverse chronological order",
+    );
     await assert.rejects(() => invoke(activitiesRouter, "/opportunities/:opportunityId/timeline", "get", b, {}, { opportunityId }),
       { code: "NOT_FOUND" });
     const activityList = await invoke(activitiesRouter, "/activities", "get", a, {}, {}, { status: "open", priority: "high", opportunityId });
@@ -338,17 +344,42 @@ async function main() {
       type: "call", title: "Cross-user", description: "", dueDate: "2026-10-30",
       status: "completed", priority: "high",
     }, { activityId: activity.body.id }), { code: "NOT_FOUND" });
+    const editedActivity = await invoke(activitiesRouter, "/activities/:activityId", "put", a, {
+      type: "call", title: "Review proposal confirmed", description: "Updated decision timeline",
+      dueDate: "2026-10-30", status: "open", priority: "high",
+    }, { activityId: activity.body.id });
+    assert.equal(editedActivity.body.title, "Review proposal confirmed");
+    assert.equal(editedActivity.body.description, "Updated decision timeline");
+    assert.equal(editedActivity.body.status, "open");
     const completedActivity = await invoke(activitiesRouter, "/activities/:activityId", "put", a, {
-      type: "call", title: "Review proposal", description: "Confirm decision timeline",
+      type: "call", title: "Review proposal confirmed", description: "Updated decision timeline",
       dueDate: "2026-10-30", status: "completed", priority: "high",
     }, { activityId: activity.body.id });
     assert.equal(completedActivity.body.status, "completed");
     assert.ok(completedActivity.body.completedAt);
     const reopenedActivity = await invoke(activitiesRouter, "/activities/:activityId", "put", a, {
-      type: "call", title: "Review proposal", description: "Confirm decision timeline",
+      type: "call", title: "Review proposal confirmed", description: "Updated decision timeline",
       dueDate: "2026-10-30", status: "open", priority: "high",
     }, { activityId: activity.body.id });
     assert.equal(reopenedActivity.body.completedAt, null);
+    await assert.rejects(() => invoke(activitiesRouter, "/activities/:activityId", "put", a, {
+      type: "call", title: "Invalid date edit", description: "", dueDate: "2026-02-30",
+      status: "open", priority: "normal",
+    }, { activityId: activity.body.id }), { code: "INVALID_DATE" });
+    const emptyActivityList = await invoke(activitiesRouter, "/activities", "get", a, {}, {}, {
+      opportunityId: randomUUID(),
+    });
+    assert.deepEqual(emptyActivityList.body, [], "An opportunity with no activities returns an empty list");
+    const firstActivityPage = await invoke(activitiesRouter, "/activities", "get", a, {}, {}, {
+      limit: "1", offset: "0",
+    });
+    assert.equal(firstActivityPage.body.length, 1, "Activity listing honors pagination limits");
+    assert.equal(firstActivityPage.body[0].id, activity.body.id,
+      "Activity pages are ordered by due date before later-due activities");
+    await assert.rejects(() => invoke(activitiesRouter, "/activities/:activityId", "put", a, {
+      type: "call", title: "Missing activity", description: "", dueDate: "2026-10-30",
+      status: "open", priority: "normal",
+    }, { activityId: randomUUID() }), { code: "NOT_FOUND" });
 
     // Synthetic test-only domains are deliberately never seeded into user archives.
     const csv = 'title,source,website,sector,area,status,nextAction,nextActionDate\n"Verification, Inc",manual fixture,https://fixture.invalid,testing,Test,new,Review,2026-12-03\nVerification duplicate,manual fixture,https://www.fixture.invalid,testing,Test,new,Review,2026-12-03';
