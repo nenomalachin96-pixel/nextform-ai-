@@ -210,3 +210,66 @@ export async function createMicrosoftCalendarEvent(
     endDateTime: endIso,
   };
 }
+
+export async function findMicrosoftCalendarEventByTransactionId(
+  accessToken: string,
+  input: {
+    idempotencyKey: string;
+    startDateTime: string;
+    endDateTime: string;
+  },
+  fetcher: typeof fetch = fetch,
+): Promise<{ eventId: string | null; complete: boolean }> {
+  const start = Date.parse(input.startDateTime);
+  const end = Date.parse(input.endDateTime);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) {
+    throw Object.assign(new Error("OUTLOOK_CALENDAR_INVALID_RANGE"), { code: "OUTLOOK_CALENDAR_INVALID_RANGE" });
+  }
+  const url = new URL("https://graph.microsoft.com/v1.0/me/calendarView");
+  url.searchParams.set("startDateTime", new Date(start - 24 * 60 * 60_000).toISOString());
+  url.searchParams.set("endDateTime", new Date(end + 24 * 60 * 60_000).toISOString());
+  url.searchParams.set("$top", "100");
+  url.searchParams.set("$select", "id,transactionId,start,end,isCancelled");
+  let nextUrl: string | null = url.toString();
+
+  // A bounded read prevents a retry from turning into an unbounded Graph scan.
+  for (let page = 0; page < 5 && nextUrl; page += 1) {
+    const body = await graphJson(fetcher, nextUrl, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Prefer: 'outlook.timezone="UTC"',
+      },
+    }, "outlook_calendar");
+    const values = Array.isArray(body.value) ? body.value.slice(0, 100) : [];
+    for (const item of values) {
+      if (!item || typeof item !== "object") continue;
+      const event = item as Record<string, unknown>;
+      if (event.isCancelled !== true
+        && event.transactionId === input.idempotencyKey
+        && typeof event.id === "string"
+        && event.id.length > 0) {
+        return { eventId: event.id.slice(0, 512), complete: true };
+      }
+    }
+
+    const candidate = body["@odata.nextLink"];
+    if (typeof candidate !== "string" || candidate.length > 4_096) {
+      nextUrl = null;
+      break;
+    }
+    try {
+      const next = new URL(candidate);
+      if (next.origin !== "https://graph.microsoft.com"
+        || next.pathname !== "/v1.0/me/calendarView") {
+        throw new Error();
+      }
+      nextUrl = next.toString();
+    } catch {
+      throw Object.assign(new Error("OUTLOOK_CALENDAR_INVALID_RESPONSE"), {
+        code: "OUTLOOK_CALENDAR_INVALID_RESPONSE",
+      });
+    }
+  }
+  return { eventId: null, complete: nextUrl === null };
+}

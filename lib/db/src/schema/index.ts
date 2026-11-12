@@ -31,4 +31,5 @@ export * from "./acquisition-strategies";
 export * from "./business-scraper";
 export * from "./integrations";
 export * from "./integration-capabilities";
+export * from "./outlook-calendar-event-operations";
 export * from "./test-data";

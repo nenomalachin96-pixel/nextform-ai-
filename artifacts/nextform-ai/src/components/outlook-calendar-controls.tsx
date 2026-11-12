@@ -3,8 +3,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   createOutlookCalendarEvent,
   getListOutlookCalendarEventsQueryKey,
+  getListOutlookCalendarEventOperationsQueryKey,
   listOutlookCalendarEvents,
+  listOutlookCalendarEventOperations,
+  retryOutlookCalendarEventOperation,
   type IntegrationProvider,
+  type OutlookCalendarEventOperation,
   type OutlookCalendarEventInput,
 } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
@@ -88,6 +92,8 @@ export function OutlookCalendarControls({
   const [draft, setDraft] = useState<Draft>(initialDraft);
   const [requestId, setRequestId] = useState('');
   const [formError, setFormError] = useState('');
+  const [activeOperationId, setActiveOperationId] = useState('');
+  const [activeOperationCanRetry, setActiveOperationCanRetry] = useState(false);
   const connected = provider.status === 'connected';
   const queryKey = getListOutlookCalendarEventsQueryKey(range);
   const events = useQuery({
@@ -96,32 +102,86 @@ export function OutlookCalendarControls({
     enabled: false,
     retry: false,
   });
-  const create = useMutation({
-    mutationFn: (data: OutlookCalendarEventInput) => createOutlookCalendarEvent(data),
-    onSuccess: async (event) => {
-      setFormError('');
-      setDialogOpen(false);
-      setPreview(false);
-      setDraft(initialDraft());
-      setRequestId('');
-      await queryClient.invalidateQueries({ queryKey: ['/api/integration-hub/outlook-calendar/events'] });
+  const operationQuery = useQuery({
+    queryKey: getListOutlookCalendarEventOperationsQueryKey(),
+    queryFn: () => listOutlookCalendarEventOperations(),
+    retry: false,
+  });
+  function resetAfterSave() {
+    setDialogOpen(false);
+    setPreview(false);
+    setDraft(initialDraft());
+    setRequestId('');
+    setFormError('');
+    setActiveOperationId('');
+    setActiveOperationCanRetry(false);
+  }
+  function handleOperationResult(operation: OutlookCalendarEventOperation) {
+    setActiveOperationId(operation.operationId);
+    setActiveOperationCanRetry(operation.canRetry);
+    if (operation.status === 'saved') {
+      resetAfterSave();
       toast({
-        title: t('Evento creato in Outlook Calendar', 'Evento creado en Outlook Calendar'),
-        description: event.subject,
+        title: t('Evento salvato in Outlook Calendar', 'Evento guardado en Outlook Calendar'),
+        description: operation.subject,
       });
       onEventCreated?.();
+      return;
+    }
+    setFormError(operation.status === 'pending'
+      ? t('Esito ancora da verificare. Controlla lo stato prima di riprovare: non verrà creato un nuovo evento alla cieca.', 'El resultado aún debe verificarse. Comprueba el estado antes de reintentar: no se creará otro evento a ciegas.')
+      : errorMessage(operation.errorCode ?? 'OUTLOOK_CALENDAR_PROVIDER_ERROR'));
+    toast({
+      title: operation.status === 'pending'
+        ? t('Evento in verifica', 'Evento pendiente de verificación')
+        : t('Evento non confermato', 'Evento no confirmado'),
+      description: operation.subject,
+      variant: 'destructive',
+    });
+  }
+  const create = useMutation({
+    mutationFn: (data: OutlookCalendarEventInput) => createOutlookCalendarEvent(data),
+    onSuccess: async (operation) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: getListOutlookCalendarEventOperationsQueryKey() }),
+        queryClient.invalidateQueries({ queryKey: ['/api/integration-hub/outlook-calendar/events'] }),
+      ]);
+      handleOperationResult(operation);
+    },
+    onError: (error) => setFormError(errorMessage(safeErrorCode(error))),
+  });
+  const retry = useMutation({
+    mutationFn: (operationId: string) => retryOutlookCalendarEventOperation(operationId),
+    onSuccess: async (operation) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: getListOutlookCalendarEventOperationsQueryKey() }),
+        queryClient.invalidateQueries({ queryKey: ['/api/integration-hub/outlook-calendar/events'] }),
+      ]);
+      handleOperationResult(operation);
     },
     onError: (error) => setFormError(errorMessage(safeErrorCode(error))),
   });
 
   function errorMessage(code: string) {
+    if (code.includes('IDEMPOTENCY_CONFLICT')) {
+      return t('Questa richiesta è già collegata a dati diversi. Apri una nuova anteprima invece di ripetere l’operazione.', 'Esta solicitud ya está vinculada a otros datos. Abre una nueva vista previa en lugar de repetirla.');
+    }
+    if (code.includes('ACCOUNT_CHANGED')) {
+      return t('Riconnetti l’account Outlook usato per questa richiesta prima di riprenderla.', 'Vuelve a conectar la cuenta de Outlook usada para esta solicitud antes de continuar.');
+    }
+    if (code.includes('RECONCILIATION_INCOMPLETE')) {
+      return t('La verifica remota non è completa. Nessun nuovo evento è stato inviato; riprova la verifica.', 'La comprobación remota no terminó. No se envió otro evento; vuelve a intentarlo.');
+    }
+    if (code.includes('OPERATION_NOT_FOUND') || code.includes('OPERATION_UNAVAILABLE')) {
+      return t('Non è stato possibile recuperare lo stato salvato. Aggiorna l’elenco e riprova.', 'No se pudo recuperar el estado guardado. Actualiza la lista e inténtalo de nuevo.');
+    }
     if (code.includes('REAUTH_REQUIRED') || code.includes('PERMISSION_REQUIRED')) {
       return t('Permessi Calendar insufficienti. Riconnetti Microsoft concedendo Calendars.ReadWrite.', 'Permisos de Calendar insuficientes. Reconecta Microsoft y concede Calendars.ReadWrite.');
     }
     if (code.includes('TOKEN_REJECTED') || code.includes('TOKEN_EXPIRED')) {
       return t('La sessione Microsoft è scaduta. Riconnetti il Calendario e riprova.', 'La sesión de Microsoft caducó. Reconecta Calendar e inténtalo de nuevo.');
     }
-    if (code.includes('TIMEOUT')) return t('Microsoft Calendar non ha risposto in tempo. Riprova.', 'Microsoft Calendar no respondió a tiempo. Reintenta.');
+    if (code.includes('TIMEOUT')) return t('La risposta non è arrivata. Verifica prima lo stato salvato per evitare duplicati.', 'No llegó la respuesta. Comprueba primero el estado guardado para evitar duplicados.');
     if (code.includes('INVALID_RANGE') || code.includes('INVALID_TIMEZONE')) {
       return t('Controlla date, orari e fuso selezionati.', 'Revisa las fechas, horas y la zona horaria seleccionadas.');
     }
@@ -141,12 +201,14 @@ export function OutlookCalendarControls({
       : initialDraft());
     setRequestId(crypto.randomUUID());
     setFormError('');
+    setActiveOperationId('');
+    setActiveOperationCanRetry(false);
     setPreview(false);
     setDialogOpen(true);
   }
 
   function confirmCreate() {
-    if (!canPreview || !requestId || create.isPending) return;
+    if (!canPreview || !requestId || create.isPending || retry.isPending || activeOperationId) return;
     create.mutate({
       subject: draft.subject.trim(),
       description: draft.description,
@@ -207,9 +269,60 @@ export function OutlookCalendarControls({
           <span className="rounded border border-border px-1.5 py-0.5">{showAsText(event.showAs)}</span>
         </li>)}
       </ul>)}
+    {operationQuery.isError && <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-destructive" role="alert">
+      <span>{t('Non è stato possibile caricare lo stato degli eventi confermati.', 'No se pudo cargar el estado de los eventos confirmados.')}</span>
+      <Button size="sm" variant="outline" onClick={() => void operationQuery.refetch()} disabled={operationQuery.isFetching}>
+        {t('Riprova', 'Reintentar')}
+      </Button>
+    </div>}
+    {(operationQuery.data?.operations.length ?? 0) > 0 && <section
+      className="mt-3 border-t border-border pt-3"
+      aria-label={t('Operazioni Calendar', 'Operaciones de Calendar')}
+      data-testid="outlook-calendar-operations"
+    >
+      <h4 className="text-xs font-medium">{t('Stato degli eventi richiesti', 'Estado de los eventos solicitados')}</h4>
+      <ul className="mt-2 divide-y divide-border">
+        {operationQuery.data?.operations.map((operation) => <li
+          key={operation.operationId}
+          className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs"
+          data-testid={`calendar-operation-${operation.status}`}
+        >
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-medium">{operation.subject}</p>
+            <p className="text-muted-foreground">
+              {new Date(operation.startDateTime).toLocaleString(locale)}
+              {' · '}
+              {operation.status === 'saved'
+                ? t('Salvato', 'Guardado')
+                : operation.status === 'pending'
+                  ? t('Esito da verificare', 'Resultado pendiente de verificar')
+                  : t('Non riuscito', 'No se pudo completar')}
+            </p>
+            {operation.errorCode && operation.status !== 'saved' && <p className="mt-0.5 text-muted-foreground">
+              {errorMessage(operation.errorCode)}
+            </p>}
+          </div>
+          {operation.status !== 'saved' && (operation.canRetry
+            ? <Button
+              size="sm"
+              variant="outline"
+              onClick={() => retry.mutate(operation.operationId)}
+              disabled={retry.isPending}
+              aria-label={t(`Verifica o riprova ${operation.subject}`, `Verificar o reintentar ${operation.subject}`)}
+            >
+              {retry.isPending && retry.variables === operation.operationId
+                ? t('Verifica…', 'Verificando…')
+                : t('Verifica / riprova', 'Verificar / reintentar')}
+            </Button>
+            : <span className="max-w-52 text-right text-muted-foreground">
+              {t('Ricollega lo stesso account Outlook per riprendere.', 'Vuelve a conectar la misma cuenta de Outlook para continuar.')}
+            </span>)}
+        </li>)}
+      </ul>
+    </section>}
 
     <Dialog open={dialogOpen} onOpenChange={(open) => {
-      if (!create.isPending) setDialogOpen(open);
+      if (!create.isPending && !retry.isPending) setDialogOpen(open);
       if (!open) setFormError('');
     }}>
       <DialogContent data-testid="dialog-outlook-calendar-event">
@@ -234,10 +347,16 @@ export function OutlookCalendarControls({
         {formError && <p className="text-sm text-destructive" role="alert" data-testid="outlook-event-error">{formError}</p>}
         <DialogFooter>
           {preview
-            ? <><Button type="button" variant="outline" disabled={create.isPending} onClick={() => setPreview(false)}>{t('Modifica', 'Editar')}</Button>
-              <Button type="button" disabled={create.isPending} onClick={confirmCreate} data-testid="button-confirm-create-outlook-event">
-                {create.isPending ? t('Creazione…', 'Creando…') : t('Conferma e crea evento', 'Confirmar y crear evento')}
-              </Button></>
+            ? <><Button type="button" variant="outline" disabled={create.isPending || retry.isPending || !!activeOperationId} onClick={() => setPreview(false)}>{t('Modifica', 'Editar')}</Button>
+              {activeOperationId
+                ? activeOperationCanRetry
+                  ? <Button type="button" disabled={retry.isPending} onClick={() => retry.mutate(activeOperationId)} data-testid="button-reconcile-outlook-event">
+                    {retry.isPending ? t('Verifica…', 'Verificando…') : t('Verifica e riprendi', 'Verificar y continuar')}
+                  </Button>
+                  : <Button type="button" disabled>{t('Riconnetti per riprendere', 'Reconecta para continuar')}</Button>
+                : <Button type="button" disabled={create.isPending} onClick={confirmCreate} data-testid="button-confirm-create-outlook-event">
+                  {create.isPending ? t('Creazione…', 'Creando…') : t('Conferma e crea evento', 'Confirmar y crear evento')}
+                </Button>}</>
             : <><Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>{t('Annulla', 'Cancelar')}</Button>
               <Button type="button" disabled={!canPreview} onClick={() => { setFormError(''); setPreview(true); }} data-testid="button-preview-outlook-event">
                 {t('Anteprima', 'Vista previa')}

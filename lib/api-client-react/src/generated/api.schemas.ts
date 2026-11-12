@@ -2411,12 +2411,37 @@ export interface OutlookCalendarEventInput {
   idempotencyKey: string;
 }
 
-export interface OutlookCalendarEventCreated {
-  id: string;
+export type OutlookCalendarEventOperationStatus = typeof OutlookCalendarEventOperationStatus[keyof typeof OutlookCalendarEventOperationStatus];
+
+
+export const OutlookCalendarEventOperationStatus = {
+  pending: 'pending',
+  saved: 'saved',
+  failed: 'failed',
+} as const;
+
+export interface OutlookCalendarEventOperation {
+  /**
+     * Legacy event ID alias; null until the remote event is confirmed saved.
+     * @nullable
+     */
+  id: string | null;
+  operationId: string;
+  status: OutlookCalendarEventOperationStatus;
+  /** @nullable */
+  eventId: string | null;
   subject: string;
   startDateTime: string;
   endDateTime: string;
+  /** @nullable */
+  errorCode: string | null;
+  canRetry: boolean;
   createdAt: string;
+  updatedAt: string;
+}
+
+export interface OutlookCalendarEventOperationList {
+  operations: OutlookCalendarEventOperation[];
 }
 
 export interface IntegrationAuditLog {

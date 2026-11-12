@@ -1502,6 +1502,9 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
 
 async function exerciseOutlookCalendarFlow(page: Page, webOrigin: string, mark: (step: string) => void) {
   let eventCreates = 0;
+  let retryCalls = 0;
+  let nextCreateStatus: "pending" | "failed" = "pending";
+  const operationRecords: Record<string, unknown>[] = [];
   const hubHandler = async (route: Route) => {
     if (route.request().method() !== "GET") return route.continue();
     const provider = {
@@ -1548,22 +1551,59 @@ async function exerciseOutlookCalendarFlow(page: Page, webOrigin: string, mark: 
     const request = route.request().postDataJSON();
     assert.equal(request.confirmed, true);
     assert.ok(request.idempotencyKey);
+    const operationRecord = {
+      id: null,
+      operationId: request.idempotencyKey,
+      status: nextCreateStatus,
+      eventId: null,
+      subject: request.subject,
+      startDateTime: request.startDateTime,
+      endDateTime: request.endDateTime,
+      errorCode: nextCreateStatus === "failed" ? "OUTLOOK_CALENDAR_PERMISSION_REQUIRED" : null,
+      canRetry: nextCreateStatus === "pending",
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    operationRecords.push(operationRecord);
     await route.fulfill({
-      status: 201,
+      status: nextCreateStatus === "pending" ? 202 : 200,
       contentType: "application/json",
-      body: JSON.stringify({
-        id: "browser-created-event",
-        subject: request.subject,
-        startDateTime: request.startDateTime,
-        endDateTime: request.endDateTime,
-        createdAt: new Date().toISOString(),
-      }),
+      body: JSON.stringify(operationRecord),
+    });
+  };
+  const operationsHandler = async (route: Route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ operations: operationRecords }),
+      });
+      return;
+    }
+    assert.equal(route.request().method(), "POST");
+    retryCalls += 1;
+    const operationId = new URL(route.request().url()).pathname.split("/").at(-2);
+    const operationRecord = operationRecords.find((operation) => operation.operationId === operationId);
+    assert.ok(operationRecord, "The operation is persisted before a retry is offered");
+    Object.assign(operationRecord, {
+      id: "browser-created-event",
+      status: "saved",
+      eventId: "browser-created-event",
+      errorCode: null,
+      canRetry: false,
+      updatedAt: new Date().toISOString(),
+    });
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(operationRecord),
     });
   };
   await page.route("**/api/integration-hub", hubHandler);
   await page.route("**/api/integration-hub/outlook-calendar/events**", eventsHandler);
+  await page.route("**/api/integration-hub/outlook-calendar/event-operations**", operationsHandler);
   try {
-    mark("Outlook Calendar reads events only after user request and creates only after preview confirmation");
+    mark("Outlook Calendar operation status survives reload, retries from saved intent, and never reports failure as success");
     await page.goto(`${webOrigin}/connections`);
     await page.getByTestId("panel-integration-hub").locator("summary").first().click();
     await visible(page.getByTestId("integration-outlook_calendar"));
@@ -1584,12 +1624,39 @@ async function exerciseOutlookCalendarFlow(page: Page, webOrigin: string, mark: 
     await visible(page.getByTestId("outlook-event-preview"));
     assert.equal(eventCreates, 0, "Preview does not call the create endpoint");
     await page.getByTestId("button-confirm-create-outlook-event").click();
-    await visible(page.getByText("Evento creado en Outlook Calendar").last());
-    assert.equal(eventCreates, 1, "Only the explicit final confirmation creates an event");
+    await visible(page.getByText("Evento pendiente de verificación").last());
+    assert.equal(eventCreates, 1, "Only the explicit final confirmation sends the event request");
+    await page.keyboard.press("Escape");
+    await page.reload();
+    const operationList = page.getByTestId("outlook-calendar-operations");
+    await visible(operationList);
+    assert.match(await operationList.innerText(), /Resultado pendiente de verificar/,
+      "A reload restores the pending operation from the API");
+    await operationList.getByRole("button", { name: "Verificar / reintentar" }).click();
+    await visible(operationList.getByText("Guardado"));
+    assert.equal(retryCalls, 1, "The explicit retry reconciles the saved operation");
+    assert.equal(eventCreates, 1, "Recovery does not post a new event");
+    await page.locator("aside").getByTestId("button-lang-it").click();
+    assert.match(await operationList.innerText(), /Salvato/,
+      "The saved status is translated into Italian");
+
+    nextCreateStatus = "failed";
+    await page.getByTestId("button-create-outlook-event").click();
+    await page.getByLabel("Titolo").fill("Cita rechazada de prueba");
+    await page.getByLabel("Inicio").fill("2030-01-03T11:00");
+    await page.getByLabel("Fine").fill("2030-01-03T11:30");
+    await page.getByTestId("button-preview-outlook-event").click();
+    await page.getByTestId("button-confirm-create-outlook-event").click();
+    await visible(page.getByTestId("outlook-event-error"));
+    assert.match(await page.getByTestId("outlook-event-error").innerText(), /Permessi Calendar insufficienti/);
+    assert.equal(await page.getByText("Evento salvato in Outlook Calendar").count(), 0,
+      "A failed operation never displays a saved-success message");
+    assert.equal(eventCreates, 2);
     await page.locator("aside").getByTestId("button-lang-it").click();
   } finally {
     await page.unroute("**/api/integration-hub", hubHandler);
     await page.unroute("**/api/integration-hub/outlook-calendar/events**", eventsHandler);
+    await page.unroute("**/api/integration-hub/outlook-calendar/event-operations**", operationsHandler);
   }
 }
 

@@ -1260,12 +1260,52 @@ paths:
             schema: { $ref: "#/components/schemas/OutlookCalendarEventInput" }
       responses:
         "201":
-          description: Event created only after explicit confirmation
+          description: Confirmed event operation; the result is durably recorded before the Microsoft write
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/OutlookCalendarEventCreated" }
+              schema: { $ref: "#/components/schemas/OutlookCalendarEventOperation" }
+        "200":
+          description: Existing idempotent event operation
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OutlookCalendarEventOperation" }
+        "202":
+          description: Operation is pending or its remote result is uncertain
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OutlookCalendarEventOperation" }
         "400": { description: Invalid event or missing explicit confirmation }
         "409": { description: Calendar permission or connection requires reconnection }
+  /integration-hub/outlook-calendar/event-operations:
+    get:
+      operationId: listOutlookCalendarEventOperations
+      responses:
+        "200":
+          description: Recent account-isolated calendar operation outcomes, safe to resume after reload
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OutlookCalendarEventOperationList" }
+  /integration-hub/outlook-calendar/event-operations/{operationId}/retry:
+    post:
+      operationId: retryOutlookCalendarEventOperation
+      parameters:
+        - name: operationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Saved or failed operation after read-only reconciliation
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OutlookCalendarEventOperation" }
+        "202":
+          description: Operation remains pending; no blind Graph write was repeated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OutlookCalendarEventOperation" }
+        "404": { description: Operation is not owned by this user or account }
+        "409": { description: Account or Calendar authorization changed }
   /integration-hub/audit:
     get:
       operationId: listIntegrationAudit
@@ -2711,15 +2751,30 @@ components:
         location: { type: string, maxLength: 300 }
         confirmed: { type: boolean, enum: [true] }
         idempotencyKey: { type: string, format: uuid }
-    OutlookCalendarEventCreated:
+    OutlookCalendarEventOperation:
       type: object
-      required: [id, subject, startDateTime, endDateTime, createdAt]
+      required: [id, operationId, status, eventId, subject, startDateTime, endDateTime, errorCode, canRetry, createdAt, updatedAt]
       properties:
-        id: { type: string }
+        id:
+          type: [string, "null"]
+          description: Legacy event ID alias; null until the remote event is confirmed saved.
+        operationId: { type: string, format: uuid }
+        status: { type: string, enum: [pending, saved, failed] }
+        eventId: { type: [string, "null"] }
         subject: { type: string }
         startDateTime: { type: string, format: date-time }
         endDateTime: { type: string, format: date-time }
+        errorCode: { type: [string, "null"] }
+        canRetry: { type: boolean }
         createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    OutlookCalendarEventOperationList:
+      type: object
+      required: [operations]
+      properties:
+        operations:
+          type: array
+          items: { $ref: "#/components/schemas/OutlookCalendarEventOperation" }
     IntegrationAuditLog:
       type: object
       required: [id, provider, action, status, errorCode, createdAt]

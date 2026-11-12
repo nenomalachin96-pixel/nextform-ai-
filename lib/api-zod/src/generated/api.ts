@@ -5313,11 +5313,53 @@ export const CreateOutlookCalendarEventBody = zod.object({
 })
 
 export const CreateOutlookCalendarEventResponse = zod.object({
-  "id": zod.string(),
+  "id": zod.string().nullable().describe('Legacy event ID alias; null until the remote event is confirmed saved.'),
+  "operationId": zod.string().uuid(),
+  "status": zod.enum(['pending', 'saved', 'failed']),
+  "eventId": zod.string().nullable(),
   "subject": zod.string(),
   "startDateTime": zod.coerce.date(),
   "endDateTime": zod.coerce.date(),
-  "createdAt": zod.coerce.date()
+  "errorCode": zod.string().nullable(),
+  "canRetry": zod.boolean(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+export const ListOutlookCalendarEventOperationsResponse = zod.object({
+  "operations": zod.array(zod.object({
+  "id": zod.string().nullable().describe('Legacy event ID alias; null until the remote event is confirmed saved.'),
+  "operationId": zod.string().uuid(),
+  "status": zod.enum(['pending', 'saved', 'failed']),
+  "eventId": zod.string().nullable(),
+  "subject": zod.string(),
+  "startDateTime": zod.coerce.date(),
+  "endDateTime": zod.coerce.date(),
+  "errorCode": zod.string().nullable(),
+  "canRetry": zod.boolean(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+}))
+})
+
+
+export const RetryOutlookCalendarEventOperationParams = zod.object({
+  "operationId": zod.coerce.string().uuid()
+})
+
+export const RetryOutlookCalendarEventOperationResponse = zod.object({
+  "id": zod.string().nullable().describe('Legacy event ID alias; null until the remote event is confirmed saved.'),
+  "operationId": zod.string().uuid(),
+  "status": zod.enum(['pending', 'saved', 'failed']),
+  "eventId": zod.string().nullable(),
+  "subject": zod.string(),
+  "startDateTime": zod.coerce.date(),
+  "endDateTime": zod.coerce.date(),
+  "errorCode": zod.string().nullable(),
+  "canRetry": zod.boolean(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
 })
 
 

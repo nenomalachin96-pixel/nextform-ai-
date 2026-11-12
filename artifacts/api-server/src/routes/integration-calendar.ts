@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Request } from "express";
 import { z } from "zod";
 import {
   db,
@@ -10,18 +10,33 @@ import {
 } from "@workspace/db";
 import {
   CreateOutlookCalendarEventBody,
-  CreateOutlookCalendarEventResponse,
   ListOutlookCalendarEventsQueryParams,
   ListOutlookCalendarEventsResponse,
+  CreateOutlookCalendarEventResponse,
+  ListOutlookCalendarEventOperationsResponse,
+  RetryOutlookCalendarEventOperationResponse,
 } from "@workspace/api-zod";
 import { privateAccess, userId } from "../middlewares/privateAccess";
 import { fail } from "../lib/workspace";
-import { createMicrosoftCalendarEvent, listMicrosoftCalendarEvents } from "../lib/microsoftCalendar";
+import {
+  createMicrosoftCalendarEvent,
+  findMicrosoftCalendarEventByTransactionId,
+  listMicrosoftCalendarEvents,
+} from "../lib/microsoftCalendar";
 import {
   decryptProviderToken,
   encryptProviderToken,
   refreshIntegrationAccessToken,
 } from "../lib/integrationProviders";
+import {
+  calendarOperationSummary,
+  claimCalendarEventOperation,
+  decryptCalendarEventPayload,
+  finishCalendarEventOperation,
+  getCalendarEventOperation,
+  listCalendarEventOperations,
+  reserveCalendarEventOperation,
+} from "../lib/outlookCalendarEventOperations";
 
 const router: IRouter = Router();
 router.use(privateAccess);
@@ -64,7 +79,9 @@ async function audit(uid: string, action: string, status: string, errorCode: str
   });
 }
 
-async function microsoftCalendarToken(uid: string): Promise<string> {
+type MicrosoftCalendarSession = { accessToken: string; externalAccountId: string };
+
+async function microsoftCalendarSession(uid: string): Promise<MicrosoftCalendarSession> {
   const [[connection], [capability]] = await Promise.all([
     db.select().from(integrationConnections).where(and(
       eq(integrationConnections.userId, uid),
@@ -76,12 +93,13 @@ async function microsoftCalendarToken(uid: string): Promise<string> {
     )).limit(1),
   ]);
   if (!connection?.accessTokenCiphertext || connection.status !== "connected") fail(409, "INTEGRATION_NOT_CONNECTED");
+  if (!connection.externalAccountId) fail(409, "OUTLOOK_CALENDAR_ACCOUNT_UNAVAILABLE");
   const grantedScopes = connection.scopes ?? [];
   if (!grantedScopes.includes("Calendars.ReadWrite") || capability?.status === "reconnect_required") {
     fail(409, "OUTLOOK_CALENDAR_REAUTH_REQUIRED");
   }
   if (!capability) fail(409, "OUTLOOK_CALENDAR_NOT_VERIFIED");
-  if (capability.status !== "connected") {
+  if (capability.status !== "connected" && capability.status !== "error") {
     fail(409, capability.lastError ?? "OUTLOOK_CALENDAR_NOT_VERIFIED");
   }
 
@@ -134,7 +152,7 @@ async function microsoftCalendarToken(uid: string): Promise<string> {
     ));
     throw caught;
   }
-  return token;
+  return { accessToken: token, externalAccountId: connection.externalAccountId };
 }
 
 async function recordCalendarResult(uid: string, status: "connected" | "reconnect_required" | "error", errorCode: string | null) {
@@ -152,6 +170,15 @@ async function recordCalendarResult(uid: string, status: "connected" | "reconnec
   });
 }
 
+async function recordCalendarSuccess(uid: string, action: string, req: Request) {
+  try {
+    await recordCalendarResult(uid, "connected", null);
+    await audit(uid, action, "success");
+  } catch {
+    req.log.warn({ code: "OUTLOOK_CALENDAR_STATUS_WRITE_FAILED" }, "Calendar operation saved; status audit could not be updated");
+  }
+}
+
 router.get("/integration-hub/outlook-calendar/events", async (req, res): Promise<void> => {
   const query = ListOutlookCalendarEventsQueryParams.parse(req.query);
   const start = Date.parse(query.startDateTime);
@@ -160,7 +187,7 @@ router.get("/integration-hub/outlook-calendar/events", async (req, res): Promise
     fail(400, "OUTLOOK_CALENDAR_INVALID_RANGE");
   }
   const uid = userId(req);
-  const accessToken = await microsoftCalendarToken(uid);
+  const { accessToken } = await microsoftCalendarSession(uid);
   const checkedAt = new Date();
   try {
     const events = await listMicrosoftCalendarEvents(
@@ -195,20 +222,227 @@ router.post("/integration-hub/outlook-calendar/events", async (req, res): Promis
     fail(400, "OUTLOOK_CALENDAR_INVALID_RANGE");
   }
   const uid = userId(req);
-  const accessToken = await microsoftCalendarToken(uid);
+  const session = await microsoftCalendarSession(uid);
+  let reservation: Awaited<ReturnType<typeof reserveCalendarEventOperation>>;
   try {
-    const created = await createMicrosoftCalendarEvent(accessToken, input);
-    const createdAt = new Date().toISOString();
-    await recordCalendarResult(uid, "connected", null);
-    await audit(uid, "calendar_event_create", "success");
-    res.status(201).json(CreateOutlookCalendarEventResponse.parse({ ...created, createdAt }));
+    reservation = await reserveCalendarEventOperation(uid, session.externalAccountId, input);
+  } catch (caught) {
+    if ((caught as { code?: unknown })?.code === "OUTLOOK_CALENDAR_IDEMPOTENCY_CONFLICT") {
+      res.status(409).json({ error: "OUTLOOK_CALENDAR_IDEMPOTENCY_CONFLICT" });
+      return;
+    }
+    throw caught;
+  }
+  if (!reservation.created) {
+    const operation = reservation.operation;
+    await audit(uid, "calendar_event_create_replay", operation.status);
+    res.status(operation.status === "pending" ? 202 : 200).json(CreateOutlookCalendarEventResponse.parse(
+      calendarOperationSummary(operation, operation.status !== "saved"),
+    ));
+    return;
+  }
+
+  let created: Awaited<ReturnType<typeof createMicrosoftCalendarEvent>>;
+  try {
+    created = await createMicrosoftCalendarEvent(session.accessToken, input);
   } catch (caught) {
     const code = safeCode(caught);
     const status = code === "OUTLOOK_CALENDAR_PERMISSION_REQUIRED" || code === "OUTLOOK_TOKEN_REJECTED"
       ? "reconnect_required" : "error";
     await recordCalendarResult(uid, status, code);
-    await audit(uid, "calendar_event_create", "failed", code);
-    res.status(status === "reconnect_required" ? 409 : 502).json({ error: code });
+    const rejectedWithoutWrite = [
+      "OUTLOOK_CALENDAR_PERMISSION_REQUIRED",
+      "OUTLOOK_TOKEN_REJECTED",
+      "OUTLOOK_RATE_LIMIT",
+    ].includes(code);
+    const operationStatus = rejectedWithoutWrite ? "failed" : "pending";
+    const updated = await finishCalendarEventOperation(
+      uid,
+      session.externalAccountId,
+      reservation.operation.id,
+      reservation.leaseId!,
+      operationStatus,
+      { errorCode: code },
+    );
+    const operation = updated ?? await getCalendarEventOperation(uid, reservation.operation.id);
+    await audit(uid, "calendar_event_create", operationStatus, code);
+    if (!operation) {
+      res.status(202).json({ error: "OUTLOOK_CALENDAR_OPERATION_UNAVAILABLE" });
+      return;
+    }
+    const operationCanRetry = operation.externalAccountId === session.externalAccountId
+      && status !== "reconnect_required";
+    res.status(operationStatus === "pending" ? 202 : 200).json(
+      CreateOutlookCalendarEventResponse.parse(calendarOperationSummary(operation, operationCanRetry)),
+    );
+    return;
+  }
+
+  const saved = await finishCalendarEventOperation(
+    uid,
+    session.externalAccountId,
+    reservation.operation.id,
+    reservation.leaseId!,
+    "saved",
+    { eventId: created.id },
+  );
+  const operation = saved ?? await getCalendarEventOperation(uid, reservation.operation.id);
+  if (!operation) {
+    res.status(202).json({ error: "OUTLOOK_CALENDAR_OPERATION_UNAVAILABLE" });
+    return;
+  }
+  await recordCalendarSuccess(uid, "calendar_event_create", req);
+  res.status(201).json(CreateOutlookCalendarEventResponse.parse(calendarOperationSummary(operation, false)));
+});
+
+router.get("/integration-hub/outlook-calendar/event-operations", async (req, res): Promise<void> => {
+  const uid = userId(req);
+  const [connection, capability] = await Promise.all([
+    db.select().from(integrationConnections).where(and(
+      eq(integrationConnections.userId, uid),
+      eq(integrationConnections.provider, "microsoft_graph"),
+    )).limit(1),
+    db.select().from(integrationCapabilityStates).where(and(
+      eq(integrationCapabilityStates.userId, uid),
+      eq(integrationCapabilityStates.capability, "outlook_calendar"),
+    )).limit(1),
+  ]);
+  const currentAccountId = connection[0]?.externalAccountId;
+  const canAccessCalendar = Boolean(
+    connection[0]?.status === "connected"
+    && connection[0]?.accessTokenCiphertext
+    && connection[0]?.scopes?.includes("Calendars.ReadWrite")
+    && capability[0]
+    && capability[0]?.status !== "reconnect_required",
+  );
+  const rows = currentAccountId ? await listCalendarEventOperations(uid, currentAccountId) : [];
+  const operations = rows.map((operation) => calendarOperationSummary(
+    operation,
+    operation.status !== "saved"
+      && canAccessCalendar
+      && operation.externalAccountId === currentAccountId,
+  ));
+  res.json(ListOutlookCalendarEventOperationsResponse.parse({ operations }));
+});
+
+router.post("/integration-hub/outlook-calendar/event-operations/:operationId/retry", async (req, res): Promise<void> => {
+  const params = z.object({ operationId: z.string().uuid() }).parse(req.params);
+  const uid = userId(req);
+  const existing = await getCalendarEventOperation(uid, params.operationId);
+  if (!existing) {
+    res.status(404).json({ error: "OUTLOOK_CALENDAR_OPERATION_NOT_FOUND" });
+    return;
+  }
+  const session = await microsoftCalendarSession(uid);
+  if (existing.externalAccountId !== session.externalAccountId) {
+    res.status(409).json({ error: "OUTLOOK_CALENDAR_ACCOUNT_CHANGED" });
+    return;
+  }
+  if (existing.status === "saved") {
+    res.json(RetryOutlookCalendarEventOperationResponse.parse(calendarOperationSummary(existing, false)));
+    return;
+  }
+  const claim = await claimCalendarEventOperation(uid, session.externalAccountId, existing.id);
+  if (!claim) {
+    const latest = await getCalendarEventOperation(uid, existing.id);
+    if (!latest) {
+      res.status(404).json({ error: "OUTLOOK_CALENDAR_OPERATION_NOT_FOUND" });
+      return;
+    }
+    res.status(latest.status === "pending" ? 202 : 200).json(
+      RetryOutlookCalendarEventOperationResponse.parse(calendarOperationSummary(
+        latest,
+        latest.status !== "saved" && latest.externalAccountId === session.externalAccountId,
+      )),
+    );
+    return;
+  }
+
+  let stage: "reconcile" | "create" = "reconcile";
+  try {
+    const payload = decryptCalendarEventPayload(claim.operation);
+    const reconciled = await findMicrosoftCalendarEventByTransactionId(session.accessToken, {
+      idempotencyKey: claim.operation.idempotencyKey,
+      startDateTime: payload.startDateTime,
+      endDateTime: payload.endDateTime,
+    });
+    if (reconciled.eventId) {
+      const saved = await finishCalendarEventOperation(
+        uid,
+        session.externalAccountId,
+        claim.operation.id,
+        claim.leaseId,
+        "saved",
+        { eventId: reconciled.eventId },
+      );
+      const operation = saved ?? await getCalendarEventOperation(uid, claim.operation.id);
+      if (!operation) fail(500, "OUTLOOK_CALENDAR_OPERATION_UNAVAILABLE");
+      await recordCalendarSuccess(uid, "calendar_event_reconcile", req);
+      res.json(RetryOutlookCalendarEventOperationResponse.parse(calendarOperationSummary(operation, false)));
+      return;
+    }
+    if (!reconciled.complete) {
+      const pending = await finishCalendarEventOperation(
+        uid,
+        session.externalAccountId,
+        claim.operation.id,
+        claim.leaseId,
+        "pending",
+        { errorCode: "OUTLOOK_CALENDAR_RECONCILIATION_INCOMPLETE" },
+      );
+      if (!pending) fail(500, "OUTLOOK_CALENDAR_OPERATION_UNAVAILABLE");
+      await audit(uid, "calendar_event_reconcile", "pending", "OUTLOOK_CALENDAR_RECONCILIATION_INCOMPLETE");
+      res.status(202).json(RetryOutlookCalendarEventOperationResponse.parse(calendarOperationSummary(pending, true)));
+      return;
+    }
+
+    stage = "create";
+    const created = await createMicrosoftCalendarEvent(session.accessToken, {
+      ...payload,
+      idempotencyKey: claim.operation.idempotencyKey,
+    });
+    const saved = await finishCalendarEventOperation(
+      uid,
+      session.externalAccountId,
+      claim.operation.id,
+      claim.leaseId,
+      "saved",
+      { eventId: created.id },
+    );
+    const operation = saved ?? await getCalendarEventOperation(uid, claim.operation.id);
+    if (!operation) fail(500, "OUTLOOK_CALENDAR_OPERATION_UNAVAILABLE");
+    await recordCalendarSuccess(uid, "calendar_event_reconcile", req);
+    res.json(RetryOutlookCalendarEventOperationResponse.parse(calendarOperationSummary(operation, false)));
+  } catch (caught) {
+    const code = safeCode(caught);
+    const status = code === "OUTLOOK_CALENDAR_PERMISSION_REQUIRED" || code === "OUTLOOK_TOKEN_REJECTED"
+      ? "reconnect_required" : "error";
+    await recordCalendarResult(uid, status, code);
+    const rejectedWithoutWrite = stage === "create" && [
+      "OUTLOOK_CALENDAR_PERMISSION_REQUIRED",
+      "OUTLOOK_TOKEN_REJECTED",
+      "OUTLOOK_RATE_LIMIT",
+    ].includes(code);
+    const operationStatus = rejectedWithoutWrite ? "failed" : "pending";
+    const operation = await finishCalendarEventOperation(
+      uid,
+      session.externalAccountId,
+      claim.operation.id,
+      claim.leaseId,
+      operationStatus,
+      { errorCode: code },
+    );
+    await audit(uid, "calendar_event_reconcile", operationStatus, code);
+    if (!operation) {
+      res.status(202).json({ error: "OUTLOOK_CALENDAR_OPERATION_UNAVAILABLE" });
+      return;
+    }
+    res.status(operationStatus === "pending" ? 202 : 200).json(
+      RetryOutlookCalendarEventOperationResponse.parse(calendarOperationSummary(
+        operation,
+        operationStatus === "pending" && status !== "reconnect_required",
+      )),
+    );
   }
 });
 

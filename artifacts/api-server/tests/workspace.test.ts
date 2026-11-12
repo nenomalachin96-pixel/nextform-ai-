@@ -5,6 +5,7 @@ import {
   acquisitionStrategies, agentChatMessages, db, opportunityActivities, opportunityStageHistory, pool, socialAccounts, socialConnectionStates, socialOAuthStates,
   socialQueueItems, workRecords, workSettings, workUsage, integrationConnections, integrationOAuthStates,
   integrationAuditLogs, integrationAutomationRuns, integrationAutomationRules, integrationCapabilityStates, leadInbox, leadInboxMessages,
+  outlookCalendarEventOperations,
 } from "@workspace/db";
 import { saveRecord, records, record, validateInput } from "../src/lib/workspace";
 import { csvOpportunities } from "../src/lib/csvImport";
@@ -1279,6 +1280,10 @@ async function main() {
     let outlookDeltaCalls = 0;
     let calendarGraphReads = 0;
     let calendarGraphWrites = 0;
+    let calendarCreateBehavior: "normal" | "timeout_before_create" | "timeout_after_create" | "permission_rejected" = "normal";
+    const calendarRemoteEvents = new Map<string, { id: string; body: Record<string, unknown> }>();
+    let calendarCreateGate: Promise<void> | null = null;
+    let calendarCreateEntered: (() => void) | null = null;
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url === "https://oauth2.googleapis.com/token") {
@@ -1302,8 +1307,10 @@ async function main() {
         const fields = new URLSearchParams(String(init?.body));
         if (fields.get("grant_type") === "refresh_token") {
           outlookRefreshCalls += 1;
-          assert.equal(fields.get("refresh_token"), "fixture-outlook-refresh-token",
-            "the encrypted saved refresh token is used only by the server");
+          assert.ok(
+            ["fixture-outlook-refresh-token", "fixture-outlook-rotated-refresh-token"].includes(fields.get("refresh_token") ?? ""),
+            "the encrypted saved refresh token is used only by the server",
+          );
           outlookRefreshIssued = true;
           return new Response(JSON.stringify({
             access_token: "fixture-outlook-refreshed-token",
@@ -1424,6 +1431,18 @@ async function main() {
         const calendarRequest = new URL(url);
         assert.equal(init?.method ?? "GET", "GET", "Calendar availability checks never create or modify events");
         assert.equal(init?.body, undefined);
+        if (calendarRequest.searchParams.get("$select") === "id,transactionId,start,end,isCancelled") {
+          assert.equal(new Headers(init?.headers).get("Authorization"), outlookRefreshIssued
+            ? "Bearer fixture-outlook-refreshed-token" : "Bearer fixture-outlook-token");
+          calendarGraphReads += 1;
+          return new Response(JSON.stringify({
+            value: [...calendarRemoteEvents.values()].map(({ id, body }) => ({
+              id,
+              transactionId: body.transactionId,
+              isCancelled: false,
+            })),
+          }), { status: 200 });
+        }
         assert.equal(calendarRequest.searchParams.get("startDateTime"), "2026-11-09T00:00:00.000Z");
         assert.equal(calendarRequest.searchParams.get("endDateTime"), "2026-11-16T00:00:00.000Z");
         assert.equal(calendarRequest.searchParams.get("$top"), "100");
@@ -1445,12 +1464,32 @@ async function main() {
         assert.equal(init?.method, "POST");
         calendarGraphWrites += 1;
         const eventBody = JSON.parse(String(init?.body));
-        assert.equal(eventBody.transactionId, "2da6df3f-2c55-4759-83c3-d25aaee77f2c");
-        assert.equal(eventBody.subject, "Confirmed fixture appointment");
-        assert.deepEqual(eventBody.start, { dateTime: "2026-11-09T10:00:00.000Z", timeZone: "UTC" });
-        assert.deepEqual(eventBody.end, { dateTime: "2026-11-09T10:30:00.000Z", timeZone: "UTC" });
+        if (eventBody.transactionId === "2da6df3f-2c55-4759-83c3-d25aaee77f2c") {
+          assert.equal(eventBody.subject, "Confirmed fixture appointment");
+          assert.deepEqual(eventBody.start, { dateTime: "2026-11-09T10:00:00.000Z", timeZone: "UTC" });
+          assert.deepEqual(eventBody.end, { dateTime: "2026-11-09T10:30:00.000Z", timeZone: "UTC" });
+        }
+        if (calendarCreateGate) {
+          calendarCreateEntered?.();
+          await calendarCreateGate;
+        }
+        if (calendarCreateBehavior === "permission_rejected") {
+          calendarCreateBehavior = "normal";
+          return new Response(JSON.stringify({ error: { code: "ErrorAccessDenied" } }), { status: 403 });
+        }
+        const eventId = eventBody.transactionId === "2da6df3f-2c55-4759-83c3-d25aaee77f2c"
+          ? "fixture-created-event-1" : `fixture-created-${calendarGraphWrites}`;
+        const remoteEvent = { id: eventId, body: eventBody };
+        if (calendarCreateBehavior !== "timeout_before_create") {
+          calendarRemoteEvents.set(String(eventBody.transactionId), remoteEvent);
+        }
+        const behavior = calendarCreateBehavior;
+        calendarCreateBehavior = "normal";
+        if (behavior === "timeout_before_create" || behavior === "timeout_after_create") {
+          throw new Error("mock network timeout");
+        }
         return new Response(JSON.stringify({
-          id: "fixture-created-event-1",
+          id: eventId,
           subject: eventBody.subject,
           start: { dateTime: eventBody.start.dateTime, timeZone: "UTC" },
           end: { dateTime: eventBody.end.dateTime, timeZone: "UTC" },
@@ -1842,7 +1881,276 @@ async function main() {
       );
       assert.equal(createdCalendarEvent.status, 201);
       assert.equal(createdCalendarEvent.body.id, "fixture-created-event-1");
+      assert.equal(createdCalendarEvent.body.status, "saved");
+      assert.equal(createdCalendarEvent.body.eventId, "fixture-created-event-1");
       assert.equal(calendarGraphWrites, 1, "Only the confirmed event is sent to the Graph fixture");
+
+      const operationRoute = "/integration-hub/outlook-calendar/event-operations";
+      const retryOperationRoute = "/integration-hub/outlook-calendar/event-operations/:operationId/retry";
+      const confirmedOperationInput = (idempotencyKey: string, subject: string) => ({
+        subject,
+        startDateTime: "2026-11-10T10:00:00.000Z",
+        endDateTime: "2026-11-10T10:30:00.000Z",
+        timeZone: "UTC",
+        confirmed: true,
+        idempotencyKey,
+      });
+
+      const beforeCreateInput = confirmedOperationInput(randomUUID(), "Timeout before remote creation");
+      calendarCreateBehavior = "timeout_before_create";
+      const beforeCreatePending = await invoke(
+        integrationCalendarRouter,
+        "/integration-hub/outlook-calendar/events",
+        "post",
+        a,
+        beforeCreateInput,
+      );
+      assert.equal(beforeCreatePending.status, 202);
+      assert.equal(beforeCreatePending.body.status, "pending");
+      assert.equal(beforeCreatePending.body.eventId, null);
+      const beforeCreateOperationId = beforeCreatePending.body.operationId as string;
+      const reloadedOperations = await invoke(integrationCalendarRouter, operationRoute, "get", a);
+      assert.equal(
+        reloadedOperations.body.operations.find((operation: { operationId: string }) => operation.operationId === beforeCreateOperationId)?.status,
+        "pending",
+        "A fresh page load reads the persisted uncertain operation from PostgreSQL",
+      );
+      const writesBeforeSafeRetry = calendarGraphWrites;
+      const beforeCreateRetry = await invoke(
+        integrationCalendarRouter,
+        retryOperationRoute,
+        "post",
+        a,
+        {},
+        { operationId: beforeCreateOperationId },
+      );
+      assert.equal(beforeCreateRetry.body.status, "saved");
+      assert.equal(beforeCreateRetry.body.eventId, "fixture-created-3");
+      assert.equal(calendarGraphWrites, writesBeforeSafeRetry + 1,
+        "An explicit retry reconciles first, then reuses the same Graph transaction ID");
+      assert.ok(calendarRemoteEvents.has(beforeCreateInput.idempotencyKey));
+      const writesAfterSavedRetry = calendarGraphWrites;
+      const repeatedCreate = await invoke(
+        integrationCalendarRouter,
+        "/integration-hub/outlook-calendar/events",
+        "post",
+        a,
+        beforeCreateInput,
+      );
+      assert.equal(repeatedCreate.status, 200);
+      assert.equal(repeatedCreate.body.eventId, beforeCreateRetry.body.eventId);
+      assert.equal(calendarGraphWrites, writesAfterSavedRetry, "Replaying a saved key never creates a second event");
+      const idempotencyConflict = await invoke(
+        integrationCalendarRouter,
+        "/integration-hub/outlook-calendar/events",
+        "post",
+        a,
+        {
+          ...beforeCreateInput,
+          subject: "Different payload under the same key",
+        },
+      );
+      assert.equal(idempotencyConflict.status, 409);
+      assert.equal(idempotencyConflict.body.error, "OUTLOOK_CALENDAR_IDEMPOTENCY_CONFLICT",
+        "A confirmed key cannot be reused for different event data");
+
+      const afterCreateInput = confirmedOperationInput(randomUUID(), "Timeout after remote creation");
+      calendarCreateBehavior = "timeout_after_create";
+      const afterCreatePending = await invoke(
+        integrationCalendarRouter,
+        "/integration-hub/outlook-calendar/events",
+        "post",
+        a,
+        afterCreateInput,
+      );
+      assert.equal(afterCreatePending.body.status, "pending");
+      const afterCreateOperationId = afterCreatePending.body.operationId as string;
+      const postCountBeforeReconcile = calendarGraphWrites;
+      const afterCreateReload = await invoke(integrationCalendarRouter, operationRoute, "get", a);
+      assert.equal(
+        afterCreateReload.body.operations.find((operation: { operationId: string }) => operation.operationId === afterCreateOperationId)?.status,
+        "pending",
+      );
+      const afterCreateRetry = await invoke(
+        integrationCalendarRouter,
+        retryOperationRoute,
+        "post",
+        a,
+        {},
+        { operationId: afterCreateOperationId },
+      );
+      assert.equal(afterCreateRetry.body.status, "saved");
+      assert.equal(afterCreateRetry.body.eventId, `fixture-created-${postCountBeforeReconcile}`);
+      assert.equal(calendarGraphWrites, postCountBeforeReconcile,
+        "A lost response after Graph creation is reconciled by transaction ID without another Graph write");
+
+      const concurrentInput = confirmedOperationInput(randomUUID(), "Concurrent retry fixture");
+      calendarCreateBehavior = "timeout_before_create";
+      const concurrentPending = await invoke(
+        integrationCalendarRouter,
+        "/integration-hub/outlook-calendar/events",
+        "post",
+        a,
+        concurrentInput,
+      );
+      const concurrentOperationId = concurrentPending.body.operationId as string;
+      let releaseCalendarCreate!: () => void;
+      let signalCalendarCreateEntered!: () => void;
+      const createGatePromise = new Promise<void>((resolve) => { releaseCalendarCreate = resolve; });
+      const calendarCreateEnteredPromise = new Promise<void>((resolve) => { signalCalendarCreateEntered = resolve; });
+      calendarCreateGate = createGatePromise;
+      calendarCreateEntered = signalCalendarCreateEntered;
+      const writesBeforeConcurrentRetry = calendarGraphWrites;
+      const firstConcurrentRetry = invoke(
+        integrationCalendarRouter,
+        retryOperationRoute,
+        "post",
+        a,
+        {},
+        { operationId: concurrentOperationId },
+      );
+      let secondConcurrentRetry: Awaited<ReturnType<typeof invoke>> | undefined;
+      try {
+        await Promise.race([
+          calendarCreateEnteredPromise,
+          firstConcurrentRetry.then(() => { throw new Error("Concurrent retry completed without reaching the Graph fixture"); }),
+        ]);
+        secondConcurrentRetry = await invoke(
+          integrationCalendarRouter,
+          retryOperationRoute,
+          "post",
+          a,
+          {},
+          { operationId: concurrentOperationId },
+        );
+        assert.equal(secondConcurrentRetry.body.status, "pending");
+        assert.equal(calendarGraphWrites, writesBeforeConcurrentRetry + 1,
+          "A concurrent retry observes the active lease instead of issuing another Graph write");
+      } finally {
+        releaseCalendarCreate();
+      }
+      const firstConcurrentResult = await firstConcurrentRetry;
+      calendarCreateGate = null;
+      calendarCreateEntered = null;
+      assert.equal(firstConcurrentResult.body.status, "saved");
+      assert.equal(calendarGraphWrites, writesBeforeConcurrentRetry + 1);
+      assert.equal(calendarRemoteEvents.has(concurrentInput.idempotencyKey), true);
+
+      const refreshInput = confirmedOperationInput(randomUUID(), "Calendar refresh retry fixture");
+      calendarCreateBehavior = "timeout_before_create";
+      const refreshPending = await invoke(
+        integrationCalendarRouter,
+        "/integration-hub/outlook-calendar/events",
+        "post",
+        a,
+        refreshInput,
+      );
+      assert.equal(refreshPending.body.status, "pending");
+      const refreshOperationId = refreshPending.body.operationId as string;
+      const refreshCallsBeforeCalendarRetry = outlookRefreshCalls;
+      await db.update(integrationConnections).set({
+        tokenExpiresAt: new Date(Date.now() - 1_000),
+      }).where(and(
+        eq(integrationConnections.userId, a),
+        eq(integrationConnections.provider, "microsoft_graph"),
+      ));
+      outlookRefreshIssued = false;
+      const refreshedCalendarRetry = await invoke(
+        integrationCalendarRouter,
+        retryOperationRoute,
+        "post",
+        a,
+        {},
+        { operationId: refreshOperationId },
+      );
+      assert.equal(refreshedCalendarRetry.body.status, "saved");
+      assert.equal(outlookRefreshCalls, refreshCallsBeforeCalendarRetry + 1,
+        "Calendar retry refreshes its expired Microsoft token server-side");
+      const refreshedConnection = (await db.select().from(integrationConnections).where(and(
+        eq(integrationConnections.userId, a),
+        eq(integrationConnections.provider, "microsoft_graph"),
+      )))[0];
+      assert.equal(
+        decryptProviderToken(refreshedConnection.accessTokenCiphertext, refreshedConnection.accessTokenIv, refreshedConnection.accessTokenTag, "microsoft_graph"),
+        "fixture-outlook-refreshed-token",
+      );
+      assert.equal(
+        decryptProviderToken(refreshedConnection.refreshTokenCiphertext, refreshedConnection.refreshTokenIv, refreshedConnection.refreshTokenTag, "microsoft_graph"),
+        "fixture-outlook-rotated-refresh-token",
+      );
+
+      const isolatedPendingInput = confirmedOperationInput(randomUUID(), "Account isolation fixture");
+      calendarCreateBehavior = "timeout_before_create";
+      const isolatedPending = await invoke(
+        integrationCalendarRouter,
+        "/integration-hub/outlook-calendar/events",
+        "post",
+        a,
+        isolatedPendingInput,
+      );
+      const isolatedOperationId = isolatedPending.body.operationId as string;
+      const otherUserOperations = await invoke(integrationCalendarRouter, operationRoute, "get", b);
+      assert.equal(otherUserOperations.body.operations.length, 0);
+      const otherUserRetry = await invoke(
+        integrationCalendarRouter,
+        retryOperationRoute,
+        "post",
+        b,
+        {},
+        { operationId: isolatedOperationId },
+      );
+      assert.equal(otherUserRetry.status, 404, "A different user cannot inspect or retry another user's operation");
+      await db.update(integrationConnections).set({ externalAccountId: "different-ms-account" }).where(and(
+        eq(integrationConnections.userId, a),
+        eq(integrationConnections.provider, "microsoft_graph"),
+      ));
+      const switchedAccountOperations = await invoke(integrationCalendarRouter, operationRoute, "get", a);
+      assert.equal(switchedAccountOperations.body.operations.length, 0,
+        "Calendar history from a previously connected Microsoft account is not mixed into the current account");
+      const switchedAccountRetry = await invoke(
+        integrationCalendarRouter,
+        retryOperationRoute,
+        "post",
+        a,
+        {},
+        { operationId: isolatedOperationId },
+      );
+      assert.equal(switchedAccountRetry.status, 409);
+      assert.equal(switchedAccountRetry.body.error, "OUTLOOK_CALENDAR_ACCOUNT_CHANGED");
+      await db.update(integrationConnections).set({ externalAccountId: "ms-account-fixture" }).where(and(
+        eq(integrationConnections.userId, a),
+        eq(integrationConnections.provider, "microsoft_graph"),
+      ));
+
+      const distinctIntent = await invoke(
+        integrationCalendarRouter,
+        "/integration-hub/outlook-calendar/events",
+        "post",
+        a,
+        confirmedOperationInput(randomUUID(), "Distinct intentional event"),
+      );
+      assert.equal(distinctIntent.body.status, "saved");
+      assert.notEqual(distinctIntent.body.operationId, createdCalendarEvent.body.operationId,
+        "A new user-confirmed intent gets a new independent operation marker");
+
+      calendarCreateBehavior = "permission_rejected";
+      const failedOperation = await invoke(
+        integrationCalendarRouter,
+        "/integration-hub/outlook-calendar/events",
+        "post",
+        a,
+        confirmedOperationInput(randomUUID(), "Definite rejection fixture"),
+      );
+      assert.equal(failedOperation.body.status, "failed");
+      assert.equal(failedOperation.body.errorCode, "OUTLOOK_CALENDAR_PERMISSION_REQUIRED");
+      await db.update(integrationCapabilityStates).set({
+        status: "connected",
+        lastError: null,
+        updatedAt: new Date(),
+      }).where(and(
+        eq(integrationCapabilityStates.userId, a),
+        eq(integrationCapabilityStates.capability, "outlook_calendar"),
+      ));
       const calendarAudit = (await db.select().from(integrationAuditLogs).where(and(
         eq(integrationAuditLogs.userId, a), eq(integrationAuditLogs.action, "calendar_event_create"),
       )))[0];
@@ -1942,7 +2250,8 @@ async function main() {
       assert.equal(incrementalEmailSync.body.scanned, 1);
       assert.equal(incrementalEmailSync.body.candidatesCreated, 1, "Subsequent delta sync only creates previews for new commercial mail");
       assert.equal(incrementalEmailSync.body.pendingCandidates, 1);
-      assert.equal(outlookRefreshCalls, 1, "an expired access token is refreshed before the read-only mailbox request");
+      assert.equal(outlookRefreshCalls, 2,
+        "expired Outlook Email and Calendar tokens each refresh once before their read-only/reconciliation requests");
       const refreshedOutlookConnection = (await db.select().from(integrationConnections).where(and(
         eq(integrationConnections.userId, a), eq(integrationConnections.provider, "microsoft_graph"),
       )))[0]!;
@@ -2133,6 +2442,7 @@ async function main() {
 
     console.log("PASS: workspace/chat, provider OAuth/PKCE, independently verified Outlook Email/Calendar permissions, read-only email/calendar access, explicit calendar event confirmation, inbox lead approval/deduplication, and tenant isolation.");
   } finally {
+    await db.delete(outlookCalendarEventOperations).where(inArray(outlookCalendarEventOperations.userId, [a, b]));
     await db.delete(integrationAutomationRuns).where(inArray(integrationAutomationRuns.userId, [a, b]));
     await db.delete(integrationAutomationRules).where(inArray(integrationAutomationRules.userId, [a, b]));
     await db.delete(integrationAuditLogs).where(inArray(integrationAuditLogs.userId, [a, b]));
