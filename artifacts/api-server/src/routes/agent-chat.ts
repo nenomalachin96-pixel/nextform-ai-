@@ -23,6 +23,7 @@ import {
 } from "@workspace/api-zod";
 import { privateAccess, userId } from "../middlewares/privateAccess";
 import { providerAvailable, runMetered } from "../lib/aiProvider";
+import { sanitizedAgentChatFailure } from "../lib/agentChatFailure";
 import { completeWithOpenClaw, openClawConfigurationError } from "../lib/openclawProvider";
 import { fail, record, settings, type RecordData } from "../lib/workspace";
 import {
@@ -767,20 +768,9 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
         answerContent = enforceExplicitActivityRoute(answerContent, explicitActivityRoute, content);
       }
     } catch (error) {
-      const allowedCodes = new Set([
-        "AI_INPUT_LIMIT", "AI_TIMEOUT", "LOCAL_RATE_LIMIT", "OPENAI_CREDENTIALS",
-        "OPENAI_ACCESS_DENIED", "OPENAI_EMPTY_RESPONSE", "OPENAI_MODEL_UNAVAILABLE",
-        "OPENAI_TRUNCATED", "OPENAI_REFUSAL", "OPENAI_PROVIDER_ERROR", "OPENAI_RESPONSE_FORMAT",
-        "OPENAI_OUTPUT_TRUNCATED", "OPENAI_OUTPUT_REFUSED",
-        "OPENAI_REQUEST_REJECTED", "OPENAI_NOT_CONFIGURED", "OPENAI_QUOTA_INSUFFICIENT",
-        "OPENAI_RATE_LIMIT", "OPENAI_UNAVAILABLE", "OPENAI_USAGE_MISSING",
-        "OPENCLAW_NOT_CONFIGURED", "OPENCLAW_URL_INVALID", "OPENCLAW_AUTH_FAILED",
-        "OPENCLAW_RATE_LIMIT", "OPENCLAW_GATEWAY_ERROR", "OPENCLAW_ENDPOINT_ERROR",
-        "OPENCLAW_REDIRECT_REJECTED", "OPENCLAW_TIMEOUT", "OPENCLAW_UNREACHABLE",
-        "OPENCLAW_INVALID_RESPONSE", "OPENCLAW_EMPTY_RESPONSE", "OPENCLAW_OUTPUT_LIMIT",
-      ]);
-      const code = (error as { code?: unknown })?.code;
-      const safeCode = typeof code === "string" && allowedCodes.has(code) ? code : "AI_REQUEST_FAILED";
+      const failure = sanitizedAgentChatFailure(chatConfig.provider, error);
+      const safeCode = failure.errorCode;
+      req.log.warn(failure, "Agent chat provider request failed");
       await db.insert(agentChatMessages).values({
         userId: uid,
         agentId,

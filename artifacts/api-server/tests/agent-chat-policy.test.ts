@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { sanitizedAgentChatFailure } from "../src/lib/agentChatFailure";
 import {
   AGENT_CHAT_RESPONSE_POLICY,
   appendAgentChatResponsePolicy,
@@ -20,4 +21,15 @@ assert.ok(fullPrompt.startsWith("Agent-specific instructions."));
 assert.ok(fullPrompt.includes("Reference data."));
 assert.ok(fullPrompt.endsWith(AGENT_CHAT_RESPONSE_POLICY), "the global policy must override verbose agent-specific instructions in both normal and retry prompts");
 
-console.info("PASS: global concise, natural, bilingual, confirmation-safe agent chat policy");
+const timeoutDiagnostic = sanitizedAgentChatFailure("openclaw", Object.assign(
+  new Error("private request and provider response must not be logged"),
+  { code: "OPENCLAW_TIMEOUT", token: "secret-test-token" },
+));
+assert.deepEqual(timeoutDiagnostic, { provider: "openclaw", errorCode: "OPENCLAW_TIMEOUT" });
+assert.doesNotMatch(JSON.stringify(timeoutDiagnostic), /private request|provider response|secret-test-token/);
+assert.deepEqual(
+  sanitizedAgentChatFailure("unknown-provider", Object.assign(new Error("sensitive"), { code: "provider raw body" })),
+  { provider: "unknown", errorCode: "AI_REQUEST_FAILED" },
+);
+
+console.info("PASS: global concise, natural, bilingual chat policy and sanitized provider failure diagnostics");
