@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { accessSync, constants, readdirSync } from "node:fs";
-import { access, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -13,6 +13,19 @@ import { runAcquisitionStrategySmoke } from "./acquisitionStrategySmoke.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const databaseName = "nextform_quick_actions_e2e_test";
+const openClawBrowserMarkers = {
+  agentInstructions: "OPENCLAW_BROWSER_AGENT_INSTRUCTIONS_MARKER",
+  agentContext: "OPENCLAW_BROWSER_AGENT_CONTEXT_MARKER",
+  clientContext: "OPENCLAW_BROWSER_CLIENT_CONTEXT_MARKER",
+  opportunityTitle: "OPENCLAW_BROWSER_OPPORTUNITY_MARKER",
+  opportunityNotes: "OPENCLAW_BROWSER_OPPORTUNITY_NOTES_MARKER",
+  leadExcerpt: "OPENCLAW_BROWSER_AUTHORIZED_LEAD_EXCERPT_MARKER",
+  activityTitle: "OPENCLAW_BROWSER_ACTIVITY_MARKER",
+  activityDescription: "OPENCLAW_BROWSER_ACTIVITY_NOTES_MARKER",
+  fullEmailBody: "OPENCLAW_BROWSER_FULL_EMAIL_MUST_NOT_LEAK",
+  foreignClient: "OPENCLAW_BROWSER_FOREIGN_CLIENT_MUST_NOT_LEAK",
+  foreignLead: "OPENCLAW_BROWSER_FOREIGN_LEAD_MUST_NOT_LEAK",
+};
 const base64Png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXHsAAAAASUVORK5CYII=";
 const sensitiveEnvironmentKeys = [
   "OPENAI_API_KEY",
@@ -362,6 +375,274 @@ async function testAuth(
   await page.waitForURL("**/dashboard", { timeout: 20_000 });
   await visible(page.getByTestId("global-quick-create"));
   return { email, password };
+}
+
+async function exerciseOpenClawContextBrowser(
+  page: Page,
+  webOrigin: string,
+  pgBinDir: string,
+  databaseUrl: string,
+  ownerEmail: string,
+  mockTracePath: string,
+  mark: (step: string) => void,
+) {
+  const headers = { origin: webOrigin, "sec-fetch-site": "same-origin" };
+  const suffix = randomUUID().replaceAll("-", "").slice(0, 14);
+  const markers = openClawBrowserMarkers;
+
+  mark("seed linked client, opportunity, lead, activity, and restricted agent");
+  const clientResponse = await page.request.post(`${webOrigin}/api/records`, {
+    headers,
+    data: {
+      kind: "client",
+      title: `OpenClaw browser client ${suffix}`,
+      content: markers.clientContext,
+    },
+  });
+  assert.equal(clientResponse.status(), 201, "create client in the disposable browser account");
+  const client = await clientResponse.json() as { id: string };
+
+  const opportunityResponse = await page.request.post(`${webOrigin}/api/records`, {
+    headers,
+    data: {
+      kind: "opportunity",
+      title: markers.opportunityTitle,
+      clientId: client.id,
+      contact: `Synthetic contact ${suffix}`,
+      source: "manual",
+      need: "Synthetic CRM context verification",
+      interestedService: "Internal agent test",
+      status: "new",
+      estimatedValue: 1200,
+      probability: 25,
+      notes: markers.opportunityNotes,
+      nextAction: "Review isolated test",
+      nextActionDate: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10),
+    },
+  });
+  assert.equal(opportunityResponse.status(), 201, "create opportunity linked to the isolated client");
+  const opportunity = await opportunityResponse.json() as { id: string };
+
+  const leadResponse = await page.request.post(`${webOrigin}/api/lead-inbox`, {
+    headers,
+    data: {
+      source: "manual",
+      name: `Synthetic lead ${suffix}`,
+      companyName: markers.opportunityTitle,
+      email: `openclaw-${suffix}@example.test`,
+      originalMessage: markers.fullEmailBody,
+      clientId: client.id,
+      opportunityId: opportunity.id,
+    },
+  });
+  assert.equal(leadResponse.status(), 201, "create lead explicitly linked to the isolated opportunity/client");
+  const leadBody = await leadResponse.json() as { lead: { id: string } };
+  const leadId = leadBody.lead.id;
+  const ownerId = isolatedPsql(pgBinDir, databaseUrl,
+    `SELECT id FROM nextform_auth_users WHERE email = ${sqlText(ownerEmail)} LIMIT 1;`);
+  assert.ok(ownerId, "the browser owner exists only in the disposable database");
+  isolatedPsql(pgBinDir, databaseUrl,
+    `UPDATE nextform_lead_inbox
+      SET last_message = ${sqlText(markers.leadExcerpt)},
+          original_message = ${sqlText(markers.fullEmailBody)}
+      WHERE user_id = ${sqlText(ownerId)} AND id = ${sqlText(leadId)};`);
+
+  const activityResponse = await page.request.post(
+    `${webOrigin}/api/opportunities/${encodeURIComponent(opportunity.id)}/activities`,
+    {
+      headers,
+      data: {
+        type: "follow_up",
+        title: markers.activityTitle,
+        description: markers.activityDescription,
+        dueDate: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10),
+        priority: "normal",
+      },
+    },
+  );
+  assert.equal(activityResponse.status(), 201, "create activity linked to the isolated opportunity");
+
+  const agentResponse = await page.request.post(`${webOrigin}/api/records`, {
+    headers,
+    data: {
+      kind: "agent",
+      title: `OpenClaw context browser agent ${suffix}`,
+      content: markers.agentInstructions,
+      context: markers.agentContext,
+      agentType: "conversational",
+      aiProvider: "openai",
+      allowedActions: ["crm.opportunity.create"],
+    },
+  });
+  assert.equal(agentResponse.status(), 201, "create a browser-test agent with a narrow explicit permission");
+  const agent = await agentResponse.json() as { id: string; allowedActions?: string[] };
+  assert.deepEqual(agent.allowedActions, ["crm.opportunity.create"]);
+
+  mark("seed foreign-account CRM references in temporary PostgreSQL");
+  const foreignUserId = `openclaw-browser-foreign-${randomUUID()}`;
+  const foreignClientId = `openclaw-browser-client-${randomUUID()}`;
+  const foreignLeadId = `openclaw-browser-lead-${randomUUID()}`;
+  const foreignEmail = `${foreignUserId}@example.test`;
+  const foreignClientPayload = JSON.stringify({
+    kind: "client",
+    title: markers.foreignClient,
+    content: markers.foreignClient,
+    versions: [],
+  });
+  isolatedPsql(pgBinDir, databaseUrl, `BEGIN;
+    INSERT INTO nextform_auth_users (id, email, password_hash, role)
+      VALUES (${sqlText(foreignUserId)}, ${sqlText(foreignEmail)}, 'isolated-test-only', 'owner');
+    INSERT INTO nextform_records (user_id, id, kind, payload)
+      VALUES (${sqlText(foreignUserId)}, ${sqlText(foreignClientId)}, 'client', ${sqlText(foreignClientPayload)}::jsonb);
+    INSERT INTO nextform_lead_inbox
+      (user_id, id, source, received_at, name, original_message, last_source, last_message, last_message_at, status)
+      VALUES (${sqlText(foreignUserId)}, ${sqlText(foreignLeadId)}, 'manual', now(),
+        'Synthetic foreign lead', ${sqlText(markers.foreignLead)}, 'manual',
+        ${sqlText(markers.foreignLead)}, now(), 'new');
+    COMMIT;`);
+
+  mark("open authenticated agent chat and select the mocked OpenClaw provider");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${webOrigin}/agents/${encodeURIComponent(agent.id)}/chat?opportunityId=${encodeURIComponent(opportunity.id)}`);
+  await visible(page.getByTestId("panel-agent-chat"));
+  await visible(page.getByTestId("text-chat-agent-title"));
+  assert.equal(await page.getByTestId("text-chat-agent-title").innerText(), `OpenClaw context browser agent ${suffix}`);
+  const providerSelector = page.getByTestId("select-agent-chat-provider");
+  await providerSelector.selectOption("openclaw");
+  await visible(page.getByText("Gateway raggiungibile. OpenAI non viene usato come fallback automatico.", { exact: true }));
+  assert.equal(await page.getByTestId("input-agent-chat").isDisabled(), false,
+    "a linked CRM opportunity no longer blocks OpenClaw chat");
+
+  mark("send an authenticated browser message through the mock gateway");
+  await page.getByTestId("input-agent-chat").fill("Riassumi brevemente il contesto CRM autorizzato.");
+  const sendResponse = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === `/api/agents/${agent.id}/chat/messages`
+    && response.request().method() === "POST", { timeout: 20_000 });
+  await page.getByTestId("button-send-agent-chat").click();
+  const sent = await sendResponse;
+  assert.equal(sent.status(), 200, "the authenticated browser chat reaches the OpenClaw mock");
+  const sentBody = await sent.json() as { assistantMessage?: { content?: string; status?: string } };
+  assert.deepEqual(
+    [sentBody.assistantMessage?.content, sentBody.assistantMessage?.status],
+    ["Mock OpenClaw context accepted.", "complete"],
+  );
+  await visible(page.getByText("Mock OpenClaw context accepted.", { exact: true }));
+
+  const persistedThreadResponse = await page.request.get(`${webOrigin}/api/agents/${agent.id}/chat`);
+  assert.equal(persistedThreadResponse.status(), 200);
+  const persistedThread = await persistedThreadResponse.json() as {
+    provider: string;
+    messages: Array<{ role: string; content: string; status: string; opportunityId?: string | null; clientId?: string | null }>;
+  };
+  assert.equal(persistedThread.provider, "openclaw");
+  assert.deepEqual(
+    persistedThread.messages.map(({ role, content, status }) => [role, content, status]),
+    [
+      ["user", "Riassumi brevemente il contesto CRM autorizzato.", "complete"],
+      ["assistant", "Mock OpenClaw context accepted.", "complete"],
+    ],
+    "the authenticated OpenClaw browser turn is persisted",
+  );
+
+  mark("verify persisted explicit permissions and absence of CRM writes");
+  const agentListResponse = await page.request.get(`${webOrigin}/api/records?kind=agent`);
+  assert.equal(agentListResponse.status(), 200);
+  const savedAgent = (await agentListResponse.json() as Array<{ id: string; allowedActions?: string[] }>)
+    .find((entry) => entry.id === agent.id);
+  assert.deepEqual(savedAgent?.allowedActions, ["crm.opportunity.create"]);
+  const opportunitiesBeforeForeignAttempts = await page.request.get(`${webOrigin}/api/records?kind=opportunity`);
+  const activitiesBeforeForeignAttempts = await page.request.get(`${webOrigin}/api/activities`);
+  assert.equal(opportunitiesBeforeForeignAttempts.status(), 200);
+  assert.equal(activitiesBeforeForeignAttempts.status(), 200);
+  const opportunityCountBefore = (await opportunitiesBeforeForeignAttempts.json() as unknown[]).length;
+  const activityCountBefore = (await activitiesBeforeForeignAttempts.json() as unknown[]).length;
+
+  mark("reject foreign-account context before the mock provider is called");
+  const traceBefore = await readFile(mockTracePath, "utf8");
+  const chatsBeforeForeignAttempts = traceBefore.split(/\r?\n/).filter((line) => line === "chat").length;
+  assert.equal(chatsBeforeForeignAttempts, 1, "the authenticated browser turn made exactly one provider chat request");
+  assert.ok(traceBefore.split(/\r?\n/).includes("health"), "the browser verified mock Gateway health before sending");
+  const foreignClientAttempt = await page.request.post(`${webOrigin}/api/agents/${agent.id}/chat/messages`, {
+    headers,
+    data: {
+      content: "Do not reveal foreign context.",
+      clientId: foreignClientId,
+      opportunityId: opportunity.id,
+    },
+  });
+  assert.equal(foreignClientAttempt.status(), 404, "the authenticated user cannot reference another account's client");
+  assert.equal((await foreignClientAttempt.json() as { error?: string }).error, "NOT_FOUND");
+  const foreignLeadAttempt = await page.request.post(`${webOrigin}/api/agents/${agent.id}/chat/messages`, {
+    headers,
+    data: {
+      content: "Do not reveal foreign context.",
+      leadId: foreignLeadId,
+    },
+  });
+  assert.equal(foreignLeadAttempt.status(), 404, "the authenticated user cannot reference another account's lead");
+  assert.equal((await foreignLeadAttempt.json() as { error?: string }).error, "NOT_FOUND");
+  const traceAfter = await readFile(mockTracePath, "utf8");
+  const chatsAfterForeignAttempts = traceAfter.split(/\r?\n/).filter((line) => line === "chat").length;
+  assert.equal(chatsAfterForeignAttempts, chatsBeforeForeignAttempts,
+    "foreign context attempts are rejected before the OpenClaw provider is called");
+
+  const opportunitiesAfter = await page.request.get(`${webOrigin}/api/records?kind=opportunity`);
+  const activitiesAfter = await page.request.get(`${webOrigin}/api/activities`);
+  assert.equal((await opportunitiesAfter.json() as unknown[]).length, opportunityCountBefore,
+    "the chat does not create or modify CRM opportunities");
+  assert.equal((await activitiesAfter.json() as unknown[]).length, activityCountBefore,
+    "the chat does not create or modify CRM activities");
+
+  await page.reload();
+  await visible(page.getByTestId("panel-agent-chat"));
+  await visible(page.getByText("Mock OpenClaw context accepted.", { exact: true }));
+  console.log("PASS: authenticated browser OpenClaw chat sends only linked CRM context to the mock, preserves the action allowlist, persists the turn, and rejects foreign references before provider access.");
+}
+
+function openClawMockPreloaderSource() {
+  const requiredMarkers = [
+    openClawBrowserMarkers.agentInstructions,
+    openClawBrowserMarkers.agentContext,
+    openClawBrowserMarkers.clientContext,
+    openClawBrowserMarkers.opportunityTitle,
+    openClawBrowserMarkers.opportunityNotes,
+    openClawBrowserMarkers.leadExcerpt,
+    openClawBrowserMarkers.activityTitle,
+    openClawBrowserMarkers.activityDescription,
+  ];
+  const forbiddenMarkers = [
+    openClawBrowserMarkers.fullEmailBody,
+    openClawBrowserMarkers.foreignClient,
+    openClawBrowserMarkers.foreignLead,
+  ];
+  return [
+    'import { appendFileSync } from "node:fs";',
+    'const nativeFetch = globalThis.fetch.bind(globalThis);',
+    'globalThis.fetch = async (input, init) => {',
+    '  const rawUrl = input instanceof Request ? input.url : String(input);',
+    '  const url = new URL(rawUrl);',
+    '  if (url.origin !== "https://gateway.example.test") throw new Error("External network disabled in isolated OpenClaw browser test.");',
+    '  const tracePath = process.env.NEXTFORM_OPENCLAW_MOCK_TRACE;',
+    '  const trace = (value) => appendFileSync(tracePath, `${value}\\n`, { mode: 0o600 });',
+    '  const token = process.env.OPENCLAW_GATEWAY_TOKEN;',
+    '  const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));',
+    '  if (!token || headers.get("authorization") !== `Bearer ${token}`) { trace("auth_rejected"); return new Response("", { status: 401 }); }',
+    '  if (url.pathname === "/health" && (!init?.method || init.method === "GET")) { trace("health"); return new Response("ok", { status: 200 }); }',
+    '  if (url.pathname !== "/v1/chat/completions" || init?.method !== "POST") { trace("unexpected_path"); return new Response("", { status: 404 }); }',
+    '  trace("chat");',
+    '  let payload;',
+    '  try { payload = JSON.parse(String(init.body ?? "{}")); } catch { return new Response(JSON.stringify({ error: { code: "invalid_request_error" } }), { status: 400 }); }',
+    '  const system = Array.isArray(payload.messages) ? payload.messages.filter((message) => message.role === "system").map((message) => String(message.content)).join("\\n") : "";',
+    `  const required = ${JSON.stringify(requiredMarkers)};`,
+    `  const forbidden = ${JSON.stringify(forbiddenMarkers)};`,
+    '  const permissionLine = system.match(/Permitted action proposals: ([^\\n]*)/)?.[1] ?? "";',
+    '  const contextValid = payload.model === "openclaw/default" && payload.stream === false && required.every((marker) => system.includes(marker)) && forbidden.every((marker) => !system.includes(marker)) && permissionLine.startsWith("crm.opportunity.create.") && !system.includes("crm.activity.create");',
+    '  if (!contextValid) return new Response(JSON.stringify({ error: { code: "invalid_request_error", message: "mock assertions failed" } }), { status: 500, headers: { "content-type": "application/json" } });',
+    '  return new Response(JSON.stringify({ choices: [{ message: { content: "Mock OpenClaw context accepted." } }] }), { status: 200, headers: { "content-type": "application/json" } });',
+    '};',
+    'void nativeFetch;',
+    "",
+  ].join("\n");
 }
 
 async function verifyBrowserSessionEnd(
@@ -3639,6 +3920,7 @@ async function runBrowserSmoke(
   setPhase: (step: string) => void,
   pgBinDir: string,
   databaseUrl: string,
+  openClawMockTracePath?: string,
 ) {
   const mark = (step: string) => {
     setPhase(step);
@@ -3751,6 +4033,13 @@ async function runBrowserSmoke(
       await runAgentChatCrmSmoke(page, webOrigin, opportunity.id, mark);
       assert.deepEqual(pageErrors, [], "the targeted agent CRM flow should not trigger browser errors");
       console.log("PASS: authenticated agent CRM activity routing, named opportunity link, no-write preview, confirmation, persistence, and IT/ES fixture flows.");
+      return;
+    }
+    if (process.env.NEXTFORM_OPENCLAW_CONTEXT_ONLY === "1") {
+      mark("targeted authenticated OpenClaw context parity in browser with mock provider");
+      assert.ok(openClawMockTracePath, "the isolated OpenClaw provider mock must be configured");
+      await exerciseOpenClawContextBrowser(page, webOrigin, pgBinDir, databaseUrl, ownerEmail, openClawMockTracePath, mark);
+      assert.deepEqual(pageErrors, [], "the authenticated OpenClaw browser flow should not trigger browser errors");
       return;
     }
 
@@ -4309,10 +4598,11 @@ async function main() {
   const opportunityCycleOnly = process.env.NEXTFORM_OPPORTUNITY_CYCLE_ONLY === "1";
   const opportunityUnsavedOnly = process.env.NEXTFORM_OPPORTUNITY_UNSAVED_ONLY === "1";
   const agentCrmOnly = process.env.NEXTFORM_AGENT_CRM_ONLY === "1";
+  const openClawContextOnly = process.env.NEXTFORM_OPENCLAW_CONTEXT_ONLY === "1";
   const documentsOnly = process.env.NEXTFORM_DOCUMENTS_ONLY === "1";
   const outlookCalendarOnly = process.env.NEXTFORM_OUTLOOK_CALENDAR_ONLY === "1";
   const microsoftOAuthOnly = process.env.NEXTFORM_MICROSOFT_OAUTH_ONLY === "1";
-  const focusedFlowOnly = messageEditOnly || activityDeleteOnly || opportunityCycleOnly || opportunityUnsavedOnly || agentCrmOnly || documentsOnly || outlookCalendarOnly || microsoftOAuthOnly;
+  const focusedFlowOnly = messageEditOnly || activityDeleteOnly || opportunityCycleOnly || opportunityUnsavedOnly || agentCrmOnly || openClawContextOnly || documentsOnly || outlookCalendarOnly || microsoftOAuthOnly;
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), "nextform-quick-actions-e2e-"));
   const pgData = path.join(tempRoot, "postgres");
   const pgSocket = path.join(tempRoot, "socket");
@@ -4327,6 +4617,7 @@ async function main() {
   let databasePort = 0;
   let apiPort = 0;
   let webPort = 0;
+  let openClawMockTracePath: string | undefined;
   const skipBrowserE2E = process.env.NEXTFORM_SKIP_BROWSER_E2E === "1";
   const liveOpenAiOnly = skipBrowserE2E && process.env.NEXTFORM_OPENAI_LIVE_TEST === "1";
 
@@ -4361,6 +4652,17 @@ async function main() {
       NEXTFORM_TEST_STORAGE_DIR: testStorage,
       NEXTFORM_ISOLATED_DATABASE: "1",
     };
+    if (openClawContextOnly) {
+      openClawMockTracePath = path.join(tempRoot, "openclaw-mock-trace.txt");
+      const mockPreloaderPath = path.join(tempRoot, "openclaw-mock-preload.mjs");
+      await writeFile(openClawMockTracePath, "", { mode: 0o600 });
+      await writeFile(mockPreloaderPath, openClawMockPreloaderSource(), { mode: 0o600 });
+      testEnv.OPENCLAW_GATEWAY_URL = "https://gateway.example.test";
+      testEnv.OPENCLAW_GATEWAY_TOKEN = randomBytes(32).toString("hex");
+      delete testEnv.OPENCLAW_GATEWAY_LOCAL_MODE;
+      testEnv.NEXTFORM_OPENCLAW_MOCK_TRACE = openClawMockTracePath;
+      testEnv.NODE_OPTIONS = `--import=${mockPreloaderPath}`;
+    }
 
     phase = "isolated schema setup";
     runCommand("schema push to disposable database", "pnpm", [
@@ -4482,7 +4784,7 @@ async function main() {
       console.log("SKIPPED: browser suite intentionally omitted for the isolated live-provider check.");
     } else {
       phase = "authenticated browser smoke suite";
-      await runBrowserSmoke(webOrigin, (step) => { phase = step; }, pgBinDir, databaseUrl);
+      await runBrowserSmoke(webOrigin, (step) => { phase = step; }, pgBinDir, databaseUrl, openClawMockTracePath);
       if (process.env.NEXTFORM_TEST_DATA_ONLY === "1") {
         console.log("PASS: authenticated test-data UI scope, CRM/export isolation, single/all cleanup, and Italian/Spanish settings.");
       } else if (messageEditOnly) {
@@ -4498,6 +4800,8 @@ async function main() {
         console.log("PASS: isolated invoice/contract upload, metadata, category/search filters, CRM links, private-file isolation, deletion, reload, and Italian/Spanish archive UI.");
       } else if (agentCrmOnly) {
         console.log("PASS: isolated authenticated agent CRM activity intent, named opportunity, confirmation and persistence.");
+      } else if (openClawContextOnly) {
+        console.log("PASS: isolated authenticated browser chat over OpenClaw mock, authorized CRM context, permission allowlist, persistence, and foreign-reference rejection.");
       } else {
         console.log("PASS: isolated owner setup and browser login");
         console.log("PASS: all five quick-action modals, validation, keyboard focus, and language persistence");

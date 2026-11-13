@@ -267,9 +267,7 @@ export default function AgentChat() {
   const providerReady = providerChoice === 'openai'
     ? openAIAvailable
     : gatewayHealth.data?.status === 'reachable';
-  const opportunityContextReady = !linkedOpportunityId || (
-    !!linkedOpportunity && providerChoice === 'openai'
-  );
+  const opportunityContextReady = !linkedOpportunityId || !!linkedOpportunity;
   const clientContextReady = !linkedClientId || !!linkedClient;
   const unavailableMessage = providerChoice === 'openai'
     ? !openAIAvailable && settings.data
@@ -524,11 +522,6 @@ export default function AgentChat() {
                 <button type="button" onClick={() => setLocation('/connections')} className="font-medium text-primary underline underline-offset-4" data-testid="link-chat-connections">
                   {t('Apri Connessioni', 'Abrir Conexiones')}
                 </button>
-              </p>
-            )}
-            {linkedOpportunity && providerChoice !== 'openai' && (
-              <p className="mb-3 rounded-md border border-border bg-muted/40 p-3 text-xs text-muted-foreground" role="status" data-testid="text-opportunity-openai-required">
-                {t('Per lavorare sull’opportunità collegata, seleziona OpenAI. I dati CRM non verranno inviati a OpenClaw.', 'Para trabajar con la oportunidad vinculada, selecciona OpenAI. Los datos del CRM no se enviarán a OpenClaw.')}
               </p>
             )}
             {providerChoice === 'openclaw' && gatewayHealth.data?.status === 'reachable' && (
