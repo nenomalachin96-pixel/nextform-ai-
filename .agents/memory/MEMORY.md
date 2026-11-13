@@ -14,3 +14,4 @@
 - [WhatsApp inbound readiness](whatsapp-inbound-readiness.md) — keep OAuth-only WhatsApp connections inactive until signed webhook delivery and tenant-safe business-number mapping are implemented.
 - [Pending upload retention](pending-upload-retention.md) — automatic deletion of unfinished uploads stays off until the user explicitly approves both activation and the retention period.
 - [Development webhook delivery](development-webhook-delivery.md) — keep outbound webhook workers off by default in development; enable them only through an explicit local opt-in.
+- [OpenClaw CRM context parity](openclaw-crm-context.md) — build provider prompts from the same user-scoped, reference-only CRM context and permission-filtered action list.

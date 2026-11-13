@@ -841,11 +841,20 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
       if (localActivityResponse !== null) {
         answerContent = localActivityResponse;
       } else if (chatConfig.provider === "openclaw") {
+        const allowedActions = agentChatAllowedActions(agent.allowedActions);
+        const extraSystemContext = agentCommercialContext(
+          relatedOpportunity?.kind === "opportunity" ? relatedOpportunity : undefined,
+          relatedClient?.kind === "client" ? relatedClient : undefined,
+          relatedLeadContext,
+          relatedActivityContext,
+          allowedActions,
+          crmIntentInstruction,
+        );
         const messages = buildAgentChatMessages(
-          { ...agent, allowedActions: agentChatAllowedActions(agent.allowedActions) },
+          { ...agent, allowedActions },
           recentMessages,
           content,
-          [clientPromptContext(relatedClient), crmIntentInstruction].filter(Boolean).join("\n\n"),
+          extraSystemContext,
         );
         answerContent = await completeWithOpenClaw(messages, chatMaxTokens);
       } else {
