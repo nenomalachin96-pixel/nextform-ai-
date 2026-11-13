@@ -9,6 +9,12 @@ import { logger } from "./logger";
 const RETRY_DELAYS_MS = [30_000, 5 * 60_000, 30 * 60_000];
 const MAX_ATTEMPTS = RETRY_DELAYS_MS.length + 1;
 
+export function webhookWorkerEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env.NODE_ENV === "test") return false;
+  if (env.NODE_ENV === "production") return true;
+  return env.NEXTFORM_ENABLE_WEBHOOK_WORKER === "1";
+}
+
 function encryptionKey(): Buffer {
   const secret = process.env.SESSION_SECRET?.trim();
   if (!secret) throw Object.assign(new Error("WEBHOOK_SIGNING_UNAVAILABLE"), { code: "WEBHOOK_SIGNING_UNAVAILABLE" });
@@ -262,6 +268,13 @@ export async function processWebhookDeliveries(): Promise<void> {
 }
 
 export function startWebhookWorker() {
+  if (!webhookWorkerEnabled()) {
+    logger.info(
+      { code: "WEBHOOK_WORKER_DISABLED" },
+      "webhook delivery worker is disabled outside production unless explicitly enabled",
+    );
+    return;
+  }
   let running = false;
   const timer = setInterval(() => {
     if (running) return;

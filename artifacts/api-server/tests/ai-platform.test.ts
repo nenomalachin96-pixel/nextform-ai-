@@ -11,6 +11,7 @@ import {
   decryptWebhookSecret,
   encryptWebhookSecret,
   validateWebhookTarget,
+  webhookWorkerEnabled,
 } from "../src/lib/webhookDelivery";
 import { externalApiRouter } from "../src/routes/developer-api";
 
@@ -44,6 +45,15 @@ async function main() {
   assert.ok(AGENT_ACTIONS.every((action) => action.requiresConfirmation));
   assert.deepEqual(validateAllowedActions(["crm.opportunity.create"]), ["crm.opportunity.create"]);
   assert.throws(() => validateAllowedActions(["email.send"]), { code: "AGENT_ACTION_UNAVAILABLE" });
+  assert.equal(webhookWorkerEnabled({ NODE_ENV: "development" } as NodeJS.ProcessEnv), false,
+    "development must not deliver queued webhooks unless explicitly opted in");
+  assert.equal(webhookWorkerEnabled({
+    NODE_ENV: "development", NEXTFORM_ENABLE_WEBHOOK_WORKER: "1",
+  } as NodeJS.ProcessEnv), true, "development webhook delivery is an explicit opt-in");
+  assert.equal(webhookWorkerEnabled({ NODE_ENV: "production" } as NodeJS.ProcessEnv), true,
+    "the production webhook worker behavior is preserved");
+  assert.equal(webhookWorkerEnabled({ NODE_ENV: "test" } as NodeJS.ProcessEnv), false,
+    "tests never start background webhook delivery");
 
   const schema = parseOutputSchema(JSON.stringify({
     type: "object",
