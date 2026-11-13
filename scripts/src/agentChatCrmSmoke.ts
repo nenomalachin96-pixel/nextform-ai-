@@ -200,6 +200,7 @@ export async function runAgentChatCrmSmoke(
       allowedActions: [
         "crm.opportunity.create", "crm.opportunity.update",
         "crm.lead.create", "crm.lead.update",
+        "crm.activity.create",
         "crm.activity.update",
       ],
     },
@@ -219,13 +220,45 @@ export async function runAgentChatCrmSmoke(
       agentType: "conversational",
       aiProvider: "openai",
       aiModel: "gpt-4o-mini",
-      allowedActions: ["crm.opportunity.create"],
+      allowedActions: ["crm.opportunity.create", "crm.activity.create"],
     },
   });
   assert.equal(qualifierAgentResponse.status(), 201, "create isolated lead qualifier agent");
   const qualifierAgentBody = await qualifierAgentResponse.json() as { id?: string };
   const qualifierAgentId = qualifierAgentBody.id ?? "";
   assert.ok(qualifierAgentId);
+  const deniedActivityAgentResponse = await page.request.post(`${webOrigin}/api/records`, {
+    headers: originHeaders,
+    data: {
+      kind: "agent",
+      title: `E2E activity-denied agent ${randomUUID()}`,
+      content: "Isolated permission-denial fixture.",
+      agentType: "conversational",
+      aiProvider: "openai",
+      aiModel: "gpt-4o-mini",
+      allowedActions: ["crm.opportunity.create"],
+    },
+  });
+  assert.equal(deniedActivityAgentResponse.status(), 201, "create an agent with activity creation explicitly denied");
+  const deniedActivityAgentBody = await deniedActivityAgentResponse.json() as { id?: string };
+  const deniedActivityAgentId = deniedActivityAgentBody.id ?? "";
+  assert.ok(deniedActivityAgentId);
+  const emptyActionsAgentResponse = await page.request.post(`${webOrigin}/api/records`, {
+    headers: originHeaders,
+    data: {
+      kind: "agent",
+      title: `E2E no-actions agent ${randomUUID()}`,
+      content: "Isolated empty-allowlist fixture.",
+      agentType: "conversational",
+      aiProvider: "openai",
+      aiModel: "gpt-4o-mini",
+      allowedActions: [],
+    },
+  });
+  assert.equal(emptyActionsAgentResponse.status(), 201, "create an agent with an explicit empty action list");
+  const emptyActionsAgentBody = await emptyActionsAgentResponse.json() as { id?: string };
+  const emptyActionsAgentId = emptyActionsAgentBody.id ?? "";
+  assert.ok(emptyActionsAgentId);
 
   const qualifierClientResponse = await page.request.post(`${webOrigin}/api/records`, {
     headers: originHeaders,
@@ -425,6 +458,69 @@ export async function runAgentChatCrmSmoke(
     exactRoutingOpportunity = { id: body.id, title: body.title ?? "Clinica Demo Test" };
   }
   const exactRequest = "Crea una actividad llamada “TEST – Agente CRM”, vinculada a la oportunidad existente “Clinica Demo Test”, con fecha 07/11/2026 y nota “Prueba del flujo agente-CRM”. Revisa la propuesta sin guardar aún.";
+
+  mark("explicit activity permission exclusion is respected");
+  const deniedChatOpen = await page.request.post(
+    `${webOrigin}/api/agents/${encodeURIComponent(deniedActivityAgentId)}/chat`,
+    { headers: originHeaders, data: {} },
+  );
+  assert.equal(deniedChatOpen.status(), 200, "open the isolated agent with an explicit activity exclusion");
+  const deniedActivityRequest = "Crea una actividad llamada “No guardar”, vinculada a la oportunidad existente “Clinica Demo Test”, con fecha 07/11/2026. Revisa la propuesta.";
+  const deniedActivitiesBefore = await page.request.get(
+    `${webOrigin}/api/activities?opportunityId=${encodeURIComponent(exactRoutingOpportunity.id)}`,
+  );
+  assert.equal(deniedActivitiesBefore.status(), 200);
+  const deniedRowsBefore = await deniedActivitiesBefore.json() as Array<{ title: string }>;
+  const deniedProposalResponse = await page.request.post(
+    `${webOrigin}/api/agents/${encodeURIComponent(deniedActivityAgentId)}/chat/messages`,
+    {
+      headers: originHeaders,
+      data: { content: deniedActivityRequest, opportunityId: exactRoutingOpportunity.id, language: "es" },
+    },
+  );
+  assert.equal(deniedProposalResponse.status(), 200, "a denied action produces a safe chat response");
+  const deniedProposalBody = await deniedProposalResponse.json() as {
+    assistantMessage?: { content?: string; status?: string };
+  };
+  const deniedContent = deniedProposalBody.assistantMessage?.content ?? "";
+  assert.equal(deniedProposalBody.assistantMessage?.status, "complete");
+  assert.match(deniedContent, /no está habilitada/i);
+  assert.doesNotMatch(deniedContent, /NEXTFORM_ACTIVITY_DRAFT|NEXTFORM_OPPORTUNITY_DRAFT/,
+    "an explicitly excluded activity permission cannot produce a CRM proposal");
+  const deniedActivitiesAfter = await page.request.get(
+    `${webOrigin}/api/activities?opportunityId=${encodeURIComponent(exactRoutingOpportunity.id)}`,
+  );
+  const deniedRowsAfter = await deniedActivitiesAfter.json() as Array<{ title: string }>;
+  assert.equal(deniedRowsAfter.length, deniedRowsBefore.length,
+    "a denied chat request never writes an activity");
+  const emptyActionsChatOpen = await page.request.post(
+    `${webOrigin}/api/agents/${encodeURIComponent(emptyActionsAgentId)}/chat`,
+    { headers: originHeaders, data: {} },
+  );
+  assert.equal(emptyActionsChatOpen.status(), 200, "open an isolated agent with an empty explicit allowlist");
+  const emptyActionsResponse = await page.request.post(
+    `${webOrigin}/api/agents/${encodeURIComponent(emptyActionsAgentId)}/chat/messages`,
+    {
+      headers: originHeaders,
+      data: { content: deniedActivityRequest, opportunityId: exactRoutingOpportunity.id, language: "es" },
+    },
+  );
+  assert.equal(emptyActionsResponse.status(), 200, "empty permissions produce a safe local response");
+  const emptyActionsBody = await emptyActionsResponse.json() as {
+    assistantMessage?: { content?: string; status?: string };
+  };
+  const emptyActionsContent = emptyActionsBody.assistantMessage?.content ?? "";
+  assert.equal(emptyActionsBody.assistantMessage?.status, "complete");
+  assert.match(emptyActionsContent, /no está habilitada/i);
+  assert.doesNotMatch(emptyActionsContent, /NEXTFORM_ACTIVITY_DRAFT|NEXTFORM_OPPORTUNITY_DRAFT/,
+    "an empty explicit allowlist cannot produce an action proposal");
+  const emptyActionsAfter = await page.request.get(
+    `${webOrigin}/api/activities?opportunityId=${encodeURIComponent(exactRoutingOpportunity.id)}`,
+  );
+  const emptyActionsRowsAfter = await emptyActionsAfter.json() as Array<{ title: string }>;
+  assert.equal(emptyActionsRowsAfter.length, deniedRowsBefore.length,
+    "an empty allowlist cannot write an activity through the chat API");
+
   const openedExactChat = await page.request.post(`${webOrigin}/api/agents/${encodeURIComponent(agentId)}/chat`, {
     headers: originHeaders,
     data: {},
@@ -1024,26 +1120,61 @@ export async function runAgentChatCrmSmoke(
     assert.equal(new URL(page.url()).searchParams.get("open"), existingOpportunityId);
   }
 
-  mark("existing agent baseline activity proposal capability in IT/ES");
+  mark("activity permissions are configurable for explicit allowlists");
   await setLocale(page, "it");
   await page.goto(`${webOrigin}/agents`);
-  const agentListItem = page.getByTestId(`item-agent-${agentId}`);
+  const agentListItem = page.getByTestId(`item-agent-${deniedActivityAgentId}`);
   await visible(agentListItem);
   await agentListItem.click();
   await page.locator("summary").filter({ hasText: "Permessi e strumenti" }).click();
   const activityCapability = page.getByTestId("checkbox-agent-action-crm.activity.create");
   await visible(activityCapability);
-  assert.equal(await activityCapability.isChecked(), true,
-    "the existing agent's safe activity proposal capability is enabled by default");
-  assert.equal(await activityCapability.isDisabled(), true,
-    "the always-available proposal capability is explicit rather than hidden/configurable");
+  assert.equal(await activityCapability.isChecked(), false,
+    "the explicit allowlist exclusion is shown as disabled");
+  assert.equal(await activityCapability.isDisabled(), false,
+    "the owner can change the activity permission explicitly");
   await visible(page.getByText(
-    "La proposta di attività CRM è sempre disponibile. Il salvataggio resta manuale e richiede conferma.",
+    "Le proposte CRM rispettano i permessi selezionati; ogni salvataggio richiede conferma.",
     { exact: true },
   ));
+  await activityCapability.check();
+  const enableActivityPermission = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === `/api/records/${deniedActivityAgentId}`
+    && response.request().method() === "PUT");
+  await page.getByTestId("button-save").click();
+  assert.equal((await enableActivityPermission).status(), 200,
+    "the permission can be explicitly enabled for the isolated agent");
+  const enabledAgents = await page.request.get(`${webOrigin}/api/records?kind=agent`);
+  const enabledAgentRows = await enabledAgents.json() as Array<{ id: string; allowedActions?: string[] }>;
+  assert.ok(enabledAgentRows.find((record) => record.id === deniedActivityAgentId)
+    ?.allowedActions?.includes("crm.activity.create"),
+  "an explicitly enabled activity permission persists");
+  await activityCapability.uncheck();
+  const disableActivityPermission = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === `/api/records/${deniedActivityAgentId}`
+    && response.request().method() === "PUT");
+  await page.getByTestId("button-save").click();
+  assert.equal((await disableActivityPermission).status(), 200,
+    "the permission can be explicitly disabled and saved");
+  const reloadedAgents = await page.request.get(`${webOrigin}/api/records?kind=agent`);
+  assert.equal(reloadedAgents.status(), 200);
+  const agentRows = await reloadedAgents.json() as Array<{ id: string; allowedActions?: string[] }>;
+  const savedDeniedAgent = agentRows.find((record) => record.id === deniedActivityAgentId);
+  assert.ok(savedDeniedAgent);
+  assert.ok(!savedDeniedAgent.allowedActions?.includes("crm.activity.create"),
+    "saving explicit permissions never re-adds the disabled activity action");
+  await page.reload();
+  const reloadedAgentListItem = page.getByTestId(`item-agent-${deniedActivityAgentId}`);
+  await visible(reloadedAgentListItem);
+  await reloadedAgentListItem.click();
+  await page.locator("summary").filter({ hasText: "Permessi e strumenti" }).click();
+  const reloadedActivityCapability = page.getByTestId("checkbox-agent-action-crm.activity.create");
+  await visible(reloadedActivityCapability);
+  assert.equal(await reloadedActivityCapability.isChecked(), false,
+    "the explicit activity exclusion remains disabled after saving and reloading the agent");
   await setLocale(page, "es");
   await visible(page.getByText(
-    "La propuesta de actividad CRM siempre está disponible. El guardado sigue siendo manual y requiere confirmación.",
+    "Las propuestas CRM respetan los permisos seleccionados; cada guardado requiere confirmación.",
     { exact: true },
   ));
   active.messages = exactThreadMessages;

@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { EmptyBlock, ErrorBlock, LoadingRows, PageHeader } from '@/components/kit';
 import { useI18n } from '@/lib/i18n';
+import { resolveAgentChatActions } from '@/lib/agent-action-permissions';
 import { useSignedIn } from '@/lib/use-auth-query';
 import { AgentOpportunityDialog } from '@/components/agent-opportunity-dialog';
 import { parseAgentOpportunityDraft, visibleAgentMessage, type AgentOpportunityDraft } from '@/lib/agent-opportunity';
@@ -130,12 +131,9 @@ export default function AgentChat() {
   });
   const agent = agents.data?.find((record) => record.id === agentId);
   const linkedClient = clients.data?.find((record) => record.id === linkedClientId && record.kind === 'client');
-  const configuredAgentActions = agent?.kind === 'agent' && agent.allowedActions != null
-    ? agent.allowedActions
-    : ['crm.opportunity.create', 'crm.opportunity.update'];
-  // crm.activity.create is the server-enforced baseline CRM capability for
-  // conversational agents; all other capabilities remain agent-configurable.
-  const allowedAgentActions = [...new Set([...configuredAgentActions, 'crm.activity.create'])];
+  const allowedAgentActions = resolveAgentChatActions(
+    agent?.kind === 'agent' ? agent.allowedActions : undefined,
+  );
   const canCreateOpportunity = allowedAgentActions.includes('crm.opportunity.create');
   const canUpdateOpportunity = allowedAgentActions.includes('crm.opportunity.update');
   const canCreateLead = allowedAgentActions.includes('crm.lead.create');

@@ -45,10 +45,18 @@ const enabledActions = AGENT_ACTIONS.filter((action) => action.available);
 assert.ok(enabledActions.every((action) => action.requiresConfirmation));
 assert.deepEqual(validateAllowedActions(), ["crm.opportunity.create", "crm.opportunity.update"],
   "the stored legacy default remains unchanged");
-assert.deepEqual(agentChatAllowedActions([]), ["crm.activity.create"],
-  "existing conversational agents get the safe activity-proposal baseline even with an empty stored action list");
-assert.deepEqual(agentChatAllowedActions(["crm.lead.create"]), ["crm.lead.create", "crm.activity.create"],
-  "the baseline activity proposal is added without granting other CRM actions");
+assert.deepEqual(agentChatAllowedActions(undefined), [
+  "crm.opportunity.create", "crm.opportunity.update", "crm.activity.create",
+], "agents without a stored allowlist retain the legacy chat capabilities");
+assert.deepEqual(agentChatAllowedActions(null), [
+  "crm.opportunity.create", "crm.opportunity.update", "crm.activity.create",
+], "a legacy null allowlist retains its defaults");
+assert.deepEqual(agentChatAllowedActions([]), [],
+  "an explicitly empty allowlist denies all CRM proposals");
+assert.deepEqual(agentChatAllowedActions(["crm.lead.create"]), ["crm.lead.create"],
+  "an explicit allowlist is not broadened with activity creation");
+assert.deepEqual(agentChatAllowedActions(["crm.activity.create"]), ["crm.activity.create"],
+  "an explicitly granted activity action remains available without widening the allowlist");
 assert.deepEqual(validateAllowedActions(["crm.lead.create", "crm.activity.create"]), [
   "crm.lead.create",
   "crm.activity.create",

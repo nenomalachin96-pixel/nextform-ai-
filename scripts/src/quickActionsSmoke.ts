@@ -4101,12 +4101,19 @@ async function runBrowserSmoke(
     };
     const osmScansRoute = /\/api\/business-scraper\/scans(?:\?.*)?$/;
     await page.route(osmScansRoute, failOsmPreflight);
+    const waitForOsmPost = () => page.waitForRequest((request) =>
+      request.method() === "POST" && osmScansRoute.test(new URL(request.url()).pathname),
+    { timeout: 15_000 });
+    const firstOsmPost = waitForOsmPost();
     await page.getByRole("button", { name: "Iniciar investigación" }).click();
+    await firstOsmPost;
     assert.equal(osmPostAttempts, 1, "the scan request is intercepted; no live OSM search is sent");
     await visible(page.getByText("Proveedor no disponible — reintentar", { exact: false }).first());
     assert.equal(await page.getByLabel("Sector").inputValue(), "ristorazione");
     assert.equal(await page.getByLabel("Ubicación").inputValue(), "Madrid");
+    const retryOsmPost = waitForOsmPost();
     await page.getByRole("button", { name: "Reintentar" }).click();
+    await retryOsmPost;
     await visible(page.getByText("Proveedor no disponible — reintentar", { exact: false }).first());
     assert.equal(osmPostAttempts, 2, "manual retry makes exactly one additional preflight request");
     await page.getByRole("button", { name: "Cambiar a URL autorizadas" }).click();
@@ -4124,7 +4131,9 @@ async function runBrowserSmoke(
     await page.getByRole("button", { name: "OpenStreetMap" }).click();
     await visible(page.getByText("Confermo la ricerca su richiesta.", { exact: false }));
     await page.getByText("Confermo la ricerca su richiesta.", { exact: false }).click();
+    const italianOsmPost = waitForOsmPost();
     await page.getByRole("button", { name: "Avvia ricerca" }).click();
+    await italianOsmPost;
     assert.equal(osmPostAttempts, 3, "Italian preflight error is also generated without a live OSM call");
     await visible(page.getByText("Provider non disponibile — riprova", { exact: false }).first());
     await page.unroute(osmScansRoute, failOsmPreflight);

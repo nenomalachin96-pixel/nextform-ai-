@@ -18,9 +18,15 @@ assert.equal(detectExplicitCrmIntent(request), "activity",
 const resolution = resolveActivityOpportunity(request, [opportunity]);
 assert.deepEqual(resolution, { status: "matched", opportunity });
 
-const legacyAgentActions = agentChatAllowedActions([]);
+const legacyAgentActions = agentChatAllowedActions(undefined);
 assert.ok(legacyAgentActions.includes("crm.activity.create"),
-  "existing agents with an empty stored action list retain activity proposal capability");
+  "agents without stored permissions retain the legacy activity proposal capability");
+assert.ok(!agentChatAllowedActions([]).includes("crm.activity.create"),
+  "an explicit empty permission list cannot regain activity proposal capability");
+assert.ok(!agentChatAllowedActions(["crm.opportunity.create"]).includes("crm.activity.create"),
+  "an explicit limited permission list cannot regain activity proposal capability");
+assert.deepEqual(agentChatAllowedActions(["crm.activity.create"]), ["crm.activity.create"],
+  "an explicit activity grant stays scoped to that action");
 const route = { resolution, canCreateActivity: legacyAgentActions.includes("crm.activity.create") };
 const instruction = buildExplicitActivityRouteInstruction(route);
 assert.match(instruction, /requested record type is an ACTIVITY/i);
@@ -50,6 +56,15 @@ assert.equal(proposed.dueDate, "2026-11-07");
 assert.equal(proposed.opportunityId, opportunity.id);
 assert.equal(proposed.mode, undefined, "the preview is a proposal, not a write instruction");
 assert.equal(localProposal.includes("salvata"), true, "the user is told nothing has been saved");
+
+for (const allowedActions of [[], ["crm.opportunity.create"]]) {
+  const deniedRoute = {
+    resolution,
+    canCreateActivity: agentChatAllowedActions(allowedActions).includes("crm.activity.create"),
+  };
+  assert.equal(deniedRoute.canCreateActivity, false);
+  assert.match(buildExplicitActivityLocalResponse(request, deniedRoute) ?? "", /non è abilitata/i);
+}
 
 const wrongModelAnswer = [
   "Qual è l’azienda e qual è l’esigenza?",

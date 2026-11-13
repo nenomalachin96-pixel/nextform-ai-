@@ -9,6 +9,22 @@ import {
 } from '../src/lib/agent-crm-drafts';
 import type { LeadInboxItem } from '@workspace/api-client-react';
 import { duplicateRecordIdFromError } from '../src/lib/quick-action-matching';
+import { resolveAgentChatActions } from '../src/lib/agent-action-permissions';
+
+assert.deepEqual(resolveAgentChatActions(undefined), [
+  'crm.opportunity.create',
+  'crm.opportunity.update',
+  'crm.activity.create',
+], 'legacy agents without an allowlist retain their prior chat capabilities');
+assert.deepEqual(resolveAgentChatActions(null), [
+  'crm.opportunity.create',
+  'crm.opportunity.update',
+  'crm.activity.create',
+], 'legacy null permissions keep the compatible defaults');
+assert.deepEqual(resolveAgentChatActions([]), [],
+  'an explicit empty allowlist remains empty in the chat UI');
+assert.deepEqual(resolveAgentChatActions(['crm.lead.create']), ['crm.lead.create'],
+  'the UI does not add activity creation to explicit permissions');
 
 const naturalLead = parseAgentLeadDraft([
   'Preparo la bozza per il contatto di Acme.',

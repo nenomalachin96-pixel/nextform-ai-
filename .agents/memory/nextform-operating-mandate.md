@@ -15,11 +15,17 @@ Require granular, per-agent/per-tool permissions and limit access to the user, c
 
 Protect user and customer isolation, keep credentials server-side, and keep documents private and linked to their context. Provide image thumbnails and PDF previews when supported without public file URLs, and confirm document deletion. Do not present electronic invoicing as operational; any future fiscal invoicing requires an appropriate external service and explicit authorization. Tests use isolated data/credentials; the user may delete test records, but real records must never be removed as test cleanup.
 
+For agent CRM capabilities, an explicitly stored per-agent action allowlist is authoritative, including an empty list; never add a disabled action during chat resolution or save. Agents with no stored allowlist retain legacy defaults. Creating CRM records still requires the user's explicit confirmation.
+
 Reuse existing code and verified completed work. Replit Agent is authorized for development already within scope and reversible technical decisions without routine confirmation. Choose simple reversible defaults; report exact missing access/parameters for real blockers and proceed with independent work. Do not buy, upgrade, enable auto-refills, add paid services, publish, or destructively modify data without a fresh specific mandate. The previous ban on Replit Agent is superseded by the later explicit authorization. Old VPS/tunnel assumptions and the former project name do not override the current Replit project; n8n is future-only, not an installation requirement.
 
 **Why:** The user consolidated these ownership, product, language, privacy, confirmation, cost, and development boundaries as the standing NEXTFORM mandate.
 
 **How to apply:** Use these durable constraints when extending or verifying NEXTFORM AI. For current task state, backlog, run evidence, and next action, consult the Task Board and timestamped logs; never infer active execution from a status badge or promise continuous Agent operation.
+
+**Why:** An implicit baseline grant can bypass an agent owner's explicit permission choice; missing legacy configuration must remain distinguishable from an explicit denial.
+
+**How to apply:** Treat null/absent permissions as legacy only where compatibility is required, preserve explicit allowlists end-to-end, and test both denied proposals and confirmation-gated writes.
 
 **Why:** A provider response can be lost after a Calendar event was created, so a browser-only retry can repeat an external side effect.
 

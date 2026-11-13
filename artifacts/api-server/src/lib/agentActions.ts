@@ -35,13 +35,14 @@ export function validateAllowedActions(value: unknown): string[] {
 }
 
 /**
- * Activity proposals are a baseline conversational CRM capability. The server
- * still persists an activity only through the authenticated, explicit-save
- * endpoint after the user confirms the preview.
+ * Agents created before action permissions were stored keep the historical
+ * conversational CRM defaults. An explicit allowlist is authoritative,
+ * including an empty list. The server persists CRM changes only after the
+ * user confirms the editable proposal.
  */
 export function agentChatAllowedActions(value: unknown): string[] {
-  const configured = validateAllowedActions(value ?? undefined);
-  return configured.includes("crm.activity.create")
-    ? configured
-    : [...configured, "crm.activity.create"];
+  if (value == null) {
+    return [...validateAllowedActions(undefined), "crm.activity.create"];
+  }
+  return validateAllowedActions(value);
 }
