@@ -25,6 +25,14 @@ This is a dated observation, not a live status source; revalidate it before rely
 - `ss` did not show port 18789; only one `node` process was visible in the shell's network namespace, which matched the shell namespace. The direct local response still succeeded. The exact supervisor/namespace/port-forwarding cause is not proven; do not assert a specific explanation.
 - No credentials were read or used, no model/catalog request was sent, and no service was started or restarted. Workflow status reported web/API/preview running and QA finished. Development worker opt-in values were not inspected; code defaults keep the webhook and scheduled Outlook workers off in development unless explicitly enabled.
 
+## Server-side credential path — 2026-11-14
+
+- The API development command runs the existing Reserved VM runner. Its code resolves `OPENCLAW_GATEWAY_TOKEN` from the runner environment or generates a random fallback in memory, then injects the same token into the API and Gateway child environments. The API provider reads that environment value for a Bearer request to `/health` in loopback mode.
+- The presence-only Replit Secrets check reported `OPENCLAW_GATEWAY_TOKEN` absent from development/shared Secrets. This does not prove the active process lacks a token: the runner fallback is designed to provide one. No plain environment or process memory value was inspected.
+- The only app health route is behind `privateAccess`, which requires an authenticated application session before it calls the Gateway health helper. The available check was anonymous and returned `UNAUTHORIZED`; no authenticated request was attempted because no session was available to this tool.
+- The runner's `SIGUSR1` diagnostic requests `/v1/models` and then submits a completion. It is not safe for a no-prompt catalog check and was not triggered. No separate safe authenticated catalog route was found in the inspected code.
+- Therefore the code path shares a runtime token with the API; a token-sharing defect is not demonstrated. Runtime token acceptance, authenticated health, and loaded/catalog-listed model remain unverified. The local static config's `openai/gpt-6-luna` is only the expected model.
+
 **Why:** A public loopback health response, an authenticated API health route, and a model catalog check prove different things and must not be conflated.
 
 **How to apply:** Report each check separately. If the app route requires a real session/token and using it is not authorized, leave authenticated health and model state as not verified rather than treating HTTP 200 from another endpoint as proof.
