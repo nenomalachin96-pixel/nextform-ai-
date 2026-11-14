@@ -144,6 +144,33 @@ const reservedVmConfig = JSON.parse(
   readFileSync(new URL("../openclaw.reserved-vm.json", import.meta.url), "utf8"),
 );
 assert.equal(isValidReservedVmGatewayConfig(reservedVmConfig), true);
+for (const value of [false, undefined, null, "true", "false", 1, 0, {}, []]) {
+  const config = structuredClone(reservedVmConfig);
+  config.gateway.http.endpoints.chatCompletions.enabled = value;
+  assert.equal(isValidReservedVmGatewayConfig(config), false,
+    "only explicit boolean true enables chat completions");
+}
+for (const missing of ["http", "endpoints", "chatCompletions"]) {
+  const config = structuredClone(reservedVmConfig);
+  if (missing === "http") delete config.gateway.http;
+  else if (missing === "endpoints") delete config.gateway.http.endpoints;
+  else delete config.gateway.http.endpoints.chatCompletions;
+  assert.equal(isValidReservedVmGatewayConfig(config), false);
+}
+for (const endpoint of [null, false, true, "enabled", 1, []]) {
+  const config = structuredClone(reservedVmConfig);
+  config.gateway.http.endpoints.chatCompletions = endpoint;
+  assert.equal(isValidReservedVmGatewayConfig(config), false,
+    "a malformed endpoint cannot satisfy explicit enablement");
+}
+for (const [field, value] of [
+  ["mode", "remote"], ["port", 18790], ["bind", "lan"], ["auth", { mode: "none" }],
+]) {
+  const config = structuredClone(reservedVmConfig);
+  config.gateway[field] = value;
+  assert.equal(isValidReservedVmGatewayConfig(config), false);
+}
+console.log("PASS: config requires explicit chat endpoint enablement and retains local/port/bind/token restrictions");
 assert.equal(reservedVmConfig.agents.defaults.model.primary, OPENCLAW_GPT6_LUNA_MODEL);
 assert.ok(reservedVmConfig.agents.defaults.models[OPENCLAW_GPT6_LUNA_MODEL]);
 assert.equal(reservedVmConfig.models.providers.openai.apiKey.id, "OPENAI_API_KEY");

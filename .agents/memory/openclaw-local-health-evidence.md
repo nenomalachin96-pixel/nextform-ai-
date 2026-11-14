@@ -60,3 +60,9 @@ Client-side attempt, HTTP headers and terminal outcomes do not establish interna
 **Why:** a timed-out request coincided with an unattributed main-thread stall, but available evidence could not locate the delay or establish remote acceptance.
 
 **How to apply:** use only fixed-schema, bounded, content-free metadata with per-attempt random correlation. Missing rate-limited logs are not evidence of no execution. The implementation limits and isolated/mock verification are documented in `docs/openclaw-transport-observability.md`; they do not authorize another live test or prove the historical stall fixed.
+
+Static configuration validation is a separate layer from listener, authentication and model readiness.
+
+**Why:** a structurally safe loopback/token configuration can still have the chat endpoint disabled; conversely, an enabled endpoint cannot establish that lazy initialization or inference will succeed.
+
+**How to apply:** keep preflight claims limited to static requirements, never reuse them as live-model evidence. The targeted correction and offline startup/preflight proof are documented in `docs/openclaw-chat-config-preflight.md`.

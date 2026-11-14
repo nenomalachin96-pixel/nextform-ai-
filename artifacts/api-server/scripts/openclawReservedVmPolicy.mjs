@@ -339,7 +339,8 @@ export function isValidReservedVmGatewayConfig(config) {
   return gateway?.mode === "local"
     && gateway?.port === OPENCLAW_RESERVED_PORT
     && gateway?.bind === "loopback"
-    && gateway?.auth?.mode === "token";
+    && gateway?.auth?.mode === "token"
+    && gateway?.http?.endpoints?.chatCompletions?.enabled === true;
 }
 
 export function restartDelayMs(failedStarts) {

@@ -43,16 +43,18 @@ function resolveOpenClawCli() {
   }
 }
 
-function runPreflight() {
-  let gatewayConfigValid = false;
+function gatewayConfigurationValid() {
   try {
-    gatewayConfigValid = isValidReservedVmGatewayConfig(
+    return isValidReservedVmGatewayConfig(
       JSON.parse(readFileSync(gatewayConfig, "utf8")),
     );
   } catch {
-    gatewayConfigValid = false;
+    return false;
   }
+}
 
+function runPreflight() {
+  const gatewayConfigValid = gatewayConfigurationValid();
   const apiBuildReady = existsSync(apiEntry);
   const gatewayCliPath = resolveOpenClawCli();
   const gatewayExecutableAvailable = Boolean(gatewayCliPath && existsSync(gatewayCliPath));
@@ -126,6 +128,10 @@ function startGateway() {
   if (stopping || !runtimeGatewayToken) return;
   if (!existsSync(gatewayConfig)) {
     log("gateway_start_stopped", { reason: "configuration_file_missing" });
+    return;
+  }
+  if (!gatewayConfigurationValid()) {
+    log("gateway_start_stopped", { reason: "gateway_config_invalid" });
     return;
   }
   const gatewayCliPath = resolveOpenClawCli();
