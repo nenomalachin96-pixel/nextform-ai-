@@ -16,3 +16,4 @@
 - [Development webhook delivery](development-webhook-delivery.md) — keep outbound webhook workers off by default in development; enable them only through an explicit local opt-in.
 - [OpenClaw CRM context parity](openclaw-crm-context.md) — build provider prompts from the same user-scoped, reference-only CRM context and permission-filtered action list.
 - [OpenClaw local health evidence](openclaw-local-health-evidence.md) — distinguish loopback HTTP health from authenticated Gateway health and runtime model status.
+- [PostgreSQL pool lifecycle](postgres-pool-lifecycle.md) — idle-client errors must not kill the API; preserve query errors and log only safe SQLSTATE codes.
