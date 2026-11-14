@@ -2153,7 +2153,7 @@ async function exerciseManualLeadMessageEditing(page: Page, webOrigin: string, m
   console.log("PASS: manual message editing, cancel/empty/conflict handling, draft retry, persistence, IT/ES, and immutable external messages.");
 }
 
-async function exerciseActivityDeletion(page: Page, webOrigin: string, mark: (step: string) => void) {
+async function exerciseActivityDeletion(page: Page, browser: Browser, webOrigin: string, mark: (step: string) => void) {
   const suffix = randomUUID();
   const headers = { origin: webOrigin, "sec-fetch-site": "same-origin" };
   const clientResponse = await page.request.post(`${webOrigin}/api/records`, {
@@ -2269,6 +2269,64 @@ async function exerciseActivityDeletion(page: Page, webOrigin: string, mark: (st
   await page.getByRole("tab", { name: /Cronología/ }).click();
   await visible(page.getByTestId("client-commercial-timeline"));
   await visible(page.getByTestId(`client-timeline-entry-${manualActivity.id}`).getByText(manualActivity.title, { exact: true }));
+  const timelineUrl = `${webOrigin}/api/opportunities/${opportunity.id}/timeline`;
+  const otherSessionContext = await browser.newContext({
+    storageState: await page.context().storageState(),
+  });
+  const otherSessionPage = await otherSessionContext.newPage();
+  try {
+    mark("another signed-in browser session creates an activity and the open timeline refreshes automatically");
+    const otherSessionAuth = await otherSessionPage.request.get(`${webOrigin}/api/records?kind=opportunity`);
+    assert.equal(otherSessionAuth.status(), 200, "the second browser context has an authenticated session");
+    const remoteActivityTitle = `Other session activity ${suffix}`;
+    const remoteActivityResponse = await otherSessionPage.request.post(activityUrl, {
+      headers,
+      data: {
+        type: "follow_up",
+        title: remoteActivityTitle,
+        description: "Created in a separate authenticated browser context",
+        dueDate,
+        status: "open",
+        priority: "normal",
+      },
+    });
+    assert.equal(remoteActivityResponse.status(), 201);
+    const remoteActivity = await remoteActivityResponse.json() as { id: string; title: string };
+    await page.getByTestId(`client-timeline-entry-${remoteActivity.id}`)
+      .waitFor({ state: "visible", timeout: 25_000 });
+    await visible(page.getByTestId(`client-timeline-entry-${remoteActivity.id}`).getByText(remoteActivityTitle, { exact: true }));
+
+    mark("manual timeline refresh reflects activity edits and removals from another session");
+    const remoteActivityUpdate = await otherSessionPage.request.put(`${webOrigin}/api/activities/${remoteActivity.id}`, {
+      headers,
+      data: {
+        type: "follow_up",
+        title: `Edited remotely ${suffix}`,
+        description: "Updated in a separate authenticated browser context",
+        dueDate,
+        status: "open",
+        priority: "normal",
+      },
+    });
+    assert.equal(remoteActivityUpdate.status(), 200);
+    const refreshTimeline = async () => {
+      const refreshedTimeline = page.waitForResponse((response) =>
+        response.url() === timelineUrl && response.request().method() === "GET");
+      await page.getByTestId("button-refresh-client-timeline").click();
+      assert.equal((await refreshedTimeline).status(), 200);
+    };
+    await refreshTimeline();
+    await visible(page.getByTestId(`client-timeline-entry-${remoteActivity.id}`).getByText(`Edited remotely ${suffix}`, { exact: true }));
+    assert.equal(await page.getByTestId(`client-timeline-entry-${remoteActivity.id}`).getByText(remoteActivityTitle, { exact: true }).count(), 0,
+      "manual refresh replaces the activity's stale title");
+
+    const remoteActivityDelete = await otherSessionPage.request.delete(`${webOrigin}/api/activities/${remoteActivity.id}`, { headers });
+    assert.equal(remoteActivityDelete.status(), 204);
+    await refreshTimeline();
+    await page.getByTestId(`client-timeline-entry-${remoteActivity.id}`).waitFor({ state: "detached" });
+  } finally {
+    await otherSessionContext.close();
+  }
   const expectedTimelineResponse = await page.request.get(`${webOrigin}/api/opportunities/${opportunity.id}/timeline`);
   assert.equal(expectedTimelineResponse.status(), 200);
   const expectedTimeline = await expectedTimelineResponse.json() as Array<{ id: string; entryType: string; occurredAt: string }>;
@@ -3982,7 +4040,7 @@ async function runBrowserSmoke(
     }
     if (process.env.NEXTFORM_ACTIVITY_DELETE_ONLY === "1") {
       mark("targeted authenticated activity deletion");
-      await exerciseActivityDeletion(page, webOrigin, mark);
+      await exerciseActivityDeletion(page, browser, webOrigin, mark);
       assert.deepEqual(pageErrors, [], "the activity delete flow should not trigger browser errors");
       return;
     }

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ArrowUpRight, BriefcaseBusiness, CalendarClock, CheckCircle2, FileText, FolderKanban, Mail, MessageSquareText, Phone, Plus, Search, UserRound } from 'lucide-react';
+import { ArrowUpRight, BriefcaseBusiness, CalendarClock, CheckCircle2, FileText, FolderKanban, Mail, MessageSquareText, Phone, Plus, RefreshCw, Search, UserRound } from 'lucide-react';
 import type { ActivityListItem, OpportunityTimelineEntry, WorkRecord } from '@workspace/api-client-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -25,6 +25,7 @@ type Props = {
   isLoading: boolean;
   dataError: boolean;
   onRetry: () => void;
+  onRefreshTimeline: () => void;
   profileContent: ReactNode;
   documentsContent: ReactNode;
   onNewOpportunity: () => void;
@@ -55,7 +56,7 @@ function searchable(record: WorkRecord) {
 export function ClientWorkspace({
   client, opportunities, activities, projects, agents, activeSection, onSectionChange,
   timeline,
-  search, onSearchChange, documentsCount, isLoading, dataError, onRetry, profileContent, documentsContent,
+  search, onSearchChange, documentsCount, isLoading, dataError, onRetry, onRefreshTimeline, profileContent, documentsContent,
   onNewOpportunity, onNewActivity, onUploadDocument, onOpenAgent, onSelectAgent, onOpenOpportunity, onOpenProject,
 }: Props) {
   const { t, locale } = useI18n();
@@ -161,6 +162,14 @@ export function ClientWorkspace({
         </TabsContent>
 
         <TabsContent value="timeline" className="pt-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground">
+              {t('Aggiornamento automatico ogni 15 secondi; puoi anche aggiornare manualmente.', 'Actualización automática cada 15 segundos; también puedes actualizar manualmente.')}
+            </p>
+            <Button type="button" size="sm" variant="outline" onClick={onRefreshTimeline} data-testid="button-refresh-client-timeline">
+              <RefreshCw className="mr-1.5 h-4 w-4" />{t('Aggiorna cronologia', 'Actualizar cronología')}
+            </Button>
+          </div>
           {isLoading ? <p className="text-sm text-muted-foreground">{t('Caricamento…', 'Cargando…')}</p> :
             filteredTimeline.length ? <ol className="relative ml-2 space-y-0 border-l border-border pl-5" data-testid="client-commercial-timeline">
               {filteredTimeline.map((entry) => (

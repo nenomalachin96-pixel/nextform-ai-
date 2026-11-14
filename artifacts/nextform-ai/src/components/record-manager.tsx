@@ -72,6 +72,8 @@ export function RecordManager(p: Props) {
       queryKey: getGetOpportunityTimelineQueryKey(opportunity.id),
       queryFn: () => getOpportunityTimeline(opportunity.id),
       enabled: signedIn && isClientWorkspaceRecord,
+      refetchInterval: 15_000,
+      refetchIntervalInBackground: false,
     })),
   });
   const clientTimeline = opportunityTimelines.flatMap((query, index) => (query.data ?? []).map((entry) => ({
@@ -167,6 +169,9 @@ export function RecordManager(p: Props) {
     || opportunityTimelines.some((query) => query.isError);
   const retryWorkspace = () => {
     void Promise.all([opportunities.refetch(), activityList.refetch(), projects.refetch(), agents.refetch(), clientDocuments.refetch()]);
+    void Promise.all(opportunityTimelines.map((query) => query.refetch()));
+  };
+  const refreshTimeline = () => {
     void Promise.all(opportunityTimelines.map((query) => query.refetch()));
   };
   const profileContent = (
@@ -278,6 +283,7 @@ export function RecordManager(p: Props) {
               isLoading={workspaceLoading}
               dataError={workspaceError}
               onRetry={retryWorkspace}
+              onRefreshTimeline={refreshTimeline}
               profileContent={profileContent}
               documentsContent={
                 <DocumentAttachments
