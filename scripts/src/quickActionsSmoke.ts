@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { chromium, type Browser, type Page, type Route } from "playwright-core";
 import { runAgentChatCrmSmoke } from "./agentChatCrmSmoke.js";
 import { runAcquisitionStrategySmoke } from "./acquisitionStrategySmoke.js";
+import { openClawStatusPreloaderSource, runOpenClawStatusSmoke } from "./openClawStatusSmoke.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const databaseName = "nextform_quick_actions_e2e_test";
@@ -4130,7 +4131,18 @@ async function runBrowserSmoke(
     headless: true,
     args: ["--no-sandbox", "--disable-dev-shm-usage"],
   });
-  const context = await browser.newContext({ viewport: { width: 1440, height: 720 } });
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 720 },
+    ...(process.env.NEXTFORM_OPENCLAW_STATUS_ONLY === "1" ? { serviceWorkers: "block" as const } : {}),
+  });
+  const blockedStatusRequests: string[] = [];
+  if (process.env.NEXTFORM_OPENCLAW_STATUS_ONLY === "1") {
+    await context.route("**/*", route => {
+      if (new URL(route.request().url()).origin === webOrigin) return route.continue();
+      blockedStatusRequests.push("blocked_non_fixture_origin");
+      return route.abort("blockedbyclient");
+    });
+  }
   const page = await context.newPage();
   page.setDefaultTimeout(15_000);
   page.setDefaultNavigationTimeout(30_000);
@@ -4141,6 +4153,14 @@ async function runBrowserSmoke(
     mark("browser launch and owner setup");
     const authCredentials = await testAuth(page, webOrigin, mark);
     const ownerEmail = authCredentials.email;
+    if (process.env.NEXTFORM_OPENCLAW_STATUS_ONLY === "1") {
+      assert.ok(openClawMockTracePath);
+      await runOpenClawStatusSmoke(page, webOrigin, openClawMockTracePath,
+        path.join(path.dirname(openClawMockTracePath), "openclaw-status-case.txt"), mark);
+      assert.deepEqual(blockedStatusRequests, [], "app browser must not attempt any external request");
+      assert.deepEqual(pageErrors, [], "no uncaught errors in authenticated status flow");
+      return;
+    }
     if (process.env.NEXTFORM_DOCUMENTS_ONLY === "1") {
       mark("targeted authenticated document archive flow");
       const opportunityResponse = await page.request.post(`${webOrigin}/api/records`, {
@@ -4795,10 +4815,11 @@ async function main() {
   const opportunityUnsavedOnly = process.env.NEXTFORM_OPPORTUNITY_UNSAVED_ONLY === "1";
   const agentCrmOnly = process.env.NEXTFORM_AGENT_CRM_ONLY === "1";
   const openClawContextOnly = process.env.NEXTFORM_OPENCLAW_CONTEXT_ONLY === "1";
+  const openClawStatusOnly = process.env.NEXTFORM_OPENCLAW_STATUS_ONLY === "1";
   const documentsOnly = process.env.NEXTFORM_DOCUMENTS_ONLY === "1";
   const outlookCalendarOnly = process.env.NEXTFORM_OUTLOOK_CALENDAR_ONLY === "1";
   const microsoftOAuthOnly = process.env.NEXTFORM_MICROSOFT_OAUTH_ONLY === "1";
-  const focusedFlowOnly = messageEditOnly || activityDeleteOnly || partialClientTimelineOnly || opportunityCycleOnly || opportunityUnsavedOnly || agentCrmOnly || openClawContextOnly || documentsOnly || outlookCalendarOnly || microsoftOAuthOnly;
+  const focusedFlowOnly = messageEditOnly || activityDeleteOnly || partialClientTimelineOnly || opportunityCycleOnly || opportunityUnsavedOnly || agentCrmOnly || openClawContextOnly || openClawStatusOnly || documentsOnly || outlookCalendarOnly || microsoftOAuthOnly;
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), "nextform-quick-actions-e2e-"));
   const pgData = path.join(tempRoot, "postgres");
   const pgSocket = path.join(tempRoot, "socket");
@@ -4848,7 +4869,23 @@ async function main() {
       NEXTFORM_TEST_STORAGE_DIR: testStorage,
       NEXTFORM_ISOLATED_DATABASE: "1",
     };
-    if (openClawContextOnly) {
+    if (openClawStatusOnly) {
+      assert.notEqual(process.env.NEXTFORM_OPENAI_LIVE_TEST, "1", "status-only suite cannot enable live tests");
+      openClawMockTracePath = path.join(tempRoot, "openclaw-status-trace.txt");
+      const preloaderPath = path.join(tempRoot, "openclaw-status-preload.mjs");
+      await writeFile(openClawMockTracePath, "", { mode: 0o600 });
+      await writeFile(path.join(tempRoot, "openclaw-status-case.txt"), "ok");
+      await writeFile(preloaderPath, openClawStatusPreloaderSource());
+      testEnv.OPENCLAW_GATEWAY_URL = "https://gateway.example.test";
+      testEnv.OPENCLAW_GATEWAY_TOKEN = randomBytes(32).toString("hex");
+      testEnv.NEXTFORM_OPENCLAW_MOCK_TRACE = openClawMockTracePath;
+      testEnv.NEXTFORM_OPENCLAW_STATUS_CASE = path.join(tempRoot, "openclaw-status-case.txt");
+      testEnv.NODE_OPTIONS = `--import=${preloaderPath}`;
+      delete testEnv.OPENCLAW_GATEWAY_LOCAL_MODE;
+      delete testEnv.NEXTFORM_ENABLE_WEBHOOK_WORKER;
+      delete testEnv.NEXTFORM_ENABLE_SCHEDULED_OUTLOOK_SYNC;
+      delete testEnv.OPENCLAW_ALLOW_LIVE_MODEL_CHECK;
+    } else if (openClawContextOnly) {
       openClawMockTracePath = path.join(tempRoot, "openclaw-mock-trace.txt");
       const mockPreloaderPath = path.join(tempRoot, "openclaw-mock-preload.mjs");
       await writeFile(openClawMockTracePath, "", { mode: 0o600 });
@@ -5000,6 +5037,8 @@ async function main() {
         console.log("PASS: isolated authenticated agent CRM activity intent, named opportunity, confirmation and persistence.");
       } else if (openClawContextOnly) {
         console.log("PASS: isolated authenticated browser chat over OpenClaw mock, authorized CRM context, permission allowlist, persistence, and foreign-reference rejection.");
+      } else if (openClawStatusOnly) {
+        console.log("PASS: isolated authenticated OpenClaw status IT/ES, accepted/rejected auth, unreachable/timeout, reload/navigation; no model call.");
       } else {
         console.log("PASS: isolated owner setup and browser login");
         console.log("PASS: all five quick-action modals, validation, keyboard focus, and language persistence");
@@ -5081,14 +5120,27 @@ async function main() {
     await stopProcess(webProcess);
     await stopProcess(apiProcess);
     if (pgStarted) {
-      spawnSync(path.join(pgBinDir, "pg_ctl"), ["-D", pgData, "-m", "immediate", "stop"], {
+      const stopped = spawnSync(path.join(pgBinDir, "pg_ctl"), ["-D", pgData, "-m", "immediate", "stop"], {
         cwd: root,
         env: baseEnv,
         stdio: "ignore",
         timeout: 15_000,
       });
+      if (openClawStatusOnly) assert.equal(stopped.status, 0, "only the disposable PostgreSQL cluster was stopped");
+    }
+    if (openClawStatusOnly) {
+      assert.equal(path.dirname(tempRoot), os.tmpdir());
+      assert.ok(path.basename(tempRoot).startsWith("nextform-quick-actions-e2e-"));
+      for (const service of [apiProcess, webProcess]) {
+        if (service) assert.ok(service.child.exitCode !== null || service.child.signalCode !== null,
+          "own test service terminated before temporary root removal");
+      }
     }
     await rm(tempRoot, { recursive: true, force: true });
+    if (openClawStatusOnly) {
+      await assert.rejects(access(tempRoot));
+      console.log("PASS: own API/Vite stopped, disposable PostgreSQL stopped and bounded temporary database/storage root removed");
+    }
   }
 }
 

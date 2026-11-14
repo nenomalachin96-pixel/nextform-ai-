@@ -65,6 +65,11 @@ Limite: test UI mediante rendering React offline, non login/browser
 autenticato. La cattura reale `/connections` ha mostrato correttamente la
 pagina di accesso, non il pannello protetto. Nessuna credenziale reale usata.
 
+Questo limite è stato successivamente chiuso con smoke browser autenticata
+su account/database temporanei e Gateway simulato: vedere
+`docs/openclaw-status-authenticated-browser-2026-11-14.md`.
+Non cambia i limiti del modello reale riportati sotto.
+
 ## #116 — verifica offline, limite live esplicito
 
 Aggiunta prova del supervisore come processo: CLI fittizia termina al primo

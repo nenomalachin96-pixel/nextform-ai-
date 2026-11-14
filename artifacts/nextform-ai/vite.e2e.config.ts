@@ -7,6 +7,18 @@ if (!apiOrigin) {
 }
 
 export default mergeConfig(baseConfig, {
+  plugins: process.env.NEXTFORM_OPENCLAW_STATUS_ONLY === "1" ? [{
+    name: "offline-openclaw-status-fonts",
+    enforce: "pre" as const,
+    transform(source: string, id: string) {
+      // Decorative font import only, removed before the browser receives CSS.
+      // Keep the browser's zero-external-request assertion strict.
+      if (id.split("?")[0].endsWith("/src/index.css")) {
+        return source.replace(/^@import url\('https:\/\/fonts\.googleapis\.com\/[^']*'\);\s*/m, "");
+      }
+      return null;
+    },
+  }] : [],
   server: {
     proxy: {
       "/api/": {
