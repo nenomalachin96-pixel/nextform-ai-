@@ -66,3 +66,11 @@ Static configuration validation is a separate layer from listener, authenticatio
 **Why:** a structurally safe loopback/token configuration can still have the chat endpoint disabled; conversely, an enabled endpoint cannot establish that lazy initialization or inference will succeed.
 
 **How to apply:** keep preflight claims limited to static requirements, never reuse them as live-model evidence. The targeted correction and offline startup/preflight proof are documented in `docs/openclaw-chat-config-preflight.md`.
+
+## Synthetic-runtime isolation prerequisites
+
+Do not equate successful namespace creation with a usable filesystem/network sandbox.
+
+**Why:** in the current environment distinct user/net/mount/PID namespaces were demonstrated, but the first private-mount prerequisite returned EPERM. No isolated runtime was started and no alternative privilege/mapping path was attempted after the denial.
+
+**How to apply:** fail closed before starting OpenClaw or a fake provider until filesystem confinement and the complete network barrier are independently demonstrated. The dated evidence, reproducible prerequisite-only script and limits are in `docs/openclaw-synthetic-runtime-isolation-2026-11-14.md`; these are not results of a native completions test.
