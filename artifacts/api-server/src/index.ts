@@ -8,8 +8,19 @@ import {
   pendingDocumentCleanupEnabled,
 } from "./lib/pendingDocumentCleanup";
 import { startOutlookEmailSyncWorker } from "./lib/outlookEmailSync";
+import { safeDatabaseErrorCode } from "./lib/databaseError";
 
-await recoverInterruptedBusinessScans();
+try {
+  await recoverInterruptedBusinessScans();
+} catch (error) {
+  const code = safeDatabaseErrorCode(error);
+  logger.fatal(
+    { event: "api_startup_database_recovery_failed", code },
+    "API startup aborted before listening",
+  );
+  throw new Error(`API startup aborted before listening (${code})`);
+}
+
 startWebhookWorker();
 startOutlookEmailSyncWorker();
 const testDataCleanupTimer = setInterval(() => {

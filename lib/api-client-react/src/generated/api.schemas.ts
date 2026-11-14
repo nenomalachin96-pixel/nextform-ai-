@@ -1379,6 +1379,25 @@ export interface HealthStatus {
   status: string;
 }
 
+export type ReadinessFailureStatus = typeof ReadinessFailureStatus[keyof typeof ReadinessFailureStatus];
+
+
+export const ReadinessFailureStatus = {
+  not_ready: 'not_ready',
+} as const;
+
+export type ReadinessFailureError = typeof ReadinessFailureError[keyof typeof ReadinessFailureError];
+
+
+export const ReadinessFailureError = {
+  DATABASE_UNAVAILABLE: 'DATABASE_UNAVAILABLE',
+} as const;
+
+export interface ReadinessFailure {
+  status: ReadinessFailureStatus;
+  error: ReadinessFailureError;
+}
+
 export type AiModelProvider = typeof AiModelProvider[keyof typeof AiModelProvider];
 
 

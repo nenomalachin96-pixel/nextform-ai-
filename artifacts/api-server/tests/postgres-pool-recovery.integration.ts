@@ -174,7 +174,9 @@ async function main() {
     const address = apiServer.address();
     assert.ok(address && typeof address !== "string");
     const healthUrl = `http://127.0.0.1:${address.port}/api/healthz`;
+    const readinessUrl = `http://127.0.0.1:${address.port}/api/readyz`;
     assert.equal((await fetch(healthUrl)).status, 200, "the API health endpoint starts normally");
+    assert.equal((await fetch(readinessUrl)).status, 200, "readiness succeeds when PostgreSQL is available");
 
     const termination = await admin.query<{ terminated: boolean }>(
       "SELECT pg_terminate_backend($1) AS terminated",
@@ -182,6 +184,11 @@ async function main() {
     );
     assert.equal(termination.rows[0]?.terminated, true, "the test terminated its idle backend");
     await waitForPoolError(poolLogs);
+    assert.equal(
+      (await fetch(readinessUrl)).status,
+      200,
+      "readiness recovers when the pool reconnects after an idle client disconnect",
+    );
     assert.equal(
       (await fetch(healthUrl)).status,
       200,

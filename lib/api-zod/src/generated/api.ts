@@ -9,10 +9,19 @@ import * as zod from 'zod';
 
 
 /**
- * Returns server health status
- * @summary Health check
+ * Returns success while the API process is alive, without checking dependencies
+ * @summary Liveness check
  */
 export const HealthCheckResponse = zod.object({
+  "status": zod.string()
+})
+
+
+/**
+ * Checks whether the API can reach PostgreSQL
+ * @summary Readiness check
+ */
+export const ReadinessCheckResponse = zod.object({
   "status": zod.string()
 })
 
