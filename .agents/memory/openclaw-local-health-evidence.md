@@ -38,3 +38,17 @@ This is a dated observation, not a live status source; revalidate it before rely
 **Why:** A public loopback health response, an authenticated API health route, and a model catalog check prove different things and must not be conflated.
 
 **How to apply:** Report each check separately. If the app route requires a real session/token and using it is not authorized, leave authenticated health and model state as not verified rather than treating HTTP 200 from another endpoint as proof.
+
+## Runtime diagnostics and shared live-test authorization
+
+The active API child can hold the runner's ephemeral Gateway token even when no persistent Gateway Secret exists. When explicitly authorized, use the existing non-generative helper from that server context; do not invent new credentials or equate a public health response with token acceptance.
+
+**Why:** the runner and API may be observable in `/proc` even when earlier inspection sessions could not identify them. Prior inability to inspect is not evidence that token sharing is broken.
+
+**How to apply:** keep credentials in memory only and report catalog aliases separately from provider-model readiness. The dated verification report is in `docs/openclaw-local-verification-2026-11-14.md`.
+
+The single READY authorization is shared across sessions and the existing task, not one call per context. Consult `docs/openclaw-ready-authorization.json` before any future attempt.
+
+**Why:** a concurrent task may already have consumed the same permission. Unknown global consumption must block another paid call.
+
+**How to apply:** reconcile the existing execution before designating one executor. Do not interpret a new “continue” or this session's zero attempts as a fresh permission.

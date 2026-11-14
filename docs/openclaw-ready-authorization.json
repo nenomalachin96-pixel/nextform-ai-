@@ -1,0 +1,17 @@
+{
+  "scope": "Single shared authorization for READY Gateway check, including the existing paused task",
+  "recordedAt": "2026-11-14T12:27:50Z",
+  "prompt": "Reply with exactly the word READY",
+  "maxOutputTokens": 16,
+  "automaticRetryAllowed": false,
+  "providerFallbackAllowed": false,
+  "attemptedByThisVerification": false,
+  "globalConsumptionState": "unknown",
+  "executionState": "blocked_pending_existing_execution_reconciliation",
+  "blockReason": "Existing task 111 is reported IN_PROGRESS; no authoritative exclusion of a previous or concurrent attempt is available in this session.",
+  "mustNotAttemptUntil": "The existing execution's result is reconciled and a single executor is established; a continue request is not a fresh authorization.",
+  "providerResponse": null,
+  "reportedModel": null,
+  "usage": null,
+  "cost": null
+}
