@@ -51,4 +51,4 @@ The single READY authorization is shared across sessions and the existing task, 
 
 **Why:** a concurrent task may already have consumed the same permission. Unknown global consumption must block another paid call.
 
-**How to apply:** reconcile the existing execution before designating one executor. Do not interpret a new “continue” or this session's zero attempts as a fresh permission.
+**How to apply:** the user subsequently supplied the task Agent's report of one failed attempt (`OPENCLAW_UNREACHABLE`). The shared READY authorization is now consumed, remote acceptance remains unknown, and no executor may reuse it. Do not interpret a new “continue”, restored connectivity or this session's zero attempts as fresh permission. See `docs/openclaw-ready-reconciliation-2026-11-14.md` for dated evidence and provenance limits; the report is not an independently observed provider log.
