@@ -476,7 +476,13 @@ async function main(): Promise<void> {
   }
 }
 
-void main().catch((error) => {
+export {
+  setupCluster, spawnNodeTsx, collectOutput, waitForExit, stopChild,
+  stopTemporaryPostgres, temporaryPostgresPid, getFreePort, waitForHttp,
+};
+export type { PgAdmin };
+
+if (path.resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) void main().catch((error) => {
   console.error(
     `FAIL: isolated PostgreSQL pool/readiness recovery (${error instanceof Error ? error.message : "unknown error"})`,
   );

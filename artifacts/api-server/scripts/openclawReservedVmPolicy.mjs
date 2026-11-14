@@ -166,6 +166,8 @@ export async function verifyOpenClawReadOnly({
  * Explicit consent is necessary, but cannot manufacture that capability.
  * Do not claim/consume a ledger, read a token, or dispatch while unsupported.
  */
+export const OPENCLAW_LIVE_CONTRACT_BLOCK_CODE = "OPENCLAW_LIVE_CONTRACT_UNSUPPORTED";
+
 export async function verifyOpenClawLiveModel({
   authorized = false,
 } = {}) {
@@ -175,7 +177,7 @@ export async function verifyOpenClawLiveModel({
   return {
     status: "blocked",
     evidence: "live_model_guard",
-    errorCode: "OPENCLAW_LIVE_CONTRACT_UNSUPPORTED",
+    errorCode: OPENCLAW_LIVE_CONTRACT_BLOCK_CODE,
     attempted: false,
     clientHttpAttempts: 0,
     providerRequestCount: null,

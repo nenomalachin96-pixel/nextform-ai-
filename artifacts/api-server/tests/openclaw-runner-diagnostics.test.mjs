@@ -65,6 +65,11 @@ try {
     child.stdout.on("data", data => { output += data; });
     child.stderr.on("data", data => { output += data; });
     await until(() => output.includes('"event":"gateway_started"'), "fixture startup");
+    const startupPolicy = output.trim().split("\n").map(line => JSON.parse(line))
+      .find(line => line.event === "runtime_safety_policy_loaded");
+    assert.equal(startupPolicy.policy, "OPENCLAW_LIVE_CONTRACT_UNSUPPORTED");
+    assert.equal(startupPolicy.liveModelCheckSupported, false);
+    assert.equal(startupPolicy.liveOptInEnabled, false);
     assert.equal(requests.length, 0, "startup must not perform diagnostics");
     child.kill("SIGUSR1");
     await until(() => authorized ? requests.length === 1 : output.includes("explicit_authorization_required"), "first trigger");

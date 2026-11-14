@@ -9,6 +9,12 @@ Run database-dependent startup recovery under a finite deadline before loading m
 
 For full PostgreSQL restart tests, compare `pg_postmaster_start_time()` across the restart rather than relying only on backend PIDs, which the operating system can reuse.
 
+For startup recovery deadline evidence, run the real API entrypoint against an owned temporary PostgreSQL cluster and observe the actual Drizzle UPDATE waiting on a separately held table lock in `pg_stat_activity`. A helper-only `pg_sleep` test does not establish coverage of imports, recovery, and listener ordering together. Resolve fixture entrypoints relative to the test module, not the invocation working directory.
+
+**Why:** Helper-only deadline coverage left the real recovery UPDATE unproven; workspace-filtered commands also change the working directory and can accidentally test a nonexistent entrypoint instead.
+
+**How to apply:** Hold the lock only in the disposable database, observe the actual blocked UPDATE before asserting timeout, verify no listener, then release and run the same entrypoint successfully. Allow asynchronous logger output to flush before asserting startup log ordering.
+
 **Why:** A production connection terminated by an administrator command emitted an unhandled pool error, killed the API process, and caused the deployment supervisor to stop all application artifacts despite a successful publish build. Separately, database startup/recovery must not leave the API waiting indefinitely or expose a listener before recovery finishes.
 
 **How to apply:** Keep a pool-specific error listener installed before the pool is used and configure finite connection and startup-recovery deadlines. Verify process survival with synthetic errors, readiness 503 for a connected-but-stalled query, no listener after startup recovery times out, and real PostgreSQL disconnect/reconnect with a disposable cluster. For full restarts, assert the server start timestamp changes. Preserve query rejections and avoid logging connection details.

@@ -10,6 +10,7 @@ import {
   isValidReservedVmGatewayConfig,
   openClawGatewayArgs,
   OPENCLAW_RESERVED_PORT,
+  OPENCLAW_LIVE_CONTRACT_BLOCK_CODE,
   resolveGatewayToken,
   reservedVmApiEnvironment,
   reservedVmGatewayEnvironment,
@@ -187,6 +188,17 @@ function startGateway() {
 }
 
 function startRunner() {
+  // Pure startup evidence from the imported policy; never runs a diagnostic.
+  log("runtime_safety_policy_loaded", {
+    pid: process.pid,
+    policy: OPENCLAW_LIVE_CONTRACT_BLOCK_CODE,
+    liveModelCheckSupported: false,
+    scheduledOutlookEnabled: process.env.NODE_ENV === "production"
+      || process.env.NEXTFORM_ENABLE_SCHEDULED_OUTLOOK_SYNC === "1",
+    webhookWorkerEnabled: process.env.NODE_ENV === "production"
+      || process.env.NEXTFORM_ENABLE_WEBHOOK_WORKER === "1",
+    liveOptInEnabled: isLiveModelCheckAuthorized(process.env),
+  });
   runtimeGatewayToken = resolveGatewayToken(process.env.OPENCLAW_GATEWAY_TOKEN);
   apiEnv = reservedVmApiEnvironment(process.env, gatewayConfig, runtimeGatewayToken);
   if (!existsSync(apiEntry)) {

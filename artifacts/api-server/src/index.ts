@@ -1,6 +1,6 @@
 import { logger } from "./lib/logger";
 import { safeDatabaseErrorCode } from "./lib/databaseError";
-import { withStartupDatabaseDeadline } from "./lib/startupDatabase";
+import { STARTUP_DATABASE_RECOVERY_TIMEOUT_MS, withStartupDatabaseDeadline } from "./lib/startupDatabase";
 
 let startupModules: Awaited<ReturnType<typeof loadStartupModules>>;
 
@@ -21,6 +21,7 @@ try {
     {
       event: "api_startup_database_recovery_started",
       databaseUrlConfigured: Boolean(process.env.DATABASE_URL),
+      recoveryDeadlineMs: STARTUP_DATABASE_RECOVERY_TIMEOUT_MS,
     },
     "Checking database before listening",
   );
