@@ -1,6 +1,11 @@
 import { isIP } from "node:net";
 import { OPENCLAW_CHAT_TIMEOUT_MS } from "./agentChatLimits";
 import { fail } from "./workspace";
+import { logger } from "./logger";
+import {
+  startOpenClawTransportDiagnostic,
+  type OpenClawTransportDiagnostic,
+} from "../../scripts/openclawTransportDiagnostics.mjs";
 export { OPENCLAW_CHAT_TIMEOUT_MS } from "./agentChatLimits";
 
 export type OpenClawMessage = {
@@ -153,9 +158,10 @@ async function request(
   config: GatewayConfig,
   path: "/health" | "/v1/chat/completions",
   body?: { model: string; messages: OpenClawMessage[]; max_tokens: number; stream: false },
+  diagnostic?: OpenClawTransportDiagnostic,
 ) {
   try {
-    return await fetch(new URL(path, config.baseUrl), {
+    const response = await fetch(new URL(path, config.baseUrl), {
       method: body ? "POST" : "GET",
       headers: {
         Authorization: `Bearer ${config.token}`,
@@ -166,6 +172,8 @@ async function request(
       redirect: "manual",
       signal: AbortSignal.timeout(body ? OPENCLAW_CHAT_TIMEOUT_MS : 5_000),
     });
+    diagnostic?.headers(response.status);
+    return response;
   } catch (error) {
     const name = error && typeof error === "object" && "name" in error
       ? String((error as { name: unknown }).name)
@@ -254,14 +262,37 @@ export async function completeWithOpenClaw(messages: OpenClawMessage[], maxToken
     fail(400, "AI_INPUT_LIMIT");
   }
 
+  const diagnostic = startOpenClawTransportDiagnostic({
+    kind: "app_chat",
+    write: (event) => logger.info(event),
+  });
+  try {
+    const content = await readCompletion(parsed.config, messages, maxTokens, diagnostic);
+    diagnostic.finish("response_complete");
+    return content;
+  } catch (error) {
+    const code = error && typeof error === "object" && "code" in error ? error.code : null;
+    diagnostic.finish(code === "OPENCLAW_TIMEOUT" ? "timeout"
+      : code === "OPENCLAW_INVALID_RESPONSE" || code === "OPENCLAW_EMPTY_RESPONSE" ? "invalid_response"
+      : code === "OPENCLAW_UNREACHABLE" ? "transport_error" : "http_error");
+    throw error;
+  }
+}
+
+async function readCompletion(
+  config: GatewayConfig,
+  messages: OpenClawMessage[],
+  maxTokens: number,
+  diagnostic: OpenClawTransportDiagnostic,
+): Promise<string> {
   let response: Response;
   try {
-    response = await request(parsed.config, "/v1/chat/completions", {
+    response = await request(config, "/v1/chat/completions", {
       model: OPENCLAW_GATEWAY_MODEL_ALIAS,
       messages,
       max_tokens: maxTokens,
       stream: false,
-    });
+    }, diagnostic);
   } catch (error) {
     fail(502, error instanceof OpenClawError ? error.code : "OPENCLAW_UNREACHABLE");
   }
@@ -273,7 +304,10 @@ export async function completeWithOpenClaw(messages: OpenClawMessage[], maxToken
     let errorPayload: unknown = null;
     try {
       errorPayload = await response.json();
-    } catch {
+    } catch (error) {
+      if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+        diagnostic.finish("timeout");
+      }
       await response.body?.cancel().catch(() => undefined);
     }
     fail(502, errorForResponse(response.status, errorPayload));
@@ -282,7 +316,10 @@ export async function completeWithOpenClaw(messages: OpenClawMessage[], maxToken
   let result: { choices?: { message?: { content?: unknown } }[] };
   try {
     result = await response.json() as typeof result;
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+      diagnostic.finish("timeout");
+    }
     fail(502, "OPENCLAW_INVALID_RESPONSE");
   }
   const content = result.choices?.[0]?.message?.content;

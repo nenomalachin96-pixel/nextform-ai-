@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { logger } from "../src/lib/logger";
+import { readOpenClawTransportDiagnostic } from "../scripts/openclawTransportDiagnostics.mjs";
 import { completeWithOpenClaw, OPENCLAW_CHAT_TIMEOUT_MS } from "../src/lib/openclawProvider";
 
 const originalFetch = globalThis.fetch;
@@ -7,6 +9,14 @@ const originalLocalMode = process.env.OPENCLAW_GATEWAY_LOCAL_MODE;
 const originalGatewayUrl = process.env.OPENCLAW_GATEWAY_URL;
 const originalGatewayToken = process.env.OPENCLAW_GATEWAY_TOKEN;
 
+const diagnosticEvents: { attemptId: string; phase: string; providerActivity: string }[] = [];
+const originalInfo = logger.info;
+logger.info = ((event: unknown) => {
+  if (event && typeof event === "object" && "event" in event
+    && event.event === "openclaw_transport") {
+    diagnosticEvents.push(event as typeof diagnosticEvents[number]);
+  }
+}) as typeof logger.info;
 try {
   process.env.OPENCLAW_GATEWAY_LOCAL_MODE = "1";
   delete process.env.OPENCLAW_GATEWAY_URL;
@@ -133,7 +143,33 @@ try {
   );
   assert.equal(appliedTimeoutMs, OPENCLAW_CHAT_TIMEOUT_MS);
   console.log("PASS: timed-out Gateway calls map to OPENCLAW_TIMEOUT with the bounded 60-second timeout");
+  globalThis.fetch = async () => new Response(new ReadableStream({
+    start(controller) {
+      controller.error(new DOMException("PRIVATE_BODY_DETAIL", "TimeoutError"));
+    },
+  }), { status: 200 });
+  await assert.rejects(
+    () => completeWithOpenClaw([{ role: "user", content: "PRIVATE_BODY_PROMPT" }], 16),
+    (error: unknown) => (error as { code?: string }).code === "OPENCLAW_INVALID_RESPONSE",
+  );
+  const bodyTimeoutId = diagnosticEvents.at(-1)!.attemptId;
+  assert.deepEqual(readOpenClawTransportDiagnostic(bodyTimeoutId)!.map(event => event.phase),
+    ["attempt_started", "http_headers_received", "timeout"]);
+  console.log("PASS: body timeout after headers is observable without changing the existing client error contract");
+  assert.ok(diagnosticEvents.some(event => event.phase === "http_headers_received"));
+  assert.ok(diagnosticEvents.some(event => event.phase === "response_complete"));
+  assert.ok(diagnosticEvents.some(event => event.phase === "timeout"));
+  assert.ok(diagnosticEvents.every(event => event.providerActivity === "not_observable"));
+  for (const id of new Set(diagnosticEvents.map(event => event.attemptId))) {
+    const trace = readOpenClawTransportDiagnostic(id)!;
+    assert.equal(trace[0].phase, "attempt_started");
+    assert.equal(trace.filter(event => !["attempt_started", "http_headers_received"].includes(event.phase)).length, 1);
+  }
+  assert.doesNotMatch(JSON.stringify(diagnosticEvents),
+    /unit-test-only-gateway-token|mock response|Sensitive upstream detail|Controlled response|PRIVATE_BODY/);
+  console.log("PASS: actual app adapter emits isolated sanitized phases, retaining existing responses and timeout behavior");
 } finally {
+  logger.info = originalInfo;
   globalThis.fetch = originalFetch;
   if (originalAbortSignalTimeout) {
     Object.defineProperty(AbortSignal, "timeout", originalAbortSignalTimeout);

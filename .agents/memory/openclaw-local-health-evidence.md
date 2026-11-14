@@ -52,3 +52,11 @@ The single READY authorization is shared across sessions and the existing task, 
 **Why:** a concurrent task may already have consumed the same permission. Unknown global consumption must block another paid call.
 
 **How to apply:** the user subsequently supplied the task Agent's report of one failed attempt (`OPENCLAW_UNREACHABLE`). The shared READY authorization is now consumed, remote acceptance remains unknown, and no executor may reuse it. Do not interpret a new “continue”, restored connectivity or this session's zero attempts as fresh permission. See `docs/openclaw-ready-reconciliation-2026-11-14.md` for dated evidence and provenance limits; the report is not an independently observed provider log.
+
+## Transport observability boundaries
+
+Client-side attempt, HTTP headers and terminal outcomes do not establish internal Gateway receipt or provider execution. Keep unavailable phases explicitly `not_observable`; never infer provider start from a local POST or model readiness from a catalog. Never forward raw Gateway stdout/stderr into application logs.
+
+**Why:** a timed-out request coincided with an unattributed main-thread stall, but available evidence could not locate the delay or establish remote acceptance.
+
+**How to apply:** use only fixed-schema, bounded, content-free metadata with per-attempt random correlation. Missing rate-limited logs are not evidence of no execution. The implementation limits and isolated/mock verification are documented in `docs/openclaw-transport-observability.md`; they do not authorize another live test or prove the historical stall fixed.

@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { claimReadyAuthorization, READY_PROMPT } from "./openclawLiveAuthorization.mjs";
+import { startOpenClawTransportDiagnostic } from "./openclawTransportDiagnostics.mjs";
 
 export const OPENCLAW_RESERVED_PORT = 18789;
 export const OPENCLAW_GPT6_LUNA_MODEL = "openai/gpt-6-luna";
@@ -180,16 +181,21 @@ export async function verifyOpenClawLiveModel({
   if (typeof fetchImpl !== "function") throw new Error("FETCH_UNAVAILABLE");
 
   const finish = await claimReadyAuthorization(authorizationPath);
+  const diagnostic = startOpenClawTransportDiagnostic({ kind: "live_check" });
   let report;
   try {
-    report = await sendApprovedLiveModelRequest(token, fetchImpl);
+    report = await sendApprovedLiveModelRequest(token, fetchImpl, diagnostic);
     return report;
   } finally {
+    diagnostic.finish(report?.status === "passed" ? "response_complete"
+      : report?.errorCode === "OPENCLAW_TIMEOUT" ? "timeout"
+      : report?.errorCode === "OPENCLAW_UNREACHABLE" ? "transport_error"
+      : report?.httpStatus && report.httpStatus >= 400 ? "http_error" : "invalid_response");
     await finish(report);
   }
 }
 
-async function sendApprovedLiveModelRequest(token, fetchImpl) {
+async function sendApprovedLiveModelRequest(token, fetchImpl, diagnostic) {
   const path = "/v1/chat/completions";
   const requestBody = {
     model: OPENCLAW_GATEWAY_MODEL_ALIAS,
@@ -211,6 +217,7 @@ async function sendApprovedLiveModelRequest(token, fetchImpl) {
       redirect: "manual",
       signal: AbortSignal.timeout(OPENCLAW_LIVE_MODEL_CHECK_TIMEOUT_MS),
     });
+    diagnostic.headers(response.status);
   } catch (error) {
     return {
       status: "failed",
@@ -232,7 +239,8 @@ async function sendApprovedLiveModelRequest(token, fetchImpl) {
   let payload = null;
   try {
     payload = await response.json();
-  } catch {
+  } catch (error) {
+    if (error?.name === "TimeoutError" || error?.name === "AbortError") diagnostic.finish("timeout");
     // Never log arbitrary provider response text.
   }
   const requestPolicy = {
