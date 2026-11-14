@@ -3,8 +3,7 @@ import { randomBytes } from "node:crypto";
 export const OPENCLAW_RESERVED_PORT = 18789;
 export const OPENCLAW_GPT6_LUNA_MODEL = "openai/gpt-6-luna";
 export const OPENCLAW_GATEWAY_MODEL_ALIAS = "openclaw/default";
-export const OPENCLAW_SMOKE_TIMEOUT_MS = 60_000;
-export const OPENCLAW_SMOKE_MAX_TOKENS = 1024;
+export const OPENCLAW_READONLY_CHECK_TIMEOUT_MS = 5_000;
 
 export function resolveGatewayToken(configuredToken, generate = () => randomBytes(32).toString("base64url")) {
   const configured = typeof configuredToken === "string" ? configuredToken.trim() : "";
@@ -13,6 +12,146 @@ export function resolveGatewayToken(configuredToken, generate = () => randomByte
 
 export function openClawGatewayArgs(port = OPENCLAW_RESERVED_PORT) {
   return ["gateway", "run", "--bind", "loopback", "--port", String(port)];
+}
+
+export function isReadOnlyCatalogCheckAuthorized(environment) {
+  return environment?.OPENCLAW_ALLOW_AUTHENTICATED_CATALOG_CHECK === "1";
+}
+
+function verificationFailure(error) {
+  const name = error && typeof error === "object" && "name" in error
+    ? String(error.name)
+    : "";
+  return name === "TimeoutError" || name === "AbortError"
+    ? "OPENCLAW_TIMEOUT"
+    : "OPENCLAW_UNREACHABLE";
+}
+
+function advertisedModelIds(payload) {
+  if (!payload || typeof payload !== "object" || !Array.isArray(payload.data)) return [];
+  return [...new Set(payload.data
+    .map((entry) => entry && typeof entry === "object" ? entry.id : null)
+    .filter((id) => typeof id === "string" && id.length > 0 && id.length <= 128)
+    .map((id) => id.replace(/[\u0000-\u001f\u007f]/g, "")))].slice(0, 100);
+}
+
+/**
+ * Read-only local Gateway check. Callers must obtain explicit operator
+ * authorization before supplying the runtime token.
+ */
+export async function verifyOpenClawReadOnly({
+  authorized = false,
+  token,
+  fetchImpl = globalThis.fetch,
+} = {}) {
+  if (authorized !== true) {
+    throw new Error("OPENCLAW_DIAGNOSTIC_AUTHORIZATION_REQUIRED");
+  }
+  if (typeof token !== "string" || !token.trim()) {
+    throw new Error("OPENCLAW_TOKEN_REQUIRED");
+  }
+  if (typeof fetchImpl !== "function") throw new Error("FETCH_UNAVAILABLE");
+
+  const baseUrl = `http://127.0.0.1:${OPENCLAW_RESERVED_PORT}`;
+  const headers = {
+    Authorization: `Bearer ${token.trim()}`,
+    Accept: "application/json",
+  };
+  const checkGet = async (path) => {
+    try {
+      const response = await fetchImpl(`${baseUrl}${path}`, {
+        method: "GET",
+        headers,
+        redirect: "manual",
+        signal: AbortSignal.timeout(OPENCLAW_READONLY_CHECK_TIMEOUT_MS),
+      });
+      let payload = null;
+      if (path === "/v1/models") payload = await response.json().catch(() => null);
+      await response.body?.cancel().catch(() => undefined);
+      return { response, payload };
+    } catch (error) {
+      return { errorCode: verificationFailure(error) };
+    }
+  };
+
+  const healthCheck = await checkGet("/health");
+  const catalogCheck = await checkGet("/v1/models");
+  const health = healthCheck.response
+    ? {
+        status: healthCheck.response.ok ? "passed" : "failed",
+        httpStatus: healthCheck.response.status,
+        authenticatedRequest: true,
+        provesAuthentication: false,
+        ...(healthCheck.response.ok ? {} : {
+          errorCode: healthCheck.response.status === 401 || healthCheck.response.status === 403
+            ? "OPENCLAW_AUTH_FAILED"
+            : "OPENCLAW_HEALTH_FAILED",
+        }),
+      }
+    : {
+        status: "failed",
+        authenticatedRequest: true,
+        provesAuthentication: false,
+        errorCode: healthCheck.errorCode,
+      };
+
+  let modelCatalog;
+  let modelReport;
+  if (catalogCheck.response) {
+    const response = catalogCheck.response;
+    const ids = response.ok ? advertisedModelIds(catalogCheck.payload) : [];
+    const validCatalog = response.ok
+      && catalogCheck.payload
+      && typeof catalogCheck.payload === "object"
+      && Array.isArray(catalogCheck.payload.data);
+    modelCatalog = {
+      status: validCatalog ? "passed" : "failed",
+      httpStatus: response.status,
+      authenticationConfirmed: response.ok,
+      ...(validCatalog ? { advertisedModelIds: ids } : {}),
+      ...(!response.ok
+        ? sanitizeOpenClawResponseError(response.status, catalogCheck.payload)
+        : !validCatalog ? { errorCode: "OPENCLAW_INVALID_RESPONSE" } : {}),
+    };
+    modelReport = {
+      configuredProviderModel: OPENCLAW_GPT6_LUNA_MODEL,
+      advertisedGatewayAlias: OPENCLAW_GATEWAY_MODEL_ALIAS,
+      gatewayAliasAdvertised: validCatalog && ids.includes(OPENCLAW_GATEWAY_MODEL_ALIAS),
+      providerModelAdvertised: validCatalog && ids.includes(OPENCLAW_GPT6_LUNA_MODEL),
+      effectiveProviderAvailability: "not_verified",
+      availabilityLimit: "The Gateway catalog reports OpenClaw model IDs; it does not verify provider credentials or successful inference.",
+    };
+  } else {
+    modelCatalog = {
+      status: "failed",
+      authenticationConfirmed: false,
+      errorCode: catalogCheck.errorCode,
+    };
+    modelReport = {
+      configuredProviderModel: OPENCLAW_GPT6_LUNA_MODEL,
+      advertisedGatewayAlias: OPENCLAW_GATEWAY_MODEL_ALIAS,
+      gatewayAliasAdvertised: null,
+      providerModelAdvertised: null,
+      effectiveProviderAvailability: "not_verified",
+      availabilityLimit: "The Gateway model catalog could not be read.",
+    };
+  }
+
+  return {
+    gatewayHealth: health,
+    modelCatalog,
+    model: modelReport,
+    requestPolicy: {
+      methods: ["GET"],
+      paths: ["/health", "/v1/models"],
+      chatCompletionsRequested: false,
+    },
+    limitations: [
+      "The /health endpoint may be public; its HTTP status alone does not prove token validity.",
+      "A successful authenticated /v1/models response verifies Gateway token acceptance, not upstream provider access.",
+      "The catalog does not establish that the configured provider model can complete inference.",
+    ],
+  };
 }
 
 export function reservedVmApiEnvironment(baseEnvironment, configPath, gatewayToken) {

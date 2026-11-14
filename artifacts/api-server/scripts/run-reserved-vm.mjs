@@ -5,17 +5,15 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   gatewayFailureAction,
+  isReadOnlyCatalogCheckAuthorized,
   isValidReservedVmGatewayConfig,
   openClawGatewayArgs,
-  OPENCLAW_GATEWAY_MODEL_ALIAS,
-  OPENCLAW_SMOKE_MAX_TOKENS,
-  OPENCLAW_SMOKE_TIMEOUT_MS,
-  sanitizeOpenClawResponseError,
   OPENCLAW_RESERVED_PORT,
   resolveGatewayToken,
   reservedVmApiEnvironment,
   reservedVmGatewayEnvironment,
   restartDelayMs,
+  verifyOpenClawReadOnly,
 } from "./openclawReservedVmPolicy.mjs";
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -31,7 +29,7 @@ let restartTimer;
 let restartCount = 0;
 let gatewayStartedAt = 0;
 let stopping = false;
-let smokeTestRunning = false;
+let readOnlyCheckRunning = false;
 
 function resolveOpenClawCli() {
   try {
@@ -189,9 +187,10 @@ function startRunner() {
 
   process.on("SIGINT", () => stop(0));
   process.on("SIGTERM", () => stop(0));
-  process.on("SIGUSR1", () => {
-    void verifyOpenClawOnce();
-  });
+  // Authorize a read-only check by setting OPENCLAW_ALLOW_AUTHENTICATED_CATALOG_CHECK=1
+  // before starting the local runner, then send SIGUSR1 once to the runner PID.
+  // The runtime token stays in memory and is never written to the diagnostic report.
+  process.on("SIGUSR1", () => void verifyOpenClawReadOnlyOnce());
   apiProcess = spawn(process.execPath, [apiEntry], {
     env: apiEnv,
     stdio: "inherit",
@@ -211,131 +210,24 @@ function startRunner() {
   startGateway();
 }
 
-function sanitizeVerificationError(error) {
-  const name = error && typeof error === "object" && "name" in error
-    ? String(error.name)
-    : "";
-  return name === "TimeoutError" || name === "AbortError"
-    ? "OPENCLAW_TIMEOUT"
-    : "OPENCLAW_UNREACHABLE";
-}
-
-async function verifyOpenClawOnce() {
-  if (smokeTestRunning) {
-    log("gateway_smoke_test_skipped", { reason: "already_running" });
+async function verifyOpenClawReadOnlyOnce() {
+  if (!isReadOnlyCatalogCheckAuthorized(process.env)) {
+    log("gateway_readonly_check_skipped", { reason: "explicit_authorization_required" });
     return;
   }
-  smokeTestRunning = true;
+  if (readOnlyCheckRunning) {
+    log("gateway_readonly_check_skipped", { reason: "already_running" });
+    return;
+  }
+  readOnlyCheckRunning = true;
   try {
-    const baseUrl = `http://127.0.0.1:${OPENCLAW_RESERVED_PORT}`;
-    const headers = {
-      Authorization: `Bearer ${runtimeGatewayToken}`,
-      Accept: "application/json",
-    };
-    let health;
-    try {
-      health = await fetch(`${baseUrl}/health`, {
-        headers: { Accept: "application/json" },
-        redirect: "manual",
-        signal: AbortSignal.timeout(5_000),
-      });
-    } catch (error) {
-      log("gateway_health_check", { status: "failed", errorCode: sanitizeVerificationError(error) });
-      return;
-    }
-    await health.body?.cancel().catch(() => undefined);
-    if (!health.ok) {
-      log("gateway_health_check", {
-        status: "failed",
-        httpStatus: health.status,
-        errorCode: health.status === 401 || health.status === 403
-          ? "OPENCLAW_AUTH_FAILED"
-          : "OPENCLAW_HEALTH_FAILED",
-      });
-      return;
-    }
-    log("gateway_health_check", { status: "passed", httpStatus: health.status });
-
-    let authCheck;
-    try {
-      authCheck = await fetch(`${baseUrl}/v1/models`, {
-        headers,
-        redirect: "manual",
-        signal: AbortSignal.timeout(5_000),
-      });
-    } catch (error) {
-      log("gateway_auth_check", { status: "failed", errorCode: sanitizeVerificationError(error) });
-      return;
-    }
-    const authPayload = await authCheck.json().catch(() => null);
-    await authCheck.body?.cancel().catch(() => undefined);
-    if (!authCheck.ok) {
-      log("gateway_auth_check", {
-        status: "failed",
-        httpStatus: authCheck.status,
-        ...sanitizeOpenClawResponseError(authCheck.status, authPayload),
-      });
-      return;
-    }
-    const advertisedModels = Array.isArray(authPayload?.data)
-      ? authPayload.data
-        .map((entry) => entry && typeof entry === "object" ? entry.id : null)
-        .filter((id) => typeof id === "string")
-      : [];
-    log("gateway_auth_check", {
-      status: "passed",
-      httpStatus: authCheck.status,
-      defaultAliasListed: advertisedModels.includes(OPENCLAW_GATEWAY_MODEL_ALIAS),
+    const report = await verifyOpenClawReadOnly({
+      authorized: true,
+      token: runtimeGatewayToken,
     });
-
-    const startedAt = Date.now();
-    try {
-      const response = await fetch(`${baseUrl}/v1/chat/completions`, {
-        method: "POST",
-        headers: { ...headers, "Content-Type": "application/json" },
-        redirect: "manual",
-        body: JSON.stringify({
-          model: OPENCLAW_GATEWAY_MODEL_ALIAS,
-          messages: [{
-            role: "user",
-            content: "Reply with only OK. Do not call tools or perform any action.",
-          }],
-           max_tokens: OPENCLAW_SMOKE_MAX_TOKENS,
-          tools: [],
-          tool_choice: "none",
-          stream: false,
-        }),
-        signal: AbortSignal.timeout(OPENCLAW_SMOKE_TIMEOUT_MS),
-      });
-      const result = await response.json().catch(() => null);
-      const text = result?.choices?.[0]?.message?.content;
-      log("gateway_smoke_request", {
-        status: response.ok && typeof text === "string" && text.trim() ? "passed" : "failed",
-        model: OPENCLAW_GATEWAY_MODEL_ALIAS,
-        httpStatus: response.status,
-        latencyMs: Date.now() - startedAt,
-        ...(!response.ok
-          ? sanitizeOpenClawResponseError(response.status, result)
-          : typeof text !== "string" || !text.trim()
-            ? {
-                errorCode: "OPENCLAW_EMPTY_RESPONSE",
-                diagnosticCategory: "empty_response",
-                errorOrigin: "unknown",
-              }
-            : {}),
-      });
-    } catch (error) {
-      log("gateway_smoke_request", {
-        status: "failed",
-        model: OPENCLAW_GATEWAY_MODEL_ALIAS,
-        latencyMs: Date.now() - startedAt,
-        errorCode: sanitizeVerificationError(error),
-        diagnosticCategory: "transport",
-        errorOrigin: "gateway",
-      });
-    }
+    log("gateway_readonly_check", report);
   } finally {
-    smokeTestRunning = false;
+    readOnlyCheckRunning = false;
   }
 }
 

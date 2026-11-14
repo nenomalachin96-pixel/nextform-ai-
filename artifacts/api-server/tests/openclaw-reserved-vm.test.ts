@@ -2,26 +2,33 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   gatewayFailureAction,
+  isReadOnlyCatalogCheckAuthorized,
   isValidReservedVmGatewayConfig,
   openClawGatewayArgs,
   openClawResponseErrorCode,
   OPENCLAW_GATEWAY_MODEL_ALIAS,
   OPENCLAW_GPT6_LUNA_MODEL,
-  OPENCLAW_SMOKE_MAX_TOKENS,
-  OPENCLAW_SMOKE_TIMEOUT_MS,
+  OPENCLAW_READONLY_CHECK_TIMEOUT_MS,
   OPENCLAW_RESERVED_PORT,
   resolveGatewayToken,
   reservedVmApiEnvironment,
   reservedVmGatewayEnvironment,
   restartDelayMs,
   sanitizeOpenClawResponseError,
+  verifyOpenClawReadOnly,
 } from "../scripts/openclawReservedVmPolicy.mjs";
 
 assert.equal(OPENCLAW_RESERVED_PORT, 18789);
 assert.equal(OPENCLAW_GPT6_LUNA_MODEL, "openai/gpt-6-luna");
 assert.equal(OPENCLAW_GATEWAY_MODEL_ALIAS, "openclaw/default");
-assert.equal(OPENCLAW_SMOKE_TIMEOUT_MS, 60_000);
-assert.equal(OPENCLAW_SMOKE_MAX_TOKENS, 1024);
+assert.equal(OPENCLAW_READONLY_CHECK_TIMEOUT_MS, 5_000);
+assert.equal(isReadOnlyCatalogCheckAuthorized({}), false);
+assert.equal(isReadOnlyCatalogCheckAuthorized({
+  OPENCLAW_ALLOW_AUTHENTICATED_CATALOG_CHECK: "true",
+}), false);
+assert.equal(isReadOnlyCatalogCheckAuthorized({
+  OPENCLAW_ALLOW_AUTHENTICATED_CATALOG_CHECK: "1",
+}), true);
 assert.deepEqual(openClawGatewayArgs(), [
   "gateway", "run", "--bind", "loopback", "--port", "18789",
 ]);
@@ -184,4 +191,61 @@ assert.equal(gatewayEnvironment.DATABASE_URL, undefined);
 assert.equal(gatewayEnvironment.SESSION_SECRET, undefined);
 assert.equal(gatewayEnvironment.MS_CLIENT_SECRET, undefined);
 
-console.log("PASS: Reserved VM runner isolates Gateway environment, preserves API env, and uses bounded loopback restart policy");
+const readonlyRequests = [];
+await assert.rejects(
+  () => verifyOpenClawReadOnly({
+    token: "test-only-not-authorized-token",
+    fetchImpl: async () => {
+      throw new Error("unauthorized diagnostics must not make requests");
+    },
+  }),
+  (error: unknown) => (error as Error).message === "OPENCLAW_DIAGNOSTIC_AUTHORIZATION_REQUIRED",
+);
+const readonlyReport = await verifyOpenClawReadOnly({
+  authorized: true,
+  token: "test-only-authorized-gateway-token",
+  fetchImpl: async (input, init) => {
+    readonlyRequests.push({ url: String(input), init });
+    assert.equal(init.method, "GET");
+    assert.equal(new Headers(init.headers).get("authorization"), "Bearer test-only-authorized-gateway-token");
+    assert.equal(init.redirect, "manual");
+    assert.equal(init.signal instanceof AbortSignal, true);
+    if (String(input).endsWith("/health")) {
+      return new Response(JSON.stringify({ status: "live" }), { status: 200 });
+    }
+    assert.equal(String(input), "http://127.0.0.1:18789/v1/models");
+    return new Response(JSON.stringify({
+      object: "list",
+      data: [{ id: "openclaw/default" }, { id: "openclaw/main" }],
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  },
+});
+assert.deepEqual(readonlyRequests.map(({ url }) => url), [
+  "http://127.0.0.1:18789/health",
+  "http://127.0.0.1:18789/v1/models",
+]);
+assert.equal(readonlyReport.gatewayHealth.provesAuthentication, false);
+assert.equal(readonlyReport.modelCatalog.authenticationConfirmed, true);
+assert.deepEqual(readonlyReport.modelCatalog.advertisedModelIds, ["openclaw/default", "openclaw/main"]);
+assert.equal(readonlyReport.model.gatewayAliasAdvertised, true);
+assert.equal(readonlyReport.model.providerModelAdvertised, false);
+assert.equal(readonlyReport.model.effectiveProviderAvailability, "not_verified");
+assert.equal(readonlyReport.requestPolicy.chatCompletionsRequested, false);
+assert.doesNotMatch(JSON.stringify(readonlyReport), /test-only-authorized-gateway-token/);
+assert.equal(readonlyRequests.some(({ url }) => url.includes("/v1/chat/completions")), false);
+
+const rejectedCatalogReport = await verifyOpenClawReadOnly({
+  authorized: true,
+  token: "test-only-rejected-gateway-token",
+  fetchImpl: async (input) => new Response(
+    String(input).endsWith("/health") ? JSON.stringify({ status: "live" }) : JSON.stringify({ error: "unauthorized" }),
+    { status: String(input).endsWith("/health") ? 200 : 401 },
+  ),
+});
+assert.equal(rejectedCatalogReport.gatewayHealth.status, "passed");
+assert.equal(rejectedCatalogReport.gatewayHealth.provesAuthentication, false);
+assert.equal(rejectedCatalogReport.modelCatalog.authenticationConfirmed, false);
+assert.equal(rejectedCatalogReport.modelCatalog.errorCode, "OPENCLAW_AUTH_FAILED");
+assert.equal(rejectedCatalogReport.model.effectiveProviderAvailability, "not_verified");
+
+console.log("PASS: Reserved VM runner keeps tokens private and reports authenticated catalog data without inference requests");
