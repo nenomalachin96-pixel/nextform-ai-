@@ -16,6 +16,15 @@ This is a dated observation, not a live status source; revalidate it before rely
 - **Worker defaults:** code disables webhook delivery in development unless explicitly opted in and disables scheduled Outlook sync in development unless explicitly opted in. Runtime opt-in flag values were not inspected.
 - No credentials or Secrets were read, used, displayed, copied, or changed; no provider calls, prompts, installs, service starts/restarts, data changes, or publication occurred. The web, API, and component-preview workflows were reported running; QA had finished. No workflow was restarted.
 
+## Follow-up check — 2026-11-14
+
+- Direct requests explicitly bypassing proxies confirmed `GET 127.0.0.1:18789/health` as HTTP 200 JSON, `GET 127.0.0.1:80/api/healthz` as HTTP 200 JSON, and anonymous `GET 127.0.0.1:80/api/openclaw/health` as HTTP 401.
+- A presence-only Secrets check reported `OPENCLAW_GATEWAY_TOKEN` absent from development/shared Replit Secrets. The runner code generates a random in-memory token when its process environment has no configured token and passes the same token to the API and Gateway. The process environment value was not inspected, so the active token source was not established.
+- The app health route is protected by `privateAccess`; without an authenticated app session it does not invoke the server-side Gateway health check. The runner's `SIGUSR1` diagnostic proceeds from a local `/v1/models` request to a chat-completion POST, so it was not invoked under the no-prompt constraint.
+- The local config declares `loopback`, port 18789, and expected model `openai/gpt-6-luna`; no evidence established the model is loaded or listed by the live Gateway.
+- `ss` did not show port 18789; only one `node` process was visible in the shell's network namespace, which matched the shell namespace. The direct local response still succeeded. The exact supervisor/namespace/port-forwarding cause is not proven; do not assert a specific explanation.
+- No credentials were read or used, no model/catalog request was sent, and no service was started or restarted. Workflow status reported web/API/preview running and QA finished. Development worker opt-in values were not inspected; code defaults keep the webhook and scheduled Outlook workers off in development unless explicitly enabled.
+
 **Why:** A public loopback health response, an authenticated API health route, and a model catalog check prove different things and must not be conflated.
 
 **How to apply:** Report each check separately. If the app route requires a real session/token and using it is not authorized, leave authenticated health and model state as not verified rather than treating HTTP 200 from another endpoint as proof.
