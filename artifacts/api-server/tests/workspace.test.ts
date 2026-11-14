@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import {
   acquisitionStrategies, agentChatMessages, db, opportunityActivities, opportunityStageHistory, pool, socialAccounts, socialConnectionStates, socialOAuthStates,
@@ -35,6 +35,7 @@ import integrationHubRouter from "../src/routes/integration-hub";
 import integrationOAuthRouter from "../src/routes/integration-oauth";
 import integrationCalendarRouter from "../src/routes/integration-calendar";
 import integrationAutomationsRouter from "../src/routes/integration-automations";
+import instagramWebhookRouter from "../src/routes/instagram-webhook";
 import { decryptProviderToken, encryptProviderToken } from "../src/lib/integrationProviders";
 import { encryptIntegrationValue } from "../src/lib/integrationSecurity";
 import { AGENT_ACTIONS } from "../src/lib/agentActions";
@@ -56,6 +57,8 @@ function response() {
   const res = {
     status(code: number) { state.status = code; return res; },
     json(body: unknown) { state.body = body; return res; },
+    type(_contentType: string) { return res; },
+    send(body: unknown) { state.body = body; return res; },
     end() { return res; },
     sendStatus(code: number) { state.status = code; return res; },
     redirect(code: number, location: string) { state.status = code; state.location = location; return res; },
@@ -79,6 +82,30 @@ async function invoke(router: any, path: string, method: string, uid: string, bo
     }
     throw error;
   }
+  return state;
+}
+
+async function invokeInstagramWebhook(
+  method: "get" | "post",
+  query: Record<string, string> = {},
+  body: unknown = {},
+  rawBody?: Buffer,
+  signature?: string,
+) {
+  const path = "/webhooks/meta/instagram";
+  const layer = instagramWebhookRouter.stack.find((item: any) =>
+    item.route?.path === path && item.route?.methods[method]);
+  assert.ok(layer, `${method} ${path} webhook handler exists`);
+  const { res, state } = response();
+  const req = request(null, body, {}, query, method.toUpperCase()) as any;
+  req.rawBody = rawBody;
+  req.is = (contentType: string) => contentType === "application/json";
+  req.get = (name: string) => {
+    if (name.toLowerCase() === "x-hub-signature-256") return signature;
+    if (name.toLowerCase() === "content-type") return "application/json";
+    return undefined;
+  };
+  await layer.route.stack[0].handle(req, res, (() => {}) as NextFunction);
   return state;
 }
 
@@ -1778,7 +1805,7 @@ async function main() {
       assert.equal(hubForOwner.body.providers.find((item: { id: string }) => item.id === "google_calendar").status, "connected");
       const instagramProvider = hubForOwner.body.providers.find((item: { id: string }) => item.id === "instagram");
       assert.equal(instagramProvider.features.includes("inbound_message_lead_preview"), false);
-      assert.ok(instagramProvider.limitations.includes("instagram_message_receiver_not_implemented"));
+      assert.ok(instagramProvider.limitations.includes("instagram_meta_review_required"));
       const tiktokProvider = hubForOwner.body.providers.find((item: { id: string }) => item.id === "tiktok");
       assert.equal(tiktokProvider.features.includes("profile_connection"), true);
       assert.ok(tiktokProvider.limitations.includes("tiktok_message_receiver_not_implemented"));
@@ -2829,6 +2856,165 @@ async function main() {
           email: "fixture-lead@example.test", originalMessage: "Richiesta di informazioni",
         },
       };
+      const previousInstagramWebhookEnv = {
+        appSecret: process.env.META_APP_SECRET,
+        verifyToken: process.env.INSTAGRAM_WEBHOOK_VERIFY_TOKEN,
+        approved: process.env.INSTAGRAM_WEBHOOKS_APPROVED,
+      };
+      try {
+        const instagramAppSecret = "offline-instagram-webhook-secret";
+        const instagramVerifyToken = "offline-instagram-verify-token";
+        process.env.META_APP_SECRET = instagramAppSecret;
+        process.env.INSTAGRAM_WEBHOOK_VERIFY_TOKEN = instagramVerifyToken;
+        process.env.INSTAGRAM_WEBHOOKS_APPROVED = "false";
+        await db.insert(integrationConnections).values({
+          userId: a,
+          provider: "instagram_graph",
+          status: "connected",
+          externalAccountId: "fixture-instagram-business-account",
+          accountName: "fixture_brand",
+          scopes: ["instagram_basic", "instagram_manage_messages", "pages_manage_metadata", "pages_show_list"],
+          updatedAt: new Date(),
+        }).onConflictDoUpdate({
+          target: [integrationConnections.userId, integrationConnections.provider],
+          set: {
+            status: "connected",
+            externalAccountId: "fixture-instagram-business-account",
+            accountName: "fixture_brand",
+            scopes: ["instagram_basic", "instagram_manage_messages", "pages_manage_metadata", "pages_show_list"],
+            updatedAt: new Date(),
+          },
+        });
+        const rejectedChallenge = await invokeInstagramWebhook("get", {
+          "hub.mode": "subscribe",
+          "hub.verify_token": "wrong-token",
+          "hub.challenge": "fixture-challenge",
+        });
+        assert.equal(rejectedChallenge.status, 403);
+        const verifiedChallenge = await invokeInstagramWebhook("get", {
+          "hub.mode": "subscribe",
+          "hub.verify_token": instagramVerifyToken,
+          "hub.challenge": "fixture-challenge",
+        });
+        assert.equal(verifiedChallenge.status, 200);
+        assert.equal(verifiedChallenge.body, "fixture-challenge",
+          "Meta's public subscription challenge is returned only for the configured verify token");
+
+        const instagramWebhookBody = {
+          object: "instagram",
+          entry: [{
+            id: "fixture-instagram-business-account",
+            messaging: [{
+              sender: { id: "sender-scoped-id" },
+              recipient: { id: "fixture-instagram-business-account" },
+              timestamp: Date.now(),
+              message: { mid: "fixture-instagram-message-1", text: "Vorrei informazioni su un servizio." },
+            }],
+          }],
+        };
+        const instagramRawBody = Buffer.from(JSON.stringify(instagramWebhookBody));
+        const instagramSignature = `sha256=${createHmac("sha256", instagramAppSecret)
+          .update(instagramRawBody).digest("hex")}`;
+        const disabledInstagramReceiver = await invokeInstagramWebhook(
+          "post", {}, instagramWebhookBody, instagramRawBody, instagramSignature,
+        );
+        assert.equal(disabledInstagramReceiver.status, 503,
+          "inbound events remain disabled until the Meta app is explicitly marked approved");
+        process.env.INSTAGRAM_WEBHOOKS_APPROVED = "true";
+        const invalidInstagramSignature = await invokeInstagramWebhook(
+          "post", {}, instagramWebhookBody, instagramRawBody, `sha256=${"00".repeat(32)}`,
+        );
+        assert.equal(invalidInstagramSignature.status, 401);
+        assert.equal((await db.select().from(integrationAutomationRuns).where(and(
+          eq(integrationAutomationRuns.userId, a),
+          eq(integrationAutomationRuns.externalEventId, "fixture-instagram-message-1"),
+        ))).length, 0, "bad signatures never enqueue an Inbox preview");
+        assert.equal((await db.select().from(integrationAutomationRuns).where(eq(
+          integrationAutomationRuns.externalEventId, "fixture-instagram-message-1",
+        ))).length, 0);
+
+        const leadsBeforeInstagramWebhook = (await db.select().from(leadInbox).where(eq(leadInbox.userId, a))).length;
+        const [instagramFirst, instagramReplay] = await Promise.all([
+          invokeInstagramWebhook("post", {}, instagramWebhookBody, instagramRawBody, instagramSignature),
+          invokeInstagramWebhook("post", {}, instagramWebhookBody, instagramRawBody, instagramSignature),
+        ]);
+        assert.equal(instagramFirst.status, 200);
+        assert.equal(instagramReplay.status, 200);
+        assert.equal((await db.select().from(integrationAutomationRuns).where(and(
+          eq(integrationAutomationRuns.userId, a),
+          eq(integrationAutomationRuns.provider, "instagram"),
+          eq(integrationAutomationRuns.externalAccountId, "fixture-instagram-business-account"),
+          eq(integrationAutomationRuns.externalEventId, "fixture-instagram-message-1"),
+        ))).length, 1, "replayed webhook delivery creates exactly one pending preview");
+        const instagramRun = (await db.select().from(integrationAutomationRuns).where(and(
+          eq(integrationAutomationRuns.userId, a),
+          eq(integrationAutomationRuns.provider, "instagram"),
+          eq(integrationAutomationRuns.externalAccountId, "fixture-instagram-business-account"),
+          eq(integrationAutomationRuns.externalEventId, "fixture-instagram-message-1"),
+        )))[0]!;
+        assert.equal(instagramRun.status, "awaiting_confirmation");
+        assert.equal(instagramRun.userId, a, "the authorized account connection determines the preview owner");
+        assert.equal((await db.select().from(leadInbox).where(eq(leadInbox.userId, a))).length,
+          leadsBeforeInstagramWebhook, "webhook receipt creates no CRM lead before explicit confirmation");
+        assert.equal((await invoke(integrationAutomationsRouter, "/integration-automations", "get", b)).body.runs
+          .some((run: { id: string }) => run.id === instagramRun.id), false,
+        "another user cannot list the authorized account's preview");
+        await assert.rejects(
+          () => invoke(integrationAutomationsRouter, "/integration-automations/runs/:runId/confirm", "post", b,
+            { confirmed: true }, { runId: instagramRun.id }),
+          { code: "NOT_FOUND" },
+          "another user cannot confirm the authorized account's preview");
+
+        const unauthorizedAccountBody = {
+          object: "instagram",
+          entry: [{
+            id: "unlinked-instagram-account",
+            messaging: [{
+              sender: { id: "sender-scoped-id" },
+              recipient: { id: "unlinked-instagram-account" },
+              timestamp: Date.now(),
+              message: { mid: "fixture-instagram-unowned-message", text: "Unlinked account message" },
+            }],
+          }],
+        };
+        const unauthorizedRawBody = Buffer.from(JSON.stringify(unauthorizedAccountBody));
+        const unauthorizedSignature = `sha256=${createHmac("sha256", instagramAppSecret)
+          .update(unauthorizedRawBody).digest("hex")}`;
+        assert.equal((await invokeInstagramWebhook(
+          "post", {}, unauthorizedAccountBody, unauthorizedRawBody, unauthorizedSignature,
+        )).status, 200);
+        assert.equal((await db.select().from(integrationAutomationRuns).where(and(
+          eq(integrationAutomationRuns.userId, a),
+          eq(integrationAutomationRuns.externalEventId, "fixture-instagram-unowned-message"),
+        ))).length, 0, "events for unlinked Instagram accounts cannot be assigned to another owner");
+
+        const confirmedInstagramRun = await invoke(
+          integrationAutomationsRouter,
+          "/integration-automations/runs/:runId/confirm",
+          "post",
+          a,
+          { confirmed: true },
+          { runId: instagramRun.id },
+        );
+        assert.equal(confirmedInstagramRun.body.status, "confirmed");
+        const confirmedInstagramLead = (await db.select().from(leadInbox).where(and(
+          eq(leadInbox.userId, a),
+          eq(leadInbox.id, confirmedInstagramRun.body.resultRecordId),
+        )))[0]!;
+        assert.equal(confirmedInstagramLead.source, "instagram");
+        assert.equal(confirmedInstagramLead.username, "instagram:sender-scoped-id");
+      } finally {
+        await db.delete(integrationConnections).where(and(
+          eq(integrationConnections.userId, a),
+          eq(integrationConnections.provider, "instagram_graph"),
+        ));
+        if (previousInstagramWebhookEnv.appSecret === undefined) delete process.env.META_APP_SECRET;
+        else process.env.META_APP_SECRET = previousInstagramWebhookEnv.appSecret;
+        if (previousInstagramWebhookEnv.verifyToken === undefined) delete process.env.INSTAGRAM_WEBHOOK_VERIFY_TOKEN;
+        else process.env.INSTAGRAM_WEBHOOK_VERIFY_TOKEN = previousInstagramWebhookEnv.verifyToken;
+        if (previousInstagramWebhookEnv.approved === undefined) delete process.env.INSTAGRAM_WEBHOOKS_APPROVED;
+        else process.env.INSTAGRAM_WEBHOOKS_APPROVED = previousInstagramWebhookEnv.approved;
+      }
       await assert.rejects(() => invoke(integrationAutomationsRouter, "/integration-automations/events", "post", a, {
         ...eventBody,
         provider: "instagram",

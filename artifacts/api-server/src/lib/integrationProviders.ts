@@ -198,7 +198,35 @@ export async function probeIntegrationConnection(
     if (!id) throw safeError(provider);
     return { externalAccountId: id, accountName: typeof profile.email === "string" ? profile.email : null };
   }
-  if (provider === "instagram_graph" || provider === "whatsapp_cloud") {
+  if (provider === "instagram_graph") {
+    profile = await fetchJson(fetcher,
+      "https://graph.facebook.com/v23.0/me/accounts?fields=id,name,instagram_business_account{id,username}",
+      { headers: { Authorization: `Bearer ${accessToken}` } }, provider);
+    const pages = Array.isArray(profile.data) ? profile.data : [];
+    const instagramAccounts = pages.flatMap((page) => {
+      if (!page || typeof page !== "object" || Array.isArray(page)) return [];
+      const account = (page as Record<string, unknown>).instagram_business_account;
+      if (!account || typeof account !== "object" || Array.isArray(account)) return [];
+      const id = typeof (account as Record<string, unknown>).id === "string"
+        ? String((account as Record<string, unknown>).id) : "";
+      if (!id) return [];
+      return [{
+        id,
+        username: typeof (account as Record<string, unknown>).username === "string"
+          ? String((account as Record<string, unknown>).username) : null,
+      }];
+    });
+    if (instagramAccounts.length !== 1) {
+      throw Object.assign(new Error("INSTAGRAM_ACCOUNT_SELECTION_REQUIRED"), {
+        code: instagramAccounts.length ? "INSTAGRAM_ACCOUNT_SELECTION_REQUIRED" : "INSTAGRAM_BUSINESS_ACCOUNT_REQUIRED",
+      });
+    }
+    return {
+      externalAccountId: instagramAccounts[0]!.id,
+      accountName: instagramAccounts[0]!.username,
+    };
+  }
+  if (provider === "whatsapp_cloud") {
     profile = await fetchJson(fetcher, "https://graph.facebook.com/v23.0/me?fields=id,name", {
       headers: { Authorization: `Bearer ${accessToken}` },
     }, provider);
@@ -255,9 +283,27 @@ export async function exchangeIntegrationCode(
   const refreshValue = tokenValue(token, "refresh_token");
   const refreshToken = typeof refreshValue === "string" ? refreshValue : null;
   const scopeValue = tokenValue(token, "scope");
-  const grantedScopes = typeof scopeValue === "string"
+  let grantedScopes = typeof scopeValue === "string"
     ? [...new Set(scopeValue.split(/\s+/).map((scope) => scope.trim()).filter(Boolean))]
     : [];
+  if (provider === "instagram_graph") {
+    const permissions = await fetchJson(fetcher,
+      "https://graph.facebook.com/v23.0/me/permissions?fields=permission,status",
+      { headers: { Authorization: `Bearer ${accessToken}` } }, provider);
+    const rows = Array.isArray(permissions.data) ? permissions.data : [];
+    grantedScopes = [...new Set(rows.flatMap((row) => {
+      if (!row || typeof row !== "object" || Array.isArray(row)) return [];
+      const permission = (row as Record<string, unknown>).permission;
+      return typeof permission === "string" && (row as Record<string, unknown>).status === "granted"
+        ? [permission] : [];
+    }))];
+    const missing = INTEGRATION_PROVIDER_CONFIG.instagram_graph.scopes.filter((scope) => !grantedScopes.includes(scope));
+    if (missing.length) {
+      throw Object.assign(new Error("INSTAGRAM_PERMISSION_REQUIRED"), {
+        code: "INSTAGRAM_PERMISSION_REQUIRED",
+      });
+    }
+  }
   return {
     accessToken,
     refreshToken,

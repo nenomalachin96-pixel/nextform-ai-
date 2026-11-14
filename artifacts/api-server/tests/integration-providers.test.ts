@@ -97,6 +97,17 @@ async function main() {
       if (url === "https://openidconnect.googleapis.com/v1/userinfo") {
         return new Response(JSON.stringify({ sub: "google-user-fixture", email: "calendar@example.test" }), { status: 200 });
       }
+      if (provider === "instagram_graph" && url.startsWith("https://graph.facebook.com/v23.0/me/accounts?")) {
+        return new Response(JSON.stringify({ data: [{
+          id: "fixture-page",
+          instagram_business_account: { id: "fixture-instagram-business-account", username: "fixture_brand" },
+        }] }), { status: 200 });
+      }
+      if (provider === "instagram_graph" && url.startsWith("https://graph.facebook.com/v23.0/me/permissions?")) {
+        return new Response(JSON.stringify({ data: INTEGRATION_PROVIDER_CONFIG.instagram_graph.scopes.map((permission) => ({
+          permission, status: "granted",
+        })) }), { status: 200 });
+      }
       if (url.startsWith("https://graph.facebook.com/v23.0/me?")) {
         return new Response(JSON.stringify({ id: `${provider}-account-fixture`, name: `${provider} fixture` }), { status: 200 });
       }
@@ -117,6 +128,34 @@ async function main() {
     assert.ok(token.externalAccountId);
     assert.ok(token.accountName);
     assert.ok(token.expiresAt);
+    if (provider === "instagram_graph") {
+      assert.equal(token.externalAccountId, "fixture-instagram-business-account",
+        "Instagram webhook ownership is bound to the linked Instagram business account, not the Facebook user");
+      assert.equal(token.accountName, "fixture_brand");
+      assert.deepEqual(token.grantedScopes, [...INTEGRATION_PROVIDER_CONFIG.instagram_graph.scopes],
+        "Instagram access is accepted only when Meta confirms every required permission as granted");
+      const deniedPermissionFetcher: typeof fetch = async (input) => {
+        const url = String(input);
+        if (url === config.tokenUrl) {
+          return new Response(JSON.stringify({ access_token: "fixture-access-instagram-denied" }), { status: 200 });
+        }
+        if (url.startsWith("https://graph.facebook.com/v23.0/me/accounts?")) {
+          return new Response(JSON.stringify({ data: [{
+            instagram_business_account: { id: "fixture-instagram-business-account", username: "fixture_brand" },
+          }] }), { status: 200 });
+        }
+        if (url.startsWith("https://graph.facebook.com/v23.0/me/permissions?")) {
+          return new Response(JSON.stringify({ data: INTEGRATION_PROVIDER_CONFIG.instagram_graph.scopes
+            .slice(1).map((permission) => ({ permission, status: "granted" })) }), { status: 200 });
+        }
+        throw new Error("Unexpected request while testing denied Instagram permissions");
+      };
+      await assert.rejects(
+        () => exchangeIntegrationCode("instagram_graph", "fixture-code-with-missing-permission", null, deniedPermissionFetcher),
+        { code: "INSTAGRAM_PERMISSION_REQUIRED" },
+        "Instagram connection cannot activate when Meta has not granted every inbound-message permission",
+      );
+    }
     if (provider === "microsoft_graph") {
       assert.deepEqual(token.grantedScopes, ["User.Read", "Mail.Read", "Calendars.ReadWrite"]);
     }

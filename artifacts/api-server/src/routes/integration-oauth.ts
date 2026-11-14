@@ -324,7 +324,8 @@ router.get("/integration-hub/oauth/callback", async (req, res): Promise<void> =>
       status,
       externalAccountId: token.externalAccountId,
       accountName: token.accountName,
-      scopes: provider === "microsoft_graph" ? token.grantedScopes : [...INTEGRATION_PROVIDER_CONFIG[provider].scopes],
+      scopes: provider === "microsoft_graph" || provider === "instagram_graph"
+        ? token.grantedScopes : [...INTEGRATION_PROVIDER_CONFIG[provider].scopes],
       accessTokenCiphertext: encryptedAccess.ciphertext,
       accessTokenIv: encryptedAccess.iv,
       accessTokenTag: encryptedAccess.tag,
@@ -342,7 +343,8 @@ router.get("/integration-hub/oauth/callback", async (req, res): Promise<void> =>
         status,
         externalAccountId: token.externalAccountId,
         accountName: token.accountName,
-        scopes: provider === "microsoft_graph" ? token.grantedScopes : [...INTEGRATION_PROVIDER_CONFIG[provider].scopes],
+        scopes: provider === "microsoft_graph" || provider === "instagram_graph"
+          ? token.grantedScopes : [...INTEGRATION_PROVIDER_CONFIG[provider].scopes],
         accessTokenCiphertext: encryptedAccess.ciphertext,
         accessTokenIv: encryptedAccess.iv,
         accessTokenTag: encryptedAccess.tag,

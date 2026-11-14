@@ -21,11 +21,15 @@ import acquisitionStrategiesRouter from "./acquisition-strategies";
 import businessScraperRouter from "./business-scraper";
 import testDataRouter from "./test-data";
 import { websiteLeadSourcesRouter, websiteLeadsRouter } from "./website-leads";
+import instagramWebhookRouter from "./instagram-webhook";
 
 const router: IRouter = Router();
 
 router.use(healthRouter);
 router.use(authRouter);
+// Meta calls this endpoint without a user session; the route verifies Meta's
+// challenge/signature and resolves ownership only from saved authorized accounts.
+router.use(instagramWebhookRouter);
 // API-key endpoints authenticate themselves with Bearer tokens and must run
 // before routers whose session middleware rejects unmatched requests.
 router.use(externalApiRouter);

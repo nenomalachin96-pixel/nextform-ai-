@@ -164,6 +164,62 @@ async function runPreview(uid: string, row: typeof integrationAutomationRuns.$in
   }
 }
 
+export async function queueInstagramMessagePreview(
+  uid: string,
+  externalAccountId: string,
+  eventId: string,
+  payload: Record<string, unknown>,
+) {
+  const [rule] = await db.select().from(integrationAutomationRules).where(and(
+    eq(integrationAutomationRules.userId, uid),
+    eq(integrationAutomationRules.ruleKey, "social_message_to_lead_inbox"),
+  )).limit(1);
+  if (!rule?.enabled || rule.paused || !rule.requireConfirmation) return null;
+
+  const encrypted = encryptIntegrationValue(
+    JSON.stringify(payload),
+    `automation-payload:${uid}:instagram:social_message_to_lead_inbox`,
+  );
+  const now = new Date();
+  const id = randomUUID();
+  const [inserted] = await db.insert(integrationAutomationRuns).values({
+    id,
+    userId: uid,
+    externalAccountId,
+    ruleKey: "social_message_to_lead_inbox",
+    provider: "instagram",
+    externalEventId: eventId,
+    eventType: "social.message_received",
+    status: "awaiting_confirmation",
+    preview: {},
+    payloadCiphertext: encrypted.ciphertext,
+    payloadIv: encrypted.iv,
+    payloadTag: encrypted.tag,
+    receivedAt: now,
+    updatedAt: now,
+  }).onConflictDoNothing().returning({ id: integrationAutomationRuns.id });
+  const [row] = await db.select().from(integrationAutomationRuns).where(and(
+    eq(integrationAutomationRuns.userId, uid),
+    eq(integrationAutomationRuns.provider, "instagram"),
+    eq(integrationAutomationRuns.ruleKey, "social_message_to_lead_inbox"),
+    eq(integrationAutomationRuns.externalAccountId, externalAccountId),
+    eq(integrationAutomationRuns.externalEventId, eventId),
+  )).limit(1);
+  if (!row) fail(500, "AUTOMATION_PREVIEW_FAILED");
+  if (inserted) {
+    await db.insert(integrationAuditLogs).values({
+      id: randomUUID(),
+      userId: uid,
+      provider: "instagram",
+      action: "automation_preview",
+      status: "awaiting_confirmation",
+      errorCode: null,
+      createdAt: now,
+    });
+  }
+  return { created: Boolean(inserted), preview: await runPreview(uid, row) };
+}
+
 router.get("/integration-automations", async (req, res): Promise<void> => {
   const uid = userId(req);
   const rules = await ensureRules(uid);

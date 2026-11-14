@@ -119,6 +119,12 @@ router.get("/integration-hub", async (req, res): Promise<void> => {
   const google = providerStatus("google_calendar");
   const whatsapp = providerStatus("whatsapp_cloud");
   const instagramMessages = providerStatus("instagram_graph");
+  const instagramWebhookMissingSecrets = process.env.INSTAGRAM_WEBHOOK_VERIFY_TOKEN?.trim()
+    ? [] : ["INSTAGRAM_WEBHOOK_VERIFY_TOKEN"];
+  const instagramWebhookApproved = process.env.INSTAGRAM_WEBHOOKS_APPROVED === "true";
+  const instagramReceiverReady = instagramWebhookMissingSecrets.length === 0
+    && instagramWebhookApproved
+    && instagramMessages.requiredSecrets.length === 0;
   const tiktokBusiness = providerStatus("tiktok_business");
 
   const providers = [
@@ -220,12 +226,16 @@ router.get("/integration-hub", async (req, res): Promise<void> => {
         : null),
       lastError: instagramMessages.lastError ?? safeProviderError(instagram?.lastError),
       revocable: instagramMessages.revocable || connectedInstagram,
-      requiredSecrets: instagramMessages.requiredSecrets,
+      requiredSecrets: [...new Set([...instagramMessages.requiredSecrets, ...instagramWebhookMissingSecrets])],
       callbackUri: INTEGRATION_PROVIDER_CONFIG.instagram_graph.redirectPath,
-      features: ["profile_connection"],
+      features: [
+        "profile_connection",
+        ...(instagramReceiverReady ? ["inbound_message_lead_preview", "manual_lead_confirmation"] : []),
+      ],
       limitations: [
-        "instagram_message_receiver_not_implemented",
         "business_creator_account_required",
+        ...(!instagramWebhookApproved ? ["instagram_meta_review_required"] : []),
+        ...(instagramWebhookMissingSecrets.length ? ["instagram_webhook_configuration_required"] : []),
         "no_automatic_sends",
       ],
       accountName: instagramMessages.accountName ?? instagramAccountsForProvider[0]?.accountName ?? null,
