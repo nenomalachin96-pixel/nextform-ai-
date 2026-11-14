@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { claimReadyAuthorization, READY_PROMPT } from "./openclawLiveAuthorization.mjs";
 
 export const OPENCLAW_RESERVED_PORT = 18789;
 export const OPENCLAW_GPT6_LUNA_MODEL = "openai/gpt-6-luna";
@@ -168,6 +169,7 @@ export async function verifyOpenClawLiveModel({
   authorized = false,
   token,
   fetchImpl = globalThis.fetch,
+  authorizationPath,
 } = {}) {
   if (authorized !== true) {
     throw new Error("OPENCLAW_LIVE_MODEL_AUTHORIZATION_REQUIRED");
@@ -177,10 +179,21 @@ export async function verifyOpenClawLiveModel({
   }
   if (typeof fetchImpl !== "function") throw new Error("FETCH_UNAVAILABLE");
 
+  const finish = await claimReadyAuthorization(authorizationPath);
+  let report;
+  try {
+    report = await sendApprovedLiveModelRequest(token, fetchImpl);
+    return report;
+  } finally {
+    await finish(report);
+  }
+}
+
+async function sendApprovedLiveModelRequest(token, fetchImpl) {
   const path = "/v1/chat/completions";
   const requestBody = {
     model: OPENCLAW_GATEWAY_MODEL_ALIAS,
-    messages: [{ role: "user", content: "Reply with exactly the word READY." }],
+    messages: [{ role: "user", content: READY_PROMPT }],
     max_tokens: OPENCLAW_LIVE_MODEL_CHECK_MAX_TOKENS,
     stream: false,
   };

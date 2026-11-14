@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   gatewayFailureAction,
   isLiveModelCheckAuthorized,
@@ -270,8 +272,21 @@ await assert.rejects(
 );
 assert.equal(liveModelFetchCount, 0, "no inference request is made without explicit authorization");
 
+const authorizationDirectory = mkdtempSync(join(tmpdir(), "openclaw-offline-authorization-"));
+let authorizationSequence = 0;
+function fixtureAuthorization() {
+  const path = join(authorizationDirectory, `${authorizationSequence++}.json`);
+  writeFileSync(path, JSON.stringify({
+    globalConsumptionState: "available", executionState: "approved",
+    prompt: "Reply with exactly the word READY", maxOutputTokens: 16,
+    automaticRetryAllowed: false, providerFallbackAllowed: false,
+  }));
+  return path;
+}
+try {
 const liveModelReport = await verifyOpenClawLiveModel({
   authorized: true,
+  authorizationPath: fixtureAuthorization(),
   token: "test-only-authorized-gateway-token",
   fetchImpl: async (input, init) => {
     liveModelFetchCount += 1;
@@ -284,7 +299,7 @@ const liveModelReport = await verifyOpenClawLiveModel({
     const request = JSON.parse(String(init.body));
     assert.deepEqual(request, {
       model: "openclaw/default",
-      messages: [{ role: "user", content: "Reply with exactly the word READY." }],
+      messages: [{ role: "user", content: "Reply with exactly the word READY" }],
       max_tokens: 16,
       stream: false,
     });
@@ -312,6 +327,7 @@ assert.doesNotMatch(JSON.stringify(liveModelReport), /test-only-authorized-gatew
 
 const toolCallReport = await verifyOpenClawLiveModel({
   authorized: true,
+  authorizationPath: fixtureAuthorization(),
   token: "test-only-authorized-gateway-token",
   fetchImpl: async () => new Response(JSON.stringify({
     choices: [{ message: { content: "", tool_calls: [{ id: "ignored" }] } }],
@@ -319,5 +335,8 @@ const toolCallReport = await verifyOpenClawLiveModel({
 });
 assert.equal(toolCallReport.status, "failed");
 assert.equal(toolCallReport.errorCode, "OPENCLAW_INVALID_RESPONSE");
+} finally {
+  rmSync(authorizationDirectory, { recursive: true, force: true });
+}
 
 console.log("PASS: catalog checks stay non-inference; live-model checks require opt-in and use one bounded neutral request");

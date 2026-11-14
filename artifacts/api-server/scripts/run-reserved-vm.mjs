@@ -263,13 +263,17 @@ async function verifyOpenClawLiveModelOnce() {
     const reason = error instanceof Error && [
       "OPENCLAW_LIVE_MODEL_AUTHORIZATION_REQUIRED",
       "OPENCLAW_TOKEN_REQUIRED",
+      "OPENCLAW_LIVE_AUTHORIZATION_LOCKED",
+      "OPENCLAW_LIVE_AUTHORIZATION_BLOCKED",
+      "OPENCLAW_LIVE_AUTHORIZATION_STORAGE_FAILED",
       "FETCH_UNAVAILABLE",
     ].includes(error.message)
       ? error.message
       : "LIVE_MODEL_CHECK_FAILED";
     log("gateway_live_model_check", {
-      status: "not_run",
-      evidence: "live_model_request",
+      status: reason === "OPENCLAW_LIVE_AUTHORIZATION_STORAGE_FAILED"
+        || reason === "LIVE_MODEL_CHECK_FAILED" ? "uncertain" : "not_run",
+      evidence: "live_model_guard",
       errorCode: reason,
     });
   } finally {
