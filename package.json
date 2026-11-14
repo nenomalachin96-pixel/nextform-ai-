@@ -19,6 +19,7 @@
     "test:acquisition-strategy": "pnpm --filter @workspace/scripts exec tsx ../artifacts/api-server/tests/acquisition-strategy-ai.test.ts && pnpm --filter @workspace/scripts exec tsx ../artifacts/nextform-ai/tests/acquisition-simulator.test.ts && pnpm --filter @workspace/scripts exec tsx ../artifacts/nextform-ai/tests/acquisition-strategy-i18n.test.ts",
     "test:openai:live": "NEXTFORM_OPENAI_LIVE_TEST=1 NEXTFORM_SKIP_BROWSER_E2E=1 pnpm --filter @workspace/scripts exec tsx src/quickActionsSmoke.ts",
     "test:osm:live": "RUN_OSM_LIVE_TEST=1 pnpm --filter @workspace/scripts exec tsx ../artifacts/api-server/tests/business-scraper-osm-live-check.ts",
+    "test:postgres-pool-recovery": "pnpm --filter @workspace/scripts exec tsx ../artifacts/api-server/tests/postgres-pool-recovery.integration.ts",
     "test:quick-action-ux": "pnpm --filter @workspace/scripts exec tsx ../artifacts/nextform-ai/tests/quick-action-ux.test.ts",
     "test:website-leads": "bash scripts/test-website-leads.sh",
     "test:data-isolation": "NEXTFORM_TEST_DATA_ONLY=1 pnpm --filter @workspace/scripts exec tsx src/quickActionsSmoke.ts",
