@@ -456,7 +456,7 @@ async function main(): Promise<void> {
     }).then(() => false, () => true);
     assert.equal(noListener, true, "startup recovery failure leaves no API listener");
     await admin.query("SELECT 1");
-    console.log(`PASS #118 startup: connected recovery SQL stalled; startup exited before listen in ${startupMs}ms.`);
+    console.log(`PASS #118 startup: connected SQL response stalled; startup exited before listen in ${startupMs}ms.`);
   } finally {
     if (activeRequest) await activeRequest.catch(() => {});
     await stopChild(startupChild);
