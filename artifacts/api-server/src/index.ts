@@ -1,25 +1,52 @@
-import app from "./app";
 import { logger } from "./lib/logger";
-import { startWebhookWorker } from "./lib/webhookDelivery";
-import { recoverInterruptedBusinessScans } from "./routes/business-scraper";
-import { cleanupExpiredTestSessions } from "./lib/testData";
-import {
-  cleanupExpiredPendingDocuments,
-  pendingDocumentCleanupEnabled,
-} from "./lib/pendingDocumentCleanup";
-import { startOutlookEmailSyncWorker } from "./lib/outlookEmailSync";
 import { safeDatabaseErrorCode } from "./lib/databaseError";
+import { withStartupDatabaseDeadline } from "./lib/startupDatabase";
+
+let startupModules: Awaited<ReturnType<typeof loadStartupModules>>;
+
+async function loadStartupModules() {
+  const { recoverInterruptedBusinessScans } = await import("./routes/business-scraper");
+  await recoverInterruptedBusinessScans();
+  return Promise.all([
+    import("./app"),
+    import("./lib/webhookDelivery"),
+    import("./lib/testData"),
+    import("./lib/pendingDocumentCleanup"),
+    import("./lib/outlookEmailSync"),
+  ]);
+}
 
 try {
-  await recoverInterruptedBusinessScans();
+  logger.info(
+    {
+      event: "api_startup_database_recovery_started",
+      databaseUrlConfigured: Boolean(process.env.DATABASE_URL),
+    },
+    "Checking database before listening",
+  );
+  startupModules = await withStartupDatabaseDeadline(loadStartupModules);
 } catch (error) {
-  const code = safeDatabaseErrorCode(error);
+  const timedOut = Boolean(
+    error &&
+    typeof error === "object" &&
+    "code" in error &&
+    (error as { code?: unknown }).code === "QUERY_TIMEOUT",
+  );
+  const code = timedOut ? "DATABASE_RECOVERY_TIMEOUT" : safeDatabaseErrorCode(error);
   logger.fatal(
     { event: "api_startup_database_recovery_failed", code },
     "API startup aborted before listening",
   );
   throw new Error(`API startup aborted before listening (${code})`);
 }
+
+const [
+  { default: app },
+  { startWebhookWorker },
+  { cleanupExpiredTestSessions },
+  { cleanupExpiredPendingDocuments, pendingDocumentCleanupEnabled },
+  { startOutlookEmailSyncWorker },
+] = startupModules;
 
 startWebhookWorker();
 startOutlookEmailSyncWorker();

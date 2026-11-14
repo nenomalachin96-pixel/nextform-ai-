@@ -34,6 +34,7 @@ assert.deepEqual(entries[1], {
 const activePool = new EventEmitter();
 const activeClient = new EventEmitter();
 installPoolErrorHandler(activePool, (entry) => entries.push(entry));
+activePool.emit("connect", activeClient);
 activePool.emit("acquire", activeClient);
 assert.equal(activeClient.listenerCount("error"), 1);
 assert.doesNotThrow(() => activeClient.emit("error", shutdown));
@@ -42,7 +43,10 @@ assert.deepEqual(entries[2], {
   code: "57P01",
 });
 activePool.emit("release", shutdown, activeClient);
-assert.equal(activeClient.listenerCount("error"), 0);
+assert.equal(activeClient.listenerCount("error"), 1,
+  "the listener remains as a no-op sink to cover release/error races");
+assert.doesNotThrow(() => activeClient.emit("error", shutdown));
+assert.equal(entries.length, 3, "idle client errors are reported by the pool event, not double-logged");
 assert.equal(JSON.stringify(entries).includes(privateDetail), false);
 
 // Exercise the real pg Pool event without connecting to any database or using

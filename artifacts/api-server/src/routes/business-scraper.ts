@@ -1277,6 +1277,10 @@ router.post("/business-scraper/candidates/:candidateId/import", async (req, res)
 });
 
 export async function recoverInterruptedBusinessScans() {
+  logger.info(
+    { event: "business_scan_recovery_query_started" },
+    "Recovering interrupted business scans",
+  );
   const now = new Date();
   const interrupted = await db.update(businessScraperScans).set({
     status: "interrupted", completedAt: now,
@@ -1284,6 +1288,10 @@ export async function recoverInterruptedBusinessScans() {
     userId: businessScraperScans.userId,
     id: businessScraperScans.id,
   });
+  logger.info(
+    { event: "business_scan_recovery_query_completed" },
+    "Interrupted business scan recovery query completed",
+  );
   for (const scan of interrupted) {
     await db.update(businessScraperTargets).set({
       status: "interrupted", updatedAt: now,
