@@ -90,6 +90,21 @@ async function stopTemporaryPostgres(dataDir: string): Promise<void> {
   throw new Error("could not stop the isolated PostgreSQL test cluster");
 }
 
+function startTemporaryPostgres(
+  dataDir: string,
+  socketDir: string,
+  port: number,
+  postgresLog: string,
+): void {
+  run("pg_ctl", [
+    "-D", dataDir,
+    "-o", `-F -h 127.0.0.1 -p ${port} -k ${socketDir}`,
+    "-l", postgresLog,
+    "-w",
+    "start",
+  ]);
+}
+
 async function main() {
   for (const tool of pgTools) {
     if (execFileSync("sh", ["-lc", `command -v ${tool}`], { encoding: "utf8" }).trim() === "") {
@@ -122,13 +137,7 @@ async function main() {
       "--auth=trust",
     ]);
     clusterInitialized = true;
-    run("pg_ctl", [
-      "-D", dataDir,
-      "-o", `-F -h 127.0.0.1 -p ${port} -k ${socketDir}`,
-      "-l", postgresLog,
-      "-w",
-      "start",
-    ]);
+    startTemporaryPostgres(dataDir, socketDir, port, postgresLog);
     run("createdb", [
       "-h", "127.0.0.1",
       "-p", String(port),
@@ -195,13 +204,16 @@ async function main() {
       "the API remains available after PostgreSQL terminates an idle connection",
     );
 
-    const reconnected = await pool.query<{ pid: number }>(
-      "SELECT pg_backend_pid() AS pid",
+    const reconnected = await pool.query<{ pid: number; postmaster_started_at: string }>(
+      "SELECT pg_backend_pid() AS pid, pg_postmaster_start_time()::text AS postmaster_started_at",
     );
+    const reconnectedPid = reconnected.rows[0]?.pid;
+    const postmasterStartedAt = reconnected.rows[0]?.postmaster_started_at;
     assert.ok(
-      reconnected.rows[0]?.pid && reconnected.rows[0].pid !== terminatedPid,
+      reconnectedPid && reconnectedPid !== terminatedPid,
       "a new query reconnects through the shared pool",
     );
+    assert.ok(postmasterStartedAt, "the test records the PostgreSQL server start time");
     assert.deepEqual(
       poolLogs.map((line) => JSON.parse(line)),
       [{ event: "postgres_idle_client_error", code: "57P01" }],
@@ -209,7 +221,36 @@ async function main() {
     );
     assert.equal((await fetch(healthUrl)).status, 200);
 
-    console.log("PASS: the API survives a real idle PostgreSQL disconnect and the shared pool reconnects.");
+    await admin.end();
+    admin = undefined;
+    await stopTemporaryPostgres(dataDir);
+    assert.equal(
+      await temporaryPostgresPid(dataDir),
+      undefined,
+      "the isolated PostgreSQL cluster is fully stopped",
+    );
+    assert.equal(
+      (await fetch(healthUrl)).status,
+      200,
+      "the API health endpoint remains available while PostgreSQL is stopped",
+    );
+
+    startTemporaryPostgres(dataDir, socketDir, port, postgresLog);
+    assert.equal(
+      (await fetch(readinessUrl)).status,
+      200,
+      "readiness succeeds after the isolated PostgreSQL cluster restarts",
+    );
+    const afterRestart = await pool.query<{ pid: number; postmaster_started_at: string }>(
+      "SELECT pg_backend_pid() AS pid, pg_postmaster_start_time()::text AS postmaster_started_at",
+    );
+    assert.ok(
+      afterRestart.rows[0]?.pid && afterRestart.rows[0].postmaster_started_at !== postmasterStartedAt,
+      "a fresh shared-pool query connects after PostgreSQL starts with a new server start time",
+    );
+    assert.equal((await fetch(healthUrl)).status, 200);
+
+    console.log("PASS: the API stays healthy through a full isolated PostgreSQL restart and the pool reconnects.");
   } finally {
     console.error = priorConsoleError;
     if (server) {
