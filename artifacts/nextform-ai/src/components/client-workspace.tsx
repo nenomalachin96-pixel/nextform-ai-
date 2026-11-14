@@ -14,6 +14,7 @@ type Props = {
   client: WorkRecord;
   opportunities: WorkRecord[];
   timeline: ClientTimelineEntry[];
+  failedTimelines: { opportunityId: string; opportunityTitle: string; isFetching: boolean }[];
   activities: ActivityListItem[];
   projects: WorkRecord[];
   agents: WorkRecord[];
@@ -23,9 +24,11 @@ type Props = {
   onSearchChange: (value: string) => void;
   documentsCount: number;
   isLoading: boolean;
+  isTimelineLoading: boolean;
   dataError: boolean;
   onRetry: () => void;
   onRefreshTimeline: () => void;
+  onRetryTimeline: (opportunityId: string) => void;
   profileContent: ReactNode;
   documentsContent: ReactNode;
   onNewOpportunity: () => void;
@@ -55,8 +58,8 @@ function searchable(record: WorkRecord) {
 
 export function ClientWorkspace({
   client, opportunities, activities, projects, agents, activeSection, onSectionChange,
-  timeline,
-  search, onSearchChange, documentsCount, isLoading, dataError, onRetry, onRefreshTimeline, profileContent, documentsContent,
+  timeline, failedTimelines, isTimelineLoading,
+  search, onSearchChange, documentsCount, isLoading, dataError, onRetry, onRefreshTimeline, onRetryTimeline, profileContent, documentsContent,
   onNewOpportunity, onNewActivity, onUploadDocument, onOpenAgent, onSelectAgent, onOpenOpportunity, onOpenProject,
 }: Props) {
   const { t, locale } = useI18n();
@@ -128,7 +131,15 @@ export function ClientWorkspace({
         <TabsList className="h-auto w-full flex-wrap justify-start">
           <TabsTrigger value="profile">{t('Dati', 'Datos')}</TabsTrigger>
           <TabsTrigger value="opportunities">{t('Opportunità', 'Oportunidades')} <Badge variant="secondary" className="ml-1.5">{opportunities.length}</Badge></TabsTrigger>
-          <TabsTrigger value="timeline">{t('Cronologia', 'Cronología')} <Badge variant="secondary" className="ml-1.5">{timeline.length}</Badge></TabsTrigger>
+          <TabsTrigger value="timeline">
+            {t('Cronologia', 'Cronología')}
+            <Badge variant="secondary" className="ml-1.5">{timeline.length}</Badge>
+            {failedTimelines.length > 0 && <Badge variant="destructive" className="ml-1.5"
+              title={t('Cronologie non caricate', 'Historiales sin cargar')}
+              aria-label={t(`Cronologie non caricate: ${failedTimelines.length}`, `Historiales sin cargar: ${failedTimelines.length}`)}>
+              {failedTimelines.length}
+            </Badge>}
+          </TabsTrigger>
           <TabsTrigger value="activities">{t('Attività', 'Actividades')} <Badge variant="secondary" className="ml-1.5">{openActivities}</Badge></TabsTrigger>
           <TabsTrigger value="documents">{t('Documenti', 'Documentos')} <Badge variant="secondary" className="ml-1.5">{documentsCount}</Badge></TabsTrigger>
           <TabsTrigger value="projects">{t('Progetti', 'Proyectos')} <Badge variant="secondary" className="ml-1.5">{projects.length}</Badge></TabsTrigger>
@@ -170,7 +181,21 @@ export function ClientWorkspace({
               <RefreshCw className="mr-1.5 h-4 w-4" />{t('Aggiorna cronologia', 'Actualizar cronología')}
             </Button>
           </div>
-          {isLoading ? <p className="text-sm text-muted-foreground">{t('Caricamento…', 'Cargando…')}</p> :
+          {failedTimelines.length > 0 && <ul className="mb-3 space-y-2" data-testid="client-timeline-failures">
+            {failedTimelines.map((failed) => (
+              <li key={failed.opportunityId} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm" role="alert" data-testid={`client-timeline-error-${failed.opportunityId}`}>
+                <span>{t(
+                  `La cronologia di ${failed.opportunityTitle} non è stata caricata.`,
+                  `No se pudo cargar el historial de ${failed.opportunityTitle}.`,
+                )}</span>
+                <Button type="button" size="sm" variant="outline" disabled={failed.isFetching}
+                  onClick={() => onRetryTimeline(failed.opportunityId)} data-testid={`button-retry-client-timeline-${failed.opportunityId}`}>
+                  <RefreshCw className="mr-1.5 h-4 w-4" />{t('Riprova cronologia', 'Reintentar historial')}
+                </Button>
+              </li>
+            ))}
+          </ul>}
+          {isTimelineLoading && timeline.length === 0 ? <p className="text-sm text-muted-foreground">{t('Caricamento…', 'Cargando…')}</p> :
             filteredTimeline.length ? <ol className="relative ml-2 space-y-0 border-l border-border pl-5" data-testid="client-commercial-timeline">
               {filteredTimeline.map((entry) => (
                 <li key={`${entry.opportunityId}-${entry.id}`} className="relative pb-3 last:pb-0" data-testid={`client-timeline-entry-${entry.id}`}>
@@ -194,7 +219,7 @@ export function ClientWorkspace({
                   </article>
                 </li>
               ))}
-            </ol> : <p className="rounded-md border border-dashed border-border p-4 text-center text-sm text-muted-foreground" data-testid="empty-client-timeline">
+            </ol> : failedTimelines.length ? null : <p className="rounded-md border border-dashed border-border p-4 text-center text-sm text-muted-foreground" data-testid="empty-client-timeline">
               {term ? t('Nessun elemento della cronologia corrisponde alla ricerca.', 'Ningún elemento de la cronología coincide con la búsqueda.') : t('Nessuna attività o transizione di fase registrata per questo cliente.', 'No hay actividad ni cambios de etapa registrados para este cliente.')}
             </p>}
         </TabsContent>

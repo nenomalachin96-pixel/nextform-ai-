@@ -81,6 +81,11 @@ export function RecordManager(p: Props) {
     opportunityId: linkedOpportunities[index]!.id,
     opportunityTitle: linkedOpportunities[index]!.title,
   }))).sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.id.localeCompare(a.id));
+  const failedClientTimelines = opportunityTimelines.flatMap((query, index) => query.isError ? [{
+    opportunityId: linkedOpportunities[index]!.id,
+    opportunityTitle: linkedOpportunities[index]!.title,
+    isFetching: query.isFetching,
+  }] : []);
   const clientDocuments = useQuery({
     queryKey: ['documents', 'entity', 'client', activeClient?.id],
     queryFn: () => listDocuments({ clientId: activeClient!.id }),
@@ -163,16 +168,19 @@ export function RecordManager(p: Props) {
   const linkedAgents = (agents.data ?? []).filter((record) =>
     record.kind === 'agent' && record.agentType !== 'tools' && (!record.clientId || record.clientId === activeClient?.id),
   );
-  const workspaceLoading = opportunities.isLoading || activityList.isLoading || projects.isLoading || agents.isLoading
-    || opportunityTimelines.some((query) => query.isLoading);
-  const workspaceError = opportunities.isError || activityList.isError || projects.isError || agents.isError
-    || opportunityTimelines.some((query) => query.isError);
+  const workspaceLoading = opportunities.isLoading || activityList.isLoading || projects.isLoading || agents.isLoading;
+  const timelineLoading = opportunityTimelines.some((query) => query.isLoading);
+  const workspaceError = opportunities.isError || activityList.isError || projects.isError || agents.isError;
   const retryWorkspace = () => {
     void Promise.all([opportunities.refetch(), activityList.refetch(), projects.refetch(), agents.refetch(), clientDocuments.refetch()]);
     void Promise.all(opportunityTimelines.map((query) => query.refetch()));
   };
   const refreshTimeline = () => {
     void Promise.all(opportunityTimelines.map((query) => query.refetch()));
+  };
+  const retryClientTimeline = (opportunityId: string) => {
+    const index = linkedOpportunities.findIndex((opportunity) => opportunity.id === opportunityId);
+    if (index >= 0) void opportunityTimelines[index]?.refetch();
   };
   const profileContent = (
     <div className="grid gap-4 sm:grid-cols-2">
@@ -272,6 +280,8 @@ export function RecordManager(p: Props) {
               client={activeClient}
               opportunities={linkedOpportunities}
               timeline={clientTimeline}
+              failedTimelines={failedClientTimelines}
+              isTimelineLoading={timelineLoading}
               activities={linkedActivities}
               projects={linkedProjects}
               agents={linkedAgents}
@@ -284,6 +294,7 @@ export function RecordManager(p: Props) {
               dataError={workspaceError}
               onRetry={retryWorkspace}
               onRefreshTimeline={refreshTimeline}
+              onRetryTimeline={retryClientTimeline}
               profileContent={profileContent}
               documentsContent={
                 <DocumentAttachments

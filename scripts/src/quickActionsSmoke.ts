@@ -2554,7 +2554,137 @@ async function exerciseActivityDeletion(page: Page, browser: Browser, webOrigin:
   assert.equal(await page.getByTestId(`row-activity-${openActivity.id}`).count(), 0);
   assert.equal(await page.getByTestId(`row-activity-${completedActivity.id}`).count(), 0);
   assert.equal(await page.getByTestId(`row-activity-${spanishActivity.id}`).count(), 0);
+  await exercisePartialClientTimeline(page, webOrigin, mark);
   console.log("PASS: authenticated manual activity create/edit/cancel, transient save retry, unified client timeline, linked-record navigation, bilingual empty states, and isolated deletion confirmations.");
+}
+
+async function exercisePartialClientTimeline(page: Page, webOrigin: string, mark: (step: string) => void) {
+  const headers = { origin: webOrigin, "sec-fetch-site": "same-origin" };
+  const suffix = randomUUID();
+  const setLocale = async (locale: "it" | "es") => {
+    const button = page.locator("aside").getByTestId(`button-lang-${locale}`);
+    await visible(button);
+    if (await button.getAttribute("aria-pressed") === "true") return;
+    const saved = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/api/settings" && response.request().method() === "PUT" && response.ok());
+    await button.click();
+    await saved;
+  };
+  const exerciseLocale = async (locale: "it" | "es") => {
+    await setLocale(locale);
+    const clientResponse = await page.request.post(`${webOrigin}/api/records`, {
+      headers, data: { kind: "client", title: `Partial timeline ${locale} ${suffix}` },
+    });
+    assert.equal(clientResponse.status(), 201, `create partial-timeline client: ${await clientResponse.text()}`);
+    const client = await clientResponse.json() as { id: string };
+    const createOpportunity = async (title: string) => {
+      const response = await page.request.post(`${webOrigin}/api/records`, {
+        headers,
+        data: {
+          kind: "opportunity",
+          title,
+          clientId: client.id,
+          source: "manual",
+          status: "new",
+          nextAction: "Review the recovered timeline",
+          nextActionDate: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10),
+        },
+      });
+      assert.equal(response.status(), 201, `create linked timeline opportunity: ${await response.text()}`);
+      return await response.json() as { id: string; title: string };
+    };
+    const successfulOpportunity = await createOpportunity(`Available history ${locale} ${suffix}`);
+    const recoveringOpportunity = await createOpportunity(`Recovering history ${locale} ${suffix}`);
+    const activityTitle = `Visible timeline entry ${locale} ${suffix}`;
+    const activityResponse = await page.request.post(`${webOrigin}/api/opportunities/${successfulOpportunity.id}/activities`, {
+      headers,
+      data: {
+        type: "follow_up",
+        title: activityTitle,
+        description: "Timeline partial-failure recovery fixture",
+        dueDate: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10),
+        status: "open",
+        priority: "normal",
+      },
+    });
+    assert.equal(activityResponse.status(), 201, `create successful-history activity: ${await activityResponse.text()}`);
+    const activity = await activityResponse.json() as { id: string };
+
+    const failedTimelineUrl = `${webOrigin}/api/opportunities/${recoveringOpportunity.id}/timeline`;
+    let failedAttempts = 0;
+    let successfulTimelineReads = 0;
+    const timelineRoute = /\/api\/opportunities\/[^/]+\/timeline$/;
+    await page.route(timelineRoute, async (route) => {
+      if (route.request().method() !== "GET") return route.continue();
+      if (route.request().url() === failedTimelineUrl) {
+        failedAttempts += 1;
+        if (failedAttempts <= 2) {
+          return route.fulfill({
+            status: 503,
+            contentType: "application/json",
+            body: JSON.stringify({ error: "TEMPORARY_FAILURE" }),
+          });
+        }
+      } else if (route.request().url() === `${webOrigin}/api/opportunities/${successfulOpportunity.id}/timeline`) {
+        successfulTimelineReads += 1;
+      }
+      return route.continue();
+    });
+
+    try {
+      mark(`client timeline partial failure and retry in ${locale === "it" ? "Italian" : "Spanish"}`);
+      await page.goto(`${webOrigin}/clients`);
+      await visible(page.getByTestId(`button-edit-${client.id}`));
+      await page.getByTestId(`button-edit-${client.id}`).click();
+      await visible(page.getByTestId("client-workspace"));
+      await page.getByRole("tab", { name: locale === "it" ? /Cronologia/ : /Cronología/ }).click();
+      const failure = page.getByTestId(`client-timeline-error-${recoveringOpportunity.id}`);
+      await visible(failure);
+      assert.ok((await failure.innerText()).includes(
+        locale === "it"
+          ? `La cronologia di ${recoveringOpportunity.title} non è stata caricata.`
+          : `No se pudo cargar el historial de ${recoveringOpportunity.title}.`,
+      ));
+      await visible(page.getByTestId(`client-timeline-entry-${activity.id}`)
+        .getByText(activityTitle, { exact: true }));
+      assert.equal(successfulTimelineReads, 1,
+        "the successful linked history stays visible while the other history fails");
+
+      const retryResponse = page.waitForResponse((response) =>
+        response.url() === failedTimelineUrl && response.request().method() === "GET" && response.status() === 200);
+      await page.getByTestId(`button-retry-client-timeline-${recoveringOpportunity.id}`).click();
+      await retryResponse;
+      await failure.waitFor({ state: "detached" });
+      assert.ok(failedAttempts >= 3, "retry sends the previously failed history again");
+      assert.equal(successfulTimelineReads, 1,
+        "retry fetches only the failed history and does not replace successful data");
+
+      const [successfulTimelineResponse, recoveringTimelineResponse] = await Promise.all([
+        page.request.get(`${webOrigin}/api/opportunities/${successfulOpportunity.id}/timeline`),
+        page.request.get(failedTimelineUrl),
+      ]);
+      assert.equal(successfulTimelineResponse.status(), 200);
+      assert.equal(recoveringTimelineResponse.status(), 200);
+      const timelineEntries = [
+        ...await successfulTimelineResponse.json() as Array<{ id: string; occurredAt: string }>,
+        ...await recoveringTimelineResponse.json() as Array<{ id: string; occurredAt: string }>,
+      ].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.id.localeCompare(a.id));
+      const renderedIds = await page.getByTestId("client-commercial-timeline")
+        .locator('[data-testid^="client-timeline-entry-"]')
+        .evaluateAll((nodes) => nodes.map((node) =>
+          (node as { getAttribute: (name: string) => string | null })
+            .getAttribute("data-testid")?.replace("client-timeline-entry-", "")));
+      assert.deepEqual(renderedIds, timelineEntries.map((entry) => entry.id),
+        "recovered entries join successful histories in newest-first chronological order");
+      await page.getByTestId("button-cancel").click();
+    } finally {
+      await page.unroute(timelineRoute);
+    }
+  };
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await exerciseLocale("it");
+  await exerciseLocale("es");
 }
 
 async function exerciseOpportunityCycle(page: Page, webOrigin: string, mark: (step: string) => void) {
@@ -4044,6 +4174,13 @@ async function runBrowserSmoke(
       assert.deepEqual(pageErrors, [], "the activity delete flow should not trigger browser errors");
       return;
     }
+    if (process.env.NEXTFORM_CLIENT_TIMELINE_PARTIAL_ONLY === "1") {
+      mark("targeted authenticated partial client timeline recovery");
+      await exercisePartialClientTimeline(page, webOrigin, mark);
+      assert.deepEqual(pageErrors, [], "the partial client timeline flow should not trigger browser errors");
+      console.log("PASS: Italian and Spanish partial client timeline failures preserve successful histories and recover in chronological order.");
+      return;
+    }
     if (process.env.NEXTFORM_OPPORTUNITY_CYCLE_ONLY === "1") {
       mark("targeted authenticated opportunity lifecycle");
       await exerciseOpportunityCycle(page, webOrigin, mark);
@@ -4653,6 +4790,7 @@ async function main() {
   const openAIKeyConfigured = Boolean(process.env.OPENAI_API_KEY?.trim());
   const messageEditOnly = process.env.NEXTFORM_MESSAGE_EDIT_ONLY === "1";
   const activityDeleteOnly = process.env.NEXTFORM_ACTIVITY_DELETE_ONLY === "1";
+  const partialClientTimelineOnly = process.env.NEXTFORM_CLIENT_TIMELINE_PARTIAL_ONLY === "1";
   const opportunityCycleOnly = process.env.NEXTFORM_OPPORTUNITY_CYCLE_ONLY === "1";
   const opportunityUnsavedOnly = process.env.NEXTFORM_OPPORTUNITY_UNSAVED_ONLY === "1";
   const agentCrmOnly = process.env.NEXTFORM_AGENT_CRM_ONLY === "1";
@@ -4660,7 +4798,7 @@ async function main() {
   const documentsOnly = process.env.NEXTFORM_DOCUMENTS_ONLY === "1";
   const outlookCalendarOnly = process.env.NEXTFORM_OUTLOOK_CALENDAR_ONLY === "1";
   const microsoftOAuthOnly = process.env.NEXTFORM_MICROSOFT_OAUTH_ONLY === "1";
-  const focusedFlowOnly = messageEditOnly || activityDeleteOnly || opportunityCycleOnly || opportunityUnsavedOnly || agentCrmOnly || openClawContextOnly || documentsOnly || outlookCalendarOnly || microsoftOAuthOnly;
+  const focusedFlowOnly = messageEditOnly || activityDeleteOnly || partialClientTimelineOnly || opportunityCycleOnly || opportunityUnsavedOnly || agentCrmOnly || openClawContextOnly || documentsOnly || outlookCalendarOnly || microsoftOAuthOnly;
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), "nextform-quick-actions-e2e-"));
   const pgData = path.join(tempRoot, "postgres");
   const pgSocket = path.join(tempRoot, "socket");
@@ -4788,6 +4926,8 @@ async function main() {
       runCommand("isolated workspace activity deletion tests", "pnpm", [
         "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/workspace.test.ts",
       ], testEnv);
+    } else if (partialClientTimelineOnly) {
+      phase = "isolated partial client timeline browser tests";
     } else if (opportunityCycleOnly) {
       phase = "isolated authenticated opportunity lifecycle API tests";
       runCommand("isolated authenticated opportunity lifecycle API tests", "pnpm", [
