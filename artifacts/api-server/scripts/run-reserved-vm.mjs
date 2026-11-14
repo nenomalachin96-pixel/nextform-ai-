@@ -5,6 +5,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   gatewayFailureAction,
+  isLiveModelCheckAuthorized,
   isReadOnlyCatalogCheckAuthorized,
   isValidReservedVmGatewayConfig,
   openClawGatewayArgs,
@@ -14,6 +15,7 @@ import {
   reservedVmGatewayEnvironment,
   restartDelayMs,
   verifyOpenClawReadOnly,
+  verifyOpenClawLiveModel,
 } from "./openclawReservedVmPolicy.mjs";
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -30,6 +32,8 @@ let restartCount = 0;
 let gatewayStartedAt = 0;
 let stopping = false;
 let readOnlyCheckRunning = false;
+let liveModelCheckRunning = false;
+let liveModelCheckConsumed = false;
 
 function resolveOpenClawCli() {
   try {
@@ -191,6 +195,9 @@ function startRunner() {
   // before starting the local runner, then send SIGUSR1 once to the runner PID.
   // The runtime token stays in memory and is never written to the diagnostic report.
   process.on("SIGUSR1", () => void verifyOpenClawReadOnlyOnce());
+  // A separate opt-in plus one SIGUSR2 authorizes one billable, neutral inference request.
+  // The authorization is consumed on the first attempt and is never retried automatically.
+  process.on("SIGUSR2", () => void verifyOpenClawLiveModelOnce());
   apiProcess = spawn(process.execPath, [apiEntry], {
     env: apiEnv,
     stdio: "inherit",
@@ -228,6 +235,45 @@ async function verifyOpenClawReadOnlyOnce() {
     log("gateway_readonly_check", report);
   } finally {
     readOnlyCheckRunning = false;
+  }
+}
+
+async function verifyOpenClawLiveModelOnce() {
+  if (!isLiveModelCheckAuthorized(process.env)) {
+    log("gateway_live_model_check_skipped", { reason: "explicit_authorization_required" });
+    return;
+  }
+  if (liveModelCheckConsumed) {
+    log("gateway_live_model_check_skipped", { reason: "authorization_already_used" });
+    return;
+  }
+  if (liveModelCheckRunning) {
+    log("gateway_live_model_check_skipped", { reason: "already_running" });
+    return;
+  }
+  liveModelCheckConsumed = true;
+  liveModelCheckRunning = true;
+  try {
+    const report = await verifyOpenClawLiveModel({
+      authorized: true,
+      token: runtimeGatewayToken,
+    });
+    log("gateway_live_model_check", report);
+  } catch (error) {
+    const reason = error instanceof Error && [
+      "OPENCLAW_LIVE_MODEL_AUTHORIZATION_REQUIRED",
+      "OPENCLAW_TOKEN_REQUIRED",
+      "FETCH_UNAVAILABLE",
+    ].includes(error.message)
+      ? error.message
+      : "LIVE_MODEL_CHECK_FAILED";
+    log("gateway_live_model_check", {
+      status: "not_run",
+      evidence: "live_model_request",
+      errorCode: reason,
+    });
+  } finally {
+    liveModelCheckRunning = false;
   }
 }
 

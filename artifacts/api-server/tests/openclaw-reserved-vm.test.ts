@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   gatewayFailureAction,
+  isLiveModelCheckAuthorized,
   isReadOnlyCatalogCheckAuthorized,
   isValidReservedVmGatewayConfig,
   openClawGatewayArgs,
   openClawResponseErrorCode,
   OPENCLAW_GATEWAY_MODEL_ALIAS,
   OPENCLAW_GPT6_LUNA_MODEL,
+  OPENCLAW_LIVE_MODEL_CHECK_MAX_TOKENS,
+  OPENCLAW_LIVE_MODEL_CHECK_TIMEOUT_MS,
   OPENCLAW_READONLY_CHECK_TIMEOUT_MS,
   OPENCLAW_RESERVED_PORT,
   resolveGatewayToken,
@@ -16,12 +19,15 @@ import {
   restartDelayMs,
   sanitizeOpenClawResponseError,
   verifyOpenClawReadOnly,
+  verifyOpenClawLiveModel,
 } from "../scripts/openclawReservedVmPolicy.mjs";
 
 assert.equal(OPENCLAW_RESERVED_PORT, 18789);
 assert.equal(OPENCLAW_GPT6_LUNA_MODEL, "openai/gpt-6-luna");
 assert.equal(OPENCLAW_GATEWAY_MODEL_ALIAS, "openclaw/default");
 assert.equal(OPENCLAW_READONLY_CHECK_TIMEOUT_MS, 5_000);
+assert.equal(OPENCLAW_LIVE_MODEL_CHECK_TIMEOUT_MS, 20_000);
+assert.equal(OPENCLAW_LIVE_MODEL_CHECK_MAX_TOKENS, 16);
 assert.equal(isReadOnlyCatalogCheckAuthorized({}), false);
 assert.equal(isReadOnlyCatalogCheckAuthorized({
   OPENCLAW_ALLOW_AUTHENTICATED_CATALOG_CHECK: "true",
@@ -29,6 +35,9 @@ assert.equal(isReadOnlyCatalogCheckAuthorized({
 assert.equal(isReadOnlyCatalogCheckAuthorized({
   OPENCLAW_ALLOW_AUTHENTICATED_CATALOG_CHECK: "1",
 }), true);
+assert.equal(isLiveModelCheckAuthorized({}), false);
+assert.equal(isLiveModelCheckAuthorized({ OPENCLAW_ALLOW_LIVE_MODEL_CHECK: "true" }), false);
+assert.equal(isLiveModelCheckAuthorized({ OPENCLAW_ALLOW_LIVE_MODEL_CHECK: "1" }), true);
 assert.deepEqual(openClawGatewayArgs(), [
   "gateway", "run", "--bind", "loopback", "--port", "18789",
 ]);
@@ -248,4 +257,67 @@ assert.equal(rejectedCatalogReport.modelCatalog.authenticationConfirmed, false);
 assert.equal(rejectedCatalogReport.modelCatalog.errorCode, "OPENCLAW_AUTH_FAILED");
 assert.equal(rejectedCatalogReport.model.effectiveProviderAvailability, "not_verified");
 
-console.log("PASS: Reserved VM runner keeps tokens private and reports authenticated catalog data without inference requests");
+let liveModelFetchCount = 0;
+await assert.rejects(
+  () => verifyOpenClawLiveModel({
+    token: "test-only-not-authorized-token",
+    fetchImpl: async () => {
+      liveModelFetchCount += 1;
+      throw new Error("unauthorized live model check must not make requests");
+    },
+  }),
+  (error: unknown) => (error as Error).message === "OPENCLAW_LIVE_MODEL_AUTHORIZATION_REQUIRED",
+);
+assert.equal(liveModelFetchCount, 0, "no inference request is made without explicit authorization");
+
+const liveModelReport = await verifyOpenClawLiveModel({
+  authorized: true,
+  token: "test-only-authorized-gateway-token",
+  fetchImpl: async (input, init) => {
+    liveModelFetchCount += 1;
+    assert.equal(String(input), "http://127.0.0.1:18789/v1/chat/completions");
+    assert.equal(init.method, "POST");
+    assert.equal(new Headers(init.headers).get("authorization"), "Bearer test-only-authorized-gateway-token");
+    assert.equal(init.redirect, "manual");
+    assert.equal(init.signal instanceof AbortSignal, true);
+    assert.equal(AbortSignal.timeout(OPENCLAW_LIVE_MODEL_CHECK_TIMEOUT_MS) instanceof AbortSignal, true);
+    const request = JSON.parse(String(init.body));
+    assert.deepEqual(request, {
+      model: "openclaw/default",
+      messages: [{ role: "user", content: "Reply with exactly the word READY." }],
+      max_tokens: 16,
+      stream: false,
+    });
+    assert.equal("tools" in request, false);
+    return new Response(JSON.stringify({
+      choices: [{ message: { content: "READY" } }],
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  },
+});
+assert.equal(liveModelFetchCount, 1);
+assert.equal(liveModelReport.status, "passed");
+assert.equal(liveModelReport.evidence, "live_model_request");
+assert.equal(liveModelReport.reply, "READY");
+assert.deepEqual(liveModelReport.requestPolicy, {
+  method: "POST",
+  path: "/v1/chat/completions",
+  model: "openclaw/default",
+  maxOutputTokens: 16,
+  crmDataIncluded: false,
+  toolsRequested: false,
+  actionsRequested: false,
+  retries: 0,
+});
+assert.doesNotMatch(JSON.stringify(liveModelReport), /test-only-authorized-gateway-token/);
+
+const toolCallReport = await verifyOpenClawLiveModel({
+  authorized: true,
+  token: "test-only-authorized-gateway-token",
+  fetchImpl: async () => new Response(JSON.stringify({
+    choices: [{ message: { content: "", tool_calls: [{ id: "ignored" }] } }],
+  }), { status: 200, headers: { "Content-Type": "application/json" } }),
+});
+assert.equal(toolCallReport.status, "failed");
+assert.equal(toolCallReport.errorCode, "OPENCLAW_INVALID_RESPONSE");
+
+console.log("PASS: catalog checks stay non-inference; live-model checks require opt-in and use one bounded neutral request");
