@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { readFileSync, mkdtempSync, writeFileSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -300,6 +300,11 @@ await assert.rejects(
 assert.equal(liveModelFetchCount, 0, "no inference request is made without explicit authorization");
 
 const authorizationDirectory = mkdtempSync(join(tmpdir(), "openclaw-offline-authorization-"));
+const originalFetch = globalThis.fetch;
+globalThis.fetch = async () => {
+  liveModelFetchCount += 1;
+  throw new Error("no fallback to global fetch is allowed");
+};
 let authorizationSequence = 0;
 function fixtureAuthorization() {
   const path = join(authorizationDirectory, `${authorizationSequence++}.json`);
@@ -311,59 +316,53 @@ function fixtureAuthorization() {
   return path;
 }
 try {
-const liveModelReport = await verifyOpenClawLiveModel({
-  authorized: true,
-  authorizationPath: fixtureAuthorization(),
-  token: "test-only-authorized-gateway-token",
-  fetchImpl: async (input, init) => {
+  const path = fixtureAuthorization();
+  const before = readFileSync(path, "utf8");
+  const fetchImpl = async () => {
     liveModelFetchCount += 1;
-    assert.equal(String(input), "http://127.0.0.1:18789/v1/chat/completions");
-    assert.equal(init.method, "POST");
-    assert.equal(new Headers(init.headers).get("authorization"), "Bearer test-only-authorized-gateway-token");
-    assert.equal(init.redirect, "manual");
-    assert.equal(init.signal instanceof AbortSignal, true);
-    assert.equal(AbortSignal.timeout(OPENCLAW_LIVE_MODEL_CHECK_TIMEOUT_MS) instanceof AbortSignal, true);
-    const request = JSON.parse(String(init.body));
-    assert.deepEqual(request, {
-      model: "openclaw/default",
-      messages: [{ role: "user", content: "Reply with exactly the word READY" }],
-      max_tokens: 16,
-      stream: false,
-    });
-    assert.equal("tools" in request, false);
-    return new Response(JSON.stringify({
-      choices: [{ message: { content: "READY" } }],
-    }), { status: 200, headers: { "Content-Type": "application/json" } });
-  },
-});
-assert.equal(liveModelFetchCount, 1);
-assert.equal(liveModelReport.status, "passed");
-assert.equal(liveModelReport.evidence, "live_model_request");
-assert.equal(liveModelReport.reply, "READY");
-assert.deepEqual(liveModelReport.requestPolicy, {
-  method: "POST",
-  path: "/v1/chat/completions",
-  model: "openclaw/default",
-  maxOutputTokens: 16,
-  crmDataIncluded: false,
-  toolsRequested: false,
-  actionsRequested: false,
-  retries: 0,
-});
-assert.doesNotMatch(JSON.stringify(liveModelReport), /test-only-authorized-gateway-token/);
-
-const toolCallReport = await verifyOpenClawLiveModel({
-  authorized: true,
-  authorizationPath: fixtureAuthorization(),
-  token: "test-only-authorized-gateway-token",
-  fetchImpl: async () => new Response(JSON.stringify({
-    choices: [{ message: { content: "", tool_calls: [{ id: "ignored" }] } }],
-  }), { status: 200, headers: { "Content-Type": "application/json" } }),
-});
-assert.equal(toolCallReport.status, "failed");
-assert.equal(toolCallReport.errorCode, "OPENCLAW_INVALID_RESPONSE");
+    throw new Error("unsupported contract must never dispatch");
+  };
+  const reports = await Promise.all(Array.from({ length: 8 }, () =>
+    verifyOpenClawLiveModel({
+      authorized: true,
+      authorizationPath: path,
+      token: "test-only-authorized-gateway-token",
+      fetchImpl,
+      OPENCLAW_ALLOW_LIVE_MODEL_CHECK: "1",
+      // An unrecognized caller-supplied assertion must not enable capability.
+      singleProviderRequestGuaranteed: true,
+    })));
+  for (const report of reports) {
+    assert.equal(report.status, "blocked");
+    assert.equal(report.errorCode, "OPENCLAW_LIVE_CONTRACT_UNSUPPORTED");
+    assert.equal(report.attempted, false);
+    assert.equal(report.clientHttpAttempts, 0);
+    assert.equal(report.providerRequestCount, null);
+    assert.equal(report.providerRequestObservation, "not_observable");
+    assert.equal(report.outputBudget.requestedPerResponseMaxTokens, 16);
+    assert.equal(report.outputBudget.includesReasoningTokens, true);
+    assert.equal(report.outputBudget.totalExecutionMaxTokens, null);
+    assert.equal(report.outputBudget.totalExecutionLimitGuaranteed, false);
+    assert.equal(report.contract.singleProviderRequestGuaranteed, false);
+    assert.equal(report.contract.internalRecoveryDisabled, false);
+    assert.equal(report.contract.remoteCancellationGuaranteed, false);
+    assert.deepEqual(report.abort, { requested: false, remoteOutcome: "not_observed" });
+    assert.equal("requestPolicy" in report, false, "no misleading retries:0 end-to-end claim");
+    assert.doesNotMatch(JSON.stringify(report), /test-only-authorized-gateway-token/);
+  }
+  assert.equal(liveModelFetchCount, 0);
+  assert.equal(readFileSync(path, "utf8"), before, "blocked check does not consume or reset approval");
+  assert.equal(existsSync(`${path}.lock`), false, "capability gate runs before ledger claim");
+  assert.equal(OPENCLAW_LIVE_MODEL_CHECK_TIMEOUT_MS, 20_000, "timeout remains unchanged");
+  const reportWithoutCredentialAccess = await verifyOpenClawLiveModel({
+    authorized: true,
+    get token() { throw new Error("unsupported check must not read credentials"); },
+    get authorizationPath() { throw new Error("unsupported check must not access a ledger"); },
+  });
+  assert.equal(reportWithoutCredentialAccess.errorCode, "OPENCLAW_LIVE_CONTRACT_UNSUPPORTED");
 } finally {
+  globalThis.fetch = originalFetch;
   rmSync(authorizationDirectory, { recursive: true, force: true });
 }
 
-console.log("PASS: catalog checks stay non-inference; live-model checks require opt-in and use one bounded neutral request");
+console.log("PASS: catalog remains non-generative; explicit opt-in cannot bypass unsupported READY contract");

@@ -93,6 +93,51 @@ try {
   await scenario(false);
   await scenario(true);
   await scenario(true, true);
+  // Opt-in grants consent, not a nonexistent single-provider-send capability.
+  // Restart a real runner process with only a fake CLI/API, then repeat SIGUSR2.
+  // No GET or POST may reach even the isolated loopback server.
+  for (let restart = 0; restart < 2; restart++) {
+    requests.length = 0;
+    let output = "";
+    const child = spawn(process.execPath, [join(root, "scripts/run-reserved-vm.mjs")], {
+      cwd: root,
+      env: {
+        NODE_ENV: "test", HOME: root, OPENCLAW_GATEWAY_TOKEN: token,
+        OPENCLAW_ALLOW_LIVE_MODEL_CHECK: "1",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    children.add(child);
+    const closed = new Promise(resolve => child.once("close", resolve));
+    child.stdout.on("data", data => { output += data; });
+    child.stderr.on("data", data => { output += data; });
+    await until(() => output.includes('"event":"gateway_started"'), "live-flag fixture startup");
+    assert.equal(requests.length, 0);
+    child.kill("SIGUSR2");
+    await until(() => output.includes("OPENCLAW_LIVE_CONTRACT_UNSUPPORTED"), "contract rejection");
+    for (let repeat = 0; repeat < 3; repeat++) {
+      child.kill("SIGUSR2");
+      await delay(30);
+    }
+    await until(() => output.includes("check_already_handled"), "repeated live trigger rejected");
+    assert.equal(requests.length, 0, "flag and repeated triggers cannot dispatch any request");
+    const report = output.trim().split("\n").map(line => JSON.parse(line))
+      .find(event => event.event === "gateway_live_model_check");
+    assert.equal(report.status, "blocked");
+    assert.equal(report.attempted, false);
+    assert.equal(report.clientHttpAttempts, 0);
+    assert.equal(report.providerRequestCount, null);
+    assert.equal(report.outputBudget.totalExecutionLimitGuaranteed, false);
+    assert.equal(output.includes("authorization_already_used"), false,
+      "handling a blocked diagnostic must not claim it consumed a consent");
+    assert.equal(output.includes(token), false);
+    child.kill("SIGTERM");
+    await closed;
+    children.delete(child);
+    await delay(30);
+    assert.equal(requests.length, 0, "shutdown cannot dispatch a deferred check");
+  }
+  console.log("PASS: live opt-in, repeated SIGUSR2 and runner restart remain blocked before any HTTP");
   // Also exercise the real supervisor's crash/backoff boundary without the
   // installed runtime. API fixture stays alive while the fake CLI fails once.
   await writeFile(join(root, "node_modules/openclaw/fake.mjs"), `

@@ -33,7 +33,7 @@ let gatewayStartedAt = 0;
 let stopping = false;
 let readOnlyCheckRunning = false;
 let liveModelCheckRunning = false;
-let liveModelCheckConsumed = false;
+let liveModelCheckHandled = false;
 
 function resolveOpenClawCli() {
   try {
@@ -249,15 +249,15 @@ async function verifyOpenClawLiveModelOnce() {
     log("gateway_live_model_check_skipped", { reason: "explicit_authorization_required" });
     return;
   }
-  if (liveModelCheckConsumed) {
-    log("gateway_live_model_check_skipped", { reason: "authorization_already_used" });
+  if (liveModelCheckHandled) {
+    log("gateway_live_model_check_skipped", { reason: "check_already_handled" });
     return;
   }
   if (liveModelCheckRunning) {
     log("gateway_live_model_check_skipped", { reason: "already_running" });
     return;
   }
-  liveModelCheckConsumed = true;
+  liveModelCheckHandled = true;
   liveModelCheckRunning = true;
   try {
     const report = await verifyOpenClawLiveModel({

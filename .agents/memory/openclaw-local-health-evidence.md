@@ -80,3 +80,21 @@ Do not equate successful namespace creation with a usable filesystem/network san
 **Why:** in the current environment distinct user/net/mount/PID namespaces were demonstrated, but the first private-mount prerequisite returned EPERM. No isolated runtime was started and no alternative privilege/mapping path was attempted after the denial.
 
 **How to apply:** fail closed before starting OpenClaw or a fake provider until filesystem confinement and the complete network barrier are independently demonstrated. The dated evidence, reproducible prerequisite-only script and limits are in `docs/openclaw-synthetic-runtime-isolation-2026-11-14.md`; these are not results of a native completions test.
+
+## Strict READY contract
+
+An opt-in or one client HTTP request cannot guarantee one provider send through
+the generic agent endpoint. Keep strict READY execution blocked unless the full
+single-attempt contract is independently demonstrated; consent alone cannot
+enable an unsupported capability.
+
+**Why:** the installed runtime has agent and Responses-driver recovery despite
+SDK retry being zero. Sixteen output tokens is a per-response limit including
+reasoning, not an aggregate execution budget; propagated abort does not prove
+remote cancellation. These findings do not establish historical send counts.
+
+**How to apply:** preserve consumed consent records, distinguish local attempts
+from unobserved provider sends, and never reinterpret old `retries:0` reports as
+end-to-end guarantees. The guard rationale and offline evidence are documented
+in `docs/openclaw-ready-contract.md`. Ordinary chat and read-only diagnostics
+remain separate from this restricted diagnostic.

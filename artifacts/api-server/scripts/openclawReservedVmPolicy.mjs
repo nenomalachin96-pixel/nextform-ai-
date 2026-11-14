@@ -1,6 +1,4 @@
 import { randomBytes } from "node:crypto";
-import { claimReadyAuthorization, READY_PROMPT } from "./openclawLiveAuthorization.mjs";
-import { startOpenClawTransportDiagnostic } from "./openclawTransportDiagnostics.mjs";
 
 export const OPENCLAW_RESERVED_PORT = 18789;
 export const OPENCLAW_GPT6_LUNA_MODEL = "openai/gpt-6-luna";
@@ -163,131 +161,37 @@ export async function verifyOpenClawReadOnly({
 }
 
 /**
- * One deliberately narrow, billable inference request. Callers must obtain
- * separate explicit authorization before invoking it.
+ * Fail closed: the installed compatibility endpoint runs an agent whose
+ * recovery paths are not disabled by SDK maxRetries=0 or by one client fetch.
+ * Explicit consent is necessary, but cannot manufacture that capability.
+ * Do not claim/consume a ledger, read a token, or dispatch while unsupported.
  */
 export async function verifyOpenClawLiveModel({
   authorized = false,
-  token,
-  fetchImpl = globalThis.fetch,
-  authorizationPath,
 } = {}) {
   if (authorized !== true) {
     throw new Error("OPENCLAW_LIVE_MODEL_AUTHORIZATION_REQUIRED");
   }
-  if (typeof token !== "string" || !token.trim()) {
-    throw new Error("OPENCLAW_TOKEN_REQUIRED");
-  }
-  if (typeof fetchImpl !== "function") throw new Error("FETCH_UNAVAILABLE");
-
-  const finish = await claimReadyAuthorization(authorizationPath);
-  const diagnostic = startOpenClawTransportDiagnostic({ kind: "live_check" });
-  let report;
-  try {
-    report = await sendApprovedLiveModelRequest(token, fetchImpl, diagnostic);
-    return report;
-  } finally {
-    diagnostic.finish(report?.status === "passed" ? "response_complete"
-      : report?.errorCode === "OPENCLAW_TIMEOUT" ? "timeout"
-      : report?.errorCode === "OPENCLAW_UNREACHABLE" ? "transport_error"
-      : report?.httpStatus && report.httpStatus >= 400 ? "http_error" : "invalid_response");
-    await finish(report);
-  }
-}
-
-async function sendApprovedLiveModelRequest(token, fetchImpl, diagnostic) {
-  const path = "/v1/chat/completions";
-  const requestBody = {
-    model: OPENCLAW_GATEWAY_MODEL_ALIAS,
-    messages: [{ role: "user", content: READY_PROMPT }],
-    max_tokens: OPENCLAW_LIVE_MODEL_CHECK_MAX_TOKENS,
-    stream: false,
-  };
-
-  let response;
-  try {
-    response = await fetchImpl(`http://127.0.0.1:${OPENCLAW_RESERVED_PORT}${path}`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token.trim()}`,
-        Accept: "application/json",
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(requestBody),
-      redirect: "manual",
-      signal: AbortSignal.timeout(OPENCLAW_LIVE_MODEL_CHECK_TIMEOUT_MS),
-    });
-    diagnostic.headers(response.status);
-  } catch (error) {
-    return {
-      status: "failed",
-      evidence: "live_model_request",
-      errorCode: verificationFailure(error),
-      requestPolicy: {
-        method: "POST",
-        path,
-        model: OPENCLAW_GATEWAY_MODEL_ALIAS,
-        maxOutputTokens: OPENCLAW_LIVE_MODEL_CHECK_MAX_TOKENS,
-        crmDataIncluded: false,
-        toolsRequested: false,
-        actionsRequested: false,
-        retries: 0,
-      },
-    };
-  }
-
-  let payload = null;
-  try {
-    payload = await response.json();
-  } catch (error) {
-    if (error?.name === "TimeoutError" || error?.name === "AbortError") diagnostic.finish("timeout");
-    // Never log arbitrary provider response text.
-  }
-  const requestPolicy = {
-    method: "POST",
-    path,
-    model: OPENCLAW_GATEWAY_MODEL_ALIAS,
-    maxOutputTokens: OPENCLAW_LIVE_MODEL_CHECK_MAX_TOKENS,
-    crmDataIncluded: false,
-    toolsRequested: false,
-    actionsRequested: false,
-    retries: 0,
-  };
-
-  if (!response.ok) {
-    return {
-      status: "failed",
-      evidence: "live_model_request",
-      httpStatus: response.status,
-      ...sanitizeOpenClawResponseError(response.status, payload),
-      requestPolicy,
-    };
-  }
-
-  const choice = payload && typeof payload === "object" && Array.isArray(payload.choices)
-    ? payload.choices[0]
-    : undefined;
-  const message = choice && typeof choice === "object" ? choice.message : undefined;
-  const content = message && typeof message === "object" ? message.content : undefined;
-  const hasToolCalls = message && typeof message === "object" && Array.isArray(message.tool_calls)
-    && message.tool_calls.length > 0;
-  if (typeof content !== "string" || hasToolCalls) {
-    return {
-      status: "failed",
-      evidence: "live_model_request",
-      httpStatus: response.status,
-      errorCode: "OPENCLAW_INVALID_RESPONSE",
-      requestPolicy,
-    };
-  }
-
   return {
-    status: "passed",
-    evidence: "live_model_request",
-    httpStatus: response.status,
-    model: OPENCLAW_GATEWAY_MODEL_ALIAS,
-    reply: content.slice(0, 200),
-    requestPolicy,
+    status: "blocked",
+    evidence: "live_model_guard",
+    errorCode: "OPENCLAW_LIVE_CONTRACT_UNSUPPORTED",
+    attempted: false,
+    clientHttpAttempts: 0,
+    providerRequestCount: null,
+    providerRequestObservation: "not_observable",
+    outputBudget: {
+      requestedPerResponseMaxTokens: OPENCLAW_LIVE_MODEL_CHECK_MAX_TOKENS,
+      includesReasoningTokens: true,
+      totalExecutionMaxTokens: null,
+      totalExecutionLimitGuaranteed: false,
+    },
+    contract: {
+      singleProviderRequestGuaranteed: false,
+      internalRecoveryDisabled: false,
+      remoteCancellationGuaranteed: false,
+    },
+    abort: { requested: false, remoteOutcome: "not_observed" },
   };
 }
 
