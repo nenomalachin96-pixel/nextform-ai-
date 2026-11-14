@@ -1,0 +1,30 @@
+{
+  "consentId": "READY-CONSENT-2-20261114",
+  "authorizationReference": "call_f5a410c3f778417eaf32eca4d3a49f77",
+  "authorizationSource": "Explicit user approval of a new, separate single Gateway request on main",
+  "recordedAt": "2026-11-14T13:16:30Z",
+  "previousConsentRegister": "docs/openclaw-ready-authorization.json",
+  "prompt": "Reply with exactly the word READY",
+  "maxOutputTokens": 16,
+  "automaticRetryAllowed": false,
+  "providerFallbackAllowed": false,
+  "globalConsumptionState": "consumed",
+  "executionState": "uncertain",
+  "scope": "One request on main only; no CRM, tools, agent changes, data changes or isolated-task execution",
+  "claimedAt": "2026-11-14T13:17:08.045Z",
+  "finishedAt": "2026-11-14T13:17:28.146Z",
+  "outcome": {
+    "status": "uncertain"
+  },
+  "attempted": true,
+  "requestCount": 1,
+  "errorCode": "OPENCLAW_TIMEOUT",
+  "remoteAcceptance": "unknown",
+  "providerResponse": null,
+  "reportedModel": null,
+  "usage": null,
+  "cost": null,
+  "operationalApprovalEnabled": false,
+  "reusable": false,
+  "resultReference": "docs/openclaw-ready-consent-2-20261114-result.json"
+}

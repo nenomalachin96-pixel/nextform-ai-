@@ -1,0 +1,77 @@
+{
+  "consentId": "READY-CONSENT-2-20261114",
+  "startedAt": "2026-11-14T13:17:07.507Z",
+  "attempted": true,
+  "requestCount": 1,
+  "response": null,
+  "reportedModel": null,
+  "usage": null,
+  "cost": null,
+  "operationalFlags": {
+    "development": true,
+    "liveFlagEnabled": false,
+    "webhookEnabled": false,
+    "outlookEnabled": false
+  },
+  "localPrerequisites": {
+    "gatewayHealth": {
+      "status": "passed",
+      "httpStatus": 200,
+      "authenticatedRequest": true,
+      "provesAuthentication": false
+    },
+    "modelCatalog": {
+      "status": "passed",
+      "httpStatus": 200,
+      "authenticationConfirmed": true,
+      "advertisedModelIds": [
+        "openclaw",
+        "openclaw/default",
+        "openclaw/main"
+      ]
+    },
+    "model": {
+      "configuredProviderModel": "openai/gpt-6-luna",
+      "advertisedGatewayAlias": "openclaw/default",
+      "gatewayAliasAdvertised": true,
+      "providerModelAdvertised": false,
+      "effectiveProviderAvailability": "not_verified",
+      "availabilityLimit": "The Gateway catalog reports OpenClaw model IDs; it does not verify provider credentials or successful inference."
+    },
+    "requestPolicy": {
+      "methods": [
+        "GET"
+      ],
+      "paths": [
+        "/health",
+        "/v1/models"
+      ],
+      "chatCompletionsRequested": false
+    },
+    "limitations": [
+      "The /health endpoint may be public; its HTTP status alone does not prove token validity.",
+      "A successful authenticated /v1/models response verifies Gateway token acceptance, not upstream provider access.",
+      "The catalog does not establish that the configured provider model can complete inference."
+    ]
+  },
+  "sentAt": "2026-11-14T13:17:08.145Z",
+  "diagnostic": {
+    "status": "failed",
+    "evidence": "live_model_request",
+    "errorCode": "OPENCLAW_TIMEOUT",
+    "requestPolicy": {
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "model": "openclaw/default",
+      "maxOutputTokens": 16,
+      "crmDataIncluded": false,
+      "toolsRequested": false,
+      "actionsRequested": false,
+      "retries": 0
+    }
+  },
+  "exactReady": false,
+  "remoteAcceptance": "unknown",
+  "finishedAt": "2026-11-14T13:17:28.176Z",
+  "oldConsentUnchanged": true
+}

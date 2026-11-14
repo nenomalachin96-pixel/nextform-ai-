@@ -16,3 +16,9 @@ For the shared READY approval, an environment opt-in or process-local consumed f
 **Why:** the same approval can be visible to multiple processes or sessions, and a timeout cannot establish whether the provider already processed the request.
 
 **How to apply:** retain the exact authorized prompt and token cap; use atomic exclusive claim and durable pre-send consumption, with no retries/fallback. The guard's offline verification and filesystem-sharing limitation are recorded in `docs/openclaw-ready-guard-verification.md`. No real READY result is established by those mock tests.
+
+A later, separately authorized single call must use its own consent identity and ledger, leaving previously consumed approvals intact. Timeout consumes that new consent even if no HTTP response or usage arrives.
+
+**Why:** renewed approval does not invalidate the audit of earlier attempts, and client abort does not prove that the remote operation was never accepted.
+
+**How to apply:** consult the corresponding persisted result before any execution and never retry a consumed/uncertain call. The separate approval and observed timeout are documented in `docs/openclaw-ready-consent-2-20261114-report.md`; later status requests are not additional approval.
