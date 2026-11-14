@@ -28,6 +28,23 @@ assert.deepEqual(entries[1], {
   code: "PG_POOL_ERROR",
 });
 
+// An acquired pg Client emits a separate EventEmitter error while its query
+// rejects. The event must be consumed without replacing or swallowing the
+// query result; the listener is removed when the pool releases that client.
+const activePool = new EventEmitter();
+const activeClient = new EventEmitter();
+installPoolErrorHandler(activePool, (entry) => entries.push(entry));
+activePool.emit("acquire", activeClient);
+assert.equal(activeClient.listenerCount("error"), 1);
+assert.doesNotThrow(() => activeClient.emit("error", shutdown));
+assert.deepEqual(entries[2], {
+  event: "postgres_active_client_error",
+  code: "57P01",
+});
+activePool.emit("release", shutdown, activeClient);
+assert.equal(activeClient.listenerCount("error"), 0);
+assert.equal(JSON.stringify(entries).includes(privateDetail), false);
+
 // Exercise the real pg Pool event without connecting to any database or using
 // environment credentials. An HTTP service must remain reachable afterward.
 const require = createRequire(new URL("../../../lib/db/package.json", import.meta.url));

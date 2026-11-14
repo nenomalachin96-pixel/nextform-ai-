@@ -1,14 +1,28 @@
-import type { EventEmitter } from "node:events";
+import { EventEmitter } from "node:events";
 
 type PoolErrorLog = {
-  event: "postgres_idle_client_error";
+  event: "postgres_idle_client_error" | "postgres_active_client_error";
   code: string;
 };
 
+type ClientErrorEmitter = Pick<EventEmitter, "on" | "off">;
+
+function safeErrorCode(error: unknown): string {
+  const candidate = error && typeof error === "object" && "code" in error
+    ? (error as { code?: unknown }).code
+    : undefined;
+  return typeof candidate === "string" && /^[0-9A-Z]{5}$/.test(candidate)
+    ? candidate
+    : "PG_POOL_ERROR";
+}
+
 /**
- * pg removes failed idle clients itself. Consume its pool error event so a
- * database restart does not also terminate the HTTP server. Query rejections
- * are unchanged; never log connection details or the raw error.
+ * pg emits an error on an acquired Client when its socket dies, separately
+ * from rejecting that Client's active query. Without a listener, EventEmitter
+ * treats that as uncaught and can terminate the API process. Consume this
+ * event only while the pool client is acquired; the query still rejects and
+ * the pool removes the broken client on release. pg has a distinct pool error
+ * event for idle clients. Log only SQLSTATE, never raw connection details.
  */
 export function installPoolErrorHandler(
   pool: Pick<EventEmitter, "on">,
@@ -17,12 +31,23 @@ export function installPoolErrorHandler(
   },
 ): void {
   pool.on("error", (error: unknown) => {
-    const candidate = error && typeof error === "object" && "code" in error
-      ? (error as { code?: unknown }).code
-      : undefined;
-    const code = typeof candidate === "string" && /^[0-9A-Z]{5}$/.test(candidate)
-      ? candidate
-      : "PG_POOL_ERROR";
-    writeLog({ event: "postgres_idle_client_error", code });
+    writeLog({ event: "postgres_idle_client_error", code: safeErrorCode(error) });
+  });
+
+  const activeListeners = new WeakMap<object, (error: unknown) => void>();
+  pool.on("acquire", (client: unknown) => {
+    if (!(client instanceof EventEmitter)) return;
+    const onError = (error: unknown) => {
+      writeLog({ event: "postgres_active_client_error", code: safeErrorCode(error) });
+    };
+    activeListeners.set(client, onError);
+    client.on("error", onError);
+  });
+  pool.on("release", (_error: unknown, client: unknown) => {
+    if (!(client instanceof EventEmitter)) return;
+    const onError = activeListeners.get(client);
+    if (!onError) return;
+    client.off("error", onError);
+    activeListeners.delete(client);
   });
 }

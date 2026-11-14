@@ -15,6 +15,7 @@ type PgClientLike = {
   connect(): Promise<void>;
   query<Row>(text: string, values?: unknown[]): Promise<{ rows: Row[] }>;
   end(): Promise<void>;
+  on(event: "error", listener: (error: unknown) => void): void;
 };
 
 function run(binary: string, args: string[]) {
@@ -50,6 +51,40 @@ async function waitForPoolError(logs: string[], timeoutMs = 5_000): Promise<void
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   assert.fail("the shared pool did not report the terminated idle connection");
+}
+
+async function waitForDatabaseRequest(
+  admin: PgClientLike,
+  marker: string,
+  timeoutMs = 5_000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const active = await admin.query<{ active: boolean }>(
+      `SELECT EXISTS (
+        SELECT 1 FROM pg_stat_activity
+        WHERE datname = $1 AND state = 'active' AND query LIKE $2
+      ) AS active`,
+      [databaseName, `%${marker}%`],
+    );
+    if (active.rows[0]?.active) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.fail("the database-backed API request did not become active in PostgreSQL");
+}
+
+async function settleWithin<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} exceeded ${timeoutMs}ms`)), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 async function temporaryPostgresPid(dataDir: string): Promise<number | undefined> {
@@ -123,6 +158,17 @@ async function main() {
   let server: Server | undefined;
   const priorConsoleError = console.error;
   const poolLogs: string[] = [];
+  let phase = "setup";
+  const onUncaught = (error: unknown) => {
+    const detail = error && typeof error === "object" ? error as { name?: unknown; code?: unknown } : {};
+    process.stderr.write(`TEST_UNCAUGHT ${JSON.stringify({
+      phase, name: detail.name, code: detail.code,
+      poolEvents: poolLogs.map((line) => {
+        try { return JSON.parse(line); } catch { return "invalid-test-log"; }
+      }),
+    })}\n`);
+  };
+  process.on("uncaughtExceptionMonitor", onUncaught);
 
   try {
     await mkdir(socketDir);
@@ -166,6 +212,7 @@ async function main() {
     };
     admin = new Client({ connectionString: process.env.DATABASE_URL });
     await admin.connect();
+    phase = "interrupted-request";
 
     const client = await pool.connect();
     const firstConnection = await client.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
@@ -221,36 +268,96 @@ async function main() {
     );
     assert.equal((await fetch(healthUrl)).status, 200);
 
-    await admin.end();
-    admin = undefined;
-    await stopTemporaryPostgres(dataDir);
-    assert.equal(
-      await temporaryPostgresPid(dataDir),
-      undefined,
-      "the isolated PostgreSQL cluster is fully stopped",
-    );
-    assert.equal(
-      (await fetch(healthUrl)).status,
-      200,
-      "the API health endpoint remains available while PostgreSQL is stopped",
-    );
+    // Exercise an HTTP request already waiting on PostgreSQL, not merely an
+    // idle pool connection. Use the real /readyz handler and temporarily
+    // replace only its SELECT 1 with a marked query on this disposable cluster.
+    admin = new Client({ connectionString: process.env.DATABASE_URL });
+    admin.on("error", (error) => {
+      const code = error && typeof error === "object" && "code" in error
+        ? (error as { code?: unknown }).code
+        : undefined;
+      poolLogs.push(JSON.stringify({
+        event: "test_admin_client_error",
+        code: typeof code === "string" && /^[0-9A-Z]{5}$/.test(code) ? code : "PG_POOL_ERROR",
+      }));
+    });
+    await admin.connect();
+    const marker = `interrupted-http-${randomUUID()}`;
+    const mutablePool = pool as unknown as {
+      query: (...args: unknown[]) => Promise<unknown>;
+    };
+    const originalPoolQuery = mutablePool.query.bind(pool);
+    let delayNextReadinessQuery = true;
+    mutablePool.query = (...args: unknown[]) => {
+      if (delayNextReadinessQuery && args[0] === "SELECT 1") {
+        delayNextReadinessQuery = false;
+        return originalPoolQuery(`SELECT pg_sleep(30) /* ${marker} */`);
+      }
+      return originalPoolQuery(...args);
+    };
+    try {
+      const interruptedRequest = fetch(readinessUrl);
+      await waitForDatabaseRequest(admin, marker);
+      const poolInternals = pool as unknown as {
+        _clients?: Array<{ _activeQuery?: unknown; listenerCount(event: string): number }>;
+      };
+      const activeClients = (poolInternals._clients ?? []).filter((client) => client._activeQuery);
+      assert.equal(activeClients.length, 1, "exactly one pooled client is running the marked request");
+      assert.ok(activeClients[0]!.listenerCount("error") > 0,
+        "the acquired client has an error listener while its request is active");
+      process.stderr.write(`TEST_CLIENTS ${JSON.stringify((poolInternals._clients ?? []).map((client) => ({
+        active: Boolean(client._activeQuery), listeners: client.listenerCount("error"),
+      })))}\n`);
+      // The observer client is no longer needed once pg_stat_activity proves
+      // the request is active. Close it before stopping PostgreSQL so its
+      // intentionally severed socket cannot emit an unrelated Client error.
+      await admin.end();
+      admin = undefined;
+      phase = "cluster-stop";
+      await stopTemporaryPostgres(dataDir);
+      phase = "request-settle";
 
-    startTemporaryPostgres(dataDir, socketDir, port, postgresLog);
-    assert.equal(
-      (await fetch(readinessUrl)).status,
-      200,
-      "readiness succeeds after the isolated PostgreSQL cluster restarts",
-    );
-    const afterRestart = await pool.query<{ pid: number; postmaster_started_at: string }>(
-      "SELECT pg_backend_pid() AS pid, pg_postmaster_start_time()::text AS postmaster_started_at",
-    );
-    assert.ok(
-      afterRestart.rows[0]?.pid && afterRestart.rows[0].postmaster_started_at !== postmasterStartedAt,
-      "a fresh shared-pool query connects after PostgreSQL starts with a new server start time",
-    );
-    assert.equal((await fetch(healthUrl)).status, 200);
+      const interruptedResponse = await settleWithin(
+        interruptedRequest,
+        5_000,
+        "the interrupted database-backed HTTP request",
+      );
+      assert.equal(interruptedResponse.status, 503);
+      assert.deepEqual(await interruptedResponse.json(), {
+        status: "not_ready",
+        error: "DATABASE_UNAVAILABLE",
+      });
+      assert.ok(
+        poolLogs.map((line) => JSON.parse(line)).some((entry) =>
+          entry.event === "postgres_active_client_error" && entry.code === "57P01"),
+        "the active client disconnect is consumed and logged without details",
+      );
+      assert.equal(
+        poolLogs.some((line) => line.includes(marker) || line.includes("postgres://")),
+        false,
+        "pool diagnostics do not include the request marker or connection string",
+      );
+      assert.equal((await fetch(healthUrl)).status, 200,
+        "the API process remains available after its active query is interrupted");
 
-    console.log("PASS: the API stays healthy through a full isolated PostgreSQL restart and the pool reconnects.");
+      startTemporaryPostgres(dataDir, socketDir, port, postgresLog);
+      assert.equal((await fetch(readinessUrl)).status, 200,
+        "the real readiness route succeeds with a fresh query after PostgreSQL restarts");
+      const recoveredRequest = await pool.query<{ pid: number }>(
+        "SELECT pg_backend_pid() AS pid",
+      );
+      assert.ok(recoveredRequest.rows[0]?.pid, "the API pool accepts a fresh database query");
+    } finally {
+      mutablePool.query = originalPoolQuery;
+      if (!(await temporaryPostgresPid(dataDir))) {
+        startTemporaryPostgres(dataDir, socketDir, port, postgresLog);
+      }
+    }
+
+    assert.equal((await fetch(readinessUrl)).status, 200,
+      "readiness remains available after the interrupted request recovery");
+
+    console.log("PASS: active database-backed HTTP request settles after PostgreSQL stops; API survives, then readiness and a fresh query succeed after restart.");
   } finally {
     console.error = priorConsoleError;
     if (server) {
@@ -258,6 +365,7 @@ async function main() {
       await new Promise<void>((resolve) => server!.close(() => resolve()));
     }
     await admin?.end().catch(() => {});
+    process.off("uncaughtExceptionMonitor", onUncaught);
     await pool?.end().catch(() => {});
     try {
       if (clusterInitialized) await stopTemporaryPostgres(dataDir);
