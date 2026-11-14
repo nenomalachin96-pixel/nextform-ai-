@@ -19,6 +19,9 @@ export type OpenClawHealthStatus = {
   missingSecrets: string[];
   checkedAt: string | null;
   errorCode: string | null;
+  authentication: "verified" | "rejected" | "not_verified";
+  advertisedAlias: string | null;
+  modelAvailability: "not_verified";
 };
 
 export const OPENCLAW_SECRET_NAMES = [
@@ -156,7 +159,7 @@ function errorForResponse(status: number, payload: unknown): string {
 
 async function request(
   config: GatewayConfig,
-  path: "/health" | "/v1/chat/completions",
+  path: "/health" | "/v1/models" | "/v1/chat/completions",
   body?: { model: string; messages: OpenClawMessage[]; max_tokens: number; stream: false },
   diagnostic?: OpenClawTransportDiagnostic,
 ) {
@@ -203,8 +206,14 @@ export function openClawConfigurationError(): string | null {
 
 export async function checkOpenClawHealth(): Promise<OpenClawHealthStatus> {
   const parsed = parseConfig();
+  const unverified = {
+    authentication: "not_verified" as const,
+    advertisedAlias: null,
+    modelAvailability: "not_verified" as const,
+  };
   if (parsed.missing.length) {
     return {
+      ...unverified,
       status: "not_configured",
       connectionMode: parsed.connectionMode,
       missingSecrets: parsed.missing,
@@ -215,6 +224,7 @@ export async function checkOpenClawHealth(): Promise<OpenClawHealthStatus> {
   const checkedAt = new Date().toISOString();
   if (!parsed.config) {
     return {
+      ...unverified,
       status: "unreachable",
       connectionMode: parsed.connectionMode,
       missingSecrets: [],
@@ -226,15 +236,45 @@ export async function checkOpenClawHealth(): Promise<OpenClawHealthStatus> {
     const response = await request(parsed.config, "/health");
     await response.body?.cancel().catch(() => undefined);
     if (response.status >= 200 && response.status < 300) {
+      // Health may be anonymous. Only the protected catalog can establish
+      // token acceptance; neither endpoint establishes provider inference.
+      let authentication: OpenClawHealthStatus["authentication"] = "not_verified";
+      let advertisedAlias: string | null = null;
+      let catalogError: string | null = null;
+      try {
+        const catalog = await request(parsed.config, "/v1/models");
+        if (catalog.ok) {
+          const payload: unknown = await catalog.json().catch(() => null);
+          const data = payload && typeof payload === "object" && "data" in payload ? payload.data : null;
+          if (Array.isArray(data)) {
+            authentication = "verified";
+            if (data.some((item: unknown) => item && typeof item === "object"
+              && "id" in item && item.id === OPENCLAW_GATEWAY_MODEL_ALIAS)) {
+              advertisedAlias = OPENCLAW_GATEWAY_MODEL_ALIAS;
+            }
+          } else catalogError = "OPENCLAW_INVALID_RESPONSE";
+        } else {
+          authentication = catalog.status === 401 || catalog.status === 403 ? "rejected" : "not_verified";
+          catalogError = errorForStatus(catalog.status);
+          await catalog.body?.cancel().catch(() => undefined);
+        }
+      } catch (error) {
+        catalogError = error instanceof OpenClawError ? error.code : "OPENCLAW_UNREACHABLE";
+      }
       return {
+        ...unverified,
+        authentication,
+        advertisedAlias,
         status: "reachable",
         connectionMode: parsed.connectionMode,
         missingSecrets: [],
         checkedAt,
-        errorCode: null,
+        errorCode: catalogError,
       };
     }
     return {
+      ...unverified,
+      authentication: response.status === 401 || response.status === 403 ? "rejected" : "not_verified",
       status: "unreachable",
       connectionMode: parsed.connectionMode,
       missingSecrets: [],
@@ -245,6 +285,7 @@ export async function checkOpenClawHealth(): Promise<OpenClawHealthStatus> {
     };
   } catch (error) {
     return {
+      ...unverified,
       status: "unreachable",
       connectionMode: parsed.connectionMode,
       missingSecrets: [],

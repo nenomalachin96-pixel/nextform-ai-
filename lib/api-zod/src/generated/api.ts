@@ -4434,7 +4434,10 @@ export const GetOpenClawHealthResponse = zod.object({
   "connectionMode": zod.union([zod.literal('local_loopback'),zod.literal('external_https'),zod.literal(null)]).nullable(),
   "missingSecrets": zod.array(zod.string()),
   "checkedAt": zod.coerce.date().nullable(),
-  "errorCode": zod.string().nullable()
+  "errorCode": zod.string().nullable(),
+  "authentication": zod.enum(['verified', 'rejected', 'not_verified']),
+  "advertisedAlias": zod.string().nullable(),
+  "modelAvailability": zod.enum(['not_verified'])
 })
 
 

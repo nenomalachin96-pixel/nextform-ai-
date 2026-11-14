@@ -5,7 +5,9 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { OpenClawHealthStateAuthentication } from './openClawHealthStateAuthentication';
 import type { OpenClawHealthStateConnectionMode } from './openClawHealthStateConnectionMode';
+import type { OpenClawHealthStateModelAvailability } from './openClawHealthStateModelAvailability';
 import type { OpenClawHealthStateStatus } from './openClawHealthStateStatus';
 
 export interface OpenClawHealthState {
@@ -17,4 +19,8 @@ export interface OpenClawHealthState {
   checkedAt: Date | null;
   /** @nullable */
   errorCode: string | null;
+  authentication: OpenClawHealthStateAuthentication;
+  /** @nullable */
+  advertisedAlias: string | null;
+  modelAvailability: OpenClawHealthStateModelAvailability;
 }

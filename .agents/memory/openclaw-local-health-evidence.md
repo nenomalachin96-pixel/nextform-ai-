@@ -47,6 +47,12 @@ The active API child can hold the runner's ephemeral Gateway token even when no 
 
 **How to apply:** keep credentials in memory only and report catalog aliases separately from provider-model readiness. The dated verification report is in `docs/openclaw-local-verification-2026-11-14.md`.
 
+Operator-facing read-only status must not reuse a past one-shot inference result as evidence of current model readiness.
+
+**Why:** restarts, provider configuration and remote access can change after a successful request; health and token acceptance remain separate evidence from inference. Both existing READY consents are consumed regardless of current connectivity.
+
+**How to apply:** preserve these distinctions through the protected API and IT/ES interface. Offline runner fixtures may prove signal authorization and supervision without validating the installed runtime or remote model; keep that limitation explicit in reports.
+
 The single READY authorization is shared across sessions and the existing task, not one call per context. Consult `docs/openclaw-ready-authorization.json` before any future attempt.
 
 **Why:** a concurrent task may already have consumed the same permission. Unknown global consumption must block another paid call.

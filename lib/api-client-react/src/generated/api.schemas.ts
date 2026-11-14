@@ -1087,6 +1087,22 @@ export const OpenClawHealthStateConnectionMode = {
   external_https: 'external_https',
 } as const;
 
+export type OpenClawHealthStateAuthentication = typeof OpenClawHealthStateAuthentication[keyof typeof OpenClawHealthStateAuthentication];
+
+
+export const OpenClawHealthStateAuthentication = {
+  verified: 'verified',
+  rejected: 'rejected',
+  not_verified: 'not_verified',
+} as const;
+
+export type OpenClawHealthStateModelAvailability = typeof OpenClawHealthStateModelAvailability[keyof typeof OpenClawHealthStateModelAvailability];
+
+
+export const OpenClawHealthStateModelAvailability = {
+  not_verified: 'not_verified',
+} as const;
+
 export interface OpenClawHealthState {
   status: OpenClawHealthStateStatus;
   /** @nullable */
@@ -1096,6 +1112,10 @@ export interface OpenClawHealthState {
   checkedAt: string | null;
   /** @nullable */
   errorCode: string | null;
+  authentication: OpenClawHealthStateAuthentication;
+  /** @nullable */
+  advertisedAlias: string | null;
+  modelAvailability: OpenClawHealthStateModelAvailability;
 }
 
 export type ChatMessageRole = typeof ChatMessageRole[keyof typeof ChatMessageRole];

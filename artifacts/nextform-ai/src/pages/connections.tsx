@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, CircleDashed, LoaderCircle, Plug, RefreshCw, ShieldCheck } from 'lucide-react';
+import { OpenClawVerification } from "@/components/openclaw-verification";
 import {
   getGetSettingsQueryKey, getGetIntegrationHubQueryKey, getGetAiDiagnosticsQueryKey, getListRecordsQueryKey,
   useGetAiDiagnostics, useGetIntegrationHub, useGetOpenClawHealth, useGetSettings, useListRecords,
@@ -534,7 +535,7 @@ export default function Connections() {
         </div>
       </details>
       <details className="panel mt-5 p-5" data-testid="panel-openclaw-connection">
-        <summary className="cursor-pointer font-semibold">{t('Gateway OpenClaw', 'Pasarela OpenClaw')} <span className="ml-2 text-xs font-normal text-muted-foreground">{openClaw.data?.status === 'reachable' ? t('Raggiungibile', 'Accesible') : t('Non configurato', 'No configurado')}</span></summary>
+        <summary className="cursor-pointer font-semibold">{t('Gateway OpenClaw', 'Pasarela OpenClaw')} <span className="ml-2 text-xs font-normal text-muted-foreground">{openClaw.data?.status === 'reachable' ? t('Raggiungibile', 'Accesible') : openClaw.data?.status === 'unreachable' ? t('Non raggiungibile', 'No accesible') : t('Non configurato', 'No configurado')}</span></summary>
         <div className="mt-4">
         <div className="mb-4 flex items-center gap-3">
           <Plug className="h-5 w-5 text-primary" />
@@ -563,6 +564,7 @@ export default function Connections() {
           </span>
         </div>
         {openClaw.isError && <p className="mb-3 text-sm text-destructive" role="alert">{t('Impossibile verificare il Gateway.', 'No se pudo comprobar el Gateway.')}</p>}
+        <OpenClawVerification state={openClaw.data} t={t} />
         {openClaw.data?.missingSecrets.length ? (
           <div className="rounded-md border border-border bg-muted/30 p-3 text-xs">
             <p className="font-medium">{t('Aggiungi in Replit → Tools → Secrets:', 'Añade en Replit → Tools → Secrets:')}</p>
