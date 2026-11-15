@@ -9,6 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, type Browser, type Page, type Route } from "playwright-core";
 import { runAgentChatCrmSmoke } from "./agentChatCrmSmoke.js";
+import { runProposalRecoverySmoke } from "./proposalRecoverySmoke.js";
 import { runAcquisitionStrategySmoke } from "./acquisitionStrategySmoke.js";
 import { openClawStatusPreloaderSource, runOpenClawStatusSmoke } from "./openClawStatusSmoke.js";
 
@@ -4153,6 +4154,11 @@ async function runBrowserSmoke(
     mark("browser launch and owner setup");
     const authCredentials = await testAuth(page, webOrigin, mark);
     const ownerEmail = authCredentials.email;
+    if (process.env.NEXTFORM_PROPOSAL_RECOVERY_ONLY === "1") {
+      await runProposalRecoverySmoke(page, webOrigin, databaseUrl, authCredentials, mark);
+      assert.deepEqual(pageErrors, [], "no uncaught errors in proposal recovery");
+      return;
+    }
     if (process.env.NEXTFORM_OPENCLAW_STATUS_ONLY === "1") {
       assert.ok(openClawMockTracePath);
       await runOpenClawStatusSmoke(page, webOrigin, openClawMockTracePath,
@@ -4814,12 +4820,13 @@ async function main() {
   const opportunityCycleOnly = process.env.NEXTFORM_OPPORTUNITY_CYCLE_ONLY === "1";
   const opportunityUnsavedOnly = process.env.NEXTFORM_OPPORTUNITY_UNSAVED_ONLY === "1";
   const agentCrmOnly = process.env.NEXTFORM_AGENT_CRM_ONLY === "1";
+  const proposalRecoveryOnly = process.env.NEXTFORM_PROPOSAL_RECOVERY_ONLY === "1";
   const openClawContextOnly = process.env.NEXTFORM_OPENCLAW_CONTEXT_ONLY === "1";
   const openClawStatusOnly = process.env.NEXTFORM_OPENCLAW_STATUS_ONLY === "1";
   const documentsOnly = process.env.NEXTFORM_DOCUMENTS_ONLY === "1";
   const outlookCalendarOnly = process.env.NEXTFORM_OUTLOOK_CALENDAR_ONLY === "1";
   const microsoftOAuthOnly = process.env.NEXTFORM_MICROSOFT_OAUTH_ONLY === "1";
-  const focusedFlowOnly = messageEditOnly || activityDeleteOnly || partialClientTimelineOnly || opportunityCycleOnly || opportunityUnsavedOnly || agentCrmOnly || openClawContextOnly || openClawStatusOnly || documentsOnly || outlookCalendarOnly || microsoftOAuthOnly;
+  const focusedFlowOnly = proposalRecoveryOnly || messageEditOnly || activityDeleteOnly || partialClientTimelineOnly || opportunityCycleOnly || opportunityUnsavedOnly || agentCrmOnly || openClawContextOnly || openClawStatusOnly || documentsOnly || outlookCalendarOnly || microsoftOAuthOnly;
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), "nextform-quick-actions-e2e-"));
   const pgData = path.join(tempRoot, "postgres");
   const pgSocket = path.join(tempRoot, "socket");
@@ -5039,6 +5046,8 @@ async function main() {
         console.log("PASS: isolated authenticated browser chat over OpenClaw mock, authorized CRM context, permission allowlist, persistence, and foreign-reference rejection.");
       } else if (openClawStatusOnly) {
         console.log("PASS: isolated authenticated OpenClaw status IT/ES, accepted/rejected auth, unreachable/timeout, reload/navigation; no model call.");
+      } else if (proposalRecoveryOnly) {
+        console.log("PASS: focused authenticated proposal recovery, conflicts, concurrency, storage failure and account isolation only; unrelated quick-action flows not run.");
       } else {
         console.log("PASS: isolated owner setup and browser login");
         console.log("PASS: all five quick-action modals, validation, keyboard focus, and language persistence");
@@ -5126,9 +5135,9 @@ async function main() {
         stdio: "ignore",
         timeout: 15_000,
       });
-      if (openClawStatusOnly) assert.equal(stopped.status, 0, "only the disposable PostgreSQL cluster was stopped");
+      if (openClawStatusOnly || proposalRecoveryOnly) assert.equal(stopped.status, 0, "only the disposable PostgreSQL cluster was stopped");
     }
-    if (openClawStatusOnly) {
+    if (openClawStatusOnly || proposalRecoveryOnly) {
       assert.equal(path.dirname(tempRoot), os.tmpdir());
       assert.ok(path.basename(tempRoot).startsWith("nextform-quick-actions-e2e-"));
       for (const service of [apiProcess, webProcess]) {
@@ -5137,7 +5146,7 @@ async function main() {
       }
     }
     await rm(tempRoot, { recursive: true, force: true });
-    if (openClawStatusOnly) {
+    if (openClawStatusOnly || proposalRecoveryOnly) {
       await assert.rejects(access(tempRoot));
       console.log("PASS: own API/Vite stopped, disposable PostgreSQL stopped and bounded temporary database/storage root removed");
     }

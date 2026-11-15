@@ -366,7 +366,7 @@ export async function runAgentChatCrmSmoke(
   });
   await page.route(`**/api/agents/${qualifierAgentId}/chat/messages/*/proposal`, async (route) => {
     if (route.request().method() !== "PATCH") return route.continue();
-    const request = route.request().postDataJSON() as { leadId?: string; content?: string };
+    const request = route.request().postDataJSON() as { leadId?: string; content?: string; expectedContent?: string };
     const messageId = new URL(route.request().url()).pathname.split("/").at(-2) ?? "";
     const message = qualifierMessages.find((entry) => entry.id === messageId && entry.leadId === request.leadId);
     assert.ok(message, "proposal update is scoped to the selected lead and assistant message");
@@ -383,6 +383,9 @@ export async function runAgentChatCrmSmoke(
     if (blockNextProposalSave) {
       blockNextProposalSave = false;
       await new Promise<void>((resolve) => { blockedProposalSave.release = resolve; });
+    }
+    if (message.content !== request.expectedContent && message.content !== request.content) {
+      return route.fulfill({ status: 409, contentType: "application/json", body: '{"error":"CHAT_PROPOSAL_CONFLICT"}' });
     }
     message.content = request.content ?? message.content;
     return route.fulfill({

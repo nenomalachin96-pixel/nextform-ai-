@@ -2259,9 +2259,14 @@ components:
         language: { type: string, enum: [it, es] }
     AgentChatProposalUpdate:
       type: object
-      required: [leadId, content]
+      required: [leadId, content, expectedContent]
       properties:
         leadId: { type: string, minLength: 1, maxLength: 200 }
+        expectedContent:
+          type: string
+          minLength: 1
+          maxLength: 60000
+          description: Exact last server version; compared atomically to prevent overwriting a newer proposal.
         content:
           type: string
           minLength: 1

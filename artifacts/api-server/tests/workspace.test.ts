@@ -773,7 +773,7 @@ async function main() {
           "/agents/:agentId/chat/messages/:messageId/proposal",
           "patch",
           a,
-          { leadId: qualifierLeadId, content: editedProposalContent },
+          { leadId: qualifierLeadId, content: editedProposalContent, expectedContent: proposalMessage.content },
           { agentId: qualifierAgent.id, messageId: proposalMessage.id },
         );
         assert.equal(savedProposal.body.content, editedProposalContent,
@@ -792,7 +792,7 @@ async function main() {
           "/agents/:agentId/chat/messages/:messageId/proposal",
           "patch",
           a,
-          { leadId: qualifierLeadId, content: withDismissedOpportunity },
+          { leadId: qualifierLeadId, content: withDismissedOpportunity, expectedContent: editedProposalContent },
           { agentId: qualifierAgent.id, messageId: proposalMessage.id },
         );
         assert.equal(dismissedOpportunity.body.content, withDismissedOpportunity);
@@ -821,7 +821,7 @@ async function main() {
           "/agents/:agentId/chat/messages/:messageId/proposal",
           "patch",
           a,
-          { leadId: qualifierLeadId, content: withDismissedActivity },
+          { leadId: qualifierLeadId, content: withDismissedActivity, expectedContent: withDismissedOpportunity },
           { agentId: qualifierAgent.id, messageId: proposalMessage.id },
         );
         assert.equal(dismissedActivity.body.content, withDismissedActivity);
@@ -834,7 +834,7 @@ async function main() {
           "/agents/:agentId/chat/messages/:messageId/proposal",
           "patch",
           b,
-          { leadId: qualifierLeadId, content: editedProposalContent },
+          { leadId: qualifierLeadId, content: editedProposalContent, expectedContent: withDismissedActivity },
           { agentId: qualifierAgent.id, messageId: proposalMessage.id },
         ), { code: "NOT_FOUND" });
         const qualifierHistory = await invoke(agentChatRouter, "/agents/:agentId/chat", "get", a, {}, { agentId: qualifierAgent.id });

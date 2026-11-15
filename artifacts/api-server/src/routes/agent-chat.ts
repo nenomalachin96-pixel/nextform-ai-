@@ -616,6 +616,18 @@ router.patch("/agents/:agentId/chat/messages/:messageId/proposal", async (req, r
     eq(agentChatMessages.status, "complete"),
   )).limit(1);
   if (!message) fail(404, "NOT_FOUND");
+  if (message.content !== input.data.expectedContent) {
+    if (message.content === input.data.content) {
+      // A lost successful response can be reconciled without a second write.
+      res.json(UpdateAgentChatProposalResponse.parse({
+        ...message, createdAt: message.createdAt.toISOString(),
+        opportunityId: message.opportunityId ?? null,
+        clientId: message.clientId ?? null, leadId: message.leadId ?? null,
+      }));
+      return;
+    }
+    fail(409, "CHAT_PROPOSAL_CONFLICT");
+  }
   if (!canUpdateAgentProposal(message.content, input.data.content)) fail(400, "CHAT_PROPOSAL_INVALID");
   const [updated] = await db.update(agentChatMessages).set({
     content: input.data.content,
@@ -626,8 +638,9 @@ router.patch("/agents/:agentId/chat/messages/:messageId/proposal", async (req, r
     eq(agentChatMessages.leadId, input.data.leadId),
     eq(agentChatMessages.role, "assistant"),
     eq(agentChatMessages.status, "complete"),
+    eq(agentChatMessages.content, input.data.expectedContent),
   )).returning();
-  if (!updated) fail(404, "NOT_FOUND");
+  if (!updated) fail(409, "CHAT_PROPOSAL_CONFLICT");
   await db.update(agentChats).set({ updatedAt: new Date() }).where(and(
     eq(agentChats.userId, uid),
     eq(agentChats.agentId, params.data.agentId),

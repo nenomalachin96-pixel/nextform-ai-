@@ -7,13 +7,13 @@ import {
   getListRecordsQueryKey,
   useCreateLeadOpportunity,
   useCreateOpportunityActivity,
-  useUpdateAgentChatProposal,
   type IntegrationProvider,
   type LeadInboxItem,
   type LeadInboxOpportunityInput,
 } from '@workspace/api-client-react';
 import { ArrowUpRight, Check, CircleAlert } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
+import { useProposalRecovery } from '@/hooks/use-proposal-recovery';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -152,7 +152,6 @@ export function LeadApprovedNextSteps({
   const qc = useQueryClient();
   const createOpportunity = useCreateLeadOpportunity();
   const createActivity = useCreateOpportunityActivity();
-  const updateProposal = useUpdateAgentChatProposal();
   const [opportunity, setOpportunity] = useState(() => ({ ...emptyOpportunity(lead), ...initialOpportunity }));
   const [opportunityState, setOpportunityState] = useState<'pending' | 'saved' | 'rejected' | 'existing'>(
     lead.opportunityId ? 'existing' : isProposalDismissed(proposalContent, 'OPPORTUNITY') ? 'rejected' : 'pending',
@@ -170,14 +169,45 @@ export function LeadApprovedNextSteps({
   const activityRef = useRef(activity);
   const opportunityDismissedRef = useRef(isProposalDismissed(proposalContent, 'OPPORTUNITY'));
   const activityDismissedRef = useRef(isProposalDismissed(proposalContent, 'ACTIVITY'));
-  const proposalContentRef = useRef(proposalContent ?? '');
-  const lastSavedProposalRef = useRef(proposalContent ?? '');
-  const pendingProposalRef = useRef<string | null>(null);
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const proposalSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
-  const proposalSaveErrorRef = useRef(false);
+  const applyProposalContent = (content: string) => {
+    const block = (type: string): Record<string, unknown> => {
+      try { return JSON.parse(content.match(new RegExp(`<NEXTFORM_${type}_DRAFT>([\\s\\S]*?)<\\/NEXTFORM_${type}_DRAFT>`))?.[1] ?? '{}'); }
+      catch { return {}; }
+    };
+    const o = block('OPPORTUNITY');
+    const a = block('ACTIVITY');
+    const nextOpportunity = {
+      ...emptyOpportunity(lead),
+      companyName: typeof o.companyName === 'string' ? o.companyName : lead.companyName ?? '',
+      contactName: typeof o.contact === 'string' ? o.contact : lead.name,
+      need: typeof o.need === 'string' ? o.need : '',
+      interestedService: typeof o.service === 'string' ? o.service : '',
+      estimatedValue: typeof o.estimatedValue === 'number' ? o.estimatedValue : undefined,
+      probability: typeof o.probability === 'number' ? o.probability : 25,
+      nextAction: typeof o.nextAction === 'string' ? o.nextAction : '',
+      nextActionDate: typeof o.nextActionDate === 'string' ? o.nextActionDate : '',
+      notes: typeof o.notes === 'string' ? o.notes : '',
+    };
+    const nextActivity: ActivityDraft = {
+      title: typeof a.title === 'string' ? a.title : '',
+      dueDate: typeof a.dueDate === 'string' ? a.dueDate : '',
+      priority: a.priority === 'low' || a.priority === 'high' ? a.priority : 'normal',
+      description: typeof a.description === 'string' ? a.description : '',
+    };
+    opportunityRef.current = nextOpportunity; setOpportunity(nextOpportunity);
+    activityRef.current = nextActivity; setActivity(nextActivity);
+    opportunityDismissedRef.current = o.dismissed === true;
+    activityDismissedRef.current = a.dismissed === true;
+    setOpportunityState(lead.opportunityId ? 'existing' : o.dismissed === true ? 'rejected' : 'pending');
+    setActivityState(a.dismissed === true ? 'rejected' : 'pending');
+  };
+  const recovery = useProposalRecovery({
+    agentId, messageId: proposalMessageId, leadId: lead.id, serverContent: proposalContent,
+    apply: applyProposalContent,
+  });
 
   useEffect(() => {
+    if (proposalContent && agentId && proposalMessageId) return;
     setOpportunity({ ...emptyOpportunity(lead), ...initialOpportunity });
     opportunityDismissedRef.current = isProposalDismissed(proposalContent, 'OPPORTUNITY');
     activityDismissedRef.current = isProposalDismissed(proposalContent, 'ACTIVITY');
@@ -190,56 +220,24 @@ export function LeadApprovedNextSteps({
     setSavedActivity(null);
     opportunityRef.current = { ...emptyOpportunity(lead), ...initialOpportunity };
     activityRef.current = { ...emptyActivity(), ...initialActivity };
-    proposalContentRef.current = proposalContent ?? '';
-    lastSavedProposalRef.current = proposalContent ?? '';
-    pendingProposalRef.current = null;
     setProposalSaveError('');
-    proposalSaveErrorRef.current = false;
-  }, [lead.id, initialOpportunity, initialActivity, proposalContent]);
+  }, [lead.id, agentId, proposalMessageId]);
 
   const persistPendingProposal = async () => {
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = null;
-    const content = pendingProposalRef.current;
-    if (!content || content === lastSavedProposalRef.current || !agentId || !proposalMessageId) return;
-    pendingProposalRef.current = null;
-    const save = proposalSaveQueueRef.current.then(async () => {
-      const saved = await updateProposal.mutateAsync({
-        agentId,
-        messageId: proposalMessageId,
-        data: { leadId: lead.id, content },
-      });
-      lastSavedProposalRef.current = saved.content;
-      proposalContentRef.current = saved.content;
-      void qc.invalidateQueries({ queryKey: getGetAgentChatQueryKey(agentId) });
-    });
-    proposalSaveQueueRef.current = save.then(() => {
-      setProposalSaveError('');
-      proposalSaveErrorRef.current = false;
-    }).catch(() => {
-      if (!pendingProposalRef.current) pendingProposalRef.current = content;
-      setProposalSaveError(t(
-        'Bozza non sincronizzata. Riprova prima di chiudere.',
-        'Borrador sin sincronizar. Vuelve a intentarlo antes de cerrar.',
-      ));
-      proposalSaveErrorRef.current = true;
-    });
-    await proposalSaveQueueRef.current;
+    return recovery.persist();
   };
 
   const scheduleProposalSave = (nextOpportunity: LeadInboxOpportunityInput, nextActivity: ActivityDraft) => {
-    if (!proposalContentRef.current || !agentId || !proposalMessageId) return;
-    pendingProposalRef.current = updatedProposalContent(
-      proposalContentRef.current,
+    if (!recovery.content() || !agentId || !proposalMessageId) return;
+    recovery.change(updatedProposalContent(
+      recovery.content(),
       nextOpportunity,
       nextActivity,
       {
         opportunity: opportunityDismissedRef.current,
         activity: activityDismissedRef.current,
       },
-    );
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(() => { void persistPendingProposal(); }, 350);
+    ));
   };
 
   const changeOpportunity = (next: LeadInboxOpportunityInput) => {
@@ -258,12 +256,7 @@ export function LeadApprovedNextSteps({
       return;
     }
     void (async () => {
-      if (pendingProposalRef.current) await persistPendingProposal();
-      await proposalSaveQueueRef.current;
-      if (pendingProposalRef.current && !proposalSaveErrorRef.current) {
-        await persistPendingProposal();
-      }
-      if (!proposalSaveErrorRef.current && !pendingProposalRef.current) onOpenChange(false);
+      if (!recovery.pending() || await persistPendingProposal()) onOpenChange(false);
     })();
   };
 
@@ -279,8 +272,9 @@ export function LeadApprovedNextSteps({
     !activity.dueDate ? t('scadenza', 'fecha límite') : '',
   ].filter(Boolean);
 
-  const saveOpportunity = () => {
+  const saveOpportunity = async () => {
     if (missingOpportunityFields.length || createOpportunity.isPending || opportunityState !== 'pending') return;
+    if (recovery.pending() && !await recovery.persist()) return;
     setOpportunityError('');
     createOpportunity.mutate({ leadId: lead.id, data: opportunity }, {
       onSuccess: (result) => {
@@ -302,8 +296,9 @@ export function LeadApprovedNextSteps({
     });
   };
 
-  const saveActivity = () => {
+  const saveActivity = async () => {
     if (!opportunityId || !activity.title.trim() || !activity.dueDate || createActivity.isPending || activityState !== 'pending') return;
+    if (recovery.pending() && !await recovery.persist()) return;
     setActivityError('');
     createActivity.mutate({
       opportunityId,
@@ -473,18 +468,51 @@ export function LeadApprovedNextSteps({
           </div> : null}
         </section>}
       </div>
-      {proposalSaveError && <div className="flex flex-wrap items-center justify-between gap-3" role="alert" data-testid="text-agent-proposal-save-error">
-        <p className="text-xs text-destructive">{proposalSaveError}</p>
+      {recovery.storageError && <p role="alert" className="text-xs text-destructive" data-testid="text-proposal-storage-error">
+        {t('Recupero locale non disponibile. Non aggiornare o chiudere la pagina finché il salvataggio non è confermato.',
+          'Recuperación local no disponible. No actualices ni cierres la página hasta que se confirme el guardado.')}
+      </p>}
+      {(recovery.status === 'local' || recovery.status === 'saving') && <p role="status" className="text-xs text-muted-foreground" data-testid="text-proposal-local-draft">
+        {recovery.status === 'saving'
+          ? t('Sincronizzazione in corso…', 'Sincronizando…')
+          : t('Bozza locale non sincronizzata. Rivedi e riprova il salvataggio.', 'Borrador local sin sincronizar. Revisa y reintenta el guardado.')}
+      </p>}
+      {recovery.status === 'conflict' && <div role="alert" className="space-y-2" data-testid="text-proposal-conflict">
+        <p className="text-xs">{t(
+          'La proposta salvata è cambiata. La bozza locale è conservata: scegli quale versione usare.',
+          'La propuesta guardada ha cambiado. El borrador local se conserva: elige qué versión usar.',
+        )}</p>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" size="sm" variant="outline" data-testid="button-proposal-use-server"
+            onClick={() => { void recovery.choose('server').catch(() => setProposalSaveError(t('Impossibile caricare la versione salvata.', 'No se pudo cargar la versión guardada.'))); }}>
+            {t('Mostra versione salvata', 'Mostrar versión guardada')}
+          </Button>
+          <Button type="button" size="sm" data-testid="button-proposal-use-local"
+            onClick={() => { void recovery.choose('local').catch(() => setProposalSaveError(t('Impossibile verificare la versione salvata.', 'No se pudo comprobar la versión guardada.'))); }}>
+            {t('Sostituisci con bozza locale', 'Sustituir por borrador local')}
+          </Button>
+        </div>
+      </div>}
+      {recovery.alternatives.length > 0 && <label className="text-xs">
+        {t('Altre bozze locali conservate', 'Otros borradores locales conservados')}
+        <select className="ml-2 max-w-full rounded border bg-background p-1" value="" data-testid="select-proposal-recovery"
+          onChange={e => { const d = recovery.alternatives.find(d => d.id === e.target.value); if (d) recovery.restore(d); }}>
+          <option value="">{t('Scegli bozza', 'Elegir borrador')}</option>
+          {recovery.alternatives.map(d => <option key={d.id} value={d.id}>{new Date(d.updatedAt).toLocaleString()}</option>)}
+        </select>
+      </label>}
+      {(proposalSaveError || recovery.status === 'error' || recovery.status === 'local' || recovery.status === 'saving') && <div className="flex flex-wrap items-center justify-between gap-3" role="alert" data-testid="text-agent-proposal-save-error">
+        <p className="text-xs text-destructive">{proposalSaveError || t('Bozza non sincronizzata. Le modifiche sono conservate; riprova.', 'Borrador sin sincronizar. Los cambios se conservan; vuelve a intentarlo.')}</p>
         <Button
           type="button"
           variant="outline"
           size="sm"
-          disabled={updateProposal.isPending}
-          aria-busy={updateProposal.isPending}
+          disabled={recovery.status === 'saving'}
+          aria-busy={recovery.status === 'saving'}
           onClick={() => { void persistPendingProposal(); }}
           data-testid="button-retry-agent-proposal-save"
         >
-          {updateProposal.isPending
+          {recovery.status === 'saving'
             ? t('Nuovo tentativo…', 'Reintentando…')
             : t('Riprova salvataggio', 'Reintentar guardado')}
         </Button>

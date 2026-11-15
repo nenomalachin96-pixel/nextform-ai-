@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { setActiveTestDataScope } from '@workspace/api-client-react';
+import { PROPOSAL_OWNER_KEY, setProposalRecoveryOwner } from '@/lib/proposal-recovery';
 
 type UserSummary = { email: string; role: string };
 type AuthState = {
@@ -55,6 +56,7 @@ export function InternalAuthProvider({ children }: { children: ReactNode }) {
         authReady: boolean;
         user: UserSummary | null;
       }>('/auth/status');
+      setProposalRecoveryOwner(data.authenticated ? data.user?.email ?? null : null);
       setState({
         loaded: true,
         setupRequired: data.setupRequired,
@@ -73,6 +75,16 @@ export function InternalAuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    const changed = (event: StorageEvent) => {
+      if (event.key !== PROPOSAL_OWNER_KEY) return;
+      queryClient.clear();
+      setState({ ...initialState });
+      void refresh();
+    };
+    window.addEventListener('storage', changed);
+    return () => window.removeEventListener('storage', changed);
+  }, [queryClient, refresh]);
 
   const setupOwner = useCallback(async (input: Credentials) => {
     await requestJson('/auth/setup', input);
@@ -87,6 +99,7 @@ export function InternalAuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     await requestJson('/auth/logout', {});
+    setProposalRecoveryOwner(null);
     setActiveTestDataScope(null);
     queryClient.clear();
     setState({ ...initialState, loaded: true });

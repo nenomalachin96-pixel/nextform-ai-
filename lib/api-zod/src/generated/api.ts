@@ -4596,12 +4596,15 @@ export const UpdateAgentChatProposalParams = zod.object({
 
 export const updateAgentChatProposalBodyLeadIdMax = 200;
 
+export const updateAgentChatProposalBodyExpectedContentMax = 60000;
+
 export const updateAgentChatProposalBodyContentMax = 60000;
 
 
 
 export const UpdateAgentChatProposalBody = zod.object({
   "leadId": zod.string().min(1).max(updateAgentChatProposalBodyLeadIdMax),
+  "expectedContent": zod.string().min(1).max(updateAgentChatProposalBodyExpectedContentMax).describe('Exact last server version; compared atomically to prevent overwriting a newer proposal.'),
   "content": zod.string().min(1).max(updateAgentChatProposalBodyContentMax).describe('Assistant prose and proposal drafts, including independent dismissal state; updating a proposal never writes CRM records.')
 })
 
