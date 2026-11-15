@@ -240,6 +240,20 @@ export function LeadApprovedNextSteps({
     ));
   };
 
+  const setProposalDismissed = (type: 'OPPORTUNITY' | 'ACTIVITY', dismissed: boolean) => {
+    if (type === 'OPPORTUNITY') {
+      opportunityDismissedRef.current = dismissed;
+      setOpportunityState(dismissed ? 'rejected' : 'pending');
+    } else {
+      activityDismissedRef.current = dismissed;
+      setActivityState(dismissed ? 'rejected' : 'pending');
+    }
+    // Save only the selected proposal block in the existing assistant message.
+    // In particular, don't add or rewrite a dismissed flag on its sibling.
+    recovery.change(updateProposalBlock(recovery.content(), type, { dismissed }));
+    void persistPendingProposal();
+  };
+
   const changeOpportunity = (next: LeadInboxOpportunityInput) => {
     opportunityRef.current = next;
     setOpportunity(next);
@@ -347,7 +361,12 @@ export function LeadApprovedNextSteps({
             {opportunityState === 'saved' && <span className="inline-flex items-center gap-1 rounded border border-primary/25 px-2 py-1 text-xs text-primary" data-testid="badge-opportunity-proposal-saved"><Check className="h-3.5 w-3.5" />{t('Salvata', 'Guardada')}</span>}
             {opportunityState === 'existing' && <span className="rounded border border-border px-2 py-1 text-xs text-muted-foreground">{t('Già collegata', 'Ya vinculada')}</span>}
             {opportunityState === 'pending' && <span className="rounded border border-border px-2 py-1 text-xs text-muted-foreground" data-testid="badge-opportunity-proposal-pending">{t('In attesa', 'Pendiente')}</span>}
-            {opportunityState === 'rejected' && <span className="rounded border border-border px-2 py-1 text-xs text-muted-foreground" data-testid="badge-opportunity-proposal-dismissed">{t('Rifiutata', 'Rechazada')}</span>}
+            {opportunityState === 'rejected' && <>
+              <span className="rounded border border-border px-2 py-1 text-xs text-muted-foreground" data-testid="badge-opportunity-proposal-dismissed">{t('Rifiutata', 'Rechazada')}</span>
+              <Button type="button" size="sm" variant="outline" disabled={recovery.status === 'saving'}
+                aria-busy={recovery.status === 'saving'} onClick={() => setProposalDismissed('OPPORTUNITY', false)}
+                data-testid="button-restore-opportunity-proposal">{t('Ripristina proposta', 'Restablecer propuesta')}</Button>
+            </>}
           </div>
           {(opportunityState === 'pending') ? <>
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -381,12 +400,9 @@ export function LeadApprovedNextSteps({
             </p>}
             {opportunityError && <p className="mt-3 text-xs text-destructive" role="alert" data-testid="approved-opportunity-error">{opportunityError}</p>}
             <div className="mt-4 flex flex-wrap justify-end gap-2">
-              <Button type="button" variant="ghost" disabled={createOpportunity.isPending} onClick={() => {
-                opportunityDismissedRef.current = true;
-                setOpportunityState('rejected');
-                scheduleProposalSave(opportunityRef.current, activityRef.current);
-                void persistPendingProposal();
-              }} data-testid="button-reject-opportunity-proposal">{t('Rifiuta proposta', 'Rechazar propuesta')}</Button>
+              <Button type="button" variant="ghost" disabled={createOpportunity.isPending || recovery.status === 'saving'}
+                aria-busy={recovery.status === 'saving'} onClick={() => setProposalDismissed('OPPORTUNITY', true)}
+                data-testid="button-reject-opportunity-proposal">{t('Rifiuta proposta', 'Rechazar propuesta')}</Button>
               <Button type="button" disabled={!!missingOpportunityFields.length || createOpportunity.isPending} aria-busy={createOpportunity.isPending} onClick={saveOpportunity} data-testid="button-accept-opportunity-proposal">
                 {createOpportunity.isPending ? t('Salvataggio…', 'Guardando…') : t('Conferma e crea opportunità', 'Confirmar y crear oportunidad')}
               </Button>
@@ -405,7 +421,12 @@ export function LeadApprovedNextSteps({
             </div>
             {activityState === 'saved' && <span className="inline-flex items-center gap-1 rounded border border-primary/25 px-2 py-1 text-xs text-primary" data-testid="badge-follow-up-saved"><Check className="h-3.5 w-3.5" />{t('Salvata', 'Guardada')}</span>}
             {activityState === 'pending' && <span className="rounded border border-border px-2 py-1 text-xs text-muted-foreground" data-testid="badge-follow-up-pending">{t('In attesa', 'Pendiente')}</span>}
-            {activityState === 'rejected' && <span className="rounded border border-border px-2 py-1 text-xs text-muted-foreground" data-testid="badge-follow-up-dismissed">{t('Rifiutata', 'Rechazada')}</span>}
+            {activityState === 'rejected' && <>
+              <span className="rounded border border-border px-2 py-1 text-xs text-muted-foreground" data-testid="badge-follow-up-dismissed">{t('Rifiutata', 'Rechazada')}</span>
+              <Button type="button" size="sm" variant="outline" disabled={recovery.status === 'saving'}
+                aria-busy={recovery.status === 'saving'} onClick={() => setProposalDismissed('ACTIVITY', false)}
+                data-testid="button-restore-activity-proposal">{t('Ripristina proposta', 'Restablecer propuesta')}</Button>
+            </>}
           </div>
           {activityState === 'pending' ? <>
             {!opportunityId && <p className="mt-3 text-xs text-muted-foreground" role="status" data-testid="activity-needs-opportunity">
@@ -437,12 +458,9 @@ export function LeadApprovedNextSteps({
             </p>}
             {activityError && <p className="mt-3 text-xs text-destructive" role="alert" data-testid="approved-activity-error">{activityError}</p>}
             <div className="mt-4 flex flex-wrap justify-end gap-2">
-              <Button type="button" variant="ghost" disabled={createActivity.isPending} onClick={() => {
-                activityDismissedRef.current = true;
-                setActivityState('rejected');
-                scheduleProposalSave(opportunityRef.current, activityRef.current);
-                void persistPendingProposal();
-              }} data-testid="button-reject-activity-proposal">{t('Rifiuta proposta', 'Rechazar propuesta')}</Button>
+              <Button type="button" variant="ghost" disabled={createActivity.isPending || recovery.status === 'saving'}
+                aria-busy={recovery.status === 'saving'} onClick={() => setProposalDismissed('ACTIVITY', true)}
+                data-testid="button-reject-activity-proposal">{t('Rifiuta proposta', 'Rechazar propuesta')}</Button>
               <Button type="button" disabled={missingActivityFields.length > 0 || createActivity.isPending} aria-busy={createActivity.isPending} onClick={saveActivity} data-testid="button-accept-activity-proposal">
                 {createActivity.isPending ? t('Salvataggio…', 'Guardando…') : t('Conferma e salva attività', 'Confirmar y guardar actividad')}
               </Button>

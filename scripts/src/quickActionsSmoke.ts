@@ -5047,7 +5047,7 @@ async function main() {
       } else if (openClawStatusOnly) {
         console.log("PASS: isolated authenticated OpenClaw status IT/ES, accepted/rejected auth, unreachable/timeout, reload/navigation; no model call.");
       } else if (proposalRecoveryOnly) {
-        console.log("PASS: focused authenticated proposal recovery, conflicts, concurrency, storage failure and account isolation only; unrelated quick-action flows not run.");
+        console.log("PASS: focused authenticated proposal recovery/rejection/restore, conflicts, storage failure and account isolation; unrelated quick-action flows not run.");
       } else {
         console.log("PASS: isolated owner setup and browser login");
         console.log("PASS: all five quick-action modals, validation, keyboard focus, and language persistence");

@@ -16,6 +16,7 @@ export async function runProposalRecoverySmoke(
   await db.connect();
   const headers = { origin, "sec-fetch-site": "same-origin" };
   let writes = 0;
+  let crmMutations = 0;
   let generation = 0;
   await page.context().route("**/*", route => {
     if (new URL(route.request().url()).origin !== origin) return route.abort();
@@ -24,6 +25,8 @@ export async function runProposalRecoverySmoke(
       generation++;
       return route.abort();
     }
+    if (/^(POST|PUT|PATCH|DELETE)$/.test(route.request().method()) &&
+      /^\/api\/(opportunities|activities|lead-inbox|records)(?:\/|$)/.test(p)) crmMutations++;
     if (route.request().method() === "POST" && /\/(opportunity|activities)$/.test(p)) writes++;
     return route.continue();
   });
@@ -67,6 +70,20 @@ export async function runProposalRecoverySmoke(
     const persisted = async () => (await db.query(
       "SELECT content FROM nextform_agent_chat_messages WHERE user_id=$1 AND agent_id=$2 AND id=$3", [uid, agentId, messageId],
     )).rows[0].content as string;
+    const draftValue = (content: string, type: "OPPORTUNITY" | "ACTIVITY") => {
+      const match = content.match(new RegExp(`<NEXTFORM_${type}_DRAFT>([\\s\\S]*?)<\\/NEXTFORM_${type}_DRAFT>`));
+      assert.ok(match?.[1], `${type} proposal exists`);
+      return JSON.parse(match[1]) as Record<string, unknown>;
+    };
+    const dismissedIn = async (type: "OPPORTUNITY" | "ACTIVITY") =>
+      draftValue(await persisted(), type).dismissed === true;
+    const waitDismissed = async (type: "OPPORTUNITY" | "ACTIVITY", value: boolean) => {
+      for (let i = 0; i < 50; i++) {
+        if (await dismissedIn(type) === value) return;
+        await page.waitForTimeout(100);
+      }
+      assert.equal(await dismissedIn(type), value, `${type} persisted dismissed state`);
+    };
     const localCount = () => page.evaluate(() =>
       Object.keys(localStorage).filter(k => k.startsWith("nextform:proposal-recovery:v1:")).length);
     const patchPath = `**/api/agents/${agentId}/chat/messages/${messageId}/proposal`;
@@ -167,6 +184,98 @@ export async function runProposalRecoverySmoke(
     assert.equal(await localCount(), 0);
     console.log("PASS #105 browser: delayed response does not erase/acknowledge unsaved newer edits.");
 
+    mark("proposal status: rejected badge, restore and sibling isolation");
+    const statusIds = {
+      OPPORTUNITY: {
+        pending: "badge-opportunity-proposal-pending",
+        rejected: "badge-opportunity-proposal-dismissed",
+        reject: "button-reject-opportunity-proposal",
+        restore: "button-restore-opportunity-proposal",
+        accept: "button-accept-opportunity-proposal",
+      },
+      ACTIVITY: {
+        pending: "badge-follow-up-pending",
+        rejected: "badge-follow-up-dismissed",
+        reject: "button-reject-activity-proposal",
+        restore: "button-restore-activity-proposal",
+        accept: "button-accept-activity-proposal",
+      },
+    } as const;
+    const siblingType = (type: "OPPORTUNITY" | "ACTIVITY") =>
+      type === "OPPORTUNITY" ? "ACTIVITY" as const : "OPPORTUNITY" as const;
+    const runStatusCycle = async (type: "OPPORTUNITY" | "ACTIVITY", lang: "it" | "es", failRestore = false) => {
+      const own = statusIds[type];
+      const sibling = statusIds[siblingType(type)];
+      await open();
+      await page.getByTestId(own.pending).waitFor();
+      await page.getByTestId(sibling.pending).waitFor();
+      assert.equal(await page.getByTestId(own.pending).innerText(), lang === "it" ? "In attesa" : "Pendiente");
+      const before = await persisted();
+      const siblingBefore = draftValue(before, siblingType(type));
+      const proseBefore = before.replace(/<NEXTFORM_(?:OPPORTUNITY|ACTIVITY)_DRAFT>[\s\S]*?<\/NEXTFORM_(?:OPPORTUNITY|ACTIVITY)_DRAFT>/g, "").trim();
+
+      await page.getByTestId(own.reject).click();
+      await page.getByTestId(own.rejected).waitFor();
+      await page.getByTestId(sibling.pending).waitFor();
+      await page.getByTestId(sibling.reject).waitFor();
+      await page.getByTestId(sibling.accept).waitFor();
+      await page.getByTestId(own.restore).waitFor();
+      assert.equal(await page.getByTestId(own.rejected).innerText(), lang === "it" ? "Rifiutata" : "Rechazada");
+      await waitDismissed(type, true);
+      const rejected = await persisted();
+      assert.deepEqual(draftValue(rejected, siblingType(type)), siblingBefore, "only the selected proposal block changes");
+      assert.equal(rejected.replace(/<NEXTFORM_(?:OPPORTUNITY|ACTIVITY)_DRAFT>[\s\S]*?<\/NEXTFORM_(?:OPPORTUNITY|ACTIVITY)_DRAFT>/g, "").trim(), proseBefore);
+
+      await page.reload();
+      await page.getByTestId(`button-review-lead-qualifier-proposal-${messageId}`).click();
+      await page.getByTestId(own.rejected).waitFor();
+      await page.getByTestId(sibling.pending).waitFor();
+      await page.getByTestId(own.restore).waitFor();
+      assert.equal(await page.getByTestId(own.restore).innerText(), lang === "it" ? "Ripristina proposta" : "Restablecer propuesta");
+      assert.equal(await page.getByTestId(own.reject).count(), 0);
+
+      if (failRestore) {
+        failSaves = true;
+        await page.getByTestId(own.restore).click();
+        await page.getByTestId("text-agent-proposal-save-error").waitFor();
+        await page.getByTestId(own.pending).waitFor();
+        assert.equal(await dismissedIn(type), true, "failed restore stays rejected on the server");
+        assert.ok(await localCount() > 0);
+        await page.reload();
+        await page.getByTestId(`button-review-lead-qualifier-proposal-${messageId}`).click();
+        await page.getByTestId(own.pending).waitFor();
+        await page.getByTestId("text-proposal-local-draft").waitFor();
+        failSaves = false;
+        await page.getByTestId("button-retry-agent-proposal-save").click();
+        await page.getByTestId("text-agent-proposal-save-error").waitFor({ state: "hidden" });
+      } else {
+        await page.getByTestId(own.restore).click();
+      }
+      await waitDismissed(type, false);
+      assert.equal(await dismissedIn(siblingType(type)), false);
+      assert.equal(crmMutations, 0, "status changes never call CRM mutation endpoints");
+
+      await page.reload();
+      await page.getByTestId(`button-review-lead-qualifier-proposal-${messageId}`).click();
+      await page.getByTestId(own.pending).waitFor();
+      await page.getByTestId(sibling.pending).waitFor();
+      assert.equal(await page.getByTestId(own.rejected).count(), 0);
+      assert.equal(await dismissedIn(type), false);
+    };
+    await page.keyboard.press("Escape");
+    await page.getByTestId("dialog-lead-approved-next-steps").waitFor({ state: "hidden" });
+    await page.getByTestId("button-lang-it").first().click();
+    await runStatusCycle("OPPORTUNITY", "it", true);
+    await runStatusCycle("ACTIVITY", "it");
+    await page.keyboard.press("Escape");
+    await page.getByTestId("button-lang-es").first().click();
+    await runStatusCycle("OPPORTUNITY", "es");
+    await runStatusCycle("ACTIVITY", "es");
+    assert.equal(crmMutations, 0);
+    assert.equal(writes, 0);
+    assert.equal(generation, 0);
+    console.log("PASS #102/#103 authenticated browser: opportunity/activity rejection and restore persist after refresh in IT/ES; errors, sibling state, CRM writes and generation guarded.");
+
     mark("proposal recovery: Spanish feedback and unavailable local storage");
     await page.keyboard.press("Escape");
     await page.getByTestId("button-lang-es").first().click();
@@ -206,6 +315,17 @@ export async function runProposalRecoverySmoke(
     assert.equal(login.status(), 200);
     const intrusion = await page.request.get(`${origin}/api/agents/${agentId}/chat`);
     assert.equal(intrusion.status(), 404);
+    const ownerContent = await persisted();
+    const forbiddenProposalUpdate = await page.request.patch(`${origin}/api/agents/${agentId}/chat/messages/${messageId}/proposal`, {
+      headers,
+      data: {
+        leadId,
+        expectedContent: ownerContent,
+        content: ownerContent.replace("Synthetic need", "Unauthorized synthetic change"),
+      },
+    });
+    assert.equal(forbiddenProposalUpdate.status(), 404, "another user cannot restore or edit the owner's proposal");
+    assert.equal(await persisted(), ownerContent, "denied proposal updates do not change the owner's message");
     await page.goto(chatUrl);
     assert.equal(await page.getByText("Private Unsynced Owner Draft", { exact: true }).count(), 0);
     assert.equal(await localCount(), 0);

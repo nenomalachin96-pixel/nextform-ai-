@@ -23,3 +23,13 @@ This records the main-branch implementation for accepted task #105 only. It does
 ## Limits
 
 The authenticated browser proof used synthetic accounts and isolated services; it did not alter or inspect real user records. No live provider/model behavior was exercised. Main web, API, and mockup preview workflows are running. No production publish occurred.
+
+## Follow-on proposal status tasks #102 and #103
+
+- A rejected proposal now has a visible, bilingual **Ripristina proposta / Restablecer propuesta** action. It flips only that proposal's `dismissed` value in the existing assistant message through the same authenticated compare-and-set path; the sibling proposal content remains unchanged. It performs no CRM mutation.
+- The authenticated browser flow rejected and restored both the opportunity and activity proposals, independently, in Italian and Spanish, with a refresh/reopen after rejection and after restore. It checked the rejected/pending badges and available actions while the sibling remained pending.
+- The opportunity restore was also forced to fail with a simulated 503; the server stayed rejected, the pending local choice survived refresh, and retry synchronized it. A second synthetic account's GET and proposal PATCH were both denied; the owner's message was unchanged.
+- The test compared the sibling proposal JSON and assistant prose before/after rejection, proving only the chosen proposal block changed. It asserted the exact Italian and Spanish restore labels.
+- The browser assertions observed zero CRM mutation requests and zero generation requests. The same isolated PostgreSQL/browser harness cleaned up successfully.
+- Final checks for these changes: frontend, API, and scripts typechecks PASS; proposal recovery unit test PASS; frontend build PASS; focused authenticated browser run PASS. No unrelated full suite was repeated for this follow-on change. Existing non-blocking Vite sourcemap and mixed static/dynamic import warnings remain.
+- Task Board statuses were not edited. No external provider, Graph, Meta, or webhook was contacted.
