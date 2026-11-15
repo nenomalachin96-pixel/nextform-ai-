@@ -1,0 +1,16 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "ZYC4X5dESQ56yTv4kVz8S"
+uri = "file://.local/exports/nextform-ai-source-c0e4bd7-20261115.zip"
+type = "unspecified"
+title = "Archivio sorgenti NEXTFORM AI"
+description = "Snapshot del main c0e4bd7, con manifest, istruzioni di avvio locale e sanitizzazione dell’email precompilata nella sola copia."
+logical_id = "193f8011-34b0-4f4e-9bf9-3679afb5ad1e"
+content_hash = "sha256:3a9664c5a5ae0eea4e7ca85eceb2ae1732c940b09daab3e0d40cdcda47c1e9d4"
+size = 1147503
+mtime_ms = 1794705461765
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:39b318c0-cdc3-46a5-a401-5c2d6d743403/193f8011-34b0-4f4e-9bf9-3679afb5ad1e/2f087ce6-4bcd-4043-a49f-67c370fdfd8e"
+storage_version_token = "1794705480246620"
+content_type = "application/octet-stream"
