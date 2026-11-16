@@ -610,6 +610,7 @@ let workerRunning = false;
 
 export function scheduledOutlookSyncEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   if (env.NODE_ENV === "test") return false;
+  if (env.NEXTFORM_ENABLE_SCHEDULED_OUTLOOK_SYNC === "0") return false;
   return env.NODE_ENV === "production" || env.NEXTFORM_ENABLE_SCHEDULED_OUTLOOK_SYNC === "1";
 }
 
@@ -618,7 +619,7 @@ export function startOutlookEmailSyncWorker(): void {
   if (!scheduledOutlookSyncEnabled()) {
     logger.info(
       { code: "OUTLOOK_SCHEDULED_SYNC_DISABLED" },
-      "scheduled Outlook sync is disabled outside production unless explicitly enabled",
+      "scheduled Outlook sync is disabled by runtime policy",
     );
     return;
   }

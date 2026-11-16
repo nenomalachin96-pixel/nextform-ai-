@@ -11,6 +11,7 @@ const MAX_ATTEMPTS = RETRY_DELAYS_MS.length + 1;
 
 export function webhookWorkerEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   if (env.NODE_ENV === "test") return false;
+  if (env.NEXTFORM_ENABLE_WEBHOOK_WORKER === "0") return false;
   if (env.NODE_ENV === "production") return true;
   return env.NEXTFORM_ENABLE_WEBHOOK_WORKER === "1";
 }

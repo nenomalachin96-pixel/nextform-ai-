@@ -126,6 +126,7 @@ export const openAIProvider: TextProvider = {
     try {
       response = await fetch("https://api.openai.com/v1/chat/completions", {
         method: "POST",
+        redirect: "manual",
         headers: {
           Authorization: `Bearer ${key}`,
           "Content-Type": "application/json",
@@ -247,12 +248,12 @@ export async function runMetered(
     }).from(workUsage).where(and(
       eq(workUsage.userId, userId),
       gte(workUsage.createdAt, new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)),
-      or(eq(workUsage.status, "success"), eq(workUsage.status, "pending")),
+      or(eq(workUsage.status, "success"), eq(workUsage.status, "pending"), eq(workUsage.status, "uncertain")),
     ));
     const [recent] = await tx.select({ count: sql<number>`count(*)::int` }).from(workUsage).where(and(
       eq(workUsage.userId, userId),
       gte(workUsage.createdAt, new Date(Date.now() - 60000)),
-      or(eq(workUsage.status, "success"), eq(workUsage.status, "pending")),
+      or(eq(workUsage.status, "success"), eq(workUsage.status, "pending"), eq(workUsage.status, "uncertain")),
     ));
     if ((recent?.count ?? 0) >= 5) fail(429, "LOCAL_RATE_LIMIT");
     if ((monthly?.usedTokens ?? 0) + reservedTokens > preferences.maxMonthlyTokens) {
@@ -260,8 +261,15 @@ export async function runMetered(
     }
     await tx.insert(workUsage).values({ id, userId, reservedTokens });
   });
+  let requestStarted = false;
   try {
-    const result = await provider.complete(model, maxTokens, messages, options);
+    const result = await provider.complete(model, maxTokens, messages, {
+      ...options,
+      onProviderRequest: async () => {
+        await options.onProviderRequest?.();
+        requestStarted = true;
+      },
+    });
     await db.update(workUsage).set({
       inputTokens: result.inputTokens,
       outputTokens: result.outputTokens,
@@ -271,7 +279,19 @@ export async function runMetered(
       .where(and(eq(workUsage.id, id), eq(workUsage.userId, userId)));
     return result;
   } catch (err) {
-    await db.update(workUsage).set({ reservedTokens: 0, status: "error" })
+    const code = err && typeof err === "object" && "code" in err ? err.code : null;
+    const rejected = typeof code === "string" && [
+      "OPENAI_CREDENTIALS", "OPENAI_ACCESS_DENIED", "OPENAI_MODEL_UNAVAILABLE",
+      "OPENAI_REQUEST_REJECTED", "OPENAI_RATE_LIMIT", "OPENAI_QUOTA_INSUFFICIENT",
+    ].includes(code);
+    // A lost/invalid response does not prove that inference was unbilled.
+    // Retain the estimated reservation rather than allowing repeated timeouts
+    // to replenish the local quota. This is not measured provider consumption.
+    const uncertain = requestStarted && !rejected;
+    await db.update(workUsage).set({
+      reservedTokens: uncertain ? reservedTokens : 0,
+      status: uncertain ? "uncertain" : "error",
+    })
       .where(and(eq(workUsage.id, id), eq(workUsage.userId, userId)));
     throw err;
   }

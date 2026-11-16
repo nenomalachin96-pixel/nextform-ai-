@@ -9,6 +9,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, type Browser, type Page, type Route } from "playwright-core";
 import { runAgentChatCrmSmoke } from "./agentChatCrmSmoke.js";
+import { createAgentInBrowser } from "./agentBuilderSmoke.js";
+import { blockRemoteFonts, runRouteSmoke } from "./routeSmoke.js";
 import { runProposalRecoverySmoke } from "./proposalRecoverySmoke.js";
 import { runAcquisitionStrategySmoke } from "./acquisitionStrategySmoke.js";
 import { openClawStatusPreloaderSource, runOpenClawStatusSmoke } from "./openClawStatusSmoke.js";
@@ -392,17 +394,8 @@ async function exerciseOpenClawContextBrowser(
   const suffix = randomUUID().replaceAll("-", "").slice(0, 14);
   const markers = openClawBrowserMarkers;
 
-  mark("seed linked client, opportunity, lead, activity, and restricted agent");
-  const clientResponse = await page.request.post(`${webOrigin}/api/records`, {
-    headers,
-    data: {
-      kind: "client",
-      title: `OpenClaw browser client ${suffix}`,
-      content: markers.clientContext,
-    },
-  });
-  assert.equal(clientResponse.status(), 201, "create client in the disposable browser account");
-  const client = await clientResponse.json() as { id: string };
+  const { client, agent } = await createAgentInBrowser(page, webOrigin, suffix, markers, mark);
+  mark("seed linked opportunity, lead and activity fixtures");
 
   const opportunityResponse = await page.request.post(`${webOrigin}/api/records`, {
     headers,
@@ -463,22 +456,6 @@ async function exerciseOpenClawContextBrowser(
     },
   );
   assert.equal(activityResponse.status(), 201, "create activity linked to the isolated opportunity");
-
-  const agentResponse = await page.request.post(`${webOrigin}/api/records`, {
-    headers,
-    data: {
-      kind: "agent",
-      title: `OpenClaw context browser agent ${suffix}`,
-      content: markers.agentInstructions,
-      context: markers.agentContext,
-      agentType: "conversational",
-      aiProvider: "openai",
-      allowedActions: ["crm.opportunity.create"],
-    },
-  });
-  assert.equal(agentResponse.status(), 201, "create a browser-test agent with a narrow explicit permission");
-  const agent = await agentResponse.json() as { id: string; allowedActions?: string[] };
-  assert.deepEqual(agent.allowedActions, ["crm.opportunity.create"]);
 
   mark("seed foreign-account CRM references in temporary PostgreSQL");
   const foreignUserId = `openclaw-browser-foreign-${randomUUID()}`;
@@ -4136,6 +4113,7 @@ async function runBrowserSmoke(
     viewport: { width: 1440, height: 720 },
     ...(process.env.NEXTFORM_OPENCLAW_STATUS_ONLY === "1" ? { serviceWorkers: "block" as const } : {}),
   });
+  await blockRemoteFonts(context);
   const blockedStatusRequests: string[] = [];
   if (process.env.NEXTFORM_OPENCLAW_STATUS_ONLY === "1") {
     await context.route("**/*", route => {
@@ -4154,6 +4132,11 @@ async function runBrowserSmoke(
     mark("browser launch and owner setup");
     const authCredentials = await testAuth(page, webOrigin, mark);
     const ownerEmail = authCredentials.email;
+    if (process.env.NEXTFORM_ROUTE_SMOKE_ONLY === "1") {
+      await runRouteSmoke(page, webOrigin, mark);
+      assert.deepEqual(pageErrors, [], "no uncaught errors in authenticated routes");
+      return;
+    }
     if (process.env.NEXTFORM_PROPOSAL_RECOVERY_ONLY === "1") {
       await runProposalRecoverySmoke(page, webOrigin, databaseUrl, authCredentials, mark);
       assert.deepEqual(pageErrors, [], "no uncaught errors in proposal recovery");
@@ -4421,51 +4404,7 @@ async function runBrowserSmoke(
     console.log("PASS: isolated test-data lifecycle, cancel/409 handling, protected real data, empty namespace, counts, and Italian/Spanish UI.");
     if (process.env.NEXTFORM_TEST_DATA_ONLY === "1") return;
 
-    const protectedRoutes = [
-      "/dashboard",
-      "/prompts",
-      "/agents",
-      "/opportunities",
-      "/activities",
-      "/clients",
-      "/projects",
-      "/documents",
-      "/drafts",
-      "/connections",
-      "/lead-inbox",
-      "/acquisition-strategy",
-      "/business-scraper",
-      "/api-webhooks",
-      "/social",
-      "/settings",
-    ];
-    const routeDurations: number[] = [];
-    for (const viewport of [
-      { name: "desktop", width: 1440, height: 900 },
-      { name: "mobile", width: 390, height: 760 },
-    ] as const) {
-      await page.setViewportSize({ width: viewport.width, height: viewport.height });
-      for (const route of protectedRoutes) {
-        mark(`${viewport.name} route ${route}`);
-        const startedAt = Date.now();
-        await page.goto(`${webOrigin}${route}`, { waitUntil: "domcontentloaded" });
-        await page.getByTestId("global-quick-create").waitFor({ state: "visible" });
-        await page.getByTestId("state-route-loading").waitFor({ state: "detached", timeout: 15_000 }).catch(() => {});
-        assert.equal(new URL(page.url()).pathname, route, `${route} stays accessible after authentication`);
-        routeDurations.push(Date.now() - startedAt);
-        if (viewport.name === "mobile") {
-          const dimensions = await page.locator("html").evaluate((element) => {
-            const root = (element as unknown as {
-              ownerDocument: { documentElement: { clientWidth: number; scrollWidth: number } };
-            }).ownerDocument.documentElement;
-            return { viewport: root.clientWidth, content: root.scrollWidth };
-          });
-          assert.ok(dimensions.content <= dimensions.viewport + 1, `${route} does not overflow the mobile viewport`);
-        }
-      }
-    }
-    console.log(`PASS: ${protectedRoutes.length} authenticated routes rendered on desktop/mobile; max route navigation ${Math.max(...routeDurations)} ms.`);
-    await page.setViewportSize({ width: 1440, height: 720 });
+    await runRouteSmoke(page, webOrigin, mark);
 
     for (const viewport of [
       { name: "desktop", width: 1440, height: 900 },
@@ -4790,6 +4729,7 @@ async function runBrowserSmoke(
       viewport: { width: 1440, height: 720 },
       storageState: await context.storageState(),
     });
+  await blockRemoteFonts(uploadContext);
     const uploadPage = await uploadContext.newPage();
     uploadPage.setDefaultTimeout(30_000);
     uploadPage.setDefaultNavigationTimeout(30_000);
@@ -4806,6 +4746,20 @@ async function runBrowserSmoke(
     await exerciseBusinessScraperProvenance(page, webOrigin, pgBinDir, databaseUrl, ownerEmail, mark);
     await verifyBrowserSessionEnd(page, webOrigin, pgBinDir, databaseUrl, authCredentials, mark);
     assert.deepEqual(pageErrors, [], "no uncaught browser errors");
+  } catch (error) {
+    const directory = path.join(root, ".local", "browser-artifacts");
+    try {
+      await mkdir(directory, { recursive: true });
+      await page.screenshot({ path: path.join(directory, "last-failure.png"), fullPage: true });
+      await writeFile(path.join(directory, "last-failure.json"), JSON.stringify({
+        route: new URL(page.url()).pathname,
+        pageErrors,
+        errorName: error instanceof Error ? error.name : "UnknownError",
+      }));
+    } catch {
+      // Artifact failures must not replace the test failure.
+    }
+    throw error;
   } finally {
     await context.close();
     await browser.close();
@@ -4826,7 +4780,8 @@ async function main() {
   const documentsOnly = process.env.NEXTFORM_DOCUMENTS_ONLY === "1";
   const outlookCalendarOnly = process.env.NEXTFORM_OUTLOOK_CALENDAR_ONLY === "1";
   const microsoftOAuthOnly = process.env.NEXTFORM_MICROSOFT_OAUTH_ONLY === "1";
-  const focusedFlowOnly = proposalRecoveryOnly || messageEditOnly || activityDeleteOnly || partialClientTimelineOnly || opportunityCycleOnly || opportunityUnsavedOnly || agentCrmOnly || openClawContextOnly || openClawStatusOnly || documentsOnly || outlookCalendarOnly || microsoftOAuthOnly;
+  const routesOnly = process.env.NEXTFORM_ROUTE_SMOKE_ONLY === "1";
+  const focusedFlowOnly = proposalRecoveryOnly || messageEditOnly || activityDeleteOnly || partialClientTimelineOnly || opportunityCycleOnly || opportunityUnsavedOnly || agentCrmOnly || openClawContextOnly || openClawStatusOnly || documentsOnly || outlookCalendarOnly || microsoftOAuthOnly || routesOnly;
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), "nextform-quick-actions-e2e-"));
   const pgData = path.join(tempRoot, "postgres");
   const pgSocket = path.join(tempRoot, "socket");
@@ -4875,6 +4830,8 @@ async function main() {
       PRIVATE_OBJECT_DIR: "nextform-e2e-private-bucket",
       NEXTFORM_TEST_STORAGE_DIR: testStorage,
       NEXTFORM_ISOLATED_DATABASE: "1",
+      NEXTFORM_ENABLE_WEBHOOK_WORKER: "0",
+      NEXTFORM_ENABLE_SCHEDULED_OUTLOOK_SYNC: "0",
     };
     if (openClawStatusOnly) {
       assert.notEqual(process.env.NEXTFORM_OPENAI_LIVE_TEST, "1", "status-only suite cannot enable live tests");
@@ -4908,14 +4865,14 @@ async function main() {
     runCommand("schema push to disposable database", "pnpm", [
       "--filter", "@workspace/db", "run", "push",
     ], testEnv);
-    if (!focusedFlowOnly) {
+    if (!focusedFlowOnly && !routesOnly) {
       phase = "isolated test-data namespace lifecycle tests";
       runCommand("isolated test-data cleanup, TTL, retry, and audit tests", "pnpm", [
         "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/test-data-isolation.test.ts",
       ], testEnv);
     }
 
-    if (process.env.NEXTFORM_TEST_DATA_ONLY !== "1" && !focusedFlowOnly) {
+    if (process.env.NEXTFORM_TEST_DATA_ONLY !== "1" && !focusedFlowOnly && !routesOnly) {
       phase = "isolated authentication, document, and concurrent deduplication tests";
       for (const [label, testPath] of [
         ["authentication isolation tests", "../artifacts/api-server/tests/auth.test.ts"],
@@ -4948,6 +4905,7 @@ async function main() {
       phase = "isolated AI diagnostics, API keys, lead inbox, and Integration Hub adapter tests";
       for (const [label, testPath] of [
         ["AI diagnostics tests", "../artifacts/api-server/tests/ai-diagnostics.test.ts"],
+        ["AI uncertain-consumption quota tests", "../artifacts/api-server/tests/ai-metering.test.ts"],
         ["API key and webhook event tests", "../artifacts/api-server/tests/ai-platform.test.ts"],
         ["lead inbox tests", "../artifacts/api-server/tests/lead-inbox.test.ts"],
         ["Integration Hub provider adapter tests", "../artifacts/api-server/tests/integration-providers.test.ts"],
@@ -5005,9 +4963,17 @@ async function main() {
     }
 
     if (!skipBrowserE2E) {
+      const usePreview = process.env.NEXTFORM_PREVIEW_BUILD === "1";
+      if (usePreview) {
+        phase = "production frontend build for isolated preview";
+        runCommand("production frontend build", "pnpm", ["--filter", "@workspace/nextform-ai", "run", "build"], {
+          ...baseEnv, NODE_ENV: "production", PORT: String(webPort), BASE_PATH: "/",
+        });
+      }
       phase = "web startup";
       webProcess = startProcess("test Vite server", "pnpm", [
         "--filter", "@workspace/nextform-ai", "exec", "vite",
+        ...(usePreview ? ["preview"] : []),
         "--config", "vite.e2e.config.ts",
         "--host", "127.0.0.1",
         "--port", String(webPort),
@@ -5023,11 +4989,13 @@ async function main() {
     }
 
     if (skipBrowserE2E) {
-      console.log("SKIPPED: browser suite intentionally omitted for the isolated live-provider check.");
+      console.log("SKIPPED: browser suite explicitly omitted; this does not imply a live-provider check.");
     } else {
       phase = "authenticated browser smoke suite";
       await runBrowserSmoke(webOrigin, (step) => { phase = step; }, pgBinDir, databaseUrl, openClawMockTracePath);
-      if (process.env.NEXTFORM_TEST_DATA_ONLY === "1") {
+      if (routesOnly) {
+        console.log("PASS: focused authenticated desktop/mobile route review; unrelated fixture suites not run");
+      } else if (process.env.NEXTFORM_TEST_DATA_ONLY === "1") {
         console.log("PASS: authenticated test-data UI scope, CRM/export isolation, single/all cleanup, and Italian/Spanish settings.");
       } else if (messageEditOnly) {
         console.log("PASS: isolated authenticated manual-message edit flow, retry/error handling, and external-message protection.");
@@ -5135,21 +5103,17 @@ async function main() {
         stdio: "ignore",
         timeout: 15_000,
       });
-      if (openClawStatusOnly || proposalRecoveryOnly) assert.equal(stopped.status, 0, "only the disposable PostgreSQL cluster was stopped");
+      assert.equal(stopped.status, 0, "only the disposable PostgreSQL cluster was stopped");
     }
-    if (openClawStatusOnly || proposalRecoveryOnly) {
-      assert.equal(path.dirname(tempRoot), os.tmpdir());
-      assert.ok(path.basename(tempRoot).startsWith("nextform-quick-actions-e2e-"));
-      for (const service of [apiProcess, webProcess]) {
-        if (service) assert.ok(service.child.exitCode !== null || service.child.signalCode !== null,
-          "own test service terminated before temporary root removal");
-      }
+    assert.equal(path.dirname(tempRoot), os.tmpdir());
+    assert.ok(path.basename(tempRoot).startsWith("nextform-quick-actions-e2e-"));
+    for (const service of [apiProcess, webProcess]) {
+      if (service) assert.ok(service.child.exitCode !== null || service.child.signalCode !== null,
+        "own test service terminated before temporary root removal");
     }
     await rm(tempRoot, { recursive: true, force: true });
-    if (openClawStatusOnly || proposalRecoveryOnly) {
-      await assert.rejects(access(tempRoot));
-      console.log("PASS: own API/Vite stopped, disposable PostgreSQL stopped and bounded temporary database/storage root removed");
-    }
+    await assert.rejects(access(tempRoot));
+    console.log("PASS: own API/Vite stopped, disposable PostgreSQL stopped and bounded temporary database/storage root removed");
   }
 }
 

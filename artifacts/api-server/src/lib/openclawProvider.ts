@@ -354,16 +354,29 @@ async function readCompletion(
     fail(502, errorForResponse(response.status, errorPayload));
   }
 
-  let result: { choices?: { message?: { content?: unknown } }[] };
+  let result: unknown;
   try {
-    result = await response.json() as typeof result;
+    result = await response.json();
   } catch (error) {
     if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
       diagnostic.finish("timeout");
     }
     fail(502, "OPENCLAW_INVALID_RESPONSE");
   }
-  const content = result.choices?.[0]?.message?.content;
+  if (!result || typeof result !== "object" || Array.isArray(result)) {
+    fail(502, "OPENCLAW_INVALID_RESPONSE");
+  }
+  const choices = (result as { choices?: unknown }).choices;
+  if (choices !== undefined && !Array.isArray(choices)) fail(502, "OPENCLAW_INVALID_RESPONSE");
+  const choice: unknown = (choices as unknown[] | undefined)?.[0];
+  if (choice !== undefined && (!choice || typeof choice !== "object" || Array.isArray(choice))) {
+    fail(502, "OPENCLAW_INVALID_RESPONSE");
+  }
+  const message = (choice as { message?: unknown } | undefined)?.message;
+  if (message !== undefined && (!message || typeof message !== "object" || Array.isArray(message))) {
+    fail(502, "OPENCLAW_INVALID_RESPONSE");
+  }
+  const content = (message as { content?: unknown } | undefined)?.content;
   if (typeof content !== "string" || !content.trim()) fail(502, "OPENCLAW_EMPTY_RESPONSE");
   return content;
 }

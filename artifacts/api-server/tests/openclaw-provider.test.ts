@@ -62,6 +62,25 @@ try {
   assert.equal(appliedTimeoutMs, OPENCLAW_CHAT_TIMEOUT_MS);
   console.log("PASS: application OpenClaw client sends openclaw/default with internal loopback auth");
 
+  for (const malformed of [null, true, [], "private payload", { choices: null },
+    { choices: {} }, { choices: [null] }, { choices: [{ message: null }] }]) {
+    let malformedRequests = 0;
+    globalThis.fetch = async () => {
+      malformedRequests++;
+      return new Response(JSON.stringify(malformed), { status: 200 });
+    };
+    await assert.rejects(
+      () => completeWithOpenClaw([{ role: "user", content: "Malformed fixture." }], 32),
+      (error: unknown) => {
+        assert.equal((error as { code?: string }).code, "OPENCLAW_INVALID_RESPONSE");
+        assert.equal((error as Error).message, "OPENCLAW_INVALID_RESPONSE");
+        return true;
+      },
+    );
+    assert.equal(malformedRequests, 1, "invalid responses must not trigger another request");
+  }
+  console.log("PASS: malformed Gateway envelopes return sanitized errors without retries");
+
   let resolveSlowResponse: ((response: Response) => void) | undefined;
   globalThis.fetch = async (_input, init) => {
     assert.ok(init?.signal instanceof AbortSignal);

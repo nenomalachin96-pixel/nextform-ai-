@@ -229,7 +229,7 @@ async function cancelFixtureQuery(admin: PgAdmin, marker: string): Promise<void>
 
 async function setupCluster() {
   for (const tool of pgTools) {
-    execFileSync("sh", ["-lc", `command -v ${tool}`], { stdio: "ignore" });
+    execFileSync("sh", ["-c", `command -v ${tool}`], { stdio: "ignore" });
   }
   const tempRoot = await mkdtemp(path.join(tmpdir(), "nextform-pool-recovery-"));
   await chmod(tempRoot, 0o700);

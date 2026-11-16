@@ -21,6 +21,12 @@ assert.equal(scheduledOutlookSyncEnabled({
 }), true, "development can opt in explicitly when scheduled sync is authorized");
 assert.equal(scheduledOutlookSyncEnabled({ NODE_ENV: "production" }), true,
   "production continues to run the configured incremental sync");
+for (const mode of ["production", "development", "test"]) {
+  assert.equal(scheduledOutlookSyncEnabled({
+    NODE_ENV: mode,
+    NEXTFORM_ENABLE_SCHEDULED_OUTLOOK_SYNC: "0",
+  }), false, "the explicit off switch must prevent scheduled requests in every mode");
+}
 
 assert.deepEqual(classifyOutlookMessage({
   sender: "prospect@example.test",

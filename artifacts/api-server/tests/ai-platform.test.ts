@@ -52,6 +52,9 @@ async function main() {
   } as NodeJS.ProcessEnv), true, "development webhook delivery is an explicit opt-in");
   assert.equal(webhookWorkerEnabled({ NODE_ENV: "production" } as NodeJS.ProcessEnv), true,
     "the production webhook worker behavior is preserved");
+  assert.equal(webhookWorkerEnabled({
+    NODE_ENV: "production", NEXTFORM_ENABLE_WEBHOOK_WORKER: "0",
+  }), false, "an explicit off switch prevents production webhook dispatch");
   assert.equal(webhookWorkerEnabled({ NODE_ENV: "test" } as NodeJS.ProcessEnv), false,
     "tests never start background webhook delivery");
 

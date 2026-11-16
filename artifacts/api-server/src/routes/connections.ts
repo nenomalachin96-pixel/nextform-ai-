@@ -21,7 +21,7 @@ async function connectionState(uid: string) {
   }).from(workUsage).where(and(
     eq(workUsage.userId, uid),
     gte(workUsage.createdAt, new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)),
-    or(eq(workUsage.status, "success"), eq(workUsage.status, "pending")),
+    or(eq(workUsage.status, "success"), eq(workUsage.status, "pending"), eq(workUsage.status, "uncertain")),
   ));
   const usedTokens = monthly?.usedTokens ?? 0;
   return GetSettingsResponse.parse({

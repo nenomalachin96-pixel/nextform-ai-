@@ -716,9 +716,14 @@ export async function runAgentChatCrmSmoke(
     const editedTitle = `${qualifierLeadNames[locale]} revised`;
     const editedActivity = `Follow up ${locale} revised`;
     proposalSaveFailuresRemaining[locale] = locale === "it" ? 1 : 0;
+    const failedSave = locale === "it" ? page.waitForResponse(response =>
+      new URL(response.url()).pathname.endsWith(`/messages/${assistantMessageId}/proposal`)
+      && response.request().method() === "PATCH" && response.status() === 503,
+    { timeout: 15_000 }) : undefined;
     await proposalDialog.getByTestId("input-approved-opportunity-title").fill(editedTitle);
     await proposalDialog.getByTestId("input-approved-activity-title").fill(editedActivity);
     if (locale === "it") {
+      await failedSave;
       const saveError = proposalDialog.getByTestId("text-agent-proposal-save-error");
       await visible(saveError);
       assert.equal(failedProposalSaveCounts.it, 1,

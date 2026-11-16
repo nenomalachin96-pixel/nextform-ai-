@@ -10,7 +10,17 @@ const historicalPaths = [
   new URL("../../../docs/openclaw-ready-consent-2-20261114.json", import.meta.url),
   new URL("../../../docs/openclaw-ready-consent-2-20261114-result.json", import.meta.url),
 ];
-const historicalBefore = await Promise.all(historicalPaths.map(path => readFile(path, "utf8")));
+// Sanitized source exports deliberately omit internal authorization records.
+// Preserve any existing record, including absence; never manufacture consent.
+async function historicalRecord(path) {
+  try {
+    return await readFile(path, "utf8");
+  } catch (error) {
+    if (error?.code === "ENOENT") return null;
+    throw error;
+  }
+}
+const historicalBefore = await Promise.all(historicalPaths.map(historicalRecord));
 const directory = await mkdtemp(join(tmpdir(), "openclaw-ledger-test-"));
 let sequence = 0;
 const approved = {
@@ -148,7 +158,7 @@ try {
 } finally {
   await rm(directory, { recursive: true, force: true });
   for (const [index, path] of historicalPaths.entries()) {
-    assert.equal(await readFile(path, "utf8"), historicalBefore[index],
+    assert.equal(await historicalRecord(path), historicalBefore[index],
       "historical authorizations/results must remain byte-for-byte unchanged");
   }
 }
