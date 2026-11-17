@@ -6,6 +6,8 @@ export type OpenAIModel = {
   maxOutputTokens: number;
   supportsStructuredOutput: boolean;
   recommended: boolean;
+  reasoningEffort?: "none";
+  automaticFallback?: boolean;
 };
 
 export const DEFAULT_AGENT_CHAT_MODEL = "gpt-4o-mini";
@@ -26,12 +28,25 @@ export function resolveAgentProvider(configuredProvider?: string | null): AgentP
 export const AI_MODELS: OpenAIModel[] = [
   {
     provider: "openai",
+    id: "gpt-6-luna",
+    label: "GPT-6 Luna",
+    tokenParameter: "max_completion_tokens",
+    maxOutputTokens: 4096,
+    supportsStructuredOutput: true,
+    recommended: true,
+    reasoningEffort: "none",
+    // New model selection must be explicit; extending the catalogue must not
+    // silently change existing agents' provider requests or fallback chain.
+    automaticFallback: false,
+  },
+  {
+    provider: "openai",
     id: "gpt-4o-mini",
     label: "GPT-4o mini",
     tokenParameter: "max_completion_tokens",
     maxOutputTokens: 4096,
     supportsStructuredOutput: true,
-    recommended: true,
+    recommended: false,
   },
   {
     provider: "openai",
@@ -70,7 +85,9 @@ export function resolveAgentChatModelCandidates(
   configuredModel?: string | null,
   configuredFallback?: string | null,
 ): string[] {
-  const enabled = AI_MODELS.filter((model) => model.provider === "openai");
+  const selected = new Set([configuredModel, configuredFallback]);
+  const enabled = AI_MODELS.filter((model) => model.provider === "openai"
+    && (model.automaticFallback !== false || selected.has(model.id)));
   if (enabled.length === 0) return [];
 
   const primary = enabled.find((model) => model.id === configuredModel)

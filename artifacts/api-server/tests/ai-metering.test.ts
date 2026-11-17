@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import { db, pool, workSettings, workUsage } from "@workspace/db";
 import { runMetered } from "../src/lib/aiProvider";
+import { resolveAgentChatModelCandidates } from "../src/lib/aiModels";
 
 assert.equal(process.env.NEXTFORM_ISOLATED_DATABASE, "1");
 const database = new URL(process.env.DATABASE_URL!);
@@ -10,7 +11,7 @@ assert.equal(database.hostname, "127.0.0.1");
 assert.equal(database.pathname, "/nextform_quick_actions_e2e_test");
 const originalFetch = globalThis.fetch;
 const originalKey = process.env.OPENAI_API_KEY;
-const owners = Array.from({ length: 4 }, () => `metering-${randomUUID()}`);
+const owners = Array.from({ length: 5 }, () => `metering-${randomUUID()}`);
 const messages = [{ role: "user" as const, content: "Test" }];
 
 async function usage(uid: string) {
@@ -63,8 +64,35 @@ try {
   await assert.rejects(() => runMetered(owners[3]!, "gpt-4o-mini", 32, messages), { code: "OPENAI_PROVIDER_ERROR" });
   assert.equal(redirectRequests, 1, "a redirect must not lead to another request");
   assert.equal((await usage(owners[3]!))[0]!.status, "uncertain");
+
+  assert.deepEqual(resolveAgentChatModelCandidates(), ["gpt-4o-mini", "gpt-4.1-mini", "gpt-5-mini"],
+    "adding a model cannot silently extend the requests made by existing agents");
+  assert.equal(resolveAgentChatModelCandidates("gpt-6-luna")[0], "gpt-6-luna");
+  assert.equal(resolveAgentChatModelCandidates("gpt-4o-mini", "gpt-6-luna")[1], "gpt-6-luna");
+  let lunaRequests = 0;
+  globalThis.fetch = async (input, init) => {
+    lunaRequests++;
+    assert.equal(String(input), "https://api.openai.com/v1/chat/completions");
+    assert.equal(init?.redirect, "manual");
+    const body = JSON.parse(String(init?.body));
+    assert.equal(body.model, "gpt-6-luna");
+    assert.equal(body.reasoning_effort, "none", "the bounded text contract must not spend the output budget on hidden reasoning");
+    assert.equal(body.max_completion_tokens, 16);
+    assert.ok(!("max_tokens" in body));
+    assert.ok(!("tools" in body));
+    return new Response(JSON.stringify({
+      choices: [{ message: { content: "READY" }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 8, completion_tokens: 1 },
+    }), { status: 200 });
+  };
+  const luna = await runMetered(owners[4]!, "gpt-6-luna", 16, messages);
+  assert.equal(luna.content, "READY");
+  assert.equal(lunaRequests, 1, "the adapter makes exactly one request to the mock transport");
+  assert.equal((await usage(owners[4]!))[0]!.status, "success");
+  assert.equal((await usage(owners[4]!))[0]!.outputTokens, 1);
   console.log("PASS: uncertain provider outcomes retain estimated quota, block another dispatch and remain distinct from measured consumption; local/definitive rejections release reservations");
   console.log("PASS: direct OpenAI transport rejects redirects without a second request");
+  console.log("PASS: explicitly selected GPT-6 Luna uses the mocked non-reasoning Chat Completions contract; existing default and fallback candidates are unchanged");
 } finally {
   globalThis.fetch = originalFetch;
   if (originalKey === undefined) delete process.env.OPENAI_API_KEY;

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq, gte, or, sql } from "drizzle-orm";
 import { db, workUsage } from "@workspace/db";
 import { fail, settings, userLock } from "./workspace";
+import { getAiModel } from "./aiModels";
 
 type Message = { role: "system" | "user" | "assistant"; content: string };
 export type CompletionOptions = {
@@ -121,6 +122,7 @@ export const openAIProvider: TextProvider = {
     const key = openAIKey();
     if (!key) fail(503, "OPENAI_NOT_CONFIGURED");
     const tokenParameter = options.tokenParameter ?? "max_completion_tokens";
+    const reasoningEffort = getAiModel(model)?.reasoningEffort;
     let response: globalThis.Response;
     await options.onProviderRequest?.();
     try {
@@ -135,6 +137,7 @@ export const openAIProvider: TextProvider = {
           model,
           [tokenParameter]: maxTokens,
           messages,
+          ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
           ...(options.responseSchema ? {
             response_format: {
               type: "json_schema",
