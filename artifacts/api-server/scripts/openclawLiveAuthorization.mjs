@@ -9,7 +9,7 @@ export const READY_AUTHORIZATION_PATH = fileURLToPath(
 
 // Never create an authorization or recover a stale lock automatically. A crash
 // after sending is indistinguishable from a lost remote response.
-export async function claimReadyAuthorization(path = READY_AUTHORIZATION_PATH) {
+export async function claimReadyAuthorization(path = READY_AUTHORIZATION_PATH, acceptsLedger = () => true) {
   const lockPath = `${path}.lock`;
   let lock;
   try {
@@ -24,7 +24,8 @@ export async function claimReadyAuthorization(path = READY_AUTHORIZATION_PATH) {
   let ledger;
   try {
     ledger = JSON.parse(await readFile(path, "utf8"));
-    if (ledger.globalConsumptionState !== "available"
+    if (!acceptsLedger(ledger)
+      || ledger.globalConsumptionState !== "available"
       || ledger.executionState !== "approved"
       || ledger.prompt !== READY_PROMPT
       || ledger.maxOutputTokens !== 16
