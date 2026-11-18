@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Save, Trash2, TriangleAlert } from 'lucide-react';
 import {
@@ -19,6 +19,7 @@ import { clean, errMsg } from '@/lib/records';
 import { resolveAgentChatActions } from '@/lib/agent-action-permissions';
 import { useDebounced, useInvalidate, useSignedIn } from '@/lib/use-auth-query';
 import { toast } from '@/hooks/use-toast';
+import { promptCanSeedAgent } from '@/lib/prompt-agent-workflow';
 
 type F = { title: string; content: string; context: string; constraints: string; clientId: string; agentType: string; aiProvider: string; aiModel: string; aiFallbackModel: string; maxTokens: string; outputSchema: string; allowedActions: string[] };
 const DEFAULT_ACTIVITY_ACTION = 'crm.activity.create';
@@ -29,6 +30,14 @@ export default function Agents() {
   const queryClient = useQueryClient();
   const signedIn = useSignedIn();
   const [, setLocation] = useLocation();
+  const sourceParams = new URLSearchParams(window.location.search);
+  const fromPromptId = sourceParams.get('fromPrompt') ?? '';
+  const fromPromptVersion = sourceParams.get('promptVersion') ?? '';
+  const sourcePromptParams = { kind: 'prompt' as const };
+  const sourcePrompts = useListRecords(sourcePromptParams, { query: { enabled: signedIn && !!fromPromptId, queryKey: getListRecordsQueryKey(sourcePromptParams) } });
+  const consumedSource = useRef('');
+  const [seededFrom, setSeededFrom] = useState('');
+  const [seedError, setSeedError] = useState(false);
   const leadIdForChat = new URLSearchParams(window.location.search).get('leadId')?.trim() ?? '';
   const invalidate = useInvalidate();
   const [search, setSearch] = useState('');
@@ -53,14 +62,27 @@ export default function Agents() {
   useEffect(() => {
     if (!current || !list.data) return;
     const fr = list.data.find((r) => r.id === current.id);
-    if (fr && fr.updatedAt !== current.updatedAt) setCurrent(fr);
+    if (fr && Date.parse(fr.updatedAt) > Date.parse(current.updatedAt)) setCurrent(fr);
   }, [list.data, current]);
 
   const select = (r: WorkRecord) => {
     setCurrent(r); setErr('');
     setF({ title: r.title, content: r.content ?? '', context: r.context ?? '', constraints: r.constraints ?? '', clientId: r.clientId ?? '', agentType: r.agentType ?? 'conversational', aiProvider: String(r.aiProvider ?? 'openai'), aiModel: r.aiModel ?? '', aiFallbackModel: r.aiFallbackModel ?? '', maxTokens: String(r.maxTokens ?? 2048), outputSchema: r.outputSchema ?? '', allowedActions: resolveAgentChatActions(r.allowedActions) });
   };
-  const fresh = () => { setCurrent(null); setF(empty()); setErr(''); };
+  const fresh = () => { setCurrent(null); setF(empty()); setErr(''); setSeededFrom(''); };
+  useEffect(() => {
+    if (!fromPromptId || !sourcePrompts.data || sourcePrompts.isFetching) return;
+    const sourceKey = `${fromPromptId}:${fromPromptVersion}`;
+    if (consumedSource.current === sourceKey) return;
+    const source = sourcePrompts.data.find((record) => record.id === fromPromptId);
+    if (!source || !promptCanSeedAgent(source, fromPromptVersion)) { setSeedError(true); return; }
+    consumedSource.current = sourceKey;
+    setCurrent(null);
+    setF({ ...empty(), title: source.title, content: source.content ?? '', context: source.context ?? '',
+      constraints: source.constraints ?? '', clientId: source.clientId ?? '', allowedActions: [] });
+    setSeedError(false); setSeededFrom(source.title); setErr('');
+    setLocation('/agents');
+  }, [fromPromptId, fromPromptVersion, sourcePrompts.data, sourcePrompts.isFetching, setLocation]);
   const save = () => {
     if (!f.title.trim()) { setErr(t('Il titolo è obbligatorio.', 'El título es obligatorio.')); return; }
     if (f.aiProvider !== 'openai') { setErr(t('Provider non configurato. Seleziona OpenAI per usare il motore IA disponibile.', 'Proveedor no configurado. Selecciona OpenAI para usar el motor de IA disponible.')); return; }
@@ -149,6 +171,16 @@ export default function Agents() {
     return label ? t(...label) : id;
   };
 
+  if (fromPromptId) return <div>
+    <PageHeader kicker={t('Crea agente', 'Crear agente')} title={t('Istruzioni dal Laboratorio', 'Instrucciones del laboratorio')} />
+    <section className="panel space-y-3 p-4" aria-busy={sourcePrompts.isFetching}>
+      {sourcePrompts.isError ? <><p role="alert">{t('Impossibile caricare il prompt. Il tuo agente non è stato creato.', 'No se puede cargar el prompt. No se ha creado ningún agente.')}</p><Button onClick={() => sourcePrompts.refetch()}>{t('Riprova', 'Reintentar')}</Button></>
+        : seedError ? <><p role="alert" data-testid="text-prompt-seed-error">{t('Il prompt non è disponibile, è vuoto oppure la versione è cambiata. Riaprilo nel Laboratorio prima di creare l’agente.', 'El prompt no está disponible, está vacío o su versión ha cambiado. Vuelve a abrirlo en el laboratorio antes de crear el agente.')}</p><Button onClick={() => setLocation(`/prompts?open=${encodeURIComponent(fromPromptId)}`)}>{t('Apri Laboratorio', 'Abrir laboratorio')}</Button></>
+          : <p role="status">{t('Caricamento della versione salvata…', 'Cargando la versión guardada…')}</p>}
+      <Button variant="outline" onClick={() => { fresh(); setSeedError(false); setLocation('/agents'); }}>{t('Crea un agente vuoto', 'Crear un agente vacío')}</Button>
+    </section>
+  </div>;
+
   return (
     <div>
       <PageHeader kicker={t('Configurazione AI', 'Configuración de IA')} title={t('Agenti', 'Agentes')}
@@ -158,6 +190,7 @@ export default function Agents() {
           onSelect={select} onNew={fresh} search={search} onSearch={setSearch} testid="agent"
           onChat={openSavedChat} />
         <div className="space-y-5 rise">
+          {seededFrom && !current && <section className="panel border-primary/30 p-4" role="status" data-testid="text-agent-from-prompt"><p className="font-semibold">{t('Istruzioni e azienda riportate dal Laboratorio', 'Instrucciones y empresa copiadas del laboratorio')}</p><p className="mt-1 text-sm text-muted-foreground">{seededFrom} · {t('Verifica il nome e scegli i permessi, poi salva la bozza. Nessun canale viene attivato.', 'Revisa el nombre y elige los permisos; después guarda el borrador. No se activa ningún canal.')}</p></section>}
           {current && <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="agent-status-summary">
             <span className="rounded border border-border px-2 py-1 font-medium">{current.title}</span>
             <span className="rounded border border-border px-2 py-1 text-muted-foreground">{current.agentType === 'tools' ? t('Descrittivo', 'Descriptivo') : t('Conversazionale', 'Conversacional')}</span>
@@ -242,8 +275,9 @@ export default function Agents() {
             {versions.isLoading ? <div className="mt-3 h-12 animate-pulse rounded bg-muted/50" /> : versions.isError ? <p className="mt-3 text-sm text-destructive" role="alert">{t('Cronologia non disponibile.', 'Historial no disponible.')}</p> : !versions.data?.length ? <p className="mt-3 text-sm text-muted-foreground">{t('Nessuna versione registrata.', 'No hay versiones registradas.')}</p> : <ol className="mt-3 divide-y divide-border">{versions.data.map((version) => <li key={version.version} className="flex flex-wrap items-start justify-between gap-3 py-3 first:pt-0" data-testid={`row-instruction-version-${version.version}`}><div><span className="font-mono text-xs text-primary">v{version.version}</span><span className="ml-2 text-sm font-medium">{version.title}</span><p className="mt-1 max-w-2xl whitespace-pre-wrap text-xs text-muted-foreground">{version.instructions.slice(0, 220)}{version.instructions.length > 220 ? '…' : ''}</p></div><time className="font-mono text-[10px] text-muted-foreground">{new Date(version.createdAt).toLocaleString()}</time></li>)}</ol>}
             <p className="mt-2 text-[11px] text-muted-foreground">{t('Le versioni vengono registrate dal server al salvataggio. Le istruzioni scritte dall’utente non vengono tradotte.', 'El servidor registra las versiones al guardar. Las instrucciones escritas por el usuario no se traducen.')}</p>
           </section>}
-          <ChatTest key={current?.id ?? 'new'} recordId={current?.id} configured={settings.data?.configured} providerMode={settings.data?.providerMode}
-            blocked={savedTools || isTools ? t('Gli agenti con strumenti non sono eseguibili: il test è disattivato.', 'Los agentes con herramientas no son ejecutables: la prueba está desactivada.') : undefined} />
+          <ChatTest key={`${current?.id ?? 'new'}:${current?.updatedAt ?? ''}`} recordId={current?.id} recordVersion={current?.updatedAt} configured={settings.data?.configured} providerMode={settings.data?.providerMode}
+            blocked={savedTools || isTools ? t('Gli agenti con strumenti non sono eseguibili: il test è disattivato.', 'Los agentes con herramientas no son ejecutables: la prueba está desactivada.')
+              : current && (f.content !== (current.content ?? '') || f.context !== (current.context ?? '') || f.constraints !== (current.constraints ?? '')) ? t('Salva le istruzioni modificate prima di provare l’agente.', 'Guarda las instrucciones modificadas antes de probar el agente.') : undefined} />
         </div>
       </div>
       <ConfirmDialog open={confirm} onOpenChange={setConfirm} onConfirm={remove} title={t('Eliminare questo agente?', '¿Eliminar este agente?')} desc={current?.title ?? ''} confirmLabel={t('Elimina', 'Eliminar')} />

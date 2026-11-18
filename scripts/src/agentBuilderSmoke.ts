@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type { Page, Response } from "playwright-core";
+import { runPromptAgentWorkflowSmoke } from './promptAgentWorkflowSmoke.js';
 
 type BuilderMarkers = {
   clientContext: string;
@@ -90,5 +91,6 @@ export async function createAgentInBrowser(
     assert.match(await page.getByTestId("row-instruction-version-1").innerText(), /initial version/);
   }
   console.log("PASS: company and agent UI creation, explicit permission, versioned instructions and IT/ES reload persistence");
+  await runPromptAgentWorkflowSmoke(page, origin, { ...client, title: clientTitle }, suffix, mark);
   return { client, agent };
 }
