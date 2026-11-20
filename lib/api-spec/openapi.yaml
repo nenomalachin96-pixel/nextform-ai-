@@ -922,6 +922,167 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AiResult" }
+  /prompts/{promptId}/tests:
+    parameters:
+      - in: path
+        name: promptId
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: listPromptTestHistory
+      summary: Read the authenticated user's saved prompt tests without running a model
+      parameters:
+        - in: query
+          name: offset
+          schema: { type: integer, minimum: 0, maximum: 100000, default: 0 }
+      responses:
+        "200":
+          description: At most 20 summaries, newest first; nextOffset is null on the last page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextOffset]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 20
+                    items: { $ref: "#/components/schemas/PromptTestSummary" }
+                  nextOffset: { type: integer, nullable: true }
+        "401": { description: Authentication required }
+        "404": { description: Owned prompt not found }
+        "503": { description: Test-history schema is not available; no model request }
+    post:
+      operationId: executeSavedPromptTest
+      summary: Claim a unique test request before one metered completion; never retry a claimed request
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [requestId, recordVersion, message]
+              properties:
+                requestId: { type: string, format: uuid }
+                recordVersion: { type: string, format: date-time }
+                message: { type: string, minLength: 1, maxLength: 10000 }
+                history:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [role, content]
+                    properties:
+                      role: { type: string, enum: [user, assistant] }
+                      content: { type: string, maxLength: 20000 }
+      responses:
+        "200":
+          description: Received answer or replay; historySaved=false preserves the answer if saving failed
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/AiResult" }
+                  - type: object
+                    required: [id, requestedModel, providerMode, historySaved, replayed]
+                    properties:
+                      id: { type: string, format: uuid }
+                      requestedModel: { type: string }
+                      providerMode: { type: string, enum: [openai, development_mock, unavailable] }
+                      historySaved: { type: boolean }
+                      replayed: { type: boolean }
+        "400": { description: Invalid request, record type or input size }
+        "401": { description: Authentication required }
+        "404": { description: Owned prompt not found }
+        "409": { description: Stale revision, reused ID with changed input, pending or failed request; no new completion }
+        "429": { description: Existing request or token limit reached }
+        "503": { description: Provider or test-history storage unavailable }
+  /prompts/{promptId}/tests/{testId}:
+    parameters:
+      - in: path
+        name: promptId
+        required: true
+        schema: { type: string, format: uuid }
+      - in: path
+        name: testId
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: getPromptTestSnapshot
+      summary: Read a private immutable test snapshot; never run a model
+      responses:
+        "200":
+          description: Full instructions, conversation context and answer of the selected test
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/PromptTestSummary" }
+                  - type: object
+                    required: [promptId, promptTitle, promptContent, history, content, maxTokens, errorCode, completedAt]
+                    properties:
+                      promptId: { type: string, format: uuid }
+                      promptTitle: { type: string }
+                      promptContent: { type: string }
+                      history:
+                        type: array
+                        items:
+                          type: object
+                          required: [role, content]
+                          properties:
+                            role: { type: string, enum: [user, assistant] }
+                            content: { type: string }
+                      content: { type: string, nullable: true }
+                      maxTokens: { type: integer }
+                      errorCode: { type: string, nullable: true }
+                      completedAt: { type: string, format: date-time, nullable: true }
+        "401": { description: Authentication required }
+        "404": { description: Owned prompt or test not found }
+        "503": { description: Test-history schema is not available }
+  /prompts/suggest:
+    post:
+      operationId: suggestPromptInstructions
+      summary: Suggest editable agent instructions from an authorized business brief
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [objective, language]
+              properties:
+                objective: { type: string, minLength: 3, maxLength: 10000 }
+                title: { type: string, maxLength: 200 }
+                context: { type: string, maxLength: 30000 }
+                audience: { type: string, maxLength: 5000 }
+                tone: { type: string, maxLength: 2000 }
+                constraints: { type: string, maxLength: 10000 }
+                format: { type: string, maxLength: 2000 }
+                clientId: { type: string, format: uuid }
+                language: { type: string, enum: [it, es] }
+      responses:
+        "200":
+          description: Proposed instructions only; no record is saved or agent activated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [content, inputTokens, outputTokens, requestedModel, providerMode]
+                properties:
+                  content: { type: string, minLength: 1, maxLength: 60000 }
+                  inputTokens: { type: integer, minimum: 0 }
+                  outputTokens: { type: integer, minimum: 0 }
+                  requestedModel: { type: string }
+                  providerMode: { type: string, enum: [openai, development_mock, unavailable] }
+        "400": { description: Invalid or oversized brief or reference }
+        "401": { description: Authentication required }
+        "404": { description: Company reference not available to the authenticated user }
+        "429": { description: Existing usage or request limit reached }
+        "502": { description: Invalid provider response }
+        "503": { description: Model provider unavailable }
   /agents/{agentId}/chat:
     parameters:
       - in: path
@@ -2241,6 +2402,19 @@ components:
       properties:
         role: { type: string, enum: [user, assistant] }
         content: { type: string, maxLength: 12000 }
+    PromptTestSummary:
+      type: object
+      required: [id, recordVersion, createdAt, status, requestedModel, providerMode, inputTokens, outputTokens, message]
+      properties:
+        id: { type: string, format: uuid }
+        recordVersion: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        status: { type: string, enum: [pending, success, error] }
+        requestedModel: { type: string }
+        providerMode: { type: string, enum: [openai, development_mock, unavailable] }
+        inputTokens: { type: integer, minimum: 0, nullable: true }
+        outputTokens: { type: integer, minimum: 0, nullable: true }
+        message: { type: string, description: List summaries truncate this field to 160 characters; detail returns the full message }
     AiResult:
       type: object
       required: [content, inputTokens, outputTokens]

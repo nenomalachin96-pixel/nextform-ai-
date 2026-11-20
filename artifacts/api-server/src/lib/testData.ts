@@ -39,6 +39,7 @@ const USER_DATA_TABLES = [
   "nextform_opportunity_stage_history",
   "nextform_opportunity_activities",
   "nextform_agent_instruction_versions",
+  "nextform_prompt_test_runs",
   "nextform_usage",
   "nextform_settings",
   "nextform_records",

@@ -101,9 +101,9 @@ export async function record(userId: string, id: string, store: Store = db) {
   return toRecord(row);
 }
 
-export async function settings(userId: string) {
-  await db.insert(workSettings).values({ userId }).onConflictDoNothing();
-  const [row] = await db.select().from(workSettings).where(eq(workSettings.userId, userId));
+export async function settings(userId: string, store: Store = db) {
+  await store.insert(workSettings).values({ userId }).onConflictDoNothing();
+  const [row] = await store.select().from(workSettings).where(eq(workSettings.userId, userId));
   return row!;
 }
 

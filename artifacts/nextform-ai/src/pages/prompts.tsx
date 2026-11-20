@@ -3,18 +3,19 @@ import { useLocation } from 'wouter';
 import { Bot, Copy, RotateCcw, Save, Trash2, Wand2 } from 'lucide-react';
 import {
   getListRecordsQueryKey, useCreateRecord, useDeleteRecord, useGetSettings, getGetSettingsQueryKey,
-  useListRecords, useUpdateRecord, type RecordInput, type WorkRecord,
+  useListRecords, useUpdateRecord, useSuggestPrompt, type PromptSuggestion, type RecordInput, type WorkRecord,
 } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { ChatTest } from '@/components/chat-test';
+import { PromptTestHistory } from '@/components/prompt-test-history';
 import { RecordList } from '@/components/record-list';
 import { ConfirmDialog, copyText, Field, PageHeader, Pick } from '@/components/kit';
 import { useI18n } from '@/lib/i18n';
 import { clean, errMsg } from '@/lib/records';
 import { duplicateRecordIdFromError } from '@/lib/quick-action-matching';
-import { useDebounced, useInvalidate, useSignedIn } from '@/lib/use-auth-query';
+import { useDebounced, useInvalidate, useInvalidateSettings, useSignedIn } from '@/lib/use-auth-query';
 import { toast } from '@/hooks/use-toast';
 import { agentFromPromptUrl, promptForm, promptHasChanges, type PromptForm } from '@/lib/prompt-agent-workflow';
 
@@ -33,6 +34,11 @@ export default function Prompts() {
   const create = useCreateRecord();
   const update = useUpdateRecord();
   const del = useDeleteRecord();
+  const suggest = useSuggestPrompt();
+  const refreshSettings = useInvalidateSettings();
+  const suggestionLock = useRef(false);
+  const suggestionContext = useRef(0);
+  const [suggestion, setSuggestion] = useState<{ result: PromptSuggestion; applied: boolean } | null>(null);
   const [current, setCurrent] = useState<WorkRecord | null>(null);
   const [f, setF] = useState<PromptForm>(() => promptForm());
   const [confirm, setConfirm] = useState(false);
@@ -55,6 +61,7 @@ export default function Prompts() {
   }, [list.data, current]);
 
   const select = (r: WorkRecord) => {
+    suggestionContext.current += 1; setSuggestion(null);
     setCurrent(r); setErr(''); setCompanyContextNotice(false);
     editRevision.current += 1;
     setF(promptForm(r));
@@ -71,7 +78,7 @@ export default function Prompts() {
     select(requestedRecord);
     setLocation('/prompts');
   }, [dq, list.data, setLocation, signedIn]);
-  const fresh = () => { editRevision.current += 1; setCurrent(null); setF(promptForm()); setErr(''); setCompanyContextNotice(false); };
+  const fresh = () => { suggestionContext.current += 1; setSuggestion(null); editRevision.current += 1; setCurrent(null); setF(promptForm()); setErr(''); setCompanyContextNotice(false); };
   const choose = (next: WorkRecord | 'new') => {
     if (saveLock.current) return;
     if (dirty) { setPendingSelection(next); return; }
@@ -105,6 +112,27 @@ export default function Prompts() {
     if (!parts.length) { setErr(t('Compila almeno un campo guida per comporre il prompt.', 'Completa al menos un campo guía para componer el prompt.')); return; }
     setErr('');
     set('content', parts.join('\n\n'));
+  };
+
+  const suggestInstructions = () => {
+    if (suggestionLock.current || saving) return;
+    if (f.objective.trim().length < 3) { setErr(t('Descrivi l’obiettivo dell’agente prima di richiedere una proposta.', 'Describe el objetivo del agente antes de solicitar una propuesta.')); return; }
+    const revision = editRevision.current;
+    const context = suggestionContext.current;
+    const wasEmpty = !f.content.trim();
+    suggestionLock.current = true; setErr(''); setSuggestion(null);
+    suggest.mutate({ title: f.title, objective: f.objective, context: f.context, audience: f.audience,
+      tone: f.tone, constraints: f.constraints, format: f.format, clientId: f.clientId || undefined, language: locale.startsWith('es') ? 'es' : 'it' }, {
+      onSuccess: (result) => {
+        refreshSettings();
+        if (suggestionContext.current !== context) return;
+        const applied = wasEmpty && editRevision.current === revision;
+        if (applied) set('content', result.content);
+        setSuggestion({ result, applied });
+      },
+      onError: (error) => { if (suggestionContext.current === context) setErr(errMsg(error)); },
+      onSettled: () => { suggestionLock.current = false; },
+    });
   };
 
   const save = (next: 'save' | 'agent' = 'save') => {
@@ -164,8 +192,19 @@ export default function Prompts() {
             <Field label={t('Tono', 'Tono')}><Input value={f.tone} onChange={(e) => set('tone', e.target.value)} data-testid="input-tone" /></Field>
             <Field label={t('Vincoli', 'Restricciones')}><Textarea rows={2} value={f.constraints} onChange={(e) => set('constraints', e.target.value)} data-testid="input-constraints" /></Field>
             <Field label={t('Formato', 'Formato')}><Textarea rows={2} value={f.format} onChange={(e) => set('format', e.target.value)} data-testid="input-format" /></Field>
-            <div className="sm:col-span-2"><Button variant="secondary" onClick={compose} data-testid="button-compose"><Wand2 className="mr-1.5 h-4 w-4" />{t('Componi prompt', 'Componer prompt')}</Button><p className="mt-2 text-xs text-muted-foreground">{t('Compone i campi guida senza chiamate IA. Puoi modificare il testo prima della prova.', 'Combina los campos guía sin llamadas a IA. Puedes editar el texto antes de probarlo.')}</p></div>
+            <div className="sm:col-span-2 space-y-2"><div className="flex flex-wrap gap-2"><Button variant="secondary" onClick={compose} data-testid="button-compose"><Wand2 className="mr-1.5 h-4 w-4" />{t('Componi prompt', 'Componer prompt')}</Button>
+              <Button onClick={suggestInstructions} disabled={saving || suggest.isPending || !(settings.data?.configured || settings.data?.providerMode === 'development_mock')} data-testid="button-suggest-prompt">{suggest.isPending ? t('Preparazione proposta…', 'Preparando propuesta…') : t('Suggerisci istruzioni con IA', 'Sugerir instrucciones con IA')}</Button></div>
+              <p className="text-xs text-muted-foreground">{t('Componi prompt unisce i campi senza usare l’IA. La proposta IA usa obiettivo e contesto visibili qui e può consumare la quota del modello; non salva né attiva l’agente.', 'Componer prompt combina los campos sin usar IA. La propuesta con IA utiliza el objetivo y contexto visibles aquí y puede consumir la cuota del modelo; no guarda ni activa el agente.')}</p>
+            </div>
           </div>
+          {suggestion && <section className="panel space-y-3 p-4" data-testid="panel-prompt-suggestion">
+            <h2 className="font-semibold">{suggestion.result.providerMode === 'development_mock' ? t('Proposta simulata di sviluppo', 'Propuesta simulada de desarrollo') : t('Proposta di istruzioni', 'Propuesta de instrucciones')}</h2>
+            {suggestion.applied ? <p className="text-sm" role="status">{t('Bozza inserita nell’editor. Verificala e salvala prima della prova.', 'Borrador añadido al editor. Revísalo y guárdalo antes de probarlo.')}</p>
+              : <><p className="text-sm text-muted-foreground">{t('Il testo nell’editor è stato conservato. Questa proposta si basa sui campi presenti all’avvio della richiesta.', 'Se ha conservado el texto del editor. Esta propuesta se basa en los campos presentes al iniciar la solicitud.')}</p>
+                <Textarea readOnly rows={7} value={suggestion.result.content} aria-label={t('Proposta da esaminare', 'Propuesta para revisar')} data-testid="text-prompt-suggestion" />
+                <Button variant="secondary" onClick={() => { set('content', suggestion.result.content); setSuggestion({ ...suggestion, applied: true }); }} data-testid="button-use-prompt-suggestion">{t('Usa questa bozza', 'Usar este borrador')}</Button></>}
+            <p className="text-xs text-muted-foreground" data-testid="text-prompt-suggestion-usage">{suggestion.result.requestedModel} · {t('Token in ingresso', 'Tokens de entrada')}: {suggestion.result.inputTokens} · {t('in uscita', 'de salida')}: {suggestion.result.outputTokens}</p>
+          </section>}
           <div className="panel p-4">
             <Field label={t('Contenuto del prompt (modificabile)', 'Contenido del prompt (editable)')}>
               <Textarea rows={14} className="font-mono text-sm" value={f.content} onChange={(e) => set('content', e.target.value)} data-testid="input-content" />
@@ -173,7 +212,7 @@ export default function Prompts() {
             {err && <p className="mt-3 text-sm text-destructive" role="alert" data-testid="text-form-error">{err}</p>}
             <div className="mt-3 flex flex-wrap gap-2">
               <Button onClick={() => save()} disabled={saving} data-testid="button-save"><Save className="mr-1.5 h-4 w-4" />{saving ? t('Salvataggio…', 'Guardando…') : current ? t('Aggiorna', 'Actualizar') : t('Salva', 'Guardar')}</Button>
-              <Button variant="secondary" onClick={() => save('agent')} disabled={saving || !f.content.trim()} data-testid="button-create-agent-from-prompt"><Bot className="mr-1.5 h-4 w-4" />{dirty || !current ? t('Salva e crea agente', 'Guardar y crear agente') : t('Crea agente', 'Crear agente')}</Button>
+              <Button variant="secondary" onClick={() => save('agent')} disabled={saving || suggest.isPending || !f.content.trim()} data-testid="button-create-agent-from-prompt"><Bot className="mr-1.5 h-4 w-4" />{dirty || !current ? t('Salva e crea agente', 'Guardar y crear agente') : t('Crea agente', 'Crear agente')}</Button>
               <Button variant="outline" disabled={!f.content} data-testid="button-copy"
                 onClick={() => copyText(f.content).then(() => toast({ title: t('Copiato', 'Copiado') }), () => toast({ variant: 'destructive', title: t('Copia non riuscita', 'Copia fallida') }))}><Copy className="mr-1.5 h-4 w-4" />{t('Copia', 'Copiar')}</Button>
               {current && <Button variant="ghost" onClick={() => setConfirm(true)} data-testid="button-delete"><Trash2 className="mr-1.5 h-4 w-4" />{t('Elimina', 'Eliminar')}</Button>}
@@ -200,8 +239,9 @@ export default function Prompts() {
             </div>
           )}
           {dirty && current && <p className="rounded border border-primary/30 p-3 text-sm" role="status" data-testid="text-prompt-unsaved">{t('Hai modifiche da salvare. La prova riprenderà sulla nuova versione dopo il salvataggio.', 'Tienes cambios sin guardar. La prueba usará la nueva versión después de guardarla.')}</p>}
-          <ChatTest key={`${current?.id ?? 'new'}:${current?.updatedAt ?? ''}`} recordId={current?.id} recordVersion={current?.updatedAt} configured={settings.data?.configured} providerMode={settings.data?.providerMode}
+          <ChatTest key={`${current?.id ?? 'new'}:${current?.updatedAt ?? ''}`} persistTests recordId={current?.id} recordVersion={current?.updatedAt} configured={settings.data?.configured} providerMode={settings.data?.providerMode}
             blocked={dirty && current ? t('Salva le modifiche prima di provare questo prompt.', 'Guarda los cambios antes de probar este prompt.') : saving ? t('Attendi il salvataggio.', 'Espera a que se guarde.') : undefined} />
+          {current && <PromptTestHistory key={current.id} promptId={current.id} recordVersion={current.updatedAt} />}
         </div>
       </div>
       <ConfirmDialog open={confirm} onOpenChange={setConfirm} onConfirm={remove} title={t('Eliminare questo prompt?', '¿Eliminar este prompt?')} desc={current?.title ?? ''} confirmLabel={t('Elimina', 'Eliminar')} />

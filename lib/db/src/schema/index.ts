@@ -18,6 +18,7 @@
 //   export type Post = typeof postsTable.$inferSelect;
 
 export * from "./workspace";
+export * from "./prompt-tests";
 export * from "./agent-chats";
 export * from "./opportunity-stage-history";
 export * from "./opportunity-activities";

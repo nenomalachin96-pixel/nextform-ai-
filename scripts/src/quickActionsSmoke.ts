@@ -4968,6 +4968,16 @@ async function main() {
       }
     }
 
+    if (openClawContextOnly) {
+      phase = "isolated prompt test history API and database tests";
+      const promptHistoryChecks = runCommand("prompt test history ownership, revisions and durable replay", "pnpm", [
+        "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/prompt-tests.integration.ts",
+      ], { ...testEnv, NODE_OPTIONS: "" });
+      for (const line of promptHistoryChecks.output.split(/\r?\n/)) {
+        if (line.startsWith("PASS:")) console.log(line);
+      }
+    }
+
     const webOrigin = `http://localhost:${webPort}`;
     if (!liveOpenAiOnly) {
       phase = "API startup";
