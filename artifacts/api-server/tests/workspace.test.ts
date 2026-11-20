@@ -1,3 +1,4 @@
+import { microsoftAccessToken } from "../src/lib/microsoftAccessToken";
 import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
@@ -2751,6 +2752,81 @@ async function main() {
         refreshedOutlookConnection.refreshTokenTag!,
         "microsoft_graph",
       ), "fixture-outlook-rotated-refresh-token", "rotated refresh tokens replace the old encrypted value");
+      // Concurrent consumers must observe one rotation, never reuse a stale refresh token.
+      const fixtureFetchBeforeRotation = globalThis.fetch;
+      let rotationCalls = 0;
+      let rejectedGraphCalls = 0;
+      let rejectGraph = false;
+      let refreshFailure: "temporary" | "revoked" | null = null;
+      const microsoftWhere = and(eq(integrationConnections.userId, a), eq(integrationConnections.provider, "microsoft_graph"));
+      globalThis.fetch = async (input, init) => {
+        if (String(input).includes("login.microsoftonline.com") && init?.method === "POST") {
+          rotationCalls += 1;
+          await new Promise((resolve) => setTimeout(resolve, 40));
+          if (refreshFailure) return new Response(JSON.stringify({ error: refreshFailure === "revoked" ? "invalid_grant" : "temporarily_unavailable", error_description: "PRIVATE_SENTINEL" }), { status: refreshFailure === "revoked" ? 400 : 503 });
+          return new Response(JSON.stringify({ access_token: "concurrent-access-" + rotationCalls, refresh_token: "concurrent-refresh", expires_in: 3600 }), { status: 200 });
+        }
+        if (rejectGraph && String(input).includes("/mailFolders/inbox/messages/delta")) {
+          rejectedGraphCalls++;
+          return new Response("", { status: 401 });
+        }
+        return fixtureFetchBeforeRotation(input, init);
+      };
+      try {
+        await db.update(integrationConnections).set({ tokenExpiresAt: new Date(Date.now() + 10_000) }).where(microsoftWhere);
+        const tokens = await Promise.all([
+          microsoftAccessToken(a, "Mail.Read"),
+          microsoftAccessToken(a, "Calendars.ReadWrite"),
+          microsoftAccessToken(a),
+        ]);
+        assert.deepEqual(tokens, ["concurrent-access-1", "concurrent-access-1", "concurrent-access-1"]);
+        assert.equal(rotationCalls, 1, "Mail/calendar/test share one proactive rotation across transactions");
+        const [rotated] = await db.select().from(integrationConnections).where(microsoftWhere);
+        assert.equal(decryptProviderToken(rotated.refreshTokenCiphertext, rotated.refreshTokenIv, rotated.refreshTokenTag, "microsoft_graph"), "concurrent-refresh");
+        await assert.rejects(microsoftAccessToken(a, "UNGRANTED_SCOPE"), { code: "OUTLOOK_PERMISSION_REQUIRED" });
+        assert.equal(rotationCalls, 1, "Missing permission never starts refresh");
+        await assert.rejects(microsoftAccessToken(a, "Mail.Read", undefined, "different-account"), { code: "INTEGRATION_NOT_CONNECTED" });
+        assert.equal(rotationCalls, 1, "A stale account snapshot never borrows another account token");
+        const rejectedTokens = await Promise.all([
+          microsoftAccessToken(a, "Mail.Read", "concurrent-access-1"),
+          microsoftAccessToken(a, "Calendars.ReadWrite", "concurrent-access-1"),
+        ]);
+        assert.deepEqual(rejectedTokens, ["concurrent-access-2", "concurrent-access-2"]);
+        assert.equal(rotationCalls, 2, "A rejected access token is renewed once; concurrent stale callers reuse its replacement");
+        rejectGraph = true;
+        await db.update(integrationConnections).set({ lastEmailManualSyncAt: null }).where(microsoftWhere);
+        const rejectedRead = await invoke(integrationOAuthRouter, "/integration-hub/email/sync", "post", a);
+        assert.equal(rejectedRead.body.error, "OUTLOOK_TOKEN_REJECTED");
+        assert.equal(rejectedGraphCalls, 2, "A 401 permits only one authenticated read retry");
+        assert.equal(rotationCalls, 3, "The rejected token is renewed once, without a refresh loop");
+        rejectGraph = false;
+        refreshFailure = "temporary";
+        await db.update(integrationConnections).set({ tokenExpiresAt: new Date(0), lastEmailManualSyncAt: null }).where(microsoftWhere);
+        const transient = await invoke(integrationOAuthRouter, "/integration-hub/email/sync", "post", a);
+        assert.equal(transient.body.error, "OUTLOOK_REFRESH_UNAVAILABLE");
+        const [transientState] = await db.select().from(integrationCapabilityStates).where(and(eq(integrationCapabilityStates.userId, a), eq(integrationCapabilityStates.capability, "email")));
+        assert.equal(transientState.status, "error", "Temporary refresh failure does not require reconnection");
+        const [afterTransient] = await db.select().from(integrationConnections).where(microsoftWhere);
+        assert.ok(afterTransient.emailSyncRetryAfterAt!.getTime() > Date.now());
+        const callsBeforeBackoff = rotationCalls;
+        const blocked = await invoke(integrationOAuthRouter, "/integration-hub/email/sync", "post", a);
+        assert.equal(blocked.body.error, "OUTLOOK_SYNC_BACKOFF");
+        assert.equal(rotationCalls, callsBeforeBackoff, "Backoff prevents duplicate provider requests");
+        refreshFailure = "revoked";
+        await assert.rejects(microsoftAccessToken(a, "Mail.Read"), { code: "INTEGRATION_TOKEN_EXPIRED" });
+        const [afterRevocation] = await db.select().from(integrationConnections).where(microsoftWhere);
+        assert.equal(afterRevocation.refreshTokenCiphertext, afterTransient.refreshTokenCiphertext, "Failed refresh preserves rotation and encrypted credentials");
+      } finally {
+        globalThis.fetch = fixtureFetchBeforeRotation;
+        await db.update(integrationConnections).set({
+          accessTokenCiphertext: refreshedOutlookConnection.accessTokenCiphertext,
+          accessTokenIv: refreshedOutlookConnection.accessTokenIv, accessTokenTag: refreshedOutlookConnection.accessTokenTag,
+          refreshTokenCiphertext: refreshedOutlookConnection.refreshTokenCiphertext,
+          refreshTokenIv: refreshedOutlookConnection.refreshTokenIv, refreshTokenTag: refreshedOutlookConnection.refreshTokenTag,
+          tokenExpiresAt: new Date(Date.now() + 3600_000), emailSyncRetryAfterAt: null,
+          emailSyncFailureCount: 0, lastEmailManualSyncAt: new Date(Date.now() - 61_000),
+        }).where(microsoftWhere);
+      }
       const newEmailRun = (await db.select().from(integrationAutomationRuns).where(and(
         eq(integrationAutomationRuns.userId, a),
         eq(integrationAutomationRuns.provider, "email"),

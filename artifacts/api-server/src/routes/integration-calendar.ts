@@ -1,3 +1,4 @@
+import { microsoftAccessToken } from "../lib/microsoftAccessToken";
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { Router, type IRouter, type Request } from "express";
@@ -24,11 +25,6 @@ import {
   listMicrosoftCalendarEvents,
 } from "../lib/microsoftCalendar";
 import {
-  decryptProviderToken,
-  encryptProviderToken,
-  refreshIntegrationAccessToken,
-} from "../lib/integrationProviders";
-import {
   calendarOperationSummary,
   claimCalendarEventOperation,
   decryptCalendarEventPayload,
@@ -54,7 +50,7 @@ const EventParams = z.object({
 
 function safeCode(error: unknown): string {
   const code = (error as { code?: unknown })?.code;
-  return typeof code === "string" && /^OUTLOOK_[A-Z0-9_]{2,70}$/.test(code)
+  return typeof code === "string" && /^(?:OUTLOOK|INTEGRATION)_[A-Z0-9_]{2,70}$/.test(code)
     ? code : "OUTLOOK_CALENDAR_PROVIDER_ERROR";
 }
 
@@ -105,45 +101,11 @@ async function microsoftCalendarSession(uid: string): Promise<MicrosoftCalendarS
 
   let token: string;
   try {
-    token = decryptProviderToken(
-      connection.accessTokenCiphertext,
-      connection.accessTokenIv,
-      connection.accessTokenTag,
-      "microsoft_graph",
-    );
-    if (connection.tokenExpiresAt && connection.tokenExpiresAt.getTime() <= Date.now()) {
-      if (!connection.refreshTokenCiphertext) fail(409, "INTEGRATION_TOKEN_EXPIRED");
-      const refreshToken = decryptProviderToken(
-        connection.refreshTokenCiphertext,
-        connection.refreshTokenIv,
-        connection.refreshTokenTag,
-        "microsoft_graph",
-      );
-      const refreshed = await refreshIntegrationAccessToken("microsoft_graph", refreshToken);
-      const encrypted = encryptProviderToken(refreshed.accessToken, "microsoft_graph");
-      const encryptedRefresh = refreshed.refreshToken
-        ? encryptProviderToken(refreshed.refreshToken, "microsoft_graph") : null;
-      await db.update(integrationConnections).set({
-        accessTokenCiphertext: encrypted.ciphertext,
-        accessTokenIv: encrypted.iv,
-        accessTokenTag: encrypted.tag,
-        ...(encryptedRefresh ? {
-          refreshTokenCiphertext: encryptedRefresh.ciphertext,
-          refreshTokenIv: encryptedRefresh.iv,
-          refreshTokenTag: encryptedRefresh.tag,
-        } : {}),
-        tokenExpiresAt: refreshed.expiresAt,
-        updatedAt: new Date(),
-      }).where(and(
-        eq(integrationConnections.userId, uid),
-        eq(integrationConnections.provider, "microsoft_graph"),
-      ));
-      token = refreshed.accessToken;
-    }
+    token = await microsoftAccessToken(uid, "Calendars.ReadWrite", undefined, connection.externalAccountId);
   } catch (caught) {
     const code = safeCode(caught);
     await db.update(integrationCapabilityStates).set({
-      status: "error",
+      status: code === "INTEGRATION_TOKEN_EXPIRED" ? "reconnect_required" : "error",
       lastError: code,
       updatedAt: new Date(),
     }).where(and(
@@ -205,7 +167,7 @@ router.get("/integration-hub/outlook-calendar/events", async (req, res): Promise
     }));
   } catch (caught) {
     const code = safeCode(caught);
-    const status = code === "OUTLOOK_CALENDAR_PERMISSION_REQUIRED" || code === "OUTLOOK_TOKEN_REJECTED"
+    const status = code === "INTEGRATION_TOKEN_EXPIRED" || code === "OUTLOOK_CALENDAR_PERMISSION_REQUIRED" || code === "OUTLOOK_TOKEN_REJECTED"
       ? "reconnect_required" : "error";
     await recordCalendarResult(uid, status, code);
     await audit(uid, "calendar_read", "failed", code);
@@ -247,7 +209,7 @@ router.post("/integration-hub/outlook-calendar/events", async (req, res): Promis
     created = await createMicrosoftCalendarEvent(session.accessToken, input);
   } catch (caught) {
     const code = safeCode(caught);
-    const status = code === "OUTLOOK_CALENDAR_PERMISSION_REQUIRED" || code === "OUTLOOK_TOKEN_REJECTED"
+    const status = code === "INTEGRATION_TOKEN_EXPIRED" || code === "OUTLOOK_CALENDAR_PERMISSION_REQUIRED" || code === "OUTLOOK_TOKEN_REJECTED"
       ? "reconnect_required" : "error";
     await recordCalendarResult(uid, status, code);
     const rejectedWithoutWrite = [
@@ -415,7 +377,7 @@ router.post("/integration-hub/outlook-calendar/event-operations/:operationId/ret
     res.json(RetryOutlookCalendarEventOperationResponse.parse(calendarOperationSummary(operation, false)));
   } catch (caught) {
     const code = safeCode(caught);
-    const status = code === "OUTLOOK_CALENDAR_PERMISSION_REQUIRED" || code === "OUTLOOK_TOKEN_REJECTED"
+    const status = code === "INTEGRATION_TOKEN_EXPIRED" || code === "OUTLOOK_CALENDAR_PERMISSION_REQUIRED" || code === "OUTLOOK_TOKEN_REJECTED"
       ? "reconnect_required" : "error";
     await recordCalendarResult(uid, status, code);
     const rejectedWithoutWrite = stage === "create" && [

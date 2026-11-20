@@ -37,4 +37,7 @@ export interface IntegrationProvider {
   lastErrorContext?: string | null;
   /** @nullable */
   retryAfterAt?: Date | null;
+  automaticSyncEnabled?: boolean;
+  manualSyncAvailableAt?: Date | null;
+  syncInProgressUntil?: Date | null;
 }

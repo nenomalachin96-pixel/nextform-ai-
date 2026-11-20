@@ -8,11 +8,7 @@ import {
   integrationConnections,
 } from "@workspace/db";
 import { logger } from "./logger";
-import {
-  decryptProviderToken,
-  encryptProviderToken,
-  refreshIntegrationAccessToken,
-} from "./integrationProviders";
+import { microsoftAccessToken } from "./microsoftAccessToken";
 import { decryptIntegrationValue, encryptIntegrationValue } from "./integrationSecurity";
 
 const GRAPH_ROOT = "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta";
@@ -238,48 +234,14 @@ async function saveAudit(userId: string, status: "success" | "failed", errorCode
   });
 }
 
-async function getAccessToken(userId: string, connection: typeof integrationConnections.$inferSelect) {
-  if (!connection.accessTokenCiphertext) throw new OutlookEmailSyncError("INTEGRATION_NOT_CONNECTED", 409);
-  if (!(connection.scopes ?? []).includes("Mail.Read")) {
-    throw new OutlookEmailSyncError("OUTLOOK_PERMISSION_REQUIRED", 409);
+async function getAccessToken(userId: string, connection: typeof integrationConnections.$inferSelect, rejectedToken?: string) {
+  try { return await microsoftAccessToken(userId, "Mail.Read", rejectedToken, connection.externalAccountId); }
+  catch (error) {
+    const code = (error as { code?: string }).code;
+    const allowed = ["INTEGRATION_NOT_CONNECTED", "OUTLOOK_PERMISSION_REQUIRED", "INTEGRATION_TOKEN_EXPIRED", "INTEGRATION_NOT_CONFIGURED", "OUTLOOK_REFRESH_UNAVAILABLE"];
+    const safeCode = code && allowed.includes(code) ? code : "OUTLOOK_REFRESH_UNAVAILABLE";
+    throw new OutlookEmailSyncError(safeCode, safeCode === "OUTLOOK_REFRESH_UNAVAILABLE" ? 503 : 409);
   }
-  let accessToken = decryptProviderToken(
-    connection.accessTokenCiphertext,
-    connection.accessTokenIv,
-    connection.accessTokenTag,
-    "microsoft_graph",
-  );
-  if (connection.tokenExpiresAt && connection.tokenExpiresAt.getTime() <= Date.now()) {
-    if (!connection.refreshTokenCiphertext) throw new OutlookEmailSyncError("INTEGRATION_TOKEN_EXPIRED", 409);
-    const refreshToken = decryptProviderToken(
-      connection.refreshTokenCiphertext,
-      connection.refreshTokenIv,
-      connection.refreshTokenTag,
-      "microsoft_graph",
-    );
-    let refreshed: Awaited<ReturnType<typeof refreshIntegrationAccessToken>>;
-    try {
-      refreshed = await refreshIntegrationAccessToken("microsoft_graph", refreshToken);
-    } catch {
-      throw new OutlookEmailSyncError("INTEGRATION_TOKEN_EXPIRED", 409);
-    }
-    const encrypted = encryptProviderToken(refreshed.accessToken, "microsoft_graph");
-    const encryptedRefresh = refreshed.refreshToken ? encryptProviderToken(refreshed.refreshToken, "microsoft_graph") : null;
-    await db.update(integrationConnections).set({
-      accessTokenCiphertext: encrypted.ciphertext,
-      accessTokenIv: encrypted.iv,
-      accessTokenTag: encrypted.tag,
-      ...(encryptedRefresh ? {
-        refreshTokenCiphertext: encryptedRefresh.ciphertext,
-        refreshTokenIv: encryptedRefresh.iv,
-        refreshTokenTag: encryptedRefresh.tag,
-      } : {}),
-      tokenExpiresAt: refreshed.expiresAt,
-      updatedAt: new Date(),
-    }).where(and(eq(integrationConnections.userId, userId), eq(integrationConnections.provider, "microsoft_graph")));
-    accessToken = refreshed.accessToken;
-  }
-  return accessToken;
 }
 
 function mailboxMessage(message: GraphMessage) {
@@ -350,6 +312,9 @@ export async function syncOutlookInboxForUser(userId: string, mode: SyncMode): P
     eq(integrationConnections.userId, userId),
     eq(integrationConnections.provider, "microsoft_graph"),
     or(isNull(integrationConnections.emailSyncLeaseUntil), lt(integrationConnections.emailSyncLeaseUntil, now))!,
+    or(isNull(integrationConnections.emailSyncRetryAfterAt), lt(integrationConnections.emailSyncRetryAfterAt, now))!,
+    ...(mode === "manual" ? [or(isNull(integrationConnections.lastEmailManualSyncAt),
+      lt(integrationConnections.lastEmailManualSyncAt, new Date(now.getTime() - MANUAL_COOLDOWN_MS)))!] : []),
   )).returning();
   if (!connection) throw new OutlookEmailSyncError("OUTLOOK_SYNC_IN_PROGRESS", 409);
 
@@ -400,7 +365,8 @@ export async function syncOutlookInboxForUser(userId: string, mode: SyncMode): P
         await resetCursorAndRestart("OUTLOOK_LOCAL_CURSOR_CORRUPT", diagnostic);
       }
     }
-    const token = await getAccessToken(userId, connection);
+    let token = await getAccessToken(userId, connection);
+    let renewedAfterRejection = false;
     while (pagesProcessed < MAX_PAGES_PER_RUN) {
       let page: Record<string, unknown>;
       try {
@@ -408,6 +374,11 @@ export async function syncOutlookInboxForUser(userId: string, mode: SyncMode): P
       } catch (caught) {
         const pageError = caught instanceof OutlookEmailSyncError
           ? caught : new OutlookEmailSyncError("OUTLOOK_PROVIDER_ERROR", 502);
+        if (pageError.code === "OUTLOOK_TOKEN_REJECTED" && !renewedAfterRejection) {
+          renewedAfterRejection = true;
+          token = await getAccessToken(userId, connection, token);
+          continue;
+        }
         if (
           pageError.code === "OUTLOOK_GRAPH_DELTA_LINK_EXPIRED" ||
           pageError.code === "OUTLOOK_GRAPH_DELTA_LINK_INVALID" ||

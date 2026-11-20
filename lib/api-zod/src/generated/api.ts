@@ -5213,7 +5213,10 @@ export const GetIntegrationHubResponse = zod.object({
   "lastAttemptAt": zod.coerce.date().nullish(),
   "lastErrorAt": zod.coerce.date().nullish(),
   "lastErrorContext": zod.string().nullish(),
-  "retryAfterAt": zod.coerce.date().nullish()
+  "retryAfterAt": zod.coerce.date().nullish(),
+  "automaticSyncEnabled": zod.boolean().optional(),
+  "manualSyncAvailableAt": zod.coerce.date().nullish(),
+  "syncInProgressUntil": zod.coerce.date().nullish()
 }))
 })
 
@@ -5436,7 +5439,10 @@ export const RevokeIntegrationResponse = zod.object({
   "lastAttemptAt": zod.coerce.date().nullish(),
   "lastErrorAt": zod.coerce.date().nullish(),
   "lastErrorContext": zod.string().nullish(),
-  "retryAfterAt": zod.coerce.date().nullish()
+  "retryAfterAt": zod.coerce.date().nullish(),
+  "automaticSyncEnabled": zod.boolean().optional(),
+  "manualSyncAvailableAt": zod.coerce.date().nullish(),
+  "syncInProgressUntil": zod.coerce.date().nullish()
 })
 
 

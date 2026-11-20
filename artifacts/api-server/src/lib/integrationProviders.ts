@@ -337,11 +337,36 @@ export async function refreshIntegrationAccessToken(
     fields.set("client_id", clientId);
     fields.set("client_secret", clientSecret);
   }
-  const token = await fetchJson(fetcher, config.tokenUrl, {
-    method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: fields,
-  }, provider).catch(() => { throw tokenError(provider); });
+  let token: Record<string, unknown>;
+  if (provider === "microsoft_graph") {
+    const failure = (code: string) => Object.assign(new Error(code), { code });
+    let response: Response;
+    try {
+      response = await fetcher(config.tokenUrl, {
+        method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: fields,
+        signal: AbortSignal.timeout(10_000), redirect: "error",
+      });
+    } catch { throw failure("OUTLOOK_REFRESH_UNAVAILABLE"); }
+    let value: unknown;
+    try { value = await response.json(); } catch { throw failure("OUTLOOK_REFRESH_UNAVAILABLE"); }
+    const body = value && typeof value === "object" && !Array.isArray(value)
+      ? value as Record<string, unknown> : {};
+    if (!response.ok) {
+      if (response.status === 400 && body.error === "invalid_grant") throw failure("INTEGRATION_TOKEN_EXPIRED");
+      if (body.error === "invalid_client" || body.error === "unauthorized_client") throw failure("INTEGRATION_NOT_CONFIGURED");
+      throw failure("OUTLOOK_REFRESH_UNAVAILABLE");
+    }
+    token = body;
+  } else {
+    token = await fetchJson(fetcher, config.tokenUrl, {
+      method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: fields,
+    }, provider).catch(() => { throw tokenError(provider); });
+  }
   const accessToken = tokenValue(token, "access_token");
-  if (typeof accessToken !== "string" || !accessToken) throw tokenError(provider);
+  if (typeof accessToken !== "string" || !accessToken) {
+    if (provider === "microsoft_graph") throw Object.assign(new Error("OUTLOOK_REFRESH_UNAVAILABLE"), { code: "OUTLOOK_REFRESH_UNAVAILABLE" });
+    throw tokenError(provider);
+  }
   const refreshed = tokenValue(token, "refresh_token");
   return {
     accessToken,

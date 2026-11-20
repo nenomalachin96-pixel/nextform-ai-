@@ -36,7 +36,7 @@ export function outlookErrorMessage(
     return t('La connessione Outlook è scaduta. Riconnetti l’account e riprova.', 'La conexión de Outlook ha caducado. Vuelve a conectar la cuenta e inténtalo de nuevo.');
   }
   if (code === 'OUTLOOK_SYNC_RATE_LIMIT') {
-    return t('È attivo un limite temporaneo. Attendi un minuto prima di riprovare.', 'Hay un límite temporal activo. Espera un minuto antes de volver a intentarlo.');
+    return t('È attivo un limite temporaneo. Rispetta l’attesa indicata prima di riprovare.', 'Hay un límite temporal activo. Respeta la espera indicada antes de reintentar.');
   }
   if (code === 'OUTLOOK_SYNC_IN_PROGRESS') {
     return t('La sincronizzazione è già in corso. Attendi il completamento.', 'La sincronización ya está en curso. Espera a que termine.');
@@ -49,23 +49,20 @@ export function outlookErrorMessage(
   }
   if (code === 'OUTLOOK_DELTA_RECOVERY_FAILED') {
     if (context === 'OUTLOOK_GRAPH_DELTA_LINK_EXPIRED' || context === 'OUTLOOK_GRAPH_DELTA_LINK_INVALID') {
-      return t('Il collegamento incrementale Microsoft era scaduto o non valido e la ripartenza non è riuscita. Il server ritenterà dopo l’attesa indicata; non serve riconnettere per questo errore.', 'El enlace incremental de Microsoft había caducado o no era válido y no se pudo reanudar. El servidor volverá a intentarlo tras la espera indicada; este error no requiere reconectar.');
+      return t('Il collegamento incrementale Microsoft era scaduto o non valido e la ripartenza non è riuscita. Puoi riprovare dopo l’attesa indicata; non serve riconnettere per questo errore.', 'El enlace incremental de Microsoft había caducado o no era válido y no se pudo reanudar. Puedes reintentar tras la espera indicada; este error no requiere reconectar.');
     }
     if (context === 'OUTLOOK_LOCAL_CURSOR_CORRUPT') {
-      return t('Il cursore locale era danneggiato e la ripartenza non è riuscita. Il server ritenterà dopo l’attesa indicata; i candidati esistenti sono conservati.', 'El cursor local estaba dañado y no se pudo reanudar. El servidor volverá a intentarlo tras la espera indicada; se conservan los candidatos existentes.');
+      return t('Il cursore locale era danneggiato e la ripartenza non è riuscita. Puoi riprovare dopo l’attesa indicata; i candidati esistenti sono conservati.', 'El cursor local estaba dañado y no se pudo reanudar. Puedes reintentar tras la espera indicada; se conservan los candidatos existentes.');
     }
-    return t('La ripartenza della sincronizzazione non è riuscita. Il server ritenterà dopo l’attesa indicata; non serve riconnettere solo per questo errore.', 'No se pudo reanudar la sincronización. El servidor volverá a intentarlo tras la espera indicada; este error por sí solo no requiere reconectar.');
+    return t('La ripartenza della sincronizzazione non è riuscita. Puoi riprovare dopo l’attesa indicata; non serve riconnettere solo per questo errore.', 'No se pudo reanudar la sincronización. Puedes reintentar tras la espera indicada; este error por sí solo no requiere reconectar.');
   }
   if (code === 'OUTLOOK_SYNC_BACKOFF') {
-    return t('Il nuovo tentativo è in attesa del backoff automatico.', 'El siguiente intento espera al backoff automático.');
+    return t('Il nuovo tentativo è in attesa dell’intervallo di recupero.', 'El siguiente intento espera el intervalo de recuperación.');
   }
-  if (code === 'OUTLOOK_TOKEN_REJECTED' || code === 'INTEGRATION_TOKEN_EXPIRED') {
-    return t('La sessione Microsoft è scaduta. Riconnetti Outlook in Connessioni.', 'La sesión de Microsoft ha caducado. Vuelve a conectar Outlook en Conexiones.');
+  if (code === 'OUTLOOK_REFRESH_UNAVAILABLE') {
+    return t('Microsoft non è temporaneamente raggiungibile per rinnovare l’accesso. Attendi prima di riprovare.', 'Microsoft no está disponible temporalmente para renovar el acceso. Espera antes de reintentar.');
   }
-  if (code === 'OUTLOOK_PERMISSION_REQUIRED') {
-    return t('Manca Mail.Read. Riconnetti Outlook concedendo il permesso di sola lettura della posta.', 'Falta Mail.Read. Vuelve a conectar Outlook y concede permiso de solo lectura del correo.');
-  }
-  return t('La lettura Outlook non è riuscita. Riprova o riconnetti l’account.', 'No se pudo leer Outlook. Reintenta o vuelve a conectar la cuenta.');
+  return t('La lettura Outlook non è riuscita. Verifica lo stato e riprova dopo l’attesa indicata.', 'No se pudo leer Outlook. Comprueba el estado y reintenta tras la espera indicada.');
 }
 
 export function OutlookInboxReview({
@@ -91,7 +88,16 @@ export function OutlookInboxReview({
   const [strategyByRun, setStrategyByRun] = useState<Record<string, string>>({});
   const [actionError, setActionError] = useState<{ runId: string; code: string } | null>(null);
   const [syncError, setSyncError] = useState('');
+  const [now, setNow] = useState(Date.now());
+  const [localAvailableAt, setLocalAvailableAt] = useState(0);
+  const [checkingSyncState, setCheckingSyncState] = useState(false);
+  const syncClickGuard = useRef(false);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
   const [syncResult, setSyncResult] = useState<{
+    syncedAt: string;
     scanned: number;
     previewsCreated: number;
     candidatesCreated: number;
@@ -144,18 +150,24 @@ export function OutlookInboxReview({
   });
   const sync = useMutation({
     mutationFn: () => syncOutlookInboxPreviews(),
-    onSuccess: async (result) => {
+    onSuccess: (result) => {
       setSyncError('');
       setSyncResult(result);
-      await Promise.all([
+      setLocalAvailableAt(Date.parse(result.syncedAt) + 60_000);
+      syncClickGuard.current = false;
+      void Promise.all([
         queryClient.invalidateQueries({ queryKey: ['integration-automations'] }),
         queryClient.invalidateQueries({ queryKey: getGetIntegrationHubQueryKey() }),
       ]);
     },
-    onError: async (error) => {
+    onError: (error) => {
       setSyncResult(null);
       setSyncError(errorCode(error));
-      await queryClient.invalidateQueries({ queryKey: getGetIntegrationHubQueryKey() });
+      setCheckingSyncState(true);
+      void queryClient.invalidateQueries({ queryKey: getGetIntegrationHubQueryKey() }).finally(() => {
+        setCheckingSyncState(false);
+        syncClickGuard.current = false;
+      });
     },
   });
   const approve = useMutation({
@@ -201,7 +213,13 @@ export function OutlookInboxReview({
   const connected = provider?.status === 'connected';
   const canRetrySync = provider?.status === 'error' && provider.revocable &&
     provider.grantedScopes.includes('Mail.Read');
-  const canSync = connected || canRetrySync;
+  const canSync = !loadingProvider && !providerError && (connected || canRetrySync ||
+    (provider?.status === 'configured' && provider.revocable && provider.grantedScopes.includes('Mail.Read')));
+  const blockedUntil = Math.max(localAvailableAt,
+    Date.parse(provider?.manualSyncAvailableAt ?? '') || 0,
+    Date.parse(provider?.retryAfterAt ?? '') || 0,
+    Date.parse(provider?.syncInProgressUntil ?? '') || 0);
+  const waiting = blockedUntil > now;
   const missingConfiguration = provider?.status === 'not_configured' || !!provider?.requiredSecrets.length;
   const configurationRequired = missingConfiguration;
   const currentError = syncError || actionError?.code ||
@@ -265,24 +283,32 @@ export function OutlookInboxReview({
           </span>
         </div>
         <p className="mt-1 text-xs text-muted-foreground">
-          {canSync
-            ? t(
-              'Sincronizzazione incrementale ogni 5 minuti e lettura manuale. Solo anteprime; il lead viene creato dopo la tua conferma.',
-              'Sincronización incremental cada 5 minutos y lectura manual. Solo vistas previas; el lead se crea tras tu confirmación.',
-            )
-            : t('Collega Outlook per attivare la sincronizzazione automatica. Nessun lead viene creato senza conferma.', 'Conecta Outlook para activar la sincronización automática. No se crea ningún lead sin confirmación.')}
+          {loadingProvider
+            ? t('Verifica della connessione Outlook…', 'Comprobando la conexión de Outlook…')
+            : providerError ? t('Stato Outlook non disponibile. Riprova la verifica.', 'Estado de Outlook no disponible. Reintenta la comprobación.')
+            : canSync
+              ? provider?.automaticSyncEnabled
+                ? t('Sincronizzazione automatica ogni 5 minuti e lettura manuale. I lead richiedono conferma.', 'Sincronización automática cada 5 minutos y lectura manual. Los leads requieren confirmación.')
+                : provider?.automaticSyncEnabled === false
+                  ? t('Lettura manuale disponibile. Sincronizzazione automatica disattivata sul server. I lead richiedono conferma.', 'Lectura manual disponible. Sincronización automática desactivada en el servidor. Los leads requieren confirmación.')
+                  : t('Lettura manuale disponibile. Stato della sincronizzazione automatica non disponibile. I lead richiedono conferma.', 'Lectura manual disponible. Estado de sincronización automática no disponible. Los leads requieren confirmación.')
+              : t('Collega Outlook per leggere le anteprime email. Nessun lead viene creato senza conferma.', 'Conecta Outlook para leer las vistas previas. No se crea ningún lead sin confirmación.')}
         </p>
       </div>
       {canSync
-        ? <Button size="sm" variant="outline" onClick={() => { setSyncError(''); setSyncResult(null); sync.mutate(); }}
-          disabled={sync.isPending} data-testid="button-sync-outlook-inbox">
+        ? <Button size="sm" variant="outline" onClick={() => {
+          if (syncClickGuard.current || waiting || sync.isPending) return;
+          syncClickGuard.current = true;
+          setSyncError(''); setSyncResult(null); sync.mutate();
+        }}
+          disabled={sync.isPending || waiting || checkingSyncState} data-testid="button-sync-outlook-inbox">
           {sync.isPending ? t('Lettura email…', 'Leyendo correo…') : t('Sincronizza email', 'Sincronizar correo')}
         </Button>
-        : configurationRequired || providerError || !provider
+        : loadingProvider || configurationRequired || providerError || !provider
           ? <Button size="sm" variant="outline" onClick={beginConnection}
             disabled={loadingProvider}
             data-testid="button-connect-outlook-inbox">
-            {configurationRequired ? t('Configura Outlook', 'Configurar Outlook') : t('Apri Connessioni', 'Abrir Conexiones')}
+            {loadingProvider ? t('Verifica stato…', 'Comprobando estado…') : configurationRequired ? t('Configura Outlook', 'Configurar Outlook') : t('Apri Connessioni', 'Abrir Conexiones')}
           </Button>
           : <Button asChild size="sm" variant="outline" data-testid="button-connect-outlook-inbox">
             <a
@@ -316,14 +342,15 @@ export function OutlookInboxReview({
       <p className="mt-1 text-[10px] text-muted-foreground" data-testid="outlook-last-attempt">
         {t('Ultimo tentativo:', 'Último intento:')} {new Date(provider.lastAttemptAt).toLocaleString(locale)}
       </p>}
-    {provider?.lastError && provider.lastErrorAt && <p
-      className={`mt-2 text-xs ${provider.status === 'connected' ? 'text-muted-foreground' : 'text-destructive'}`}
-      role={provider.status === 'connected' ? 'status' : 'alert'}
-      data-testid="outlook-last-error"
-    >
-      {provider.status === 'connected'
-        ? t('Ultimo errore, poi recuperato:', 'Último error, recuperado después:')
-        : t('Ultimo errore:', 'Último error:')} {outlookErrorMessage(provider.lastError, t, provider.lastErrorContext)} · {new Date(provider.lastErrorAt).toLocaleString(locale)}
+    {provider?.lastError && provider.lastErrorAt && provider.status !== 'connected' && (!syncResult || Date.parse(provider.lastErrorAt) > Date.parse(syncResult.syncedAt)) && <p
+      className="mt-2 text-xs text-destructive" role="alert" data-testid="outlook-last-error">
+      {t('Ultimo errore:', 'Último error:')} {outlookErrorMessage(provider.lastError, t, provider.lastErrorContext)} · {new Date(provider.lastErrorAt).toLocaleString(locale)}
+    </p>}
+    {!sync.isPending && (runsQuery.isFetching || checkingSyncState) && <p className="mt-2 text-xs text-muted-foreground" role="status" data-testid="outlook-refreshing">
+      {t('Aggiornamento elenco…', 'Actualizando lista…')}
+    </p>}
+    {waiting && <p className="mt-1 text-xs text-muted-foreground" role="status" data-testid="outlook-cooldown">
+      {t('Prossima lettura disponibile tra', 'Próxima lectura disponible en')} {Math.ceil((blockedUntil - now) / 1000)} s
     </p>}
     {provider?.retryAfterAt && new Date(provider.retryAfterAt).getTime() > Date.now() &&
       <p className="mt-1 text-[10px] text-muted-foreground" data-testid="outlook-retry-after">

@@ -2328,6 +2328,9 @@ export interface IntegrationProvider {
   lastErrorContext?: string | null;
   /** @nullable */
   retryAfterAt?: string | null;
+  automaticSyncEnabled?: boolean;
+  manualSyncAvailableAt?: string | null;
+  syncInProgressUntil?: string | null;
 }
 
 export interface IntegrationHub {

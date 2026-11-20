@@ -1,3 +1,4 @@
+import { scheduledOutlookSyncEnabled } from "../lib/outlookEmailSync";
 import { and, count, desc, eq, isNotNull } from "drizzle-orm";
 import { Router, type IRouter } from "express";
 import { GetIntegrationHubResponse } from "@workspace/api-zod";
@@ -155,6 +156,13 @@ router.get("/integration-hub", async (req, res): Promise<void> => {
       lastAttemptAt: emailCapability.lastAttemptAt,
       lastErrorAt: emailCapability.lastErrorAt,
       retryAfterAt: emailCapability.retryAfterAt,
+      automaticSyncEnabled: scheduledOutlookSyncEnabled(),
+      manualSyncAvailableAt: (() => {
+        const connection = connectionByProvider.get("microsoft_graph");
+        const manual = connection?.lastEmailManualSyncAt?.getTime();
+        return manual ? new Date(manual + 60_000).toISOString() : null;
+      })(),
+      syncInProgressUntil: connectionByProvider.get("microsoft_graph")?.emailSyncLeaseUntil?.toISOString() ?? null,
       revocable: ms.revocable,
       requiredSecrets: ms.requiredSecrets,
       callbackUri: INTEGRATION_PROVIDER_CONFIG.microsoft_graph.redirectPath,

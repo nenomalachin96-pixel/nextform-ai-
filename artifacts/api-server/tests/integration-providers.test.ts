@@ -7,6 +7,7 @@ import {
   INTEGRATION_PROVIDER_CONFIG,
   integrationConfigMissing,
   revokeIntegrationProviderToken,
+  refreshIntegrationAccessToken,
   startIntegrationAuthorization,
 } from "../src/lib/integrationProviders";
 import { verifyMetaWebhookSignature } from "../src/lib/integrationSecurity";
@@ -128,6 +129,33 @@ async function main() {
     assert.ok(token.externalAccountId);
     assert.ok(token.accountName);
     assert.ok(token.expiresAt);
+    if (provider === "microsoft_graph") {
+      for (const [status, error, expected] of [
+        [400, "invalid_grant", "INTEGRATION_TOKEN_EXPIRED"],
+        [401, "invalid_client", "INTEGRATION_NOT_CONFIGURED"],
+        [429, "temporarily_unavailable", "OUTLOOK_REFRESH_UNAVAILABLE"],
+        [503, "temporarily_unavailable", "OUTLOOK_REFRESH_UNAVAILABLE"],
+      ] as const) {
+        let attempts = 0;
+        await assert.rejects(refreshIntegrationAccessToken(provider, "synthetic-refresh", async (_input, init) => {
+          attempts++;
+          assert.equal(init?.redirect, "error");
+          return new Response(JSON.stringify({ error, error_description: "PRIVATE_SENTINEL" }), { status });
+        }), (caught: unknown) => {
+          assert.equal((caught as { code: string }).code, expected);
+          assert.equal(String(caught).includes("PRIVATE_SENTINEL"), false);
+          return true;
+        });
+        assert.equal(attempts, 1, "Refresh has no automatic retry");
+      }
+      await assert.rejects(refreshIntegrationAccessToken(provider, "synthetic-refresh", async () => {
+        throw new Error("PRIVATE_NETWORK_SENTINEL");
+      }), { code: "OUTLOOK_REFRESH_UNAVAILABLE" });
+      for (const body of ["invalid json", "{}"]) {
+        await assert.rejects(refreshIntegrationAccessToken(provider, "synthetic-refresh", async () =>
+          new Response(body, { status: 200 })), { code: "OUTLOOK_REFRESH_UNAVAILABLE" });
+      }
+    }
     if (provider === "instagram_graph") {
       assert.equal(token.externalAccountId, "fixture-instagram-business-account",
         "Instagram webhook ownership is bound to the linked Instagram business account, not the Facebook user");

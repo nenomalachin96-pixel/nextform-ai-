@@ -1,3 +1,4 @@
+import { exerciseOutlookSyncFeedback } from "./outlookSyncSmoke";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -4196,6 +4197,12 @@ async function runBrowserSmoke(
       assert.deepEqual(pageErrors, [], "the opportunity lifecycle should not trigger browser errors");
       return;
     }
+    if (process.env.NEXTFORM_OUTLOOK_SYNC_ONLY === "1") {
+      mark("targeted authenticated Outlook email synchronization feedback");
+      await exerciseOutlookSyncFeedback(page, webOrigin, mark);
+      assert.deepEqual(pageErrors, [], "the Outlook sync flow should not trigger browser errors");
+      return;
+    }
     if (process.env.NEXTFORM_OUTLOOK_CALENDAR_ONLY === "1") {
       mark("targeted authenticated Outlook Calendar read and confirmed creation");
       await exerciseOutlookCalendarFlow(page, webOrigin, mark);
@@ -4778,10 +4785,11 @@ async function main() {
   const openClawContextOnly = process.env.NEXTFORM_OPENCLAW_CONTEXT_ONLY === "1";
   const openClawStatusOnly = process.env.NEXTFORM_OPENCLAW_STATUS_ONLY === "1";
   const documentsOnly = process.env.NEXTFORM_DOCUMENTS_ONLY === "1";
+  const outlookSyncOnly = process.env.NEXTFORM_OUTLOOK_SYNC_ONLY === "1";
   const outlookCalendarOnly = process.env.NEXTFORM_OUTLOOK_CALENDAR_ONLY === "1";
   const microsoftOAuthOnly = process.env.NEXTFORM_MICROSOFT_OAUTH_ONLY === "1";
   const routesOnly = process.env.NEXTFORM_ROUTE_SMOKE_ONLY === "1";
-  const focusedFlowOnly = proposalRecoveryOnly || messageEditOnly || activityDeleteOnly || partialClientTimelineOnly || opportunityCycleOnly || opportunityUnsavedOnly || agentCrmOnly || openClawContextOnly || openClawStatusOnly || documentsOnly || outlookCalendarOnly || microsoftOAuthOnly || routesOnly;
+  const focusedFlowOnly = outlookSyncOnly || proposalRecoveryOnly || messageEditOnly || activityDeleteOnly || partialClientTimelineOnly || opportunityCycleOnly || opportunityUnsavedOnly || agentCrmOnly || openClawContextOnly || openClawStatusOnly || documentsOnly || outlookCalendarOnly || microsoftOAuthOnly || routesOnly;
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), "nextform-quick-actions-e2e-"));
   const pgData = path.join(tempRoot, "postgres");
   const pgSocket = path.join(tempRoot, "socket");
@@ -4947,6 +4955,17 @@ async function main() {
       runCommand("isolated Microsoft OAuth redirect, scope, callback, and retry tests", "pnpm", [
         "--filter", "@workspace/scripts", "exec", "tsx", "../artifacts/api-server/tests/workspace.test.ts",
       ], testEnv);
+    } else if (outlookSyncOnly) {
+      phase = "isolated Outlook synchronization and token rotation fixtures";
+      for (const testPath of [
+        "../artifacts/api-server/tests/outlook-email-sync.test.ts",
+        "../artifacts/api-server/tests/integration-providers.test.ts",
+        "../artifacts/api-server/tests/workspace.test.ts",
+      ]) {
+        runCommand("isolated Outlook sync fixtures", "pnpm", [
+          "--filter", "@workspace/scripts", "exec", "tsx", testPath,
+        ], testEnv);
+      }
     }
 
     const webOrigin = `http://localhost:${webPort}`;
@@ -4993,7 +5012,9 @@ async function main() {
     } else {
       phase = "authenticated browser smoke suite";
       await runBrowserSmoke(webOrigin, (step) => { phase = step; }, pgBinDir, databaseUrl, openClawMockTracePath);
-      if (routesOnly) {
+      if (outlookSyncOnly) {
+        console.log("PASS: focused Outlook synchronization/rotation API fixtures and authenticated IT/ES sync-feedback browser flow; unrelated quick-action flows not run.");
+      } else if (routesOnly) {
         console.log("PASS: focused authenticated desktop/mobile route review; unrelated fixture suites not run");
       } else if (process.env.NEXTFORM_TEST_DATA_ONLY === "1") {
         console.log("PASS: authenticated test-data UI scope, CRM/export isolation, single/all cleanup, and Italian/Spanish settings.");

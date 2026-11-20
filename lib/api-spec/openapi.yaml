@@ -2845,6 +2845,9 @@ components:
         lastErrorAt: { type: string, format: date-time, nullable: true }
         lastErrorContext: { type: string, nullable: true }
         retryAfterAt: { type: string, format: date-time, nullable: true }
+        automaticSyncEnabled: { type: boolean }
+        manualSyncAvailableAt: { type: string, format: date-time, nullable: true }
+        syncInProgressUntil: { type: string, format: date-time, nullable: true }
     IntegrationHub:
       type: object
       required: [providers]

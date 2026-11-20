@@ -1,3 +1,4 @@
+import { microsoftAccessToken } from "../lib/microsoftAccessToken";
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, desc, eq } from "drizzle-orm";
 import { Router, type IRouter, type Request, type Response as ExpressResponse } from "express";
@@ -419,8 +420,9 @@ router.post("/integration-hub/:provider/test", async (req, res): Promise<void> =
   if (!connection?.accessTokenCiphertext) fail(409, "INTEGRATION_NOT_CONNECTED");
   let accessToken: string;
   try {
-    accessToken = decryptProviderToken(connection.accessTokenCiphertext, connection.accessTokenIv, connection.accessTokenTag, provider);
-    if (connection.tokenExpiresAt && connection.tokenExpiresAt.getTime() <= Date.now()) {
+    accessToken = provider === "microsoft_graph" ? await microsoftAccessToken(uid)
+      : decryptProviderToken(connection.accessTokenCiphertext, connection.accessTokenIv, connection.accessTokenTag, provider);
+    if (provider !== "microsoft_graph" && connection.tokenExpiresAt && connection.tokenExpiresAt.getTime() <= Date.now()) {
       if (!connection.refreshTokenCiphertext) fail(409, "INTEGRATION_TOKEN_EXPIRED");
       const refreshToken = decryptProviderToken(
         connection.refreshTokenCiphertext,
@@ -490,6 +492,7 @@ router.post("/integration-hub/:provider/test", async (req, res): Promise<void> =
       const capability: MicrosoftCapability = providerId === "email" ? "email" : "outlook_calendar";
       const status = errorCode === "OUTLOOK_PERMISSION_REQUIRED"
         || errorCode === "OUTLOOK_CALENDAR_PERMISSION_REQUIRED"
+        || errorCode === "INTEGRATION_TOKEN_EXPIRED"
         || errorCode === "OUTLOOK_TOKEN_REJECTED" ? "reconnect_required" : "error";
       await saveMicrosoftCapability(uid, capability, status, errorCode, testedAt);
       await audit(uid, provider, `${capability}_permission_check`, "failed", errorCode);
