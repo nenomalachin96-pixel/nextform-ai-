@@ -83,6 +83,8 @@ import type {
   DocumentItem,
   DocumentUploadGrant,
   DocumentUploadInput,
+  ExecuteSavedPromptTest200,
+  GetPromptTestSnapshot200,
   HealthStatus,
   ImportReport,
   InstagramOAuthStartResponse,
@@ -110,6 +112,8 @@ import type {
   ListDocumentsParams,
   ListLeadInboxParams,
   ListOutlookCalendarEventsParams,
+  ListPromptTestHistory200,
+  ListPromptTestHistoryParams,
   ListRecordsParams,
   OAuthIntegrationProviderId,
   OpenClawHealthState,
@@ -121,6 +125,10 @@ import type {
   OutlookCalendarEventList,
   OutlookCalendarEventOperation,
   OutlookCalendarEventOperationList,
+  PromptCasePlan,
+  PromptCasePlanInput,
+  PromptInstructionSuggestionInput,
+  PromptTestInput,
   ReadApiEventsParams,
   ReadinessFailure,
   RecordInput,
@@ -128,6 +136,7 @@ import type {
   SocialConnectionState,
   SocialPlatform,
   SocialQueueItem,
+  SuggestPromptInstructions200,
   Summary,
   TestDataCleanupAllResult,
   TestDataCleanupResult,
@@ -5124,6 +5133,598 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
         TContext
       > => {
       return useMutation(getRunAiMutationOptions(options), queryClient);
+    }
+
+export const getGetPromptCasePlanUrl = (promptId: string,) => {
+
+
+
+
+  return `/api/prompts/${promptId}/cases`
+}
+
+/**
+ * @summary Read private reusable cases without running a model
+ */
+export const getPromptCasePlan = async (promptId: string, options?: Parameters<typeof customFetch>[1]): Promise<PromptCasePlan> => {
+
+  return customFetch<PromptCasePlan>(getGetPromptCasePlanUrl(promptId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPromptCasePlanQueryKey = (promptId: string,) => {
+    return [
+    `/api/prompts/${promptId}/cases`
+    ] as const;
+    }
+
+
+export const getGetPromptCasePlanQueryOptions = <TData = Awaited<ReturnType<typeof getPromptCasePlan>>, TError = ErrorType<void>>(promptId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPromptCasePlan>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPromptCasePlanQueryKey(promptId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPromptCasePlan>>> = ({ signal }) => getPromptCasePlan(promptId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: promptId !== null && promptId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPromptCasePlan>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetPromptCasePlanQueryResult = NonNullable<Awaited<ReturnType<typeof getPromptCasePlan>>>
+export type GetPromptCasePlanQueryError = ErrorType<void>
+
+
+export function useGetPromptCasePlan<TData = Awaited<ReturnType<typeof getPromptCasePlan>>, TError = ErrorType<void>>(
+ promptId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPromptCasePlan>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPromptCasePlan>>,
+          TError,
+          Awaited<ReturnType<typeof getPromptCasePlan>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPromptCasePlan<TData = Awaited<ReturnType<typeof getPromptCasePlan>>, TError = ErrorType<void>>(
+ promptId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPromptCasePlan>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPromptCasePlan>>,
+          TError,
+          Awaited<ReturnType<typeof getPromptCasePlan>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPromptCasePlan<TData = Awaited<ReturnType<typeof getPromptCasePlan>>, TError = ErrorType<void>>(
+ promptId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPromptCasePlan>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read private reusable cases without running a model
+ */
+
+export function useGetPromptCasePlan<TData = Awaited<ReturnType<typeof getPromptCasePlan>>, TError = ErrorType<void>>(
+ promptId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPromptCasePlan>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetPromptCasePlanQueryOptions(promptId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSavePromptCasePlanUrl = (promptId: string,) => {
+
+
+
+
+  return `/api/prompts/${promptId}/cases`
+}
+
+/**
+ * @summary Replace private cases with optimistic concurrency; leaves instruction revision unchanged
+ */
+export const savePromptCasePlan = async (promptId: string,
+    promptCasePlanInput: PromptCasePlanInput, options?: Parameters<typeof customFetch>[1]): Promise<PromptCasePlan> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<PromptCasePlan>(getSavePromptCasePlanUrl(promptId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(promptCasePlanInput)
+  }
+);}
+
+
+
+
+
+export const getSavePromptCasePlanMutationKey = () => ['savePromptCasePlan'] as const;
+
+export const getSavePromptCasePlanMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof savePromptCasePlan>>, TError,SavePromptCasePlanMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof savePromptCasePlan>>, TError,SavePromptCasePlanMutationVariables, TContext> => {
+
+const mutationKey = getSavePromptCasePlanMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof savePromptCasePlan>>, SavePromptCasePlanMutationVariables> = (props) => {
+          const {promptId,data} = props ?? {};
+
+          return  savePromptCasePlan(promptId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SavePromptCasePlanMutationResult = NonNullable<Awaited<ReturnType<typeof savePromptCasePlan>>>
+    export type SavePromptCasePlanMutationBody = BodyType<PromptCasePlanInput>
+    export type SavePromptCasePlanMutationError = ErrorType<void>
+    export type SavePromptCasePlanMutationVariables = {promptId: string;data: BodyType<PromptCasePlanInput>}
+
+    /**
+ * @summary Replace private cases with optimistic concurrency; leaves instruction revision unchanged
+ */
+export const useSavePromptCasePlan = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof savePromptCasePlan>>, TError,SavePromptCasePlanMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof savePromptCasePlan>>,
+        TError,
+        SavePromptCasePlanMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSavePromptCasePlanMutationOptions(options), queryClient);
+    }
+
+export const getListPromptTestHistoryUrl = (promptId: string,
+    params?: ListPromptTestHistoryParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/prompts/${promptId}/tests?${stringifiedParams}` : `/api/prompts/${promptId}/tests`
+}
+
+/**
+ * @summary Read the authenticated user's saved prompt tests without running a model
+ */
+export const listPromptTestHistory = async (promptId: string,
+    params?: ListPromptTestHistoryParams, options?: Parameters<typeof customFetch>[1]): Promise<ListPromptTestHistory200> => {
+
+  return customFetch<ListPromptTestHistory200>(getListPromptTestHistoryUrl(promptId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListPromptTestHistoryQueryKey = (promptId: string,
+    params?: ListPromptTestHistoryParams,) => {
+    return [
+    `/api/prompts/${promptId}/tests`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListPromptTestHistoryQueryOptions = <TData = Awaited<ReturnType<typeof listPromptTestHistory>>, TError = ErrorType<void>>(promptId: string,
+    params?: ListPromptTestHistoryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPromptTestHistory>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListPromptTestHistoryQueryKey(promptId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPromptTestHistory>>> = ({ signal }) => listPromptTestHistory(promptId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: promptId !== null && promptId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPromptTestHistory>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListPromptTestHistoryQueryResult = NonNullable<Awaited<ReturnType<typeof listPromptTestHistory>>>
+export type ListPromptTestHistoryQueryError = ErrorType<void>
+
+
+export function useListPromptTestHistory<TData = Awaited<ReturnType<typeof listPromptTestHistory>>, TError = ErrorType<void>>(
+ promptId: string,
+    params: undefined |  ListPromptTestHistoryParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPromptTestHistory>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPromptTestHistory>>,
+          TError,
+          Awaited<ReturnType<typeof listPromptTestHistory>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListPromptTestHistory<TData = Awaited<ReturnType<typeof listPromptTestHistory>>, TError = ErrorType<void>>(
+ promptId: string,
+    params?: ListPromptTestHistoryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPromptTestHistory>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPromptTestHistory>>,
+          TError,
+          Awaited<ReturnType<typeof listPromptTestHistory>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListPromptTestHistory<TData = Awaited<ReturnType<typeof listPromptTestHistory>>, TError = ErrorType<void>>(
+ promptId: string,
+    params?: ListPromptTestHistoryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPromptTestHistory>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read the authenticated user's saved prompt tests without running a model
+ */
+
+export function useListPromptTestHistory<TData = Awaited<ReturnType<typeof listPromptTestHistory>>, TError = ErrorType<void>>(
+ promptId: string,
+    params?: ListPromptTestHistoryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPromptTestHistory>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListPromptTestHistoryQueryOptions(promptId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getExecuteSavedPromptTestUrl = (promptId: string,) => {
+
+
+
+
+  return `/api/prompts/${promptId}/tests`
+}
+
+/**
+ * @summary Claim a unique test request before one metered completion; never retry a claimed request
+ */
+export const executeSavedPromptTest = async (promptId: string,
+    promptTestInput: PromptTestInput, options?: Parameters<typeof customFetch>[1]): Promise<ExecuteSavedPromptTest200> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<ExecuteSavedPromptTest200>(getExecuteSavedPromptTestUrl(promptId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(promptTestInput)
+  }
+);}
+
+
+
+
+
+export const getExecuteSavedPromptTestMutationKey = () => ['executeSavedPromptTest'] as const;
+
+export const getExecuteSavedPromptTestMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof executeSavedPromptTest>>, TError,ExecuteSavedPromptTestMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof executeSavedPromptTest>>, TError,ExecuteSavedPromptTestMutationVariables, TContext> => {
+
+const mutationKey = getExecuteSavedPromptTestMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof executeSavedPromptTest>>, ExecuteSavedPromptTestMutationVariables> = (props) => {
+          const {promptId,data} = props ?? {};
+
+          return  executeSavedPromptTest(promptId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ExecuteSavedPromptTestMutationResult = NonNullable<Awaited<ReturnType<typeof executeSavedPromptTest>>>
+    export type ExecuteSavedPromptTestMutationBody = BodyType<PromptTestInput>
+    export type ExecuteSavedPromptTestMutationError = ErrorType<void>
+    export type ExecuteSavedPromptTestMutationVariables = {promptId: string;data: BodyType<PromptTestInput>}
+
+    /**
+ * @summary Claim a unique test request before one metered completion; never retry a claimed request
+ */
+export const useExecuteSavedPromptTest = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof executeSavedPromptTest>>, TError,ExecuteSavedPromptTestMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof executeSavedPromptTest>>,
+        TError,
+        ExecuteSavedPromptTestMutationVariables,
+        TContext
+      > => {
+      return useMutation(getExecuteSavedPromptTestMutationOptions(options), queryClient);
+    }
+
+export const getGetPromptTestSnapshotUrl = (promptId: string,
+    testId: string,) => {
+
+
+
+
+  return `/api/prompts/${promptId}/tests/${testId}`
+}
+
+/**
+ * @summary Read a private immutable test snapshot; never run a model
+ */
+export const getPromptTestSnapshot = async (promptId: string,
+    testId: string, options?: Parameters<typeof customFetch>[1]): Promise<GetPromptTestSnapshot200> => {
+
+  return customFetch<GetPromptTestSnapshot200>(getGetPromptTestSnapshotUrl(promptId,testId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPromptTestSnapshotQueryKey = (promptId: string,
+    testId: string,) => {
+    return [
+    `/api/prompts/${promptId}/tests/${testId}`
+    ] as const;
+    }
+
+
+export const getGetPromptTestSnapshotQueryOptions = <TData = Awaited<ReturnType<typeof getPromptTestSnapshot>>, TError = ErrorType<void>>(promptId: string,
+    testId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPromptTestSnapshot>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPromptTestSnapshotQueryKey(promptId,testId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPromptTestSnapshot>>> = ({ signal }) => getPromptTestSnapshot(promptId,testId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: promptId !== null && promptId !== undefined && testId !== null && testId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPromptTestSnapshot>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetPromptTestSnapshotQueryResult = NonNullable<Awaited<ReturnType<typeof getPromptTestSnapshot>>>
+export type GetPromptTestSnapshotQueryError = ErrorType<void>
+
+
+export function useGetPromptTestSnapshot<TData = Awaited<ReturnType<typeof getPromptTestSnapshot>>, TError = ErrorType<void>>(
+ promptId: string,
+    testId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPromptTestSnapshot>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPromptTestSnapshot>>,
+          TError,
+          Awaited<ReturnType<typeof getPromptTestSnapshot>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPromptTestSnapshot<TData = Awaited<ReturnType<typeof getPromptTestSnapshot>>, TError = ErrorType<void>>(
+ promptId: string,
+    testId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPromptTestSnapshot>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPromptTestSnapshot>>,
+          TError,
+          Awaited<ReturnType<typeof getPromptTestSnapshot>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPromptTestSnapshot<TData = Awaited<ReturnType<typeof getPromptTestSnapshot>>, TError = ErrorType<void>>(
+ promptId: string,
+    testId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPromptTestSnapshot>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read a private immutable test snapshot; never run a model
+ */
+
+export function useGetPromptTestSnapshot<TData = Awaited<ReturnType<typeof getPromptTestSnapshot>>, TError = ErrorType<void>>(
+ promptId: string,
+    testId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPromptTestSnapshot>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetPromptTestSnapshotQueryOptions(promptId,testId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSuggestPromptInstructionsUrl = () => {
+
+
+
+
+  return `/api/prompts/suggest`
+}
+
+/**
+ * @summary Suggest editable agent instructions from an authorized business brief
+ */
+export const suggestPromptInstructions = async (promptInstructionSuggestionInput: PromptInstructionSuggestionInput, options?: Parameters<typeof customFetch>[1]): Promise<SuggestPromptInstructions200> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<SuggestPromptInstructions200>(getSuggestPromptInstructionsUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(promptInstructionSuggestionInput)
+  }
+);}
+
+
+
+
+
+export const getSuggestPromptInstructionsMutationKey = () => ['suggestPromptInstructions'] as const;
+
+export const getSuggestPromptInstructionsMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof suggestPromptInstructions>>, TError,SuggestPromptInstructionsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof suggestPromptInstructions>>, TError,SuggestPromptInstructionsMutationVariables, TContext> => {
+
+const mutationKey = getSuggestPromptInstructionsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof suggestPromptInstructions>>, SuggestPromptInstructionsMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  suggestPromptInstructions(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SuggestPromptInstructionsMutationResult = NonNullable<Awaited<ReturnType<typeof suggestPromptInstructions>>>
+    export type SuggestPromptInstructionsMutationBody = BodyType<PromptInstructionSuggestionInput>
+    export type SuggestPromptInstructionsMutationError = ErrorType<void>
+    export type SuggestPromptInstructionsMutationVariables = {data: BodyType<PromptInstructionSuggestionInput>}
+
+    /**
+ * @summary Suggest editable agent instructions from an authorized business brief
+ */
+export const useSuggestPromptInstructions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof suggestPromptInstructions>>, TError,SuggestPromptInstructionsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof suggestPromptInstructions>>,
+        TError,
+        SuggestPromptInstructionsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSuggestPromptInstructionsMutationOptions(options), queryClient);
     }
 
 export const getGetAgentChatUrl = (agentId: string,) => {

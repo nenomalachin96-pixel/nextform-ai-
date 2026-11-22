@@ -922,6 +922,39 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AiResult" }
+  /prompts/{promptId}/cases:
+    parameters:
+      - in: path
+        name: promptId
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: getPromptCasePlan
+      summary: Read private reusable cases without running a model
+      responses:
+        "200":
+          description: Current plan, separate from the prompt instruction revision
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PromptCasePlan" }
+        "404": { description: Prompt not owned by the authenticated user }
+    put:
+      operationId: savePromptCasePlan
+      summary: Replace private cases with optimistic concurrency; leaves instruction revision unchanged
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PromptCasePlanInput" }
+      responses:
+        "200":
+          description: Saved plan with a fresh concurrency version
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PromptCasePlan" }
+        "400": { description: Invalid cases or record kind }
+        "404": { description: Prompt not owned by the authenticated user }
+        "409": { description: AI_RECORD_CHANGED or PROMPT_CASE_PLAN_CHANGED; reload explicitly before saving }
   /prompts/{promptId}/tests:
     parameters:
       - in: path
@@ -932,9 +965,7 @@ paths:
       operationId: listPromptTestHistory
       summary: Read the authenticated user's saved prompt tests without running a model
       parameters:
-        - in: query
-          name: offset
-          schema: { type: integer, minimum: 0, maximum: 100000, default: 0 }
+        - $ref: "#/components/parameters/PromptTestHistoryOffset"
       responses:
         "200":
           description: At most 20 summaries, newest first; nextOffset is null on the last page
@@ -959,24 +990,7 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [requestId, recordVersion, message]
-              properties:
-                requestId: { type: string, format: uuid }
-                recordVersion: { type: string, format: date-time }
-                message: { type: string, minLength: 1, maxLength: 10000 }
-                history:
-                  type: array
-                  maxItems: 20
-                  items:
-                    type: object
-                    additionalProperties: false
-                    required: [role, content]
-                    properties:
-                      role: { type: string, enum: [user, assistant] }
-                      content: { type: string, maxLength: 20000 }
+            schema: { $ref: "#/components/schemas/PromptTestInput" }
       responses:
         "200":
           description: Received answer or replay; historySaved=false preserves the answer if saving failed
@@ -993,10 +1007,10 @@ paths:
                       providerMode: { type: string, enum: [openai, development_mock, unavailable] }
                       historySaved: { type: boolean }
                       replayed: { type: boolean }
-        "400": { description: Invalid request, record type or input size }
+        "400": { description: "Invalid request, record type or input size" }
         "401": { description: Authentication required }
         "404": { description: Owned prompt not found }
-        "409": { description: Stale revision, reused ID with changed input, pending or failed request; no new completion }
+        "409": { description: "Stale revision, reused ID with changed input, pending or failed request; no new completion" }
         "429": { description: Existing request or token limit reached }
         "503": { description: Provider or test-history storage unavailable }
   /prompts/{promptId}/tests/{testId}:
@@ -1049,20 +1063,7 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [objective, language]
-              properties:
-                objective: { type: string, minLength: 3, maxLength: 10000 }
-                title: { type: string, maxLength: 200 }
-                context: { type: string, maxLength: 30000 }
-                audience: { type: string, maxLength: 5000 }
-                tone: { type: string, maxLength: 2000 }
-                constraints: { type: string, maxLength: 10000 }
-                format: { type: string, maxLength: 2000 }
-                clientId: { type: string, format: uuid }
-                language: { type: string, enum: [it, es] }
+            schema: { $ref: "#/components/schemas/PromptInstructionSuggestionInput" }
       responses:
         "200":
           description: Proposed instructions only; no record is saved or agent activated
@@ -1864,6 +1865,10 @@ components:
       name: X-Nextform-Test-Scope
       required: true
       schema: { type: string, enum: [test:cleanup] }
+    PromptTestHistoryOffset:
+      in: query
+      name: offset
+      schema: { type: integer, minimum: 0, maximum: 100000, default: 0 }
   schemas:
     TestDataScopeInput:
       type: object
@@ -2402,6 +2407,78 @@ components:
       properties:
         role: { type: string, enum: [user, assistant] }
         content: { type: string, maxLength: 12000 }
+    PromptCaseSpec:
+      type: object
+      additionalProperties: false
+      required: [id, name, message, expectation, required, forbidden]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, minLength: 1, maxLength: 120 }
+        message: { type: string, minLength: 1, maxLength: 8000 }
+        expectation: { type: string, minLength: 1, maxLength: 2000 }
+        required:
+          type: array
+          maxItems: 10
+          items: { type: string, minLength: 1, maxLength: 120 }
+        forbidden:
+          type: array
+          maxItems: 10
+          items: { type: string, minLength: 1, maxLength: 120 }
+    PromptTestInput:
+      type: object
+      additionalProperties: false
+      required: [requestId, recordVersion, message]
+      properties:
+        requestId: { type: string, format: uuid }
+        recordVersion: { type: string, format: date-time }
+        message: { type: string, minLength: 1, maxLength: 10000 }
+        history:
+          type: array
+          maxItems: 20
+          items: { $ref: "#/components/schemas/PromptTestMessage" }
+    PromptTestMessage:
+      type: object
+      additionalProperties: false
+      required: [role, content]
+      properties:
+        role: { type: string, enum: [user, assistant] }
+        content: { type: string, maxLength: 20000 }
+    PromptInstructionSuggestionInput:
+      type: object
+      additionalProperties: false
+      required: [objective, language]
+      properties:
+        objective: { type: string, minLength: 3, maxLength: 10000 }
+        title: { type: string, maxLength: 200 }
+        context: { type: string, maxLength: 30000 }
+        audience: { type: string, maxLength: 5000 }
+        tone: { type: string, maxLength: 2000 }
+        constraints: { type: string, maxLength: 10000 }
+        format: { type: string, maxLength: 2000 }
+        clientId: { type: string, format: uuid }
+        language: { type: string, enum: [it, es] }
+    PromptCasePlan:
+      type: object
+      required: [version, recordVersion, cases]
+      properties:
+        version: { type: string, format: uuid, nullable: true }
+        recordVersion: { type: string, format: date-time }
+        cases:
+          type: array
+          maxItems: 16
+          items: { $ref: "#/components/schemas/PromptCaseSpec" }
+    PromptCasePlanInput:
+      type: object
+      additionalProperties: false
+      required: [recordVersion, expectedVersion, cases]
+      properties:
+        recordVersion: { type: string, format: date-time }
+        expectedVersion: { type: string, format: uuid, nullable: true }
+        cases:
+          type: array
+          maxItems: 16
+          description: Unique IDs and normalized names; serialized array at most 48000 characters
+          items: { $ref: "#/components/schemas/PromptCaseSpec" }
     PromptTestSummary:
       type: object
       required: [id, recordVersion, createdAt, status, requestedModel, providerMode, inputTokens, outputTokens, message]

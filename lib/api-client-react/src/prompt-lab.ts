@@ -56,3 +56,19 @@ export function usePromptTestDetail(promptId: string, testId: string | null) {
     queryFn: () => customFetch<SavedPromptTestDetail>(`/api/prompts/${encodeURIComponent(promptId)}/tests/${encodeURIComponent(testId!)}`),
   });
 }
+
+export type SavedPromptCase = { id: string; name: string; message: string; expectation: string; required: string[]; forbidden: string[] };
+export type SavedPromptCasePlan = { version: string | null; recordVersion: string; cases: SavedPromptCase[] };
+export const promptCasesKey = (id: string) => ['prompt-cases', id] as const;
+export function usePromptCases(promptId: string, enabled = true) {
+  return useQuery({ queryKey: promptCasesKey(promptId), enabled, retry: false,
+    queryFn: () => customFetch<SavedPromptCasePlan>(`/api/prompts/${encodeURIComponent(promptId)}/cases`) });
+}
+export function useSavePromptCases(promptId: string) {
+  return useMutation<SavedPromptCasePlan, unknown, { recordVersion: string; expectedVersion: string | null; cases: SavedPromptCase[] }>({
+    mutationKey: ['save-prompt-cases', promptId], retry: false,
+    mutationFn: input => customFetch(`/api/prompts/${encodeURIComponent(promptId)}/cases`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+    }),
+  });
+}

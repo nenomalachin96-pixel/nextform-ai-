@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import type { Page, Route } from 'playwright-core';
 
 export async function runPromptAgentWorkflowSmoke(page: Page, origin: string, company: { id: string; title: string }, suffix: string, mark: (step: string) => void) {
@@ -63,6 +64,10 @@ export async function runPromptAgentWorkflowSmoke(page: Page, origin: string, co
     await page.getByRole('option', { name: company.title, exact: true }).click();
     assert.match(await page.getByTestId('input-context').inputValue(), new RegExp(company.title));
     await page.getByTestId('input-objective').fill('Qualificare richieste commerciali');
+    await page.getByTestId('button-role-sales').click();
+    assert.equal(await page.getByTestId('input-objective').inputValue(), 'Qualificare richieste commerciali', 'role templates preserve existing goals');
+    assert.match(await page.getByTestId('input-context').inputValue(), new RegExp(company.title));
+    assert.equal(calls.length, 0, 'local template uses no model');
     await page.getByTestId('input-constraints').fill('Proporre appuntamenti senza inviarli.');
     await page.getByTestId('button-compose').click();
     const composedContent = await page.getByTestId('input-content').inputValue();
@@ -85,6 +90,29 @@ export async function runPromptAgentWorkflowSmoke(page: Page, origin: string, co
     const wrongCompany = await page.request.post(`${origin}/api/prompts/suggest`, { headers: { origin }, data: { objective: 'Qualificare richieste', language: 'it', clientId: prompt.id } });
     assert.equal(wrongCompany.status(), 400, 'a prompt cannot be used as a company reference');
     assert.equal((await wrongCompany.json()).error, 'INVALID_REFERENCE');
+    mark('prompt workflow: reusable cases save independently and prepare without sending');
+    await page.getByTestId('toggle-prompt-cases').click();
+    await page.getByTestId('button-add-role-cases').click();
+    await page.getByTestId('input-case-required').fill('SYNTHETIC_PROMPT_TEST_REPLY');
+    await page.getByTestId('input-case-forbidden').fill('password');
+    const caseSavedResponse = page.waitForResponse(response => new URL(response.url()).pathname === `/api/prompts/${prompt.id}/cases` && response.request().method() === 'PUT');
+    await page.getByTestId('button-save-prompt-cases').click();
+    const caseSaved = await caseSavedResponse;
+    assert.equal(caseSaved.status(), 200);
+    assert.equal((await caseSaved.json()).recordVersion, prompt.updatedAt);
+    await page.getByTestId('button-prepare-prompt-case').click();
+    await page.getByTestId('text-prepared-case').waitFor();
+    assert.ok((await page.getByTestId('input-chat').inputValue()).length > 10);
+    assert.equal(calls.length, 0, 'prepare never auto-sends');
+    const exportedFile = page.waitForEvent('download');
+    await page.getByRole('button', { name: /Esporta casi|Exportar casos/, exact: true }).click();
+    const exportPath = await (await exportedFile).path();
+    assert.ok(exportPath);
+    const exportedCases = JSON.parse(await readFile(exportPath, 'utf8'));
+    assert.equal(exportedCases.cases.length, 3);
+    page.once('dialog', dialog => dialog.accept());
+    await page.getByTestId('input-case-file').setInputFiles({ name: 'synthetic-cases.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(exportedCases)) });
+    assert.equal(calls.length, 0, 'case import/export never calls a model');
     await page.getByTestId('text-test-version').waitFor();
     await page.getByTestId('input-chat').fill('Primo caso sintetico');
     await page.getByTestId('button-send-chat').click();
@@ -105,6 +133,29 @@ export async function runPromptAgentWorkflowSmoke(page: Page, origin: string, co
     await page.getByTestId('prompt-test-saved-answer').waitFor();
     assert.equal(await page.getByTestId('prompt-test-saved-answer').innerText(), 'SYNTHETIC_PROMPT_TEST_REPLY');
     assert.equal(calls.length, 1, 'reading saved results cannot generate another answer');
+
+    mark('prompt workflow: compare saved answers with current literal criteria without another call');
+    const caseResponse = await page.request.get(`${origin}/api/prompts/${prompt.id}/cases`);
+    const savedCase = (await caseResponse.json()).cases[0];
+    savedTests.push({ ...savedTests[0], id: crypto.randomUUID(), message: savedCase.message, history: [], createdAt: new Date(Date.now() - 2000).toISOString() });
+    await page.getByTestId('button-refresh-prompt-tests').click();
+    await page.getByTestId('select-test-comparison').click();
+    await page.getByRole('option').last().click();
+    await page.getByTestId('prompt-test-comparison-answer').waitFor();
+    await page.getByTestId('text-comparison-input-warning').waitFor();
+    await page.getByTestId('select-review-case').click();
+    await page.getByRole('option', { name: savedCase.name, exact: true }).click();
+    await page.getByTestId('panel-literal-review').first().waitFor();
+    assert.match(await page.getByTestId('literal-check-0').first().innerText(), /✓/);
+    assert.equal(calls.length, 1, 'comparison and criteria review use saved data only');
+    await page.getByTestId('toggle-prompt-cases').click();
+    await page.getByTestId('input-case-expectation').fill('Updated expectation');
+    await page.getByTestId('button-new-prompt').click();
+    await page.getByRole('button', { name: /Annulla|Cancelar/, exact: true }).click();
+    assert.equal(await page.getByTestId('input-case-expectation').inputValue(), 'Updated expectation');
+    await page.getByTestId('button-reload-prompt-cases').click();
+    await page.getByRole('button', { name: /Ricarica|Recargar/, exact: true }).last().click();
+    await page.getByTestId('text-cases-unsaved').waitFor({ state: 'hidden' });
 
     mark('prompt workflow: unsaved edits block testing and survive cancel');
     await page.getByTestId('input-content').fill(`${initialContent}\nVersione aggiornata.`);

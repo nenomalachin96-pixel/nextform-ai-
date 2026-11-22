@@ -1140,6 +1140,151 @@ export interface AiInput {
   history?: ChatMessage[];
 }
 
+export interface PromptCaseSpec {
+  id: string;
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  name: string;
+  /**
+     * @minLength 1
+     * @maxLength 8000
+     */
+  message: string;
+  /**
+     * @minLength 1
+     * @maxLength 2000
+     */
+  expectation: string;
+  /**
+     * @maxItems 10
+     * @items.minLength 1
+     * @items.maxLength 120
+     */
+  required: string[];
+  /**
+     * @maxItems 10
+     * @items.minLength 1
+     * @items.maxLength 120
+     */
+  forbidden: string[];
+}
+
+export type PromptTestMessageRole = typeof PromptTestMessageRole[keyof typeof PromptTestMessageRole];
+
+
+export const PromptTestMessageRole = {
+  user: 'user',
+  assistant: 'assistant',
+} as const;
+
+export interface PromptTestMessage {
+  role: PromptTestMessageRole;
+  /** @maxLength 20000 */
+  content: string;
+}
+
+export interface PromptTestInput {
+  requestId: string;
+  recordVersion: string;
+  /**
+     * @minLength 1
+     * @maxLength 10000
+     */
+  message: string;
+  /** @maxItems 20 */
+  history?: PromptTestMessage[];
+}
+
+export type PromptInstructionSuggestionInputLanguage = typeof PromptInstructionSuggestionInputLanguage[keyof typeof PromptInstructionSuggestionInputLanguage];
+
+
+export const PromptInstructionSuggestionInputLanguage = {
+  it: 'it',
+  es: 'es',
+} as const;
+
+export interface PromptInstructionSuggestionInput {
+  /**
+     * @minLength 3
+     * @maxLength 10000
+     */
+  objective: string;
+  /** @maxLength 200 */
+  title?: string;
+  /** @maxLength 30000 */
+  context?: string;
+  /** @maxLength 5000 */
+  audience?: string;
+  /** @maxLength 2000 */
+  tone?: string;
+  /** @maxLength 10000 */
+  constraints?: string;
+  /** @maxLength 2000 */
+  format?: string;
+  clientId?: string;
+  language: PromptInstructionSuggestionInputLanguage;
+}
+
+export interface PromptCasePlan {
+  /** @nullable */
+  version: string | null;
+  recordVersion: string;
+  /** @maxItems 16 */
+  cases: PromptCaseSpec[];
+}
+
+export interface PromptCasePlanInput {
+  recordVersion: string;
+  /** @nullable */
+  expectedVersion: string | null;
+  /**
+     * Unique IDs and normalized names; serialized array at most 48000 characters
+     * @maxItems 16
+     */
+  cases: PromptCaseSpec[];
+}
+
+export type PromptTestSummaryStatus = typeof PromptTestSummaryStatus[keyof typeof PromptTestSummaryStatus];
+
+
+export const PromptTestSummaryStatus = {
+  pending: 'pending',
+  success: 'success',
+  error: 'error',
+} as const;
+
+export type PromptTestSummaryProviderMode = typeof PromptTestSummaryProviderMode[keyof typeof PromptTestSummaryProviderMode];
+
+
+export const PromptTestSummaryProviderMode = {
+  openai: 'openai',
+  development_mock: 'development_mock',
+  unavailable: 'unavailable',
+} as const;
+
+export interface PromptTestSummary {
+  id: string;
+  recordVersion: string;
+  createdAt: string;
+  status: PromptTestSummaryStatus;
+  requestedModel: string;
+  providerMode: PromptTestSummaryProviderMode;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  inputTokens: number | null;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  outputTokens: number | null;
+  /** List summaries truncate this field to 160 characters; detail returns the full message */
+  message: string;
+}
+
 export interface AiResult {
   content: string;
   inputTokens: number;
@@ -2329,7 +2474,9 @@ export interface IntegrationProvider {
   /** @nullable */
   retryAfterAt?: string | null;
   automaticSyncEnabled?: boolean;
+  /** @nullable */
   manualSyncAvailableAt?: string | null;
+  /** @nullable */
   syncInProgressUntil?: string | null;
 }
 
@@ -2939,6 +3086,8 @@ export const TestDataCleanupScopeParameter = {
   'test:cleanup': 'test:cleanup',
 } as const;
 
+export type PromptTestHistoryOffsetParameter = number;
+
 export type ListRecordsParams = {
 kind?: RecordKind;
 /**
@@ -3061,6 +3210,88 @@ limit?: number;
  * @maximum 1000000
  */
 offset?: number;
+};
+
+export type ListPromptTestHistoryParams = {
+/**
+ * @minimum 0
+ * @maximum 100000
+ */
+offset?: PromptTestHistoryOffsetParameter;
+};
+
+export type ListPromptTestHistory200 = {
+  /** @maxItems 20 */
+  items: PromptTestSummary[];
+  /** @nullable */
+  nextOffset: number | null;
+};
+
+export type ExecuteSavedPromptTest200ProviderMode = typeof ExecuteSavedPromptTest200ProviderMode[keyof typeof ExecuteSavedPromptTest200ProviderMode];
+
+
+export const ExecuteSavedPromptTest200ProviderMode = {
+  openai: 'openai',
+  development_mock: 'development_mock',
+  unavailable: 'unavailable',
+} as const;
+
+export type ExecuteSavedPromptTest200 = AiResult & {
+  id: string;
+  requestedModel: string;
+  providerMode: ExecuteSavedPromptTest200ProviderMode;
+  historySaved: boolean;
+  replayed: boolean;
+};
+
+export type GetPromptTestSnapshot200HistoryItemRole = typeof GetPromptTestSnapshot200HistoryItemRole[keyof typeof GetPromptTestSnapshot200HistoryItemRole];
+
+
+export const GetPromptTestSnapshot200HistoryItemRole = {
+  user: 'user',
+  assistant: 'assistant',
+} as const;
+
+export type GetPromptTestSnapshot200HistoryItem = {
+  role: GetPromptTestSnapshot200HistoryItemRole;
+  content: string;
+};
+
+export type GetPromptTestSnapshot200 = PromptTestSummary & ({
+  promptId: string;
+  promptTitle: string;
+  promptContent: string;
+  history: GetPromptTestSnapshot200HistoryItem[];
+  /** @nullable */
+  content: string | null;
+  maxTokens: number;
+  /** @nullable */
+  errorCode: string | null;
+  /** @nullable */
+  completedAt: string | null;
+});
+
+export type SuggestPromptInstructions200ProviderMode = typeof SuggestPromptInstructions200ProviderMode[keyof typeof SuggestPromptInstructions200ProviderMode];
+
+
+export const SuggestPromptInstructions200ProviderMode = {
+  openai: 'openai',
+  development_mock: 'development_mock',
+  unavailable: 'unavailable',
+} as const;
+
+export type SuggestPromptInstructions200 = {
+  /**
+     * @minLength 1
+     * @maxLength 60000
+     */
+  content: string;
+  /** @minimum 0 */
+  inputTokens: number;
+  /** @minimum 0 */
+  outputTokens: number;
+  requestedModel: string;
+  providerMode: SuggestPromptInstructions200ProviderMode;
 };
 
 export type CompleteInstagramOAuthParams = {

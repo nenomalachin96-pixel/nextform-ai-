@@ -44,6 +44,9 @@ export async function createAgentInBrowser(
   await page.getByTestId("input-title").fill(agentTitle);
   await page.getByTestId("select-clientId").click();
   await page.getByRole("option", { name: clientTitle, exact: true }).click();
+  assert.match(await page.getByTestId('input-context').inputValue(), new RegExp(clientTitle));
+  await page.getByTestId('button-role-sales').click();
+  assert.ok((await page.getByTestId('input-content').inputValue()).length > 100);
   await page.getByTestId("input-content").fill(`${markers.agentInstructions} initial version`);
   await page.getByTestId("input-context").fill(markers.agentContext);
   await page.getByTestId("input-constraints").fill("Use only the authorized company context.");
@@ -51,6 +54,7 @@ export async function createAgentInBrowser(
   await page.getByTestId("select-ai-model").selectOption("gpt-6-luna");
   await page.locator("summary").filter({ hasText: /Permessi e strumenti|Permisos y herramientas/ }).click();
   await page.getByTestId("checkbox-agent-action-crm.opportunity.create").waitFor();
+  assert.equal(await page.locator('input[data-testid^="checkbox-agent-action-"]:checked').count(), 0, 'new agents start with no implicit permissions');
   for (const checkbox of await page.locator('input[data-testid^="checkbox-agent-action-"]').all()) {
     await checkbox.uncheck();
   }

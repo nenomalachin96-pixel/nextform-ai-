@@ -4465,6 +4465,282 @@ export const RunAiResponse = zod.object({
 })
 
 
+/**
+ * @summary Read private reusable cases without running a model
+ */
+export const GetPromptCasePlanParams = zod.object({
+  "promptId": zod.coerce.string().uuid()
+})
+
+export const getPromptCasePlanResponseCasesItemNameMax = 120;
+
+export const getPromptCasePlanResponseCasesItemMessageMax = 8000;
+
+export const getPromptCasePlanResponseCasesItemExpectationMax = 2000;
+
+export const getPromptCasePlanResponseCasesItemRequiredItemMax = 120;
+
+export const getPromptCasePlanResponseCasesItemRequiredMax = 10;
+
+export const getPromptCasePlanResponseCasesItemForbiddenItemMax = 120;
+
+export const getPromptCasePlanResponseCasesItemForbiddenMax = 10;
+
+export const getPromptCasePlanResponseCasesMax = 16;
+
+
+
+export const GetPromptCasePlanResponse = zod.object({
+  "version": zod.string().uuid().nullable(),
+  "recordVersion": zod.coerce.date(),
+  "cases": zod.array(zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string().min(1).max(getPromptCasePlanResponseCasesItemNameMax),
+  "message": zod.string().min(1).max(getPromptCasePlanResponseCasesItemMessageMax),
+  "expectation": zod.string().min(1).max(getPromptCasePlanResponseCasesItemExpectationMax),
+  "required": zod.array(zod.string().min(1).max(getPromptCasePlanResponseCasesItemRequiredItemMax)).max(getPromptCasePlanResponseCasesItemRequiredMax),
+  "forbidden": zod.array(zod.string().min(1).max(getPromptCasePlanResponseCasesItemForbiddenItemMax)).max(getPromptCasePlanResponseCasesItemForbiddenMax)
+})).max(getPromptCasePlanResponseCasesMax)
+})
+
+
+/**
+ * @summary Replace private cases with optimistic concurrency; leaves instruction revision unchanged
+ */
+export const SavePromptCasePlanParams = zod.object({
+  "promptId": zod.coerce.string().uuid()
+})
+
+export const savePromptCasePlanBodyCasesItemNameMax = 120;
+
+export const savePromptCasePlanBodyCasesItemMessageMax = 8000;
+
+export const savePromptCasePlanBodyCasesItemExpectationMax = 2000;
+
+export const savePromptCasePlanBodyCasesItemRequiredItemMax = 120;
+
+export const savePromptCasePlanBodyCasesItemRequiredMax = 10;
+
+export const savePromptCasePlanBodyCasesItemForbiddenItemMax = 120;
+
+export const savePromptCasePlanBodyCasesItemForbiddenMax = 10;
+
+export const savePromptCasePlanBodyCasesMax = 16;
+
+
+
+export const SavePromptCasePlanBody = zod.object({
+  "recordVersion": zod.coerce.date(),
+  "expectedVersion": zod.string().uuid().nullable(),
+  "cases": zod.array(zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string().min(1).max(savePromptCasePlanBodyCasesItemNameMax),
+  "message": zod.string().min(1).max(savePromptCasePlanBodyCasesItemMessageMax),
+  "expectation": zod.string().min(1).max(savePromptCasePlanBodyCasesItemExpectationMax),
+  "required": zod.array(zod.string().min(1).max(savePromptCasePlanBodyCasesItemRequiredItemMax)).max(savePromptCasePlanBodyCasesItemRequiredMax),
+  "forbidden": zod.array(zod.string().min(1).max(savePromptCasePlanBodyCasesItemForbiddenItemMax)).max(savePromptCasePlanBodyCasesItemForbiddenMax)
+})).max(savePromptCasePlanBodyCasesMax).describe('Unique IDs and normalized names; serialized array at most 48000 characters')
+})
+
+export const savePromptCasePlanResponseCasesItemNameMax = 120;
+
+export const savePromptCasePlanResponseCasesItemMessageMax = 8000;
+
+export const savePromptCasePlanResponseCasesItemExpectationMax = 2000;
+
+export const savePromptCasePlanResponseCasesItemRequiredItemMax = 120;
+
+export const savePromptCasePlanResponseCasesItemRequiredMax = 10;
+
+export const savePromptCasePlanResponseCasesItemForbiddenItemMax = 120;
+
+export const savePromptCasePlanResponseCasesItemForbiddenMax = 10;
+
+export const savePromptCasePlanResponseCasesMax = 16;
+
+
+
+export const SavePromptCasePlanResponse = zod.object({
+  "version": zod.string().uuid().nullable(),
+  "recordVersion": zod.coerce.date(),
+  "cases": zod.array(zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string().min(1).max(savePromptCasePlanResponseCasesItemNameMax),
+  "message": zod.string().min(1).max(savePromptCasePlanResponseCasesItemMessageMax),
+  "expectation": zod.string().min(1).max(savePromptCasePlanResponseCasesItemExpectationMax),
+  "required": zod.array(zod.string().min(1).max(savePromptCasePlanResponseCasesItemRequiredItemMax)).max(savePromptCasePlanResponseCasesItemRequiredMax),
+  "forbidden": zod.array(zod.string().min(1).max(savePromptCasePlanResponseCasesItemForbiddenItemMax)).max(savePromptCasePlanResponseCasesItemForbiddenMax)
+})).max(savePromptCasePlanResponseCasesMax)
+})
+
+
+/**
+ * @summary Read the authenticated user's saved prompt tests without running a model
+ */
+export const ListPromptTestHistoryParams = zod.object({
+  "promptId": zod.coerce.string().uuid()
+})
+
+export const listPromptTestHistoryQueryOffsetDefault = 0;
+export const listPromptTestHistoryQueryOffsetMin = 0;
+export const listPromptTestHistoryQueryOffsetMax = 100000;
+
+
+
+export const ListPromptTestHistoryQueryParams = zod.object({
+  "offset": zod.coerce.number().int().min(listPromptTestHistoryQueryOffsetMin).max(listPromptTestHistoryQueryOffsetMax).default(listPromptTestHistoryQueryOffsetDefault)
+})
+
+export const listPromptTestHistoryResponseItemsItemInputTokensMin = 0;
+
+export const listPromptTestHistoryResponseItemsItemOutputTokensMin = 0;
+
+export const listPromptTestHistoryResponseItemsMax = 20;
+
+
+
+export const ListPromptTestHistoryResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.string().uuid(),
+  "recordVersion": zod.coerce.date(),
+  "createdAt": zod.coerce.date(),
+  "status": zod.enum(['pending', 'success', 'error']),
+  "requestedModel": zod.string(),
+  "providerMode": zod.enum(['openai', 'development_mock', 'unavailable']),
+  "inputTokens": zod.number().int().min(listPromptTestHistoryResponseItemsItemInputTokensMin).nullable(),
+  "outputTokens": zod.number().int().min(listPromptTestHistoryResponseItemsItemOutputTokensMin).nullable(),
+  "message": zod.string().describe('List summaries truncate this field to 160 characters; detail returns the full message')
+})).max(listPromptTestHistoryResponseItemsMax),
+  "nextOffset": zod.number().int().nullable()
+})
+
+
+/**
+ * @summary Claim a unique test request before one metered completion; never retry a claimed request
+ */
+export const ExecuteSavedPromptTestParams = zod.object({
+  "promptId": zod.coerce.string().uuid()
+})
+
+export const executeSavedPromptTestBodyMessageMax = 10000;
+
+export const executeSavedPromptTestBodyHistoryItemContentMax = 20000;
+
+export const executeSavedPromptTestBodyHistoryMax = 20;
+
+
+
+export const ExecuteSavedPromptTestBody = zod.object({
+  "requestId": zod.string().uuid(),
+  "recordVersion": zod.coerce.date(),
+  "message": zod.string().min(1).max(executeSavedPromptTestBodyMessageMax),
+  "history": zod.array(zod.object({
+  "role": zod.enum(['user', 'assistant']),
+  "content": zod.string().max(executeSavedPromptTestBodyHistoryItemContentMax)
+})).max(executeSavedPromptTestBodyHistoryMax).optional()
+})
+
+export const ExecuteSavedPromptTestResponse = zod.object({
+  "content": zod.string(),
+  "inputTokens": zod.number().int(),
+  "outputTokens": zod.number().int()
+}).and(zod.object({
+  "id": zod.string().uuid(),
+  "requestedModel": zod.string(),
+  "providerMode": zod.enum(['openai', 'development_mock', 'unavailable']),
+  "historySaved": zod.boolean(),
+  "replayed": zod.boolean()
+}))
+
+
+/**
+ * @summary Read a private immutable test snapshot; never run a model
+ */
+export const GetPromptTestSnapshotParams = zod.object({
+  "promptId": zod.coerce.string().uuid(),
+  "testId": zod.coerce.string().uuid()
+})
+
+export const getPromptTestSnapshotResponseOneInputTokensMin = 0;
+
+export const getPromptTestSnapshotResponseOneOutputTokensMin = 0;
+
+
+
+export const GetPromptTestSnapshotResponse = zod.object({
+  "id": zod.string().uuid(),
+  "recordVersion": zod.coerce.date(),
+  "createdAt": zod.coerce.date(),
+  "status": zod.enum(['pending', 'success', 'error']),
+  "requestedModel": zod.string(),
+  "providerMode": zod.enum(['openai', 'development_mock', 'unavailable']),
+  "inputTokens": zod.number().int().min(getPromptTestSnapshotResponseOneInputTokensMin).nullable(),
+  "outputTokens": zod.number().int().min(getPromptTestSnapshotResponseOneOutputTokensMin).nullable(),
+  "message": zod.string().describe('List summaries truncate this field to 160 characters; detail returns the full message')
+}).and(zod.object({
+  "promptId": zod.string().uuid(),
+  "promptTitle": zod.string(),
+  "promptContent": zod.string(),
+  "history": zod.array(zod.object({
+  "role": zod.enum(['user', 'assistant']),
+  "content": zod.string()
+})),
+  "content": zod.string().nullable(),
+  "maxTokens": zod.number().int(),
+  "errorCode": zod.string().nullable(),
+  "completedAt": zod.coerce.date().nullable()
+}))
+
+
+/**
+ * @summary Suggest editable agent instructions from an authorized business brief
+ */
+export const suggestPromptInstructionsBodyObjectiveMin = 3;
+export const suggestPromptInstructionsBodyObjectiveMax = 10000;
+
+export const suggestPromptInstructionsBodyTitleMax = 200;
+
+export const suggestPromptInstructionsBodyContextMax = 30000;
+
+export const suggestPromptInstructionsBodyAudienceMax = 5000;
+
+export const suggestPromptInstructionsBodyToneMax = 2000;
+
+export const suggestPromptInstructionsBodyConstraintsMax = 10000;
+
+export const suggestPromptInstructionsBodyFormatMax = 2000;
+
+
+
+export const SuggestPromptInstructionsBody = zod.object({
+  "objective": zod.string().min(suggestPromptInstructionsBodyObjectiveMin).max(suggestPromptInstructionsBodyObjectiveMax),
+  "title": zod.string().max(suggestPromptInstructionsBodyTitleMax).optional(),
+  "context": zod.string().max(suggestPromptInstructionsBodyContextMax).optional(),
+  "audience": zod.string().max(suggestPromptInstructionsBodyAudienceMax).optional(),
+  "tone": zod.string().max(suggestPromptInstructionsBodyToneMax).optional(),
+  "constraints": zod.string().max(suggestPromptInstructionsBodyConstraintsMax).optional(),
+  "format": zod.string().max(suggestPromptInstructionsBodyFormatMax).optional(),
+  "clientId": zod.string().uuid().optional(),
+  "language": zod.enum(['it', 'es'])
+})
+
+export const suggestPromptInstructionsResponseContentMax = 60000;
+
+export const suggestPromptInstructionsResponseInputTokensMin = 0;
+
+export const suggestPromptInstructionsResponseOutputTokensMin = 0;
+
+
+
+export const SuggestPromptInstructionsResponse = zod.object({
+  "content": zod.string().min(1).max(suggestPromptInstructionsResponseContentMax),
+  "inputTokens": zod.number().int().min(suggestPromptInstructionsResponseInputTokensMin),
+  "outputTokens": zod.number().int().min(suggestPromptInstructionsResponseOutputTokensMin),
+  "requestedModel": zod.string(),
+  "providerMode": zod.enum(['openai', 'development_mock', 'unavailable'])
+})
+
+
 export const GetAgentChatParams = zod.object({
   "agentId": zod.coerce.string()
 })

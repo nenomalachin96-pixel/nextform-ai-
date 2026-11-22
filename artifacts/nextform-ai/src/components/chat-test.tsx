@@ -80,6 +80,7 @@ export function ChatTest({ recordId, recordVersion, configured, providerMode, bl
     }
   };
   return (
+    <>
     <div className="panel p-4" data-testid="panel-chat-test">
       <div className="kicker mb-3">{t('Test con AI', 'Prueba con IA')}</div>
       {recordVersion && <p className="mb-3 text-xs text-muted-foreground" data-testid="text-test-version">{t('Versione salvata:', 'Versión guardada:')} {new Date(recordVersion).toLocaleString()}</p>}
@@ -108,5 +109,6 @@ export function ChatTest({ recordId, recordVersion, configured, providerMode, bl
         title={t('Preparare una prova separata?', '¿Preparar una prueba independiente?')}
         desc={pending ? t('Attendi la risposta in corso. La richiesta non verrà ripetuta.', 'Espera la respuesta en curso. No se repetirá la solicitud.') : t('Il messaggio e la conversazione locali saranno sostituiti. Le prove già salvate restano nello storico; non viene inviata alcuna richiesta.', 'Se sustituirán el mensaje y la conversación locales. Las pruebas guardadas permanecen en el historial; no se envía ninguna solicitud.')}
         confirmLabel={t('Prepara caso', 'Preparar caso')} />
+    </>
   );
 }
