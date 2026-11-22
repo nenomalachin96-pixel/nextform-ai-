@@ -4577,7 +4577,7 @@ export const SavePromptCasePlanResponse = zod.object({
 /**
  * @summary Read the authenticated user's saved prompt tests without running a model
  */
-export const ListPromptTestHistoryParams = zod.object({
+export const ListPromptTestHistoryPathParams = zod.object({
   "promptId": zod.coerce.string().uuid()
 })
 

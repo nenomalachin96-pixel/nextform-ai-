@@ -2474,9 +2474,7 @@ export interface IntegrationProvider {
   /** @nullable */
   retryAfterAt?: string | null;
   automaticSyncEnabled?: boolean;
-  /** @nullable */
   manualSyncAvailableAt?: string | null;
-  /** @nullable */
   syncInProgressUntil?: string | null;
 }
 

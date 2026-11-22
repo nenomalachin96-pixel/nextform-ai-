@@ -38,8 +38,6 @@ export interface IntegrationProvider {
   /** @nullable */
   retryAfterAt?: Date | null;
   automaticSyncEnabled?: boolean;
-  /** @nullable */
   manualSyncAvailableAt?: Date | null;
-  /** @nullable */
   syncInProgressUntil?: Date | null;
 }
