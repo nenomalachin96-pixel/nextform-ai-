@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { and, eq, inArray } from 'drizzle-orm';
 import { authSessions, authUsers, db, pool, promptTestRuns, workRecords, workSettings } from '@workspace/db';
 import type { Server } from 'node:http';
+import './prompt-workbench.test';
 
 async function main() {
   const host = new URL(process.env.DATABASE_URL ?? '').hostname;
@@ -61,6 +62,39 @@ async function main() {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const body = { requestId: randomUUID(), recordVersion: saved.updatedAt, message: 'Synthetic case', history: [] };
+    const casePath = `/api/prompts/${saved.id}/cases`;
+    const casesRequest = (input?: unknown, cookie = cookies[0], target = casePath) => fetch(`${origin}${target}`, {
+      method: input === undefined ? 'GET' : 'PUT', headers: { cookie, origin, 'Content-Type': 'application/json' },
+      body: input === undefined ? undefined : JSON.stringify(input),
+    });
+    const caseItem = { id: randomUUID(), name: 'Synthetic case', message: body.message, expectation: 'Manual review', required: ['MOCK'], forbidden: ['password'] };
+    const caseInput = { recordVersion: saved.updatedAt, expectedVersion: null, cases: [caseItem] };
+    assert.equal((await casesRequest(undefined, cookies[1])).status, 404);
+    assert.equal((await casesRequest(caseInput, cookies[1])).status, 404);
+    assert.deepEqual((await (await casesRequest()).json()).cases, []);
+    for (const invalid of [
+      { ...caseInput, cases: [{ ...caseItem, message: '' }] },
+      { ...caseInput, cases: [caseItem, { ...caseItem, id: randomUUID(), name: 'SYNTHETIC CASE' }] },
+      { ...caseInput, cases: [{ ...caseItem, forbidden: Array(11).fill('x') }] },
+      { ...caseInput, cases: [{ ...caseItem, unknown: true }] },
+      { ...caseInput, cases: Array.from({ length: 7 }, (_, n) => ({ ...caseItem, id: randomUUID(), name: String(n), message: 'x'.repeat(7999) })) },
+    ]) assert.equal((await casesRequest(invalid)).status, 400);
+    assert.equal((await casesRequest({ ...caseInput, recordVersion: '2020-01-01T00:00:00.000Z' })).status, 409);
+    const agentRecord = await workspace.saveRecord(uid, { kind: 'agent', title: 'Synthetic wrong kind', content: 'Synthetic', allowedActions: [] });
+    assert.equal((await casesRequest(undefined, cookies[0], `/api/prompts/${agentRecord.id}/cases`)).status, 400);
+    const concurrentPlans = await Promise.all([casesRequest(caseInput), casesRequest(caseInput)]);
+    assert.deepEqual(concurrentPlans.map(r => r.status).sort(), [200, 409], 'concurrent edits cannot overwrite one another');
+    const casePlan = await (await casesRequest()).json();
+    assert.deepEqual(casePlan.cases, [caseItem]);
+    assert.equal(casePlan.recordVersion, saved.updatedAt, 'criteria edits leave prompt instructions and revision unchanged');
+    assert.equal('promptTestPlan' in (await workspace.records(uid)).find(r => r.id === saved.id)!, false, 'generic lists do not return internal case plans');
+    const backupResponse = await fetch(`${origin}/api/backup`, { headers: { cookie: cookies[0] } });
+    assert.equal(backupResponse.status, 200);
+    const partialBackup = await backupResponse.json();
+    assert.equal(partialBackup.records.find((r: { id: string }) => r.id === saved.id).promptTestPlan, undefined);
+    const restored = await fetch(`${origin}/api/backup`, { method: 'POST', headers: { cookie: cookies[0], origin, 'Content-Type': 'application/json' }, body: JSON.stringify(partialBackup) });
+    assert.equal(restored.status, 200);
+    assert.deepEqual(await (await casesRequest()).json(), casePlan, 'partial JSON merge preserves the existing private plan');
     assert.equal((await request('', cookies[1], body)).status, 404);
     assert.equal((await request('', cookies[1])).status, 404);
     assert.equal((await request('', cookies[0], { ...body, recordVersion: '2020-01-01T00:00:00.000Z' })).status, 409);
@@ -73,6 +107,8 @@ async function main() {
     assert.equal((await db.select().from(promptTestRuns).where(eq(promptTestRuns.userId, uid))).length, 1, 'duplicate IDs create one durable run');
     assert.equal((await request('', cookies[0], { ...body, message: 'Different payload' })).status, 409);
     const changed = await workspace.saveRecord(uid, { kind: 'prompt', title: saved.title, content: 'New instructions' }, saved.id);
+    assert.deepEqual((await (await casesRequest()).json()).cases, [caseItem], 'normal prompt saves preserve cases');
+    assert.equal((await casesRequest({ ...caseInput, expectedVersion: casePlan.version })).status, 409, 'old instruction revision cannot save criteria');
     assert.notEqual(changed.updatedAt, saved.updatedAt);
     const old = await (await request(`/${body.requestId}`)).json();
     assert.equal(old.promptContent, saved.content); assert.equal(old.recordVersion, saved.updatedAt);

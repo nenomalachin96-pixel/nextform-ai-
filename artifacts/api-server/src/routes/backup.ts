@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db, opportunityActivities, opportunityStageHistory, workRecords, workSettings } from "@workspace/db";
 import {
   ExportBackupResponse, RestoreBackupBody, ImportOpportunitiesBody, RestoreBackupResponse,
@@ -117,7 +117,10 @@ router.post("/backup", async (req, res) => {
         createdAt: new Date(createdAt), updatedAt: new Date(updatedAt),
       }).onConflictDoUpdate({
         target: [workRecords.userId, workRecords.id],
-        set: { payload, createdAt: new Date(createdAt), updatedAt: new Date(updatedAt) },
+        // A legacy partial backup has no private case plan: preserve the current one.
+        set: { payload: sql`${JSON.stringify(payload)}::jsonb || case when ${workRecords.kind} = 'prompt' and ${workRecords.payload} ? 'promptTestPlan'
+          then jsonb_build_object('promptTestPlan', ${workRecords.payload}->'promptTestPlan') else '{}'::jsonb end`,
+          createdAt: new Date(createdAt), updatedAt: new Date(updatedAt) },
       });
       accepted.push(item);
       imported++;

@@ -20,13 +20,15 @@ import { resolveAgentChatActions } from '@/lib/agent-action-permissions';
 import { useDebounced, useInvalidate, useSignedIn } from '@/lib/use-auth-query';
 import { toast } from '@/hooks/use-toast';
 import { promptCanSeedAgent } from '@/lib/prompt-agent-workflow';
+import { promptForm } from '@/lib/prompt-agent-workflow';
+import { applyRoleTemplate, type BusinessRole } from '@/lib/prompt-workbench';
+import { PromptRolePicker } from '@/components/prompt-role-picker';
 
 type F = { title: string; content: string; context: string; constraints: string; clientId: string; agentType: string; aiProvider: string; aiModel: string; aiFallbackModel: string; maxTokens: string; outputSchema: string; allowedActions: string[] };
-const DEFAULT_ACTIVITY_ACTION = 'crm.activity.create';
-const empty = (): F => ({ title: '', content: '', context: '', constraints: '', clientId: '', agentType: 'conversational', aiProvider: 'openai', aiModel: '', aiFallbackModel: '', maxTokens: '2048', outputSchema: '', allowedActions: [DEFAULT_ACTIVITY_ACTION] });
+const empty = (): F => ({ title: '', content: '', context: '', constraints: '', clientId: '', agentType: 'conversational', aiProvider: 'openai', aiModel: '', aiFallbackModel: '', maxTokens: '2048', outputSchema: '', allowedActions: [] });
 
 export default function Agents() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const queryClient = useQueryClient();
   const signedIn = useSignedIn();
   const [, setLocation] = useLocation();
@@ -55,6 +57,10 @@ export default function Agents() {
   const [current, setCurrent] = useState<WorkRecord | null>(null);
   const versions = useListAgentInstructionVersions(current?.id ?? '', { query: { enabled: signedIn && !!current?.id, queryKey: getListAgentInstructionVersionsQueryKey(current?.id ?? '') } });
   const [f, setF] = useState<F>(empty());
+  const [baseline, setBaseline] = useState<F>(empty());
+  const [leave, setLeave] = useState<(() => void) | null>(null);
+  const saveLock = useRef(false);
+  const dirty = JSON.stringify(f) !== JSON.stringify(baseline);
   const [confirm, setConfirm] = useState(false);
   const [err, setErr] = useState('');
   const set = (k: keyof F, v: string) => setF((p) => ({ ...p, [k]: v }));
@@ -67,9 +73,25 @@ export default function Agents() {
 
   const select = (r: WorkRecord) => {
     setCurrent(r); setErr('');
-    setF({ title: r.title, content: r.content ?? '', context: r.context ?? '', constraints: r.constraints ?? '', clientId: r.clientId ?? '', agentType: r.agentType ?? 'conversational', aiProvider: String(r.aiProvider ?? 'openai'), aiModel: r.aiModel ?? '', aiFallbackModel: r.aiFallbackModel ?? '', maxTokens: String(r.maxTokens ?? 2048), outputSchema: r.outputSchema ?? '', allowedActions: resolveAgentChatActions(r.allowedActions) });
+    const form = { title: r.title, content: r.content ?? '', context: r.context ?? '', constraints: r.constraints ?? '', clientId: r.clientId ?? '', agentType: r.agentType ?? 'conversational', aiProvider: String(r.aiProvider ?? 'openai'), aiModel: r.aiModel ?? '', aiFallbackModel: r.aiFallbackModel ?? '', maxTokens: String(r.maxTokens ?? 2048), outputSchema: r.outputSchema ?? '', allowedActions: resolveAgentChatActions(r.allowedActions) };
+    setF(form); setBaseline(form); setSeededFrom('');
   };
-  const fresh = () => { setCurrent(null); setF(empty()); setErr(''); setSeededFrom(''); };
+  const fresh = () => { setCurrent(null); setF(empty()); setBaseline(empty()); setErr(''); setSeededFrom(''); };
+  const choose = (next: () => void) => { if (!saveLock.current) { if (dirty) setLeave(() => next); else next(); } };
+  useEffect(() => {
+    const protect = (event: BeforeUnloadEvent) => { if (dirty) { event.preventDefault(); event.returnValue = ''; } };
+    window.addEventListener('beforeunload', protect);
+    return () => window.removeEventListener('beforeunload', protect);
+  }, [dirty]);
+  const chooseCompany = (id: string) => {
+    const company = clients.data?.find(item => item.id === id);
+    setF(previous => ({ ...previous, clientId: id, context: previous.context.trim() || !company ? previous.context
+      : [company.title, company.content, company.context].filter(Boolean).join('\n\n') }));
+  };
+  const chooseRole = (role: BusinessRole) => setF(previous => {
+    const filled = applyRoleTemplate(promptForm({ content: previous.content, context: previous.context, constraints: previous.constraints }), role, locale.startsWith('es') ? 'es' : 'it');
+    return { ...previous, content: filled.content, constraints: filled.constraints };
+  });
   useEffect(() => {
     if (!fromPromptId || !sourcePrompts.data || sourcePrompts.isFetching) return;
     const sourceKey = `${fromPromptId}:${fromPromptVersion}`;
@@ -84,6 +106,7 @@ export default function Agents() {
     setLocation('/agents');
   }, [fromPromptId, fromPromptVersion, sourcePrompts.data, sourcePrompts.isFetching, setLocation]);
   const save = () => {
+    if (saveLock.current) return;
     if (!f.title.trim()) { setErr(t('Il titolo è obbligatorio.', 'El título es obligatorio.')); return; }
     if (f.aiProvider !== 'openai') { setErr(t('Provider non configurato. Seleziona OpenAI per usare il motore IA disponibile.', 'Proveedor no configurado. Selecciona OpenAI para usar el motor de IA disponible.')); return; }
     const maxTokens = Number(f.maxTokens);
@@ -104,10 +127,13 @@ export default function Agents() {
     body.aiModel = f.aiModel.trim();
     body.aiFallbackModel = f.aiFallbackModel.trim();
     body.outputSchema = f.outputSchema.trim();
-    const ok = (r: WorkRecord) => { invalidate(); setCurrent(r); setErr(''); void queryClient.invalidateQueries({ queryKey: getListAgentInstructionVersionsQueryKey(r.id) }); toast({ title: t('Agente salvato', 'Agente guardado') }); };
+    const submitted = f;
+    const ok = (r: WorkRecord) => { invalidate(); setCurrent(r); setBaseline(submitted); setErr(''); void queryClient.invalidateQueries({ queryKey: getListAgentInstructionVersionsQueryKey(r.id) }); toast({ title: t('Agente salvato', 'Agente guardado') }); };
     const bad = (e: unknown) => setErr(errMsg(e));
-    if (current) update.mutate({ id: current.id, data: body }, { onSuccess: ok, onError: bad });
-    else create.mutate({ data: body }, { onSuccess: ok, onError: bad });
+    saveLock.current = true;
+    const callbacks = { onSuccess: ok, onError: bad, onSettled: () => { saveLock.current = false; } };
+    if (current) update.mutate({ id: current.id, data: body }, callbacks);
+    else create.mutate({ data: body }, callbacks);
   };
   const remove = () => {
     if (!current) return;
@@ -187,9 +213,20 @@ export default function Agents() {
         desc={t('Istruzioni e chat dei tuoi agenti.', 'Instrucciones y chat de tus agentes.')} />
       <div className="grid gap-5 lg:grid-cols-[260px_1fr]">
         <RecordList items={list.data} loading={list.isLoading} error={list.error} onRetry={() => list.refetch()} selected={current?.id ?? null}
-          onSelect={select} onNew={fresh} search={search} onSearch={setSearch} testid="agent"
-          onChat={openSavedChat} />
+          onSelect={record => choose(() => select(record))} onNew={() => choose(fresh)} search={search} onSearch={setSearch} testid="agent"
+          onChat={record => choose(() => openSavedChat(record))} />
         <div className="space-y-5 rise">
+          <section className="panel space-y-2 p-4" data-testid="panel-agent-setup">
+            <h2 className="font-semibold">{t('Configura la bozza in tre passaggi', 'Configura el borrador en tres pasos')}</h2>
+            <ol className="grid gap-2 text-sm sm:grid-cols-3">
+              <li>{f.clientId ? '✓' : '○'} {t('1. Associa l’azienda', '1. Asocia la empresa')}</li>
+              <li>{f.content.trim() ? '✓' : '○'} {t('2. Definisci istruzioni e contesto', '2. Define instrucciones y contexto')}</li>
+              <li>{current && !dirty ? '✓' : '○'} {t('3. Verifica i permessi e salva', '3. Revisa los permisos y guarda')}</li>
+            </ol>
+            <p className="text-xs text-muted-foreground">{t('I nuovi agenti partono senza permessi. Il salvataggio conserva la configurazione: il collaudo e il collegamento ai canali restano da verificare.', 'Los nuevos agentes empiezan sin permisos. Guardar conserva la configuración: aún deben verificarse las pruebas y la conexión a los canales.')}</p>
+            {dirty && <p role="status" className="text-xs" data-testid="text-agent-unsaved">{t('Modifiche da salvare', 'Cambios pendientes de guardar')}</p>}
+          </section>
+          <PromptRolePicker onChoose={chooseRole} disabled={create.isPending || update.isPending} />
           {seededFrom && !current && <section className="panel border-primary/30 p-4" role="status" data-testid="text-agent-from-prompt"><p className="font-semibold">{t('Istruzioni e azienda riportate dal Laboratorio', 'Instrucciones y empresa copiadas del laboratorio')}</p><p className="mt-1 text-sm text-muted-foreground">{seededFrom} · {t('Verifica il nome e scegli i permessi, poi salva la bozza. Nessun canale viene attivato.', 'Revisa el nombre y elige los permisos; después guarda el borrador. No se activa ningún canal.')}</p></section>}
           {current && <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="agent-status-summary">
             <span className="rounded border border-border px-2 py-1 font-medium">{current.title}</span>
@@ -200,7 +237,8 @@ export default function Agents() {
           <div className="panel grid gap-4 p-4 sm:grid-cols-2">
             <Field label={t('Nome agente', 'Nombre del agente') + ' *'}><Input value={f.title} onChange={(e) => set('title', e.target.value)} data-testid="input-title" /></Field>
             <Field label={t('Cliente associato', 'Cliente asociado')}>
-              <Pick value={f.clientId} onChange={(v) => set('clientId', v)} allowNone={t('Nessun cliente', 'Sin cliente')} options={(clients.data ?? []).map((c) => ({ value: c.id, label: c.title }))} testid="select-clientId" />
+              <Pick value={f.clientId} onChange={chooseCompany} allowNone={t('Nessun cliente', 'Sin cliente')} options={(clients.data ?? []).map((c) => ({ value: c.id, label: c.title }))} testid="select-clientId" />
+              <p className="mt-1 text-xs text-muted-foreground">{t('Il contesto aziendale viene riportato solo se vuoto. Se cambi azienda, rivedi il testo già presente.', 'El contexto de la empresa se copia solo si está vacío. Si cambias de empresa, revisa el texto existente.')}</p>
             </Field>
             <div className="sm:col-span-2">
               <Field label={t('Tipo di agente', 'Tipo de agente')}>
@@ -277,10 +315,11 @@ export default function Agents() {
           </section>}
           <ChatTest key={`${current?.id ?? 'new'}:${current?.updatedAt ?? ''}`} recordId={current?.id} recordVersion={current?.updatedAt} configured={settings.data?.configured} providerMode={settings.data?.providerMode}
             blocked={savedTools || isTools ? t('Gli agenti con strumenti non sono eseguibili: il test è disattivato.', 'Los agentes con herramientas no son ejecutables: la prueba está desactivada.')
-              : current && (f.content !== (current.content ?? '') || f.context !== (current.context ?? '') || f.constraints !== (current.constraints ?? '')) ? t('Salva le istruzioni modificate prima di provare l’agente.', 'Guarda las instrucciones modificadas antes de probar el agente.') : undefined} />
+              : dirty ? t('Salva la configurazione modificata prima di provare l’agente.', 'Guarda la configuración modificada antes de probar el agente.') : undefined} />
         </div>
       </div>
       <ConfirmDialog open={confirm} onOpenChange={setConfirm} onConfirm={remove} title={t('Eliminare questo agente?', '¿Eliminar este agente?')} desc={current?.title ?? ''} confirmLabel={t('Elimina', 'Eliminar')} />
+      <ConfirmDialog open={!!leave} onOpenChange={open => { if (!open) setLeave(null); }} onConfirm={() => { const next = leave; setLeave(null); next?.(); }} title={t('Scartare le modifiche non salvate?', '¿Descartar los cambios sin guardar?')} desc={t('Le modifiche alla configurazione non saranno conservate.', 'No se conservarán los cambios en la configuración.')} confirmLabel={t('Scarta e continua', 'Descartar y continuar')} />
     </div>
   );
 }

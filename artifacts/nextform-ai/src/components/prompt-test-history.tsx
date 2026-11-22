@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { usePromptTestDetail, usePromptTestHistory } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/lib/i18n';
+import { PromptTestReview } from '@/components/prompt-test-review';
 
 export function PromptTestHistory({ promptId, recordVersion }: { promptId: string; recordVersion?: string }) {
   const { t, locale } = useI18n();
@@ -12,7 +13,7 @@ export function PromptTestHistory({ promptId, recordVersion }: { promptId: strin
   const status = (value: string) => value === 'success' ? t('Risposta ricevuta', 'Respuesta recibida')
     : value === 'error' ? t('Richiesta non riuscita', 'Solicitud fallida') : t('Esito non disponibile', 'Resultado no disponible');
   return <section className="panel space-y-3 p-4" data-testid="panel-prompt-test-history">
-    <h2 className="font-semibold">{t('Prove salvate', 'Pruebas guardadas')}</h2>
+    <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">{t('Prove salvate', 'Pruebas guardadas')}</h2><Button size="sm" variant="outline" onClick={() => history.refetch()} disabled={history.isFetching} data-testid="button-refresh-prompt-tests">{t('Aggiorna prove', 'Actualizar pruebas')}</Button></div>
     <p className="text-xs text-muted-foreground">{t('Ogni prova conserva le istruzioni utilizzate. Ricevere una risposta non significa che l’agente abbia superato il collaudo. Le prove precedenti a questa funzione non sono recuperabili.', 'Cada prueba conserva las instrucciones utilizadas. Recibir una respuesta no significa que el agente haya superado la evaluación. No se pueden recuperar las pruebas anteriores a esta función.')}</p>
     {history.isPending && <p role="status">{t('Caricamento prove…', 'Cargando pruebas…')}</p>}
     {history.isError && <div role="alert"><p>{t('Non è stato possibile caricare le prove salvate.', 'No se han podido cargar las pruebas guardadas.')}</p><Button variant="outline" onClick={() => history.refetch()}>{t('Ricarica elenco', 'Recargar lista')}</Button></div>}
@@ -29,16 +30,7 @@ export function PromptTestHistory({ promptId, recordVersion }: { promptId: strin
       <Button size="sm" variant="ghost" onClick={() => setSelected(null)}>{t('Chiudi dettaglio', 'Cerrar detalle')}</Button>
       {detail.isPending && <p role="status">{t('Caricamento dettaglio…', 'Cargando detalle…')}</p>}
       {detail.isError && <div role="alert"><p>{t('Dettaglio non disponibile.', 'Detalle no disponible.')}</p><Button variant="outline" onClick={() => detail.refetch()}>{t('Ricarica dettaglio', 'Recargar detalle')}</Button></div>}
-      {detail.data && <>
-        <p className="text-sm">{status(detail.data.status)} · {detail.data.requestedModel}{detail.data.providerMode === 'development_mock' ? ` · ${t('Simulazione', 'Simulación')}` : ''}</p>
-        <p className="text-xs text-muted-foreground">{t('Versione provata:', 'Versión probada:')} {new Date(detail.data.recordVersion).toLocaleString(locale)}</p>
-        <details><summary className="cursor-pointer text-sm">{t('Istruzioni utilizzate', 'Instrucciones utilizadas')}</summary><pre className="whitespace-pre-wrap break-words text-xs">{detail.data.promptContent}</pre></details>
-        {detail.data.history.length > 0 && <details><summary className="cursor-pointer text-sm">{t('Contesto della conversazione', 'Contexto de la conversación')}</summary>{detail.data.history.map((message, index) => <p className="whitespace-pre-wrap break-words text-sm" key={index}>{message.role}: {message.content}</p>)}</details>}
-        <p className="whitespace-pre-wrap break-words text-sm"><strong>{t('Messaggio:', 'Mensaje:')}</strong> {detail.data.message}</p>
-        {detail.data.content && <p className="whitespace-pre-wrap break-words text-sm" data-testid="prompt-test-saved-answer">{detail.data.content}</p>}
-        {detail.data.status !== 'success' && <p className="text-xs text-muted-foreground">{t('La richiesta non viene ripetuta automaticamente. Un esito mancante può comunque aver consumato token.', 'La solicitud no se repite automáticamente. Un resultado no disponible puede haber consumido tokens.')}</p>}
-        {detail.data.inputTokens !== null && <p className="text-xs text-muted-foreground">{t('Token in ingresso / uscita:', 'Tokens de entrada / salida:')} {detail.data.inputTokens} / {detail.data.outputTokens}</p>}
-      </>}
+      {detail.data && <PromptTestReview key={detail.data.id} promptId={promptId} primary={detail.data} summaries={items} />}
     </div>}
   </section>;
 }

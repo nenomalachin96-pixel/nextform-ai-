@@ -10,6 +10,8 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { ChatTest } from '@/components/chat-test';
 import { PromptTestHistory } from '@/components/prompt-test-history';
+import { PromptRolePicker } from '@/components/prompt-role-picker';
+import { PromptCaseEditor } from '@/components/prompt-case-editor';
 import { RecordList } from '@/components/record-list';
 import { ConfirmDialog, copyText, Field, PageHeader, Pick } from '@/components/kit';
 import { useI18n } from '@/lib/i18n';
@@ -18,6 +20,7 @@ import { duplicateRecordIdFromError } from '@/lib/quick-action-matching';
 import { useDebounced, useInvalidate, useInvalidateSettings, useSignedIn } from '@/lib/use-auth-query';
 import { toast } from '@/hooks/use-toast';
 import { agentFromPromptUrl, promptForm, promptHasChanges, type PromptForm } from '@/lib/prompt-agent-workflow';
+import { applyRoleTemplate, composeGuidedPrompt, roleTemplate, type BusinessRole, type CaseSeed } from '@/lib/prompt-workbench';
 
 export default function Prompts() {
   const { t, locale } = useI18n();
@@ -45,6 +48,10 @@ export default function Prompts() {
   const [err, setErr] = useState('');
   const [pendingSelection, setPendingSelection] = useState<WorkRecord | 'new' | null>(null);
   const [companyContextNotice, setCompanyContextNotice] = useState(false);
+  const [casesDirty, setCasesDirty] = useState(false);
+  const [roleCases, setRoleCases] = useState<CaseSeed[]>([]);
+  const [preparedCase, setPreparedCase] = useState<{ key: number; name: string; message: string }>();
+  const caseSequence = useRef(0);
   const editRevision = useRef(0);
   const saveLock = useRef(false);
   const dirty = promptHasChanges(f, current);
@@ -61,6 +68,7 @@ export default function Prompts() {
   }, [list.data, current]);
 
   const select = (r: WorkRecord) => {
+    setRoleCases([]); setPreparedCase(undefined); setCasesDirty(false);
     suggestionContext.current += 1; setSuggestion(null);
     setCurrent(r); setErr(''); setCompanyContextNotice(false);
     editRevision.current += 1;
@@ -78,19 +86,19 @@ export default function Prompts() {
     select(requestedRecord);
     setLocation('/prompts');
   }, [dq, list.data, setLocation, signedIn]);
-  const fresh = () => { suggestionContext.current += 1; setSuggestion(null); editRevision.current += 1; setCurrent(null); setF(promptForm()); setErr(''); setCompanyContextNotice(false); };
+  const fresh = () => { suggestionContext.current += 1; setSuggestion(null); editRevision.current += 1; setCurrent(null); setF(promptForm()); setErr(''); setCompanyContextNotice(false); setRoleCases([]); setPreparedCase(undefined); setCasesDirty(false); };
   const choose = (next: WorkRecord | 'new') => {
     if (saveLock.current) return;
-    if (dirty) { setPendingSelection(next); return; }
+    if (dirty || casesDirty) { setPendingSelection(next); return; }
     if (next === 'new') fresh(); else select(next);
   };
   const set = (k: keyof PromptForm, v: string) => { editRevision.current += 1; setF((p) => ({ ...p, [k]: v })); };
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty && !casesDirty) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  }, [dirty, casesDirty]);
   const chooseCompany = (id: string) => {
     editRevision.current += 1;
     const company = companies.data?.find((record) => record.id === id);
@@ -101,17 +109,16 @@ export default function Prompts() {
   };
 
   const compose = () => {
-    const parts: string[] = [];
-    const add = (h: string, v: string) => { if (v.trim()) parts.push('## ' + h + '\n' + v.trim()); };
-    add(t('Ruolo e obiettivo', 'Rol y objetivo'), f.objective);
-    add(t('Contesto', 'Contexto'), f.context);
-    add(t('Pubblico', 'Audiencia'), f.audience);
-    add(t('Tono', 'Tono'), f.tone);
-    add(t('Vincoli', 'Restricciones'), f.constraints);
-    add(t('Formato di output', 'Formato de salida'), f.format);
-    if (!parts.length) { setErr(t('Compila almeno un campo guida per comporre il prompt.', 'Completa al menos un campo guía para componer el prompt.')); return; }
+    const content = composeGuidedPrompt(f, locale.startsWith('es') ? 'es' : 'it');
+    if (!content) { setErr(t('Compila almeno un campo guida per comporre il prompt.', 'Completa al menos un campo guía para componer el prompt.')); return; }
     setErr('');
-    set('content', parts.join('\n\n'));
+    set('content', content);
+  };
+  const chooseRole = (role: BusinessRole) => {
+    const language = locale.startsWith('es') ? 'es' : 'it';
+    editRevision.current++; suggestionContext.current++; setSuggestion(null); setErr('');
+    setF(previous => applyRoleTemplate(previous, role, language)); setRoleCases(roleTemplate(role, language).cases);
+    toast({ title: t('Compilati i campi vuoti; testo esistente conservato', 'Campos vacíos completados; texto existente conservado') });
   };
 
   const suggestInstructions = () => {
@@ -137,6 +144,7 @@ export default function Prompts() {
 
   const save = (next: 'save' | 'agent' = 'save') => {
     if (saveLock.current) return;
+    if (next === 'agent' && casesDirty) { setErr(t('Salva o ricarica i casi modificati prima di creare l’agente.', 'Guarda o recarga los casos modificados antes de crear el agente.')); return; }
     if (!f.title.trim()) { setErr(t('Il titolo è obbligatorio.', 'El título es obligatorio.')); return; }
     if (next === 'agent' && !f.content.trim()) { setErr(t('Scrivi o componi le istruzioni prima di creare l’agente.', 'Escribe o compón las instrucciones antes de crear el agente.')); return; }
     if (next === 'agent' && current && !dirty) { setLocation(agentFromPromptUrl(current)); return; }
@@ -144,7 +152,7 @@ export default function Prompts() {
     saveLock.current = true;
     const body = clean({ ...(current ? { projectId: current.projectId, status: current.status } : {}), ...f, kind: 'prompt' as const }) as RecordInput;
     const ok = (r: WorkRecord) => {
-      invalidate(); setCurrent(r); setErr('');
+      invalidate(); setCurrent(r); setErr(''); setPreparedCase(undefined);
       // Edits made while saving remain in the editor and must not be discarded by navigation.
       if (revision === editRevision.current) {
         setF(promptForm(r));
@@ -179,6 +187,7 @@ export default function Prompts() {
         <RecordList items={list.data} loading={list.isLoading} error={list.error} onRetry={() => list.refetch()} selected={current?.id ?? null}
           onSelect={(record) => choose(record)} onNew={() => choose('new')} search={search} onSearch={setSearch} testid="prompt" />
         <div className="space-y-5 rise">
+            <PromptRolePicker onChoose={chooseRole} disabled={saving || suggest.isPending} />
           <div className="panel grid gap-4 p-4 sm:grid-cols-2">
             <div className="sm:col-span-2"><Field label={t('Azienda associata', 'Empresa asociada')}><Pick value={f.clientId} onChange={chooseCompany} allowNone={t('Nessuna azienda', 'Sin empresa')} options={(companies.data ?? []).map((company) => ({ value: company.id, label: company.title }))} testid="select-prompt-company" /></Field>
               <p className="mt-1 text-xs text-muted-foreground">{t('Il contesto disponibile viene proposto se il campo è vuoto. Le tue istruzioni restano modificabili.', 'El contexto disponible se propone si el campo está vacío. Puedes editar las instrucciones.')}</p>
@@ -212,7 +221,7 @@ export default function Prompts() {
             {err && <p className="mt-3 text-sm text-destructive" role="alert" data-testid="text-form-error">{err}</p>}
             <div className="mt-3 flex flex-wrap gap-2">
               <Button onClick={() => save()} disabled={saving} data-testid="button-save"><Save className="mr-1.5 h-4 w-4" />{saving ? t('Salvataggio…', 'Guardando…') : current ? t('Aggiorna', 'Actualizar') : t('Salva', 'Guardar')}</Button>
-              <Button variant="secondary" onClick={() => save('agent')} disabled={saving || suggest.isPending || !f.content.trim()} data-testid="button-create-agent-from-prompt"><Bot className="mr-1.5 h-4 w-4" />{dirty || !current ? t('Salva e crea agente', 'Guardar y crear agente') : t('Crea agente', 'Crear agente')}</Button>
+              <Button variant="secondary" onClick={() => save('agent')} disabled={saving || suggest.isPending || casesDirty || !f.content.trim()} data-testid="button-create-agent-from-prompt"><Bot className="mr-1.5 h-4 w-4" />{dirty || !current ? t('Salva e crea agente', 'Guardar y crear agente') : t('Crea agente', 'Crear agente')}</Button>
               <Button variant="outline" disabled={!f.content} data-testid="button-copy"
                 onClick={() => copyText(f.content).then(() => toast({ title: t('Copiato', 'Copiado') }), () => toast({ variant: 'destructive', title: t('Copia non riuscita', 'Copia fallida') }))}><Copy className="mr-1.5 h-4 w-4" />{t('Copia', 'Copiar')}</Button>
               {current && <Button variant="ghost" onClick={() => setConfirm(true)} data-testid="button-delete"><Trash2 className="mr-1.5 h-4 w-4" />{t('Elimina', 'Eliminar')}</Button>}
@@ -239,9 +248,12 @@ export default function Prompts() {
             </div>
           )}
           {dirty && current && <p className="rounded border border-primary/30 p-3 text-sm" role="status" data-testid="text-prompt-unsaved">{t('Hai modifiche da salvare. La prova riprenderà sulla nuova versione dopo il salvataggio.', 'Tienes cambios sin guardar. La prueba usará la nueva versión después de guardarla.')}</p>}
-          <ChatTest key={`${current?.id ?? 'new'}:${current?.updatedAt ?? ''}`} persistTests recordId={current?.id} recordVersion={current?.updatedAt} configured={settings.data?.configured} providerMode={settings.data?.providerMode}
+          {current && <PromptCaseEditor key={`cases:${current.id}`} promptId={current.id} recordVersion={current.updatedAt} defaults={roleCases}
+            blocked={dirty || saving ? t('Salva prima le istruzioni del prompt.', 'Guarda primero las instrucciones del prompt.') : undefined}
+            onDirtyChange={setCasesDirty} onPrepare={item => setPreparedCase({ key: ++caseSequence.current, name: item.name, message: item.message })} />}
+          <ChatTest key={`${current?.id ?? 'new'}:${current?.updatedAt ?? ''}`} persistTests preparedCase={preparedCase} recordId={current?.id} recordVersion={current?.updatedAt} configured={settings.data?.configured} providerMode={settings.data?.providerMode}
             blocked={dirty && current ? t('Salva le modifiche prima di provare questo prompt.', 'Guarda los cambios antes de probar este prompt.') : saving ? t('Attendi il salvataggio.', 'Espera a que se guarde.') : undefined} />
-          {current && <PromptTestHistory key={current.id} promptId={current.id} recordVersion={current.updatedAt} />}
+          {current && <PromptTestHistory key={`history:${current.id}`} promptId={current.id} recordVersion={current.updatedAt} />}
         </div>
       </div>
       <ConfirmDialog open={confirm} onOpenChange={setConfirm} onConfirm={remove} title={t('Eliminare questo prompt?', '¿Eliminar este prompt?')} desc={current?.title ?? ''} confirmLabel={t('Elimina', 'Eliminar')} />

@@ -6,6 +6,7 @@ import { z } from "zod";
 import { validateAllowedActions } from "./agentActions";
 import { parseOutputSchema } from "./structuredOutput";
 import { getAiModel } from "./aiModels";
+import { preservePromptCasePlan } from "./promptCasePlan";
 
 export type Input = z.infer<typeof CreateRecordBody>;
 export type RecordData = z.infer<typeof CreateRecordResponse>;
@@ -200,7 +201,9 @@ export async function saveRecord(userId: string, input: Input, id?: string, stor
     }
     const recordId = id ?? randomUUID();
     const priorStage = old?.kind === "opportunity" ? normalizeOpportunityStage(old.status) : undefined;
-    const payload = {
+    const [priorPayload] = old?.kind === 'prompt' ? await tx.select({ payload: workRecords.payload }).from(workRecords)
+      .where(and(eq(workRecords.userId, userId), eq(workRecords.id, recordId))) : [];
+    const payload = preservePromptCasePlan({
       ...data,
       ...(data.kind === "agent" ? { allowedActions, ...agentConfig } : {}),
       title: data.title.trim(), content, versions,
@@ -208,7 +211,7 @@ export async function saveRecord(userId: string, input: Input, id?: string, stor
         nextActionDate: data.nextActionDate ? calendarDateText(data.nextActionDate) : undefined,
         lastContactDate: data.lastContactDate ? calendarDateText(data.lastContactDate) : undefined,
       } : {}),
-    };
+    }, priorPayload?.payload);
     const [row] = await tx.insert(workRecords).values({
       userId, id: recordId, kind: data.kind,
       payload,

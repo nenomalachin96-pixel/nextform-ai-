@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Send } from 'lucide-react';
 import { promptTestHistoryKey, useRunAi, useRunPromptTest, usePromptTestHistory } from '@workspace/api-client-react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -7,16 +7,18 @@ import { Textarea } from '@/components/ui/textarea';
 import { useI18n } from '@/lib/i18n';
 import { errMsg, errStatus } from '@/lib/records';
 import { useInvalidateSettings } from '@/lib/use-auth-query';
+import { ConfirmDialog } from '@/components/kit';
 
 type Msg = { role: 'user' | 'assistant'; content: string; error?: boolean };
 
-export function ChatTest({ recordId, recordVersion, configured, providerMode, blocked, persistTests }: {
+export function ChatTest({ recordId, recordVersion, configured, providerMode, blocked, persistTests, preparedCase }: {
   recordId?: string;
   recordVersion?: string;
   configured?: boolean;
   providerMode?: 'openai' | 'development_mock' | 'unavailable';
   blocked?: string;
   persistTests?: boolean;
+  preparedCase?: { key: number; name: string; message: string };
 }) {
   const { t } = useI18n();
   const run = useRunAi({ request: recordVersion ? { headers: { 'x-nextform-record-version': recordVersion } } : undefined });
@@ -30,6 +32,17 @@ export function ChatTest({ recordId, recordVersion, configured, providerMode, bl
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [text, setText] = useState('');
   const [usage, setUsage] = useState<{ i: number; o: number } | null>(null);
+  const [pendingCase, setPendingCase] = useState<typeof preparedCase>();
+  const [caseLabel, setCaseLabel] = useState('');
+  const editor = useRef({ text, msgs }); editor.current = { text, msgs };
+  const applyCase = (value: NonNullable<typeof preparedCase>) => {
+    setText(value.message); setMsgs([]); setUsage(null); setHistoryWarning(false); setCaseLabel(value.name); setPendingCase(undefined);
+  };
+  useEffect(() => {
+    if (!preparedCase) return;
+    if (sending.current || editor.current.text.trim() || editor.current.msgs.length) setPendingCase(preparedCase);
+    else applyCase(preparedCase);
+  }, [preparedCase]);
   const canRun = configured === true || providerMode === 'development_mock';
   const reason = blocked ?? (!recordId ? t('Salva prima il record per poterlo testare.', 'Guarda primero el registro para poder probarlo.')
     : persistTests && savedTests.isPending ? t('Verifica dello storico in corso…', 'Comprobando el historial…')
@@ -70,6 +83,7 @@ export function ChatTest({ recordId, recordVersion, configured, providerMode, bl
     <div className="panel p-4" data-testid="panel-chat-test">
       <div className="kicker mb-3">{t('Test con AI', 'Prueba con IA')}</div>
       {recordVersion && <p className="mb-3 text-xs text-muted-foreground" data-testid="text-test-version">{t('Versione salvata:', 'Versión guardada:')} {new Date(recordVersion).toLocaleString()}</p>}
+        {caseLabel && <p className="mb-3 text-sm" data-testid="text-prepared-case">{t('Caso preparato:', 'Caso preparado:')} {caseLabel} · {t('Nessuna chiamata finché non premi Invia.', 'No se llama a la IA hasta pulsar Enviar.')}</p>}
       {providerMode === 'development_mock' && <p className="mb-3 rounded-md border border-border bg-muted/40 p-3 text-xs text-muted-foreground" role="status" data-testid="text-chat-test-mock">{t('Fallback simulato di sviluppo attivo; questa risposta non proviene da OpenAI.', 'Respaldo simulado de desarrollo activo; esta respuesta no proviene de OpenAI.')}</p>}
       {reason && <p className="mb-3 rounded-md border border-border bg-muted/50 p-3 text-xs text-muted-foreground" data-testid="text-test-blocked">{reason}</p>}
       <div className="mb-3 max-h-80 space-y-2 overflow-y-auto" data-testid="list-chat">
@@ -83,11 +97,16 @@ export function ChatTest({ recordId, recordVersion, configured, providerMode, bl
       </div>
       {usage && <p className="mb-2 font-mono text-[11px] text-muted-foreground" data-testid="text-usage">{t('Token in ingresso', 'Tokens de entrada')} {usage.i} / {t('in uscita', 'de salida')} {usage.o}</p>}
       {historyWarning && <p role="alert" className="mb-2 text-sm text-destructive" data-testid="text-test-history-warning">{t('Risposta ricevuta, ma non conservata nello storico. Copiala prima di uscire; non ripetere la chiamata per salvarla.', 'Respuesta recibida, pero no guardada en el historial. Cópiala antes de salir; no repitas la llamada para guardarla.')}</p>}
-      <Textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} disabled={!!reason} placeholder={t('Messaggio di prova', 'Mensaje de prueba')} data-testid="input-chat" />
+      <Textarea rows={3} value={text} onChange={(e) => { setText(e.target.value); setCaseLabel(''); }} disabled={!!reason} placeholder={t('Messaggio di prova', 'Mensaje de prueba')} data-testid="input-chat" />
       <div className="mt-2 flex items-center justify-between gap-2">
         <p className="text-[11px] text-muted-foreground">{t('Le richieste possono comportare costi presso il provider.', 'Las solicitudes pueden generar costes en el proveedor.')}</p>
         <Button size="sm" onClick={send} disabled={!!reason || pending || !text.trim()} data-testid="button-send-chat"><Send className="mr-1.5 h-3.5 w-3.5" />{t('Invia', 'Enviar')}</Button>
       </div>
     </div>
+      <ConfirmDialog open={!!pendingCase} onOpenChange={open => { if (!open) setPendingCase(undefined); }}
+        onConfirm={() => { if (pendingCase && !pending) applyCase(pendingCase); }} confirmDisabled={pending}
+        title={t('Preparare una prova separata?', '¿Preparar una prueba independiente?')}
+        desc={pending ? t('Attendi la risposta in corso. La richiesta non verrà ripetuta.', 'Espera la respuesta en curso. No se repetirá la solicitud.') : t('Il messaggio e la conversazione locali saranno sostituiti. Le prove già salvate restano nello storico; non viene inviata alcuna richiesta.', 'Se sustituirán el mensaje y la conversación locales. Las pruebas guardadas permanecen en el historial; no se envía ninguna solicitud.')}
+        confirmLabel={t('Prepara caso', 'Preparar caso')} />
   );
 }
