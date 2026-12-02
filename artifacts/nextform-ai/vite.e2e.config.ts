@@ -8,7 +8,7 @@ if (!apiOrigin) {
 
 export default mergeConfig(baseConfig, {
   plugins: process.env.NEXTFORM_OPENCLAW_STATUS_ONLY === "1" ? [{
-    name: "offline-openclaw-status-fonts",
+    name: "offline-local-fonts",
     enforce: "pre" as const,
     transform(source: string, id: string) {
       // Decorative font import only, removed before the browser receives CSS.

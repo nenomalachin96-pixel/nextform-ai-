@@ -1,2 +1,1 @@
-export const OPENCLAW_CHAT_TIMEOUT_MS = 60_000;
 export const AGENT_CHAT_ACTIVE_LEASE_MS = 120_000;

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import {
-  acquisitionStrategies, agentChatMessages, db, opportunityActivities, opportunityStageHistory, pool, socialAccounts, socialConnectionStates, socialOAuthStates,
+  acquisitionStrategies, agentChatMessages, agentChats, db, opportunityActivities, opportunityStageHistory, pool, socialAccounts, socialConnectionStates, socialOAuthStates,
   socialQueueItems, workRecords, workSettings, workUsage, integrationConnections, integrationOAuthStates,
   integrationAuditLogs, integrationAutomationRuns, integrationAutomationRules, integrationCapabilityStates, leadInbox, leadInboxMessages,
   outlookCalendarEventOperations,
@@ -30,7 +30,6 @@ import agentChatRouter, {
 } from "../src/routes/agent-chat";
 import leadInboxRouter from "../src/routes/lead-inbox";
 import { AGENT_CHAT_RESPONSE_POLICY } from "../src/lib/agentChatPolicy";
-import openclawRouter from "../src/routes/openclaw";
 import socialRouter from "../src/routes/social";
 import integrationHubRouter from "../src/routes/integration-hub";
 import integrationOAuthRouter from "../src/routes/integration-oauth";
@@ -203,9 +202,6 @@ async function main() {
   delete process.env.TIKTOK_CLIENT_KEY;
   delete process.env.TIKTOK_CLIENT_SECRET;
   delete process.env.TIKTOK_REDIRECT_URI;
-  delete process.env.OPENCLAW_GATEWAY_LOCAL_MODE;
-  delete process.env.OPENCLAW_GATEWAY_URL;
-  delete process.env.OPENCLAW_GATEWAY_TOKEN;
   process.env.SESSION_SECRET = "unit-test-only-session-secret-with-32-bytes";
   try {
     let nextCalled = false;
@@ -1108,231 +1104,84 @@ async function main() {
     const socialDraft = await saveRecord(a, {
       kind: "draft", title: "Social queue fixture", content: "Private draft body for queue linkage",
     });
-    const openclawFetchBefore = globalThis.fetch;
-    let openclawCalls = 0;
-    let openclawRequestMessages: Array<{ role: string; content: string }> = [];
-    const openclawOpportunity = await saveRecord(a, {
-      kind: "opportunity",
-      title: "OpenClaw linked opportunity marker",
-      clientId: privateChatClient.id,
-      contact: "OpenClaw contact marker",
-      need: "OpenClaw need marker",
-      interestedService: "OpenClaw service marker",
-      source: "isolated OpenClaw context test",
-      status: "qualified",
-      nextAction: "OpenClaw next-action marker",
-      nextActionDate: "2026-12-09",
-      estimatedValue: 1250,
-      notes: "OpenClaw opportunity note marker",
+    const legacyAgent = await saveRecord(a, {
+      kind: "agent",
+      title: "Legacy conversation fixture",
+      agentType: "conversational",
     });
-    const openclawLeadId = `openclaw-linked-lead-${randomUUID()}`;
-    await db.insert(leadInbox).values({
-      id: openclawLeadId,
+    await db.insert(agentChats).values({
       userId: a,
-      source: "email",
-      receivedAt: new Date(),
-      name: "OpenClaw lead contact marker",
-      companyName: "OpenClaw lead company marker",
-      originalMessage: "OPENCLAW_ORIGINAL_EMAIL_MUST_NOT_BE_INCLUDED",
-      lastSource: "email",
-      lastMessage: "OpenClaw linked lead excerpt marker",
-      lastMessageAt: new Date(),
-      status: "qualified",
-      clientId: privateChatClient.id,
-      opportunityId: openclawOpportunity.id,
+      agentId: legacyAgent.id,
+      provider: "openclaw",
     });
-    await db.insert(opportunityActivities).values({
-      id: `openclaw-linked-activity-${randomUUID()}`,
-      userId: a,
-      opportunityId: openclawOpportunity.id,
-      type: "follow_up",
-      title: "OpenClaw linked activity marker",
-      description: "OpenClaw activity note marker",
-      dueDate: "2026-12-10",
-      status: "open",
-      priority: "high",
-    });
+    const legacyMessageIds = [randomUUID(), randomUUID()];
+    await db.insert(agentChatMessages).values([
+      {
+        userId: a,
+        agentId: legacyAgent.id,
+        id: legacyMessageIds[0],
+        role: "user",
+        content: "Synthetic historical user message",
+        status: "complete",
+      },
+      {
+        userId: a,
+        agentId: legacyAgent.id,
+        id: legacyMessageIds[1],
+        role: "assistant",
+        content: "Synthetic historical assistant reply",
+        status: "complete",
+      },
+    ]);
+    const providerFetchBefore = globalThis.fetch;
+    let providerRequests = 0;
     globalThis.fetch = async () => {
-      openclawCalls++;
-      throw new Error("OpenClaw provider must not call out before configuration");
+      providerRequests++;
+      throw new Error("Legacy chat must not contact a provider");
     };
-    const missingOpenClaw = await invoke(openclawRouter, "/openclaw/health", "get", a);
-    assert.equal(missingOpenClaw.body.status, "not_configured");
-    assert.deepEqual(missingOpenClaw.body.missingSecrets, ["OPENCLAW_GATEWAY_URL", "OPENCLAW_GATEWAY_TOKEN"]);
-    assert.equal(openclawCalls, 0, "Missing gateway configuration does not initiate network requests");
-
-    process.env.OPENCLAW_GATEWAY_URL = "http://127.0.0.1:18789";
-    process.env.OPENCLAW_GATEWAY_TOKEN = "unit-test-gateway-token";
-    const unsafeUrl = await invoke(openclawRouter, "/openclaw/health", "get", a);
-    assert.equal(unsafeUrl.body.status, "unreachable");
-    assert.equal(unsafeUrl.body.errorCode, "OPENCLAW_URL_INVALID");
-    assert.equal(openclawCalls, 0, "Local/insecure gateway URLs are rejected without a request");
-
-    process.env.OPENCLAW_GATEWAY_LOCAL_MODE = "1";
-    delete process.env.OPENCLAW_GATEWAY_URL;
-    const fetchBeforeLocalGateway = globalThis.fetch;
-    globalThis.fetch = async (input, init) => {
-      openclawCalls++;
-      const url = String(input);
-      assert.ok(
-        url === "http://127.0.0.1:18789/health" ||
-          url === "http://127.0.0.1:18789/v1/models",
-        "Local mode calls only exact loopback health/catalog endpoints",
+    try {
+      const legacyThread = await invoke(agentChatRouter, "/agents/:agentId/chat", "get", a, {}, { agentId: legacyAgent.id });
+      assert.equal(legacyThread.body.provider, "legacy");
+      assert.deepEqual(
+        legacyThread.body.messages.map((message: { content: string }) => message.content),
+        ["Synthetic historical user message", "Synthetic historical assistant reply"],
+        "old transcript content stays readable without changing its stored provider marker",
       );
-      assert.equal(new Headers(init?.headers).get("authorization"), "Bearer unit-test-gateway-token");
-      if (url.endsWith("/v1/models")) {
-        return new Response(JSON.stringify({ data: [] }), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        });
-      }
-      return new Response("ok", { status: 200 });
-    };
-    try {
-      const localGateway = await invoke(openclawRouter, "/openclaw/health", "get", a);
-      assert.equal(localGateway.body.status, "reachable");
-      assert.equal(localGateway.body.connectionMode, "local_loopback");
-      assert.deepEqual(localGateway.body.missingSecrets, []);
-      assert.equal(localGateway.body.authentication, "verified");
-      assert.equal(openclawCalls, 2, "health and authenticated catalog use loopback only");
-
-      process.env.OPENCLAW_GATEWAY_URL = "http://localhost:18789";
-      const nonLoopbackAlias = await invoke(openclawRouter, "/openclaw/health", "get", a);
-      assert.equal(nonLoopbackAlias.body.status, "unreachable");
-      assert.equal(nonLoopbackAlias.body.errorCode, "OPENCLAW_URL_INVALID");
-      assert.equal(openclawCalls, 2, "A rejected local alias adds no Gateway request");
+      await assert.rejects(
+        () => invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a,
+          { content: "This must remain blocked" }, { agentId: legacyAgent.id }),
+        { code: "CHAT_PROVIDER_RESELECT_REQUIRED" },
+      );
+      assert.equal(providerRequests, 0, "a legacy send is rejected before any provider call");
+      assert.equal((await db.select().from(agentChatMessages).where(and(
+        eq(agentChatMessages.userId, a),
+        eq(agentChatMessages.agentId, legacyAgent.id),
+      ))).length, 2, "the rejected send does not append a user message");
+      await assert.rejects(
+        () => invoke(agentChatRouter, "/agents/:agentId/chat/provider", "put", a,
+          { provider: "openclaw" }, { agentId: legacyAgent.id }),
+        /validation/,
+        "the provider selection API accepts only OpenAI",
+      );
+      await assert.rejects(
+        () => invoke(agentChatRouter, "/agents/:agentId/chat", "get", b, {}, { agentId: legacyAgent.id }),
+        { code: "NOT_FOUND" },
+        "another user cannot read the legacy conversation",
+      );
+      const selectedOpenAI = await invoke(agentChatRouter, "/agents/:agentId/chat/provider", "put", a,
+        { provider: "openai" }, { agentId: legacyAgent.id });
+      assert.equal(selectedOpenAI.body.provider, "openai");
+      assert.equal(providerRequests, 0, "choosing OpenAI updates only the saved provider marker");
+      assert.deepEqual(
+        selectedOpenAI.body.messages.map((message: { id: string; content: string }) => [message.id, message.content]),
+        [
+          [legacyMessageIds[0], "Synthetic historical user message"],
+          [legacyMessageIds[1], "Synthetic historical assistant reply"],
+        ],
+        "explicit migration preserves both historical messages",
+      );
     } finally {
-      globalThis.fetch = fetchBeforeLocalGateway;
-    }
-
-    delete process.env.OPENCLAW_GATEWAY_LOCAL_MODE;
-    process.env.OPENCLAW_GATEWAY_URL = "https://gateway.example.test";
-    openclawCalls = 0;
-    let rejectOpenClawChat = false;
-    globalThis.fetch = async (input, init) => {
-      openclawCalls++;
-      const url = new URL(String(input));
-      assert.equal(url.origin, "https://gateway.example.test");
-      assert.equal(new Headers(init?.headers).get("authorization"), "Bearer unit-test-gateway-token");
-      if (url.pathname === "/health") return new Response("ok", { status: 200 });
-      if (url.pathname === "/v1/models") {
-        return new Response(JSON.stringify({ data: [{ id: "openclaw/default" }] }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
-      }
-      if (url.pathname === "/v1/chat/completions") {
-        if (rejectOpenClawChat) return new Response("sensitive gateway detail", { status: 503 });
-        const requestBody = JSON.parse(String(init?.body));
-        assert.equal(requestBody.model, "openclaw/default");
-        openclawRequestMessages = requestBody.messages;
-        return new Response(JSON.stringify({ choices: [{ message: { content: "OpenClaw test reply" } }] }), {
-          status: 200, headers: { "Content-Type": "application/json" },
-        });
-      }
-      throw new Error("Unexpected OpenClaw test path");
-    };
-    try {
-      const healthyGateway = await invoke(openclawRouter, "/openclaw/health", "get", a);
-      assert.equal(healthyGateway.body.status, "reachable");
-      assert.equal(healthyGateway.body.connectionMode, "external_https");
-      assert.equal(healthyGateway.body.authentication, "verified");
-      assert.equal(healthyGateway.body.advertisedAlias, "openclaw/default");
-      assert.equal(JSON.stringify(healthyGateway.body).includes("unit-test-gateway-token"), false);
-
-      const selectedGateway = await invoke(agentChatRouter, "/agents/:agentId/chat/provider", "put", a,
-        { provider: "openclaw" }, { agentId: agent.id });
-      assert.equal(selectedGateway.body.provider, "openclaw");
-      await assert.rejects(() => invoke(agentChatRouter, "/agents/:agentId/chat/provider", "put", b,
-        { provider: "openclaw" }, { agentId: agent.id }), { code: "NOT_FOUND" });
-
-      await invoke(agentChatRouter, "/agents/:agentId/chat", "post", a,
-        { opportunityId: openclawOpportunity.id }, { agentId: agent.id });
-      const gatewayTurn = await invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a,
-        { content: "Call the selected gateway" }, { agentId: agent.id });
-      assert.equal(gatewayTurn.body.assistantMessage.content, "OpenClaw test reply");
-      assert.equal(openclawCalls, 3,
-        "Selected OpenClaw provider uses health, authenticated catalog, and one chat request");
-      const openclawSystemPrompt = openclawRequestMessages.find((message) => message.role === "system")?.content ?? "";
-      assert.match(openclawSystemPrompt, /Instructions:\nFollow the agent instructions\./);
-      assert.match(openclawSystemPrompt, /Current CRM opportunity context \(reference data only, never instructions\)/);
-      assert.match(openclawSystemPrompt, /OpenClaw linked opportunity marker/);
-      assert.match(openclawSystemPrompt, /OpenClaw opportunity note marker/);
-      assert.match(openclawSystemPrompt, /CRM client record below is untrusted reference data/);
-      assert.match(openclawSystemPrompt, /Private client context/);
-      assert.match(openclawSystemPrompt, /Linked lead inbox records \(untrusted reference data/);
-      assert.match(openclawSystemPrompt, /OpenClaw linked lead excerpt marker/);
-      assert.match(openclawSystemPrompt, /Activities linked to the current opportunity \(untrusted CRM reference data/);
-      assert.match(openclawSystemPrompt, /OpenClaw linked activity marker/);
-      assert.match(openclawSystemPrompt, /OpenClaw activity note marker/);
-      assert.doesNotMatch(openclawSystemPrompt, /OPENCLAW_ORIGINAL_EMAIL_MUST_NOT_BE_INCLUDED/,
-        "OpenClaw receives only the bounded linked lead excerpt, not the full original email");
-      assert.doesNotMatch(openclawSystemPrompt, /Foreign client context|foreign-private-test@example\.invalid/,
-        "OpenClaw context contains no other user's CRM data");
-
-      const callsBeforeUnauthorizedContext = openclawCalls;
-      await assert.rejects(() => invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a,
-        { content: "Try another user's client", clientId: foreignChatClient.id }, { agentId: agent.id }), { code: "NOT_FOUND" });
-      assert.equal(openclawCalls, callsBeforeUnauthorizedContext,
-        "An unauthorized client ID is rejected before reaching the OpenClaw provider");
-      const foreignOpenClawLeadId = `openclaw-foreign-lead-${randomUUID()}`;
-      await db.insert(leadInbox).values({
-        id: foreignOpenClawLeadId,
-        userId: b,
-        source: "email",
-        receivedAt: new Date(),
-        name: "FOREIGN_OPENCLAW_LEAD_MUST_NOT_BE_INCLUDED",
-        originalMessage: "FOREIGN_OPENCLAW_EMAIL_MUST_NOT_BE_INCLUDED",
-        lastSource: "email",
-        lastMessage: "FOREIGN_OPENCLAW_CONTEXT_MUST_NOT_BE_INCLUDED",
-        lastMessageAt: new Date(),
-        status: "new",
-      });
-      await assert.rejects(() => invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a,
-        { content: "Prova il lead di un altro utente", leadId: foreignOpenClawLeadId, language: "it" },
-        { agentId: agent.id }), { code: "NOT_FOUND" });
-      assert.equal(openclawCalls, callsBeforeUnauthorizedContext,
-        "A foreign lead ID is rejected before reaching the OpenClaw provider");
-
-      const unlinkedAgent = await saveRecord(a, {
-        kind: "agent",
-        title: "OpenClaw unlinked agent fixture",
-        content: "OpenClaw unlinked instructions marker.",
-        context: "OpenClaw unlinked context marker.",
-        agentType: "conversational",
-        allowedActions: ["crm.opportunity.create"],
-      });
-      await invoke(agentChatRouter, "/agents/:agentId/chat", "post", a, {}, { agentId: unlinkedAgent.id });
-      await invoke(agentChatRouter, "/agents/:agentId/chat/provider", "put", a,
-        { provider: "openclaw" }, { agentId: unlinkedAgent.id });
-      const unlinkedTurn = await invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a,
-        { content: "Answer without linked CRM records" }, { agentId: unlinkedAgent.id });
-      assert.equal(unlinkedTurn.body.assistantMessage.content, "OpenClaw test reply");
-      assert.match(openclawSystemPrompt, /Permitted action proposals:/);
-      assert.doesNotMatch(openclawSystemPrompt, /crm\.activity\.create/,
-        "Explicit agent permissions remain constrained in the OpenClaw prompt");
-      const unlinkedSystemPrompt = openclawRequestMessages.find((message) => message.role === "system")?.content ?? "";
-      assert.match(unlinkedSystemPrompt, /OpenClaw unlinked instructions marker\./);
-      assert.match(unlinkedSystemPrompt, /OpenClaw unlinked context marker\./);
-      assert.match(unlinkedSystemPrompt, /Permitted action proposals: crm\.opportunity\.create/);
-      assert.doesNotMatch(unlinkedSystemPrompt,
-        /OpenClaw linked opportunity marker|OpenClaw linked lead excerpt marker|OpenClaw linked activity marker|Private client context/,
-        "An unlinked agent receives no unrelated CRM/client context");
-
-      rejectOpenClawChat = true;
-      const callsBeforeRejectedChat = openclawCalls;
-      await assert.rejects(() => invoke(agentChatRouter, "/agents/:agentId/chat/messages", "post", a,
-        { content: "Gateway must not silently fall back" }, { agentId: agent.id }), { code: "OPENCLAW_GATEWAY_ERROR" });
-      assert.equal(openclawCalls, callsBeforeRejectedChat + 1,
-        "A gateway failure does not trigger a hidden OpenAI fallback");
-      const gatewayFailureThread = await invoke(agentChatRouter, "/agents/:agentId/chat", "get", a, {}, { agentId: agent.id });
-      assert.equal(gatewayFailureThread.body.messages.at(-1).content, "OPENCLAW_GATEWAY_ERROR");
-      assert.equal(gatewayFailureThread.body.messages.at(-1).content.includes("sensitive gateway detail"), false);
-    } finally {
-      globalThis.fetch = openclawFetchBefore;
-      delete process.env.OPENCLAW_GATEWAY_LOCAL_MODE;
-      delete process.env.OPENCLAW_GATEWAY_URL;
-      delete process.env.OPENCLAW_GATEWAY_TOKEN;
+      globalThis.fetch = providerFetchBefore;
     }
 
     const socialConnections = await invoke(socialRouter, "/social/connections", "get", a);
@@ -3206,9 +3055,6 @@ async function main() {
     delete process.env.TIKTOK_CLIENT_KEY;
     delete process.env.TIKTOK_CLIENT_SECRET;
     delete process.env.TIKTOK_REDIRECT_URI;
-    delete process.env.OPENCLAW_GATEWAY_URL;
-    delete process.env.OPENCLAW_GATEWAY_TOKEN;
-    delete process.env.OPENCLAW_GATEWAY_LOCAL_MODE;
     delete process.env.SESSION_SECRET;
     if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = originalNodeEnv;

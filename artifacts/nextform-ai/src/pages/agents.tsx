@@ -73,7 +73,7 @@ export default function Agents() {
 
   const select = (r: WorkRecord) => {
     setCurrent(r); setErr('');
-    const form = { title: r.title, content: r.content ?? '', context: r.context ?? '', constraints: r.constraints ?? '', clientId: r.clientId ?? '', agentType: r.agentType ?? 'conversational', aiProvider: String(r.aiProvider ?? 'openai'), aiModel: r.aiModel ?? '', aiFallbackModel: r.aiFallbackModel ?? '', maxTokens: String(r.maxTokens ?? 2048), outputSchema: r.outputSchema ?? '', allowedActions: resolveAgentChatActions(r.allowedActions) };
+    const form = { title: r.title, content: r.content ?? '', context: r.context ?? '', constraints: r.constraints ?? '', clientId: r.clientId ?? '', agentType: r.agentType ?? 'conversational', aiProvider: r.aiProvider === 'openai' ? 'openai' : '', aiModel: r.aiModel ?? '', aiFallbackModel: r.aiFallbackModel ?? '', maxTokens: String(r.maxTokens ?? 2048), outputSchema: r.outputSchema ?? '', allowedActions: resolveAgentChatActions(r.allowedActions) };
     setF(form); setBaseline(form); setSeededFrom('');
   };
   const fresh = () => { setCurrent(null); setF(empty()); setBaseline(empty()); setErr(''); setSeededFrom(''); };
@@ -231,7 +231,7 @@ export default function Agents() {
           {current && <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="agent-status-summary">
             <span className="rounded border border-border px-2 py-1 font-medium">{current.title}</span>
             <span className="rounded border border-border px-2 py-1 text-muted-foreground">{current.agentType === 'tools' ? t('Descrittivo', 'Descriptivo') : t('Conversazionale', 'Conversacional')}</span>
-            <span className="rounded border border-primary/25 bg-primary/5 px-2 py-1 text-primary">{current.aiProvider === 'openai' ? 'OpenAI' : current.aiProvider || t('Nessun provider', 'Sin proveedor')}</span>
+            <span className="rounded border border-primary/25 bg-primary/5 px-2 py-1 text-primary">{current.aiProvider === 'openai' ? 'OpenAI' : t('Non configurato', 'No configurado')}</span>
             <span className="text-muted-foreground" data-testid="agent-provider-status">{providerStatus}</span>
           </div>}
           <div className="panel grid gap-4 p-4 sm:grid-cols-2">
@@ -263,7 +263,6 @@ export default function Agents() {
                 <Field label={t('Provider', 'Proveedor')}>
                   <select value={f.aiProvider} onChange={(e) => set('aiProvider', e.target.value)} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" data-testid="select-ai-provider">
                     {!f.aiProvider && <option value="">{t('Provider non configurato', 'Proveedor no configurado')}</option>}
-                    {f.aiProvider && f.aiProvider !== 'openai' && <option value={f.aiProvider}>{t('Provider corrente · non configurato', 'Proveedor actual · no configurado')}</option>}
                     <option value="openai">OpenAI</option>
                   </select>
                   <p className="mt-1 text-[11px] text-muted-foreground">{t('La chiave OPENAI_API_KEY viene letta solo dal server; non serve una connessione separata.', 'La clave OPENAI_API_KEY se lee solo en el servidor; no hace falta una conexión independiente.')}</p>

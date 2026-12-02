@@ -4,14 +4,14 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   getGetAgentChatQueryKey, getGetSettingsQueryKey, getListRecordsQueryKey,
   getGetLeadInboxItemQueryKey, getGetIntegrationHubQueryKey,
-  useGetAgentChat, useGetLeadInboxItem, useGetIntegrationHub, useGetOpenClawHealth, useGetSettings, useListRecords, useOpenAgentChat,
+  useGetAgentChat, useGetLeadInboxItem, useGetIntegrationHub, useGetSettings, useListRecords, useOpenAgentChat,
   useSendAgentChatMessage, useSetAgentChatProvider,
   type LeadInboxItem, type LeadInboxOpportunityInput,
 } from '@workspace/api-client-react';
 import { useParams, useLocation } from 'wouter';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { EmptyBlock, ErrorBlock, LoadingRows, PageHeader } from '@/components/kit';
+import { ConfirmDialog, EmptyBlock, ErrorBlock, LoadingRows, PageHeader } from '@/components/kit';
 import { useI18n } from '@/lib/i18n';
 import { resolveAgentChatActions } from '@/lib/agent-action-permissions';
 import { useSignedIn } from '@/lib/use-auth-query';
@@ -31,14 +31,11 @@ function chatError(error: unknown, t: (it: string, es: string) => string) {
   if (code === 'OPENAI_NOT_CONFIGURED') {
     return t('OpenAI non è configurato. Apri Connessioni per verificare la configurazione.', 'OpenAI no está configurado. Abre Conexiones para revisar la configuración.');
   }
-  if (code === 'OPENCLAW_NOT_CONFIGURED' || code === 'OPENCLAW_URL_INVALID') {
-    return t('OpenClaw non è configurato. Verifica i Secrets in Connessioni.', 'OpenClaw no está configurado. Revisa los Secrets en Conexiones.');
-  }
-  if (typeof code === 'string' && code.startsWith('OPENCLAW_')) {
-    if (code === 'OPENCLAW_OUTPUT_LIMIT') {
-      return t('OpenClaw ha esaurito il limite di output prima di rispondere. Riprova con una richiesta più breve.', 'OpenClaw alcanzó el límite de salida antes de responder. Inténtalo con una solicitud más breve.');
-    }
-    return t('Gateway OpenClaw non raggiungibile o richiesta rifiutata. Verifica Connessioni; OpenAI resta selezionabile manualmente.', 'Gateway OpenClaw no accesible o solicitud rechazada. Revisa Conexiones; OpenAI se puede seleccionar manualmente.');
+  if (code === 'CHAT_PROVIDER_RESELECT_REQUIRED') {
+    return t(
+      'Questo storico resta consultabile. Per inviare un nuovo messaggio, scegli esplicitamente OpenAI.',
+      'Este historial sigue disponible. Para enviar un mensaje nuevo, elige OpenAI explícitamente.',
+    );
   }
   if (code === 'CHAT_BUSY') {
     return t('La chat è già in elaborazione. Attendi il completamento prima di inviare un altro messaggio.', 'El chat ya está procesando. Espera a que termine antes de enviar otro mensaje.');
@@ -162,23 +159,13 @@ export default function AgentChat() {
     activity?: ActivityDraft;
   } | null>(null);
   const [qualifierProposalOpen, setQualifierProposalOpen] = useState(false);
-  const [providerChoice, setProviderChoice] = useState<'openai' | 'openclaw'>('openai');
+  const [legacyProviderConfirmOpen, setLegacyProviderConfirmOpen] = useState(false);
   const requestedId = useRef<string | null>(null);
   const openChat = useOpenAgentChat();
   const sendMessage = useSendAgentChatMessage();
   const setProvider = useSetAgentChatProvider();
-  const gatewayHealth = useGetOpenClawHealth({
-    query: {
-      enabled: signedIn && providerChoice === 'openclaw',
-      refetchOnWindowFocus: false,
-      staleTime: 30_000,
-    },
-  });
-  useEffect(() => {
-    if (chat.data?.provider === 'openai' || chat.data?.provider === 'openclaw') {
-      setProviderChoice(chat.data.provider);
-    }
-  }, [chat.data?.provider]);
+  const providerChoice = chat.data?.provider ?? 'openai';
+  const isLegacyProvider = providerChoice === 'legacy';
 
   const openThread = () => {
     if (!agentId || !eligible || openChat.isPending) return;
@@ -264,33 +251,26 @@ export default function AgentChat() {
     : 'Qualifica il lead selezionato. Usa i dati già disponibili e, se manca un dato commerciale indispensabile, fammi una sola domanda breve. Non salvare né eseguire azioni.');
 
   const openAIAvailable = settings.data?.configured === true || settings.data?.providerMode === 'development_mock';
-  const providerReady = providerChoice === 'openai'
-    ? openAIAvailable
-    : gatewayHealth.data?.status === 'reachable';
+  const providerReady = providerChoice === 'openai' && openAIAvailable;
   const opportunityContextReady = !linkedOpportunityId || !!linkedOpportunity;
   const clientContextReady = !linkedClientId || !!linkedClient;
-  const unavailableMessage = providerChoice === 'openai'
-    ? !openAIAvailable && settings.data
+  const unavailableMessage = isLegacyProvider
+    ? t(
+      'Lo storico è consultabile ma non può inviare messaggi finché non scegli un provider disponibile.',
+      'El historial se puede consultar, pero no puede enviar mensajes hasta que elijas un proveedor disponible.',
+    )
+    : !openAIAvailable && settings.data
       ? t('OpenAI non è configurato. L’invio è disattivato: verifica Connessioni.', 'OpenAI no está configurado. El envío está desactivado: revisa Conexiones.')
-      : ''
-    : gatewayHealth.data?.status === 'not_configured'
-      ? t('Gateway non configurato. Aggiungi i Secrets in Connessioni.', 'Gateway no configurado. Añade los Secrets en Conexiones.')
-      : gatewayHealth.data?.status === 'unreachable' || gatewayHealth.isError
-        ? t('Gateway non configurato/raggiungibile. OpenAI resta disponibile solo selezionandolo esplicitamente.', 'Gateway no configurado/accesible. OpenAI solo está disponible si lo seleccionas explícitamente.')
-        : '';
+      : '';
 
-  const changeProvider = (value: string) => {
-    if ((value !== 'openai' && value !== 'openclaw') || !agentId || !chatReady || setProvider.isPending) return;
-    const next = value as 'openai' | 'openclaw';
-    setProviderChoice(next);
+  const confirmOpenAIForLegacy = () => {
+    if (!isLegacyProvider || !agentId || !chatReady || setProvider.isPending) return;
     setOpenError('');
-    setProvider.mutate({ agentId, data: { provider: next } }, {
+    setProvider.mutate({ agentId, data: { provider: 'openai' } }, {
       onSuccess: (thread) => {
-        setProviderChoice(thread.provider);
         queryClient.setQueryData(getGetAgentChatQueryKey(agentId), thread);
       },
       onError: (error) => {
-        setProviderChoice(chat.data?.provider === 'openclaw' ? 'openclaw' : 'openai');
         setOpenError(chatError(error, t));
       },
     });
@@ -358,24 +338,29 @@ export default function AgentChat() {
             </span>
             <div className="min-w-0">
               <div className="truncate text-sm font-semibold" data-testid="text-chat-agent-title">{agent.title}</div>
-              <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{t('Conversazionale', 'Conversacional')} · {providerChoice === 'openai' ? 'OpenAI' : 'OpenClaw'}{leadForQualifier ? ` · ${leadForQualifier.companyName || leadForQualifier.name}` : ''}{linkedOpportunity ? ` · ${linkedOpportunity.title}` : ''}{linkedClient ? ` · ${linkedClient.title}` : ''}</div>
+              <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{t('Conversazionale', 'Conversacional')} · {providerChoice === 'openai' ? 'OpenAI' : t('Provider precedente non disponibile', 'Proveedor anterior no disponible')}{leadForQualifier ? ` · ${leadForQualifier.companyName || leadForQualifier.name}` : ''}{linkedOpportunity ? ` · ${linkedOpportunity.title}` : ''}{linkedClient ? ` · ${linkedClient.title}` : ''}</div>
             </div>
-            <label className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
-              <span>{t('Provider', 'Proveedor')}</span>
-              <select value={providerChoice} onChange={(event) => changeProvider(event.target.value)}
-                disabled={!chatReady || setProvider.isPending}
-                className="h-9 rounded-md border border-input bg-background px-2 text-foreground"
-                data-testid="select-agent-chat-provider">
-                <option value="openai">OpenAI</option>
-                <option value="openclaw">{t('Gateway OpenClaw', 'Pasarela OpenClaw')}</option>
-              </select>
-            </label>
             {chat.data?.updatedAt && (
               <div className="text-right font-mono text-[10px] text-muted-foreground" data-testid="text-chat-updated">
                 {t('Aggiornata', 'Actualizada')} · {new Date(chat.data.updatedAt).toLocaleString(locale)}
               </div>
             )}
           </div>
+
+          {isLegacyProvider && (
+            <div className="mx-4 mt-4 rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm" role="alert" data-testid="notice-legacy-chat-provider">
+              <p>{t(
+                'I messaggi salvati restano consultabili. Se vuoi continuare con OpenAI, conferma la scelta qui sotto. Questa scelta non invia un messaggio; lo farai solo premendo Invia.',
+                'Los mensajes guardados siguen disponibles. Si quieres continuar con OpenAI, confirma la elección aquí. Esto no envía un mensaje; solo ocurrirá cuando pulses Enviar.',
+              )}</p>
+              <Button className="mt-3" size="sm" variant="outline"
+                onClick={() => setLegacyProviderConfirmOpen(true)}
+                disabled={!chatReady || setProvider.isPending}
+                data-testid="button-select-openai-for-legacy-chat">
+                {t('Scegli OpenAI', 'Elegir OpenAI')}
+              </Button>
+            </div>
+          )}
 
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-5" data-testid="list-agent-chat-messages">
             {openError && (
@@ -516,22 +501,12 @@ export default function AgentChat() {
           <div className="border-t border-border p-4">
             {settings.isLoading && <div className="mb-2 h-4 w-48 animate-pulse rounded bg-muted" data-testid="state-settings-loading" />}
             {settings.isError && <p className="mb-2 text-xs text-destructive" role="alert" data-testid="text-settings-error">{t('Impossibile verificare lo stato OpenAI. Riprova in Connessioni.', 'No se pudo verificar el estado de OpenAI. Vuelve a intentarlo en Conexiones.')}</p>}
-            {unavailableMessage && (
+            {unavailableMessage && !isLegacyProvider && (
               <p className="mb-3 rounded-md border border-border bg-muted/40 p-3 text-xs text-muted-foreground" data-testid="text-openai-disabled">
                 {unavailableMessage}{' '}
                 <button type="button" onClick={() => setLocation('/connections')} className="font-medium text-primary underline underline-offset-4" data-testid="link-chat-connections">
                   {t('Apri Connessioni', 'Abrir Conexiones')}
                 </button>
-              </p>
-            )}
-            {providerChoice === 'openclaw' && gatewayHealth.data?.status === 'reachable' && (
-              <p className="mb-3 rounded-md border border-primary/25 bg-primary/5 p-3 text-xs text-muted-foreground" role="status">
-                {t('Gateway raggiungibile. OpenAI non viene usato come fallback automatico.', 'Gateway accesible. OpenAI no se usa como respaldo automático.')}
-              </p>
-            )}
-            {providerChoice === 'openclaw' && (
-              <p className="mb-3 text-xs text-muted-foreground">
-                {t('Se il Gateway non è disponibile, seleziona OpenAI manualmente. Nessun cambio automatico di provider.', 'Si el Gateway no está disponible, selecciona OpenAI manualmente. No hay cambio automático de proveedor.')}
               </p>
             )}
             {providerChoice === 'openai' && settings.data?.providerMode === 'development_mock' && (
@@ -591,6 +566,20 @@ export default function AgentChat() {
         opportunity={opportunityEditor?.opportunity}
         draft={opportunityEditor?.draft}
       />}
+      <ConfirmDialog
+        open={legacyProviderConfirmOpen}
+        onOpenChange={setLegacyProviderConfirmOpen}
+        title={t('Continuare con OpenAI?', '¿Continuar con OpenAI?')}
+        desc={t(
+          'La chat userà OpenAI secondo la configurazione del tuo spazio e potrà consumare la quota disponibile. Lo storico rimane invariato. Non verrà inviato alcun messaggio finché non premi Invia.',
+          'El chat usará OpenAI según la configuración de tu espacio y puede consumir la cuota disponible. El historial no cambiará. No se enviará ningún mensaje hasta que pulses Enviar.',
+        )}
+        confirmLabel={t('Conferma OpenAI', 'Confirmar OpenAI')}
+        confirmDisabled={setProvider.isPending}
+        cancelDisabled={setProvider.isPending}
+        preventCloseOnConfirm
+        onConfirm={confirmOpenAIForLegacy}
+      />
     </div>
   );
 }

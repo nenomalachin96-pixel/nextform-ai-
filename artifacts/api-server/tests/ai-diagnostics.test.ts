@@ -71,7 +71,7 @@ async function main() {
   const ownerC = `diagnostic-c-${randomUUID()}`;
   const ownerD = `diagnostic-d-${randomUUID()}`;
   assert.deepEqual(resolveAgentProvider(undefined), { provider: "openai", supported: true, inherited: true });
-  assert.deepEqual(resolveAgentProvider("openclaw"), { provider: "openclaw", supported: false, inherited: false });
+  assert.deepEqual(resolveAgentProvider("openclaw"), { provider: "unsupported", supported: false, inherited: false });
   const priorSecret = process.env.OPENAI_API_KEY;
   const priorSessionSecret = process.env.SESSION_SECRET;
   const originalFetch = globalThis.fetch;

@@ -22,7 +22,9 @@ export type AgentProviderResolution = {
 export function resolveAgentProvider(configuredProvider?: string | null): AgentProviderResolution {
   const provider = configuredProvider?.trim().toLowerCase();
   if (!provider) return { provider: "openai", supported: true, inherited: true };
-  return { provider, supported: provider === "openai", inherited: false };
+  return provider === "openai"
+    ? { provider: "openai", supported: true, inherited: false }
+    : { provider: "unsupported", supported: false, inherited: false };
 }
 
 export const AI_MODELS: OpenAIModel[] = [

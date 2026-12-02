@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, CircleDashed, LoaderCircle, Plug, RefreshCw, ShieldCheck } from 'lucide-react';
-import { OpenClawVerification } from "@/components/openclaw-verification";
+import { CheckCircle2, CircleDashed, LoaderCircle, Plug, ShieldCheck } from 'lucide-react';
 import {
   getGetSettingsQueryKey, getGetIntegrationHubQueryKey, getGetAiDiagnosticsQueryKey, getListRecordsQueryKey,
-  useGetAiDiagnostics, useGetIntegrationHub, useGetOpenClawHealth, useGetSettings, useListRecords,
+  useGetAiDiagnostics, useGetIntegrationHub, useGetSettings, useListRecords,
   useRunAiDiagnosticsTest, useTestConnection, useUpdateSettings,
   type AiDiagnosticRun, type AiDiagnosticTestType,
 } from '@workspace/api-client-react';
@@ -66,9 +65,6 @@ export default function Connections() {
       queryKey: getGetIntegrationHubQueryKey(),
       refetchInterval: signedIn ? 60_000 : false,
     },
-  });
-  const openClaw = useGetOpenClawHealth({
-    query: { enabled: signedIn, refetchOnWindowFocus: false, staleTime: 30_000 },
   });
   const agentParams = { kind: 'agent' as const };
   const agents = useListRecords(agentParams, {
@@ -532,57 +528,6 @@ export default function Connections() {
               ))}
             </div>}
         </div>
-        </div>
-      </details>
-      <details className="panel mt-5 p-5" data-testid="panel-openclaw-connection">
-        <summary className="cursor-pointer font-semibold">{t('Gateway OpenClaw', 'Pasarela OpenClaw')} <span className="ml-2 text-xs font-normal text-muted-foreground">{openClaw.data?.status === 'reachable' ? t('Raggiungibile', 'Accesible') : openClaw.data?.status === 'unreachable' ? t('Non raggiungibile', 'No accesible') : t('Non configurato', 'No configurado')}</span></summary>
-        <div className="mt-4">
-        <div className="mb-4 flex items-center gap-3">
-          <Plug className="h-5 w-5 text-primary" />
-          <div>
-            <div className="font-semibold">{t('Gateway OpenClaw', 'Pasarela OpenClaw')}</div>
-            <div className="text-xs text-muted-foreground">
-              {openClaw.data?.connectionMode === 'local_loopback'
-                ? t('Locale sulla Reserved VM · solo loopback', 'Local en Reserved VM · solo loopback')
-                : openClaw.data?.connectionMode === 'external_https'
-                  ? t('Gateway esterno HTTPS · nessun fallback automatico', 'Gateway externo HTTPS · sin respaldo automático')
-                  : t('Adapter separato o locale · nessun fallback automatico', 'Adaptador separado o local · sin respaldo automático')}
-            </div>
-          </div>
-          <span className={'ml-auto flex items-center gap-1.5 font-mono text-xs ' + (
-            openClaw.data?.status === 'reachable' ? 'text-primary' :
-              openClaw.data?.status === 'unreachable' ? 'text-destructive' : 'text-muted-foreground'
-          )} data-testid="status-openclaw">
-            {openClaw.isFetching ? <LoaderCircle className="h-4 w-4 animate-spin" /> :
-              openClaw.data?.status === 'reachable' ? <CheckCircle2 className="h-4 w-4" /> :
-                <CircleDashed className="h-4 w-4" />}
-            {openClaw.isLoading ? t('Verifica in corso', 'Comprobando') :
-              openClaw.data?.status === 'reachable' ? t('Gateway raggiungibile', 'Gateway accesible') :
-                openClaw.data?.status === 'unreachable'
-                  ? t('Gateway non configurato/raggiungibile', 'Gateway no configurado/accesible')
-                  : t('Gateway non configurato', 'Gateway no configurado')}
-          </span>
-        </div>
-        {openClaw.isError && <p className="mb-3 text-sm text-destructive" role="alert">{t('Impossibile verificare il Gateway.', 'No se pudo comprobar el Gateway.')}</p>}
-        <OpenClawVerification state={openClaw.data} t={t} />
-        {openClaw.data?.missingSecrets.length ? (
-          <div className="rounded-md border border-border bg-muted/30 p-3 text-xs">
-            <p className="font-medium">{t('Aggiungi in Replit → Tools → Secrets:', 'Añade en Replit → Tools → Secrets:')}</p>
-            <ul className="mt-1 list-inside list-disc font-mono text-muted-foreground">
-              {openClaw.data.missingSecrets.map((name) => <li key={name}>{name}</li>)}
-            </ul>
-          </div>
-        ) : null}
-        <p className="mt-3 text-xs text-muted-foreground">
-          {openClaw.data?.connectionMode === 'local_loopback'
-            ? t('Il Gateway deve restare vincolato a 127.0.0.1:18789. La porta non va esposta; il token resta nei Secrets server-side.', 'El Gateway debe permanecer ligado a 127.0.0.1:18789. No expongas el puerto; el token permanece en Secrets del servidor.')
-            : t('Gateway esterno: OPENCLAW_GATEWAY_URL deve essere HTTPS e raggiungibile dal backend; OPENCLAW_GATEWAY_TOKEN resta nei Secrets. La modalità locale usa lo script Reserved VM, non un indirizzo WSL remoto.', 'Gateway externo: OPENCLAW_GATEWAY_URL debe ser HTTPS y accesible desde el backend; OPENCLAW_GATEWAY_TOKEN permanece en Secrets. El modo local usa el script Reserved VM, no una dirección WSL remota.')}
-        </p>
-        {openClaw.data?.errorCode && <p className="mt-2 font-mono text-xs text-destructive" data-testid="text-openclaw-error">{openClaw.data.errorCode}</p>}
-        {openClaw.data?.checkedAt && <p className="mt-2 text-[10px] text-muted-foreground">{t('Ultimo controllo:', 'Última comprobación:')} {new Date(openClaw.data.checkedAt).toLocaleString(locale)}</p>}
-        <Button className="mt-3" variant="outline" size="sm" onClick={() => openClaw.refetch()} disabled={openClaw.isFetching} data-testid="button-test-openclaw">
-          <RefreshCw className="mr-1.5 h-3.5 w-3.5" />{openClaw.isFetching ? t('Verifica in corso...', 'Comprobando...') : t('Verifica Gateway', 'Comprobar Gateway')}
-        </Button>
         </div>
       </details>
       <div className="mt-5"><SocialConnectionsPanel /></div>

@@ -28,7 +28,6 @@ import { privateAccess, userId } from "../middlewares/privateAccess";
 import { AGENT_CHAT_ACTIVE_LEASE_MS } from "../lib/agentChatLimits";
 import { providerAvailable, runMetered } from "../lib/aiProvider";
 import { sanitizedAgentChatFailure } from "../lib/agentChatFailure";
-import { completeWithOpenClaw, openClawConfigurationError } from "../lib/openclawProvider";
 import { fail, record, settings, type RecordData } from "../lib/workspace";
 import {
   DEFAULT_AGENT_CHAT_FALLBACK_MODEL,
@@ -580,7 +579,7 @@ async function thread(uid: string, agentId: string, schema: typeof GetAgentChatR
   return schema.parse({
     agentId,
     agentTitle: agent.title,
-    provider: chat.provider,
+    provider: chat.provider === "openai" ? "openai" : "legacy",
     opportunityId: chat.opportunityId ?? null,
     updatedAt: chat.updatedAt.toISOString(),
     isProcessing: !!chat.activeUntil && chat.activeUntil > new Date(),
@@ -714,6 +713,7 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
     eq(agentChats.agentId, agentId),
   ));
   if (!chatConfig) fail(404, "NOT_FOUND");
+  if (chatConfig.provider !== "openai") fail(409, "CHAT_PROVIDER_RESELECT_REQUIRED");
   const selectedLeadContext = input.leadId
     ? await selectedLeadQualifierContext(uid, input.leadId)
     : "";
@@ -782,14 +782,7 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
       eq(agentChats.agentId, agentId),
     ));
   }
-  if (localActivityResponse === null && chatConfig.provider === "openai" && !providerAvailable()) fail(503, "OPENAI_NOT_CONFIGURED");
-  if (localActivityResponse === null && chatConfig.provider === "openclaw") {
-    const configError = openClawConfigurationError();
-    if (configError) fail(503, configError);
-  }
-  if (localActivityResponse === null && chatConfig.provider !== "openai" && chatConfig.provider !== "openclaw") {
-    fail(500, "AGENT_CHAT_PROVIDER_INVALID");
-  }
+  if (localActivityResponse === null && !providerAvailable()) fail(503, "OPENAI_NOT_CONFIGURED");
 
   const now = new Date();
   const [claimed] = await db.update(agentChats).set({
@@ -853,23 +846,6 @@ router.post("/agents/:agentId/chat/messages", async (req, res) => {
         })).filter((message) => message.content);
       if (localActivityResponse !== null) {
         answerContent = localActivityResponse;
-      } else if (chatConfig.provider === "openclaw") {
-        const allowedActions = agentChatAllowedActions(agent.allowedActions);
-        const extraSystemContext = agentCommercialContext(
-          relatedOpportunity?.kind === "opportunity" ? relatedOpportunity : undefined,
-          relatedClient?.kind === "client" ? relatedClient : undefined,
-          relatedLeadContext,
-          relatedActivityContext,
-          allowedActions,
-          crmIntentInstruction,
-        );
-        const messages = buildAgentChatMessages(
-          { ...agent, allowedActions },
-          recentMessages,
-          content,
-          extraSystemContext,
-        );
-        answerContent = await completeWithOpenClaw(messages, chatMaxTokens);
       } else {
         answerContent = await completeAgentChat(
           uid, prefs.model, chatMaxTokens, agent, recentMessages, content,

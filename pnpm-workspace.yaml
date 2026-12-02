@@ -40,7 +40,6 @@ onlyBuiltDependencies:
   - '@swc/core'
   - esbuild
   - msw
-  - openclaw
   - unrs-resolver
 
 overrides:

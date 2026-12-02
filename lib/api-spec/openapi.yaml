@@ -899,15 +899,6 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AiDiagnosticRun" }
-  /openclaw/health:
-    get:
-      operationId: getOpenClawHealth
-      responses:
-        "200":
-          description: Sanitized gateway configuration and health state
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/OpenClawHealthState" }
   /ai/run:
     post:
       operationId: runAi
@@ -2379,18 +2370,6 @@ components:
           maxItems: 20
           items: { $ref: "#/components/schemas/AiDiagnosticRun" }
         quota: { $ref: "#/components/schemas/AiDiagnosticQuota" }
-    OpenClawHealthState:
-      type: object
-      required: [status, connectionMode, missingSecrets, checkedAt, errorCode, authentication, advertisedAlias, modelAvailability]
-      properties:
-        status: { type: string, enum: [not_configured, reachable, unreachable] }
-        connectionMode: { type: string, enum: [local_loopback, external_https], nullable: true }
-        missingSecrets: { type: array, items: { type: string } }
-        checkedAt: { type: string, format: date-time, nullable: true }
-        errorCode: { type: string, nullable: true }
-        authentication: { type: string, enum: [verified, rejected, not_verified] }
-        advertisedAlias: { type: string, nullable: true }
-        modelAvailability: { type: string, enum: [not_verified] }
     AiInput:
       type: object
       required: [recordId, message]
@@ -2529,12 +2508,15 @@ components:
         opportunityId: { type: string, maxLength: 200 }
     AgentChatProvider:
       type: string
-      enum: [openai, openclaw]
+      enum: [openai, legacy]
+    AgentChatProviderSelection:
+      type: string
+      enum: [openai]
     AgentChatProviderInput:
       type: object
       required: [provider]
       properties:
-        provider: { $ref: "#/components/schemas/AgentChatProvider" }
+        provider: { $ref: "#/components/schemas/AgentChatProviderSelection" }
     AgentChatMessage:
       type: object
       required: [id, role, content, status, createdAt, opportunityId, clientId]

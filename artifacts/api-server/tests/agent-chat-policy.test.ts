@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { AGENT_CHAT_ACTIVE_LEASE_MS, OPENCLAW_CHAT_TIMEOUT_MS } from "../src/lib/agentChatLimits";
+import { AGENT_CHAT_ACTIVE_LEASE_MS } from "../src/lib/agentChatLimits";
 import { sanitizedAgentChatFailure } from "../src/lib/agentChatFailure";
 import {
   AGENT_CHAT_RESPONSE_POLICY,
@@ -22,18 +22,16 @@ assert.ok(fullPrompt.startsWith("Agent-specific instructions."));
 assert.ok(fullPrompt.includes("Reference data."));
 assert.ok(fullPrompt.endsWith(AGENT_CHAT_RESPONSE_POLICY), "the global policy must override verbose agent-specific instructions in both normal and retry prompts");
 
-const timeoutDiagnostic = sanitizedAgentChatFailure("openclaw", Object.assign(
+const legacyDiagnostic = sanitizedAgentChatFailure("legacy", Object.assign(
   new Error("private request and provider response must not be logged"),
   { code: "OPENCLAW_TIMEOUT", token: "secret-test-token" },
 ));
-assert.deepEqual(timeoutDiagnostic, { provider: "openclaw", errorCode: "OPENCLAW_TIMEOUT" });
-assert.doesNotMatch(JSON.stringify(timeoutDiagnostic), /private request|provider response|secret-test-token/);
+assert.deepEqual(legacyDiagnostic, { provider: "unknown", errorCode: "AI_REQUEST_FAILED" });
+assert.doesNotMatch(JSON.stringify(legacyDiagnostic), /private request|provider response|secret-test-token/);
 assert.deepEqual(
   sanitizedAgentChatFailure("unknown-provider", Object.assign(new Error("sensitive"), { code: "provider raw body" })),
   { provider: "unknown", errorCode: "AI_REQUEST_FAILED" },
 );
-assert.equal(OPENCLAW_CHAT_TIMEOUT_MS, 60_000);
 assert.equal(AGENT_CHAT_ACTIVE_LEASE_MS, 120_000);
-assert.ok(AGENT_CHAT_ACTIVE_LEASE_MS > OPENCLAW_CHAT_TIMEOUT_MS, "the processing lock must outlast the provider timeout");
 
 console.info("PASS: global concise, natural, bilingual chat policy and sanitized provider failure diagnostics");
