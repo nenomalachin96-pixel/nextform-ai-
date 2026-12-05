@@ -277,10 +277,13 @@ export default function Agents() {
                 </Field>
                 <Field label={t('Fallback (opzionale)', 'Fallback (opcional)')}>
                   <select value={f.aiFallbackModel} onChange={(e) => set('aiFallbackModel', e.target.value)} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" data-testid="select-ai-fallback">
-                    <option value="">{t('Nessun fallback', 'Sin fallback')}</option>
+                    <option value="">{t('Automatico (gpt-4.1-mini e altri modelli)', 'Automático (gpt-4.1-mini y otros modelos)')}</option>
+                    <option value="none">{t('Nessun fallback', 'Sin fallback')}</option>
                     {(models.data?.models ?? []).filter((model) => model.id !== f.aiModel).map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
                   </select>
-                  <p className="mt-1 text-[11px] text-muted-foreground">{t('È solo una preferenza salvata; non commuta provider automaticamente.', 'Solo es una preferencia guardada; no cambia de proveedor automáticamente.')}</p>
+                  <p className="mt-1 text-[11px] text-muted-foreground">{f.aiFallbackModel === 'none'
+                    ? t('Se il modello principale non risponde, la chat mostra un errore invece di cambiare modello.', 'Si el modelo principal no responde, el chat muestra un error en lugar de cambiar de modelo.')
+                    : t('Se il modello principale non risponde, la chat prova il fallback e poi gli altri modelli OpenAI disponibili.', 'Si el modelo principal no responde, el chat prueba el fallback y después los demás modelos de OpenAI disponibles.')}</p>
                 </Field>
                 <Field label={t('maxTokens (1024–4096)', 'maxTokens (1024–4096)')}><Input type="number" min={1024} max={4096} step={1} value={f.maxTokens} onChange={(e) => set('maxTokens', e.target.value)} data-testid="input-agent-max-tokens" /></Field>
                 <div className="sm:col-span-2"><Field label={t('Schema JSON di output (opzionale)', 'Esquema JSON de salida (opcional)')}><Textarea rows={5} className="font-mono text-xs" value={f.outputSchema} onChange={(e) => set('outputSchema', e.target.value)} placeholder={'{\n  "type": "object",\n  "properties": {}\n}'} data-testid="input-output-schema" /></Field></div>

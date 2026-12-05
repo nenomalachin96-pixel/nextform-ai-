@@ -7,6 +7,7 @@ import {
   getGetAcquisitionStrategyQueryKey, getListAcquisitionStrategiesQueryKey, getListRecordsQueryKey,
   useAnalyzeAcquisitionNiche, useCreateAcquisitionStrategy, useCreateRecord, useGenerateAcquisitionOffers,
   useGetAcquisitionStrategy, useListAcquisitionStrategies, useListRecords, useUpdateAcquisitionStrategy, useUpdateRecord,
+  useGetSettings, getGetSettingsQueryKey,
   type AcquisitionOffer, type AcquisitionStrategy, type AcquisitionStrategyData, type AcquisitionStrategyInput,
   type AcquisitionNiche, type AcquisitionProblem, type RecordInput, type WorkRecord,
 } from '@workspace/api-client-react';
@@ -54,6 +55,13 @@ const initialStrategy = (language: 'it' | 'es'): AcquisitionStrategyInput => ({ 
 export default function AcquisitionStrategyPage() {
   const { t, locale } = useI18n();
   const signedIn = useSignedIn();
+  const aiSettings = useGetSettings({ query: { enabled: signedIn, queryKey: getGetSettingsQueryKey() } });
+  // Analysis and offers need real OpenAI output that matches a strict schema; development mock mode cannot serve them.
+  const aiUnavailable = aiSettings.data?.configured === false;
+  const aiUnavailableNote = aiUnavailable && <p className="rounded-md border border-amber-500/40 bg-amber-500/5 p-2 text-xs text-amber-300" role="status" data-testid="acquisition-ai-unavailable">
+    {t('OpenAI non è configurato su questo server (OPENAI_API_KEY): analisi e proposte IA non sono disponibili. Puoi comunque compilare e salvare la strategia a mano.',
+      'OpenAI no está configurado en este servidor (OPENAI_API_KEY): el análisis y las propuestas con IA no están disponibles. Puedes seguir rellenando y guardando la estrategia a mano.')}
+  </p>;
   const queryClient = useQueryClient();
   const params = useParams<{ strategyId?: string }>();
   const [location, setLocation] = useLocation();
@@ -367,11 +375,12 @@ export default function AcquisitionStrategyPage() {
         <h2 className="mt-1 text-xl font-semibold">{t('Analisi orientativa', 'Análisis orientativo')}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{t('L’IA propone spunti da verificare con conversazioni e dati reali.', 'La IA propone ideas para comprobar con conversaciones y datos reales.')}</p>
       </div>
+      {aiUnavailableNote}
       {!draft.data.niches.length && <p className="rounded-md border border-dashed border-border p-5 text-sm text-muted-foreground">{t('Aggiungi una nicchia al passaggio precedente.', 'Añade un nicho en el paso anterior.')}</p>}
       {draft.data.niches.map((niche) => <article key={niche.id} className="rounded-md border border-border p-4" data-testid={`analysis-${niche.id}`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-semibold">{niche.name}</h3>
-          <Button variant="outline" size="sm" onClick={() => analyseNiche(niche)} disabled={analyze.isPending} data-testid={`button-analyze-${niche.id}`}><Sparkles className="mr-2 h-3.5 w-3.5" />{analyze.isPending ? t('Analisi…', 'Analizando…') : t('Genera analisi', 'Generar análisis')}</Button>
+          <Button variant="outline" size="sm" onClick={() => analyseNiche(niche)} disabled={analyze.isPending || aiUnavailable} data-testid={`button-analyze-${niche.id}`}><Sparkles className="mr-2 h-3.5 w-3.5" />{analyze.isPending ? t('Analisi…', 'Analizando…') : t('Genera analisi', 'Generar análisis')}</Button>
         </div>
         {niche.analysis ? <div className="mt-4 space-y-3">
           <div className="rounded bg-primary/5 p-3 text-sm">{niche.analysis.summary}</div>
@@ -395,6 +404,7 @@ export default function AcquisitionStrategyPage() {
         <h2 className="mt-1 text-xl font-semibold">{t('Crea proposte concrete', 'Crea propuestas concretas')}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{t('Da 2 a 4 proposte per nicchia. Prezzi e risultati sono ipotesi modificabili, non promesse.', 'De 2 a 4 propuestas por nicho. Precios y resultados son hipótesis editables, no promesas.')}</p>
       </div>
+      {aiUnavailableNote}
       <div className="flex items-center gap-3">
         <label className="text-sm" htmlFor="offer-count">{t('Numero di proposte IA', 'Número de propuestas de IA')}</label>
         <select id="offer-count" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={offerCount} onChange={(event) => setOfferCount(Number(event.target.value))} data-testid="select-offer-count">{[2, 3, 4].map((count) => <option key={count}>{count}</option>)}</select>
@@ -402,7 +412,7 @@ export default function AcquisitionStrategyPage() {
       {draft.data.niches.map((niche) => <article key={niche.id} className="rounded-md border border-border p-4" data-testid={`offers-${niche.id}`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-semibold">{niche.name}</h3>
-          <Button variant="outline" size="sm" onClick={() => makeOffers(niche)} disabled={generateOffers.isPending} data-testid={`button-generate-offers-${niche.id}`}><Sparkles className="mr-2 h-3.5 w-3.5" />{generateOffers.isPending ? t('Generazione…', 'Generando…') : t('Genera proposte', 'Generar propuestas')}</Button>
+          <Button variant="outline" size="sm" onClick={() => makeOffers(niche)} disabled={generateOffers.isPending || aiUnavailable} data-testid={`button-generate-offers-${niche.id}`}><Sparkles className="mr-2 h-3.5 w-3.5" />{generateOffers.isPending ? t('Generazione…', 'Generando…') : t('Genera proposte', 'Generar propuestas')}</Button>
         </div>
         {(niche.offers ?? []).map((offer) => <div key={offer.id} className="mt-3 space-y-3 rounded-md bg-muted/20 p-3" data-testid={`offer-card-${offer.id}`}>
           <Field label={t('Nome della proposta', 'Nombre de la propuesta')}><Input value={offer.title} onChange={(event) => updateOffer(niche.id, offer.id, { title: event.target.value })} data-testid={`input-offer-title-${offer.id}`} /></Field>

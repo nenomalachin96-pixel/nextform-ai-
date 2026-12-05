@@ -78,6 +78,7 @@ import type {
   CsvInput,
   DeveloperWebhook,
   DeveloperWebhookCreated,
+  DeveloperWebhookDeliveryStatus,
   DeveloperWebhookInput,
   DeveloperWebhookUpdate,
   DocumentItem,
@@ -9516,6 +9517,101 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       > => {
       return useMutation(getCreateDeveloperWebhookMutationOptions(options), queryClient);
     }
+
+export const getGetDeveloperWebhookDeliveryStatusUrl = () => {
+
+
+
+
+  return `/api/developer/webhooks/status`
+}
+
+export const getDeveloperWebhookDeliveryStatus = async ( options?: Parameters<typeof customFetch>[1]): Promise<DeveloperWebhookDeliveryStatus> => {
+
+  return customFetch<DeveloperWebhookDeliveryStatus>(getGetDeveloperWebhookDeliveryStatusUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetDeveloperWebhookDeliveryStatusQueryKey = () => {
+    return [
+    `/api/developer/webhooks/status`
+    ] as const;
+    }
+
+
+export const getGetDeveloperWebhookDeliveryStatusQueryOptions = <TData = Awaited<ReturnType<typeof getDeveloperWebhookDeliveryStatus>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDeveloperWebhookDeliveryStatus>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetDeveloperWebhookDeliveryStatusQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getDeveloperWebhookDeliveryStatus>>> = ({ signal }) => getDeveloperWebhookDeliveryStatus({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getDeveloperWebhookDeliveryStatus>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetDeveloperWebhookDeliveryStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getDeveloperWebhookDeliveryStatus>>>
+export type GetDeveloperWebhookDeliveryStatusQueryError = ErrorType<unknown>
+
+
+export function useGetDeveloperWebhookDeliveryStatus<TData = Awaited<ReturnType<typeof getDeveloperWebhookDeliveryStatus>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDeveloperWebhookDeliveryStatus>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getDeveloperWebhookDeliveryStatus>>,
+          TError,
+          Awaited<ReturnType<typeof getDeveloperWebhookDeliveryStatus>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetDeveloperWebhookDeliveryStatus<TData = Awaited<ReturnType<typeof getDeveloperWebhookDeliveryStatus>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDeveloperWebhookDeliveryStatus>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getDeveloperWebhookDeliveryStatus>>,
+          TError,
+          Awaited<ReturnType<typeof getDeveloperWebhookDeliveryStatus>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetDeveloperWebhookDeliveryStatus<TData = Awaited<ReturnType<typeof getDeveloperWebhookDeliveryStatus>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDeveloperWebhookDeliveryStatus>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useGetDeveloperWebhookDeliveryStatus<TData = Awaited<ReturnType<typeof getDeveloperWebhookDeliveryStatus>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDeveloperWebhookDeliveryStatus>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetDeveloperWebhookDeliveryStatusQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getUpdateDeveloperWebhookUrl = (webhookId: string,) => {
 

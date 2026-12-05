@@ -46,7 +46,7 @@ export function errMsg(e: unknown): string {
       INVALID_PROJECT_REFERENCE: ['Il progetto selezionato non è disponibile per questo account.', 'El proyecto seleccionado no está disponible para esta cuenta.'],
       INVALID_PROMPT_REFERENCE: ['Il prompt collegato non è disponibile per questo account.', 'El prompt vinculado no está disponible para esta cuenta.'],
       DUPLICATE: ['Opportunità duplicata: stesso sito o nome e zona.', 'Oportunidad duplicada: mismo sitio o nombre y zona.'],
-      RECORD_IN_USE: ['Record collegato ad altri elementi: scollegali prima di eliminarlo.', 'Registro vinculado a otros elementos: desvincúlalos antes de eliminarlo.'],
+      RECORD_IN_USE: ['Record collegato ad altri elementi o documenti: scollegali o elimina i documenti prima di eliminarlo.', 'Registro vinculado a otros elementos o documentos: desvincúlalos o elimina los documentos antes de eliminarlo.'],
       KIND_IMMUTABLE: ['Il tipo di record non può essere modificato.', 'No se puede cambiar el tipo de registro.'],
       VERSION_LIMIT: ['Limite di versioni raggiunto.', 'Se alcanzó el límite de versiones.'],
       CSV_HEADERS: ['Il CSV deve contenere almeno le colonne title e source.', 'El CSV debe incluir al menos las columnas title y source.'],

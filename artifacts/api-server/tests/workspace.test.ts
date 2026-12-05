@@ -6,7 +6,7 @@ import {
   acquisitionStrategies, agentChatMessages, agentChats, db, opportunityActivities, opportunityStageHistory, pool, socialAccounts, socialConnectionStates, socialOAuthStates,
   socialQueueItems, workRecords, workSettings, workUsage, integrationConnections, integrationOAuthStates,
   integrationAuditLogs, integrationAutomationRuns, integrationAutomationRules, integrationCapabilityStates, leadInbox, leadInboxMessages,
-  outlookCalendarEventOperations,
+  outlookCalendarEventOperations, documentAttachments,
 } from "@workspace/db";
 import { saveRecord, records, record, validateInput } from "../src/lib/workspace";
 import { csvOpportunities } from "../src/lib/csvImport";
@@ -240,6 +240,18 @@ async function main() {
     await saveRecord(a, { kind: "project", title: "Verification project", clientId: client.id, dueDate: "2026-12-01", status: "active" });
     await assert.rejects(() => saveRecord(b, { kind: "project", title: "Wrong client", clientId: client.id }), { code: "INVALID_REFERENCE" });
     await assert.rejects(() => invoke(recordsRouter, "/records/:id", "delete", a, {}, { id: client.id }), { code: "RECORD_IN_USE" });
+    const documentOwner = await saveRecord(a, { kind: "client", title: "Client with attached document" });
+    const attachedDocumentId = randomUUID();
+    await db.insert(documentAttachments).values({
+      userId: a, id: attachedDocumentId, entityKind: "client", entityId: documentOwner.id,
+      fileName: "contract.pdf", category: "contract", documentDate: "2026-01-01", mimeType: "application/pdf",
+      fileSize: 10, objectPath: `bucket/documents/${attachedDocumentId}`, status: "ready",
+    });
+    await assert.rejects(() => invoke(recordsRouter, "/records/:id", "delete", a, {}, { id: documentOwner.id }),
+      { code: "RECORD_IN_USE" }, "a record with attached documents cannot be deleted and orphan its files");
+    await db.delete(documentAttachments).where(and(eq(documentAttachments.userId, a), eq(documentAttachments.id, attachedDocumentId)));
+    await invoke(recordsRouter, "/records/:id", "delete", a, {}, { id: documentOwner.id });
+    await assert.rejects(() => record(a, documentOwner.id), { code: "NOT_FOUND" });
     assert.throws(() => validateInput({ kind: "project", title: "Bad date", dueDate: "2026-02-30" }, []), { code: "INVALID_DATE" });
 
     await assert.rejects(() => saveRecord(a, { kind: "opportunity", title: "Missing action", source: "manual" }),

@@ -83,10 +83,18 @@ export function getAiModel(modelId: string) {
   return AI_MODELS.find((model) => model.id === modelId) ?? null;
 }
 
+/** Stored as an agent's aiFallbackModel to disable every automatic model switch. */
+export const NO_FALLBACK_MODEL = "none";
+
 export function resolveAgentChatModelCandidates(
   configuredModel?: string | null,
   configuredFallback?: string | null,
 ): string[] {
+  if (configuredFallback === NO_FALLBACK_MODEL) {
+    const primary = AI_MODELS.find((model) => model.provider === "openai" && model.id === configuredModel)
+      ?? AI_MODELS.find((model) => model.provider === "openai" && model.id === DEFAULT_AGENT_CHAT_MODEL);
+    return primary ? [primary.id] : [];
+  }
   const selected = new Set([configuredModel, configuredFallback]);
   const enabled = AI_MODELS.filter((model) => model.provider === "openai"
     && (model.automaticFallback !== false || selected.has(model.id)));

@@ -43,6 +43,11 @@ yarn-error.log
 testem.log
 /typings
 
+# Local environment (secrets); .env.example documents every variable
+.env
+.env.*
+!.env.example
+
 # System Files
 .DS_Store
 Thumbs.db

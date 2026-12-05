@@ -8,12 +8,13 @@ import {
   CreateDeveloperApiKeyResponse,
   CreateDeveloperWebhookBody,
   CreateDeveloperWebhookResponse,
+  GetDeveloperWebhookDeliveryStatusResponse,
   UpdateDeveloperWebhookBody,
 } from "@workspace/api-zod";
 import { apiKeys, apiWebhooks, db, domainEvents, type ApiKeyScope, type AiEventType } from "@workspace/db";
 import { privateAccess, userId } from "../middlewares/privateAccess";
 import { fail, isCalendarDate, saveRecord } from "../lib/workspace";
-import { encryptWebhookSecret, publishDomainEvent, validateWebhookTarget } from "../lib/webhookDelivery";
+import { encryptWebhookSecret, publishDomainEvent, validateWebhookTarget, webhookWorkerEnabled } from "../lib/webhookDelivery";
 
 const admin: IRouter = Router();
 admin.use(privateAccess);
@@ -82,6 +83,10 @@ admin.get("/developer/webhooks", async (req, res): Promise<void> => {
     .where(eq(apiWebhooks.userId, userId(req)))
     .orderBy(desc(apiWebhooks.createdAt));
   res.json(rows.map(webhookResponse));
+});
+
+admin.get("/developer/webhooks/status", (_req, res): void => {
+  res.json(GetDeveloperWebhookDeliveryStatusResponse.parse({ deliveryEnabled: webhookWorkerEnabled() }));
 });
 
 admin.post("/developer/webhooks", async (req, res): Promise<void> => {

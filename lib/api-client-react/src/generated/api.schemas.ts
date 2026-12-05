@@ -2938,6 +2938,10 @@ export interface DeveloperWebhookUpdate {
   enabled?: boolean;
 }
 
+export interface DeveloperWebhookDeliveryStatus {
+  deliveryEnabled: boolean;
+}
+
 export interface DeveloperWebhook {
   id: string;
   name: string;

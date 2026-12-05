@@ -5,7 +5,7 @@ import { CreateRecordBody, CreateRecordResponse } from "@workspace/api-zod";
 import { z } from "zod";
 import { validateAllowedActions } from "./agentActions";
 import { parseOutputSchema } from "./structuredOutput";
-import { getAiModel } from "./aiModels";
+import { getAiModel, NO_FALLBACK_MODEL } from "./aiModels";
 import { preservePromptCasePlan } from "./promptCasePlan";
 
 export type Input = z.infer<typeof CreateRecordBody>;
@@ -144,7 +144,9 @@ export function validateInput(data: Input, all: RecordData[], options?: { allowL
     parseOutputSchema(data.outputSchema);
     if ((data.aiProvider ?? "openai") !== "openai") fail(400, "AI_PROVIDER_UNSUPPORTED");
     if (data.aiModel && !getAiModel(data.aiModel)) fail(400, "AI_MODEL_UNSUPPORTED");
-    if (data.aiFallbackModel && !getAiModel(data.aiFallbackModel)) fail(400, "AI_MODEL_UNSUPPORTED");
+    if (data.aiFallbackModel && data.aiFallbackModel !== NO_FALLBACK_MODEL && !getAiModel(data.aiFallbackModel)) {
+      fail(400, "AI_MODEL_UNSUPPORTED");
+    }
   }
   if (data.kind === "opportunity") {
     const stage = normalizeOpportunityStage(data.status);

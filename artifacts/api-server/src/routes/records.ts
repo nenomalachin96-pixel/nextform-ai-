@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
-import { acquisitionStrategies, agentChatMessages, agentChats, db, leadInbox, workRecords } from "@workspace/db";
+import { acquisitionStrategies, agentChatMessages, agentChats, db, documentAttachments, leadInbox, workRecords } from "@workspace/db";
 import {
   ListRecordsQueryParams, ListRecordsResponse, CreateRecordBody,
   UpdateRecordBody, UpdateRecordParams, DeleteRecordParams, GetSummaryResponse,
@@ -81,6 +81,12 @@ router.delete("/records/:id", async (req, res) => {
       or(eq(leadInbox.clientId, id), eq(leadInbox.opportunityId, id)),
     )).limit(1);
     if (linkedLead) fail(409, "RECORD_IN_USE");
+    // Attached files would otherwise be orphaned: hidden from the archive but still in storage.
+    const [linkedDocument] = await tx.select({ id: documentAttachments.id }).from(documentAttachments).where(and(
+      eq(documentAttachments.userId, uid),
+      eq(documentAttachments.entityId, id),
+    )).limit(1);
+    if (linkedDocument) fail(409, "RECORD_IN_USE");
     if (target.kind === "opportunity") {
       await tx.update(agentChats).set({ opportunityId: null }).where(and(
         eq(agentChats.userId, uid),

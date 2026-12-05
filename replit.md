@@ -9,7 +9,9 @@ Workspace operativo per consulenza IA: prompt, agenti testuali, opportunità, cl
 - `pnpm run build` — typecheck + build all packages
 - `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
 - `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
-- Required env: managed `DATABASE_URL` and Clerk secrets provisioned through Auth.
+- Required env: `DATABASE_URL`, `SESSION_SECRET` (local password auth; there is no Clerk), `PORT`, `BASE_PATH`. Every variable the code reads is documented in `.env.example`.
+- Document storage is S3-compatible (`PRIVATE_OBJECT_DIR` + `S3_*`); the Replit object-storage sidecar is no longer used.
+- Webhook delivery and the scheduled Outlook sync run only in production unless `NEXTFORM_ENABLE_WEBHOOK_WORKER=1` / `NEXTFORM_ENABLE_SCHEDULED_OUTLOOK_SYNC=1`; the UI says when they are off.
 - Optional secret: `OPENAI_API_KEY` — only the API server reads it. Without it real OpenAI calls are disabled; an explicitly opted-in `AI_PROVIDER=mock` works only in development and is visibly labeled as simulated. Never accept keys in a browser form. API usage may incur charges; no automatic setup or subscription purchase.
 
 ## Stack
@@ -49,7 +51,7 @@ Workspace operativo per consulenza IA: prompt, agenti testuali, opportunità, cl
 
 ## Gotchas
 
-- Test-only fixture identities are not proof of live sign-in; check the actual Clerk flow with a real signed-in session when possible. A signed-out screenshot cannot verify private pages.
+- Test-only fixture identities are not proof of live sign-in; check the actual sign-in flow with a real signed-in session when possible. A signed-out screenshot cannot verify private pages.
 - The proxy routes `/api` separately from the frontend root. The backend must run before the frontend can fetch user data.
 
 ## Pointers

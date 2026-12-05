@@ -6,7 +6,8 @@ import {
   updateWebsiteLeadSourceActivation, useListWebsiteLeadSources,
   getListDeveloperApiKeysQueryKey, getListDeveloperWebhooksQueryKey,
   revokeDeveloperApiKey, updateDeveloperWebhook, useListDeveloperApiKeys,
-  useListDeveloperWebhooks,
+  useListDeveloperWebhooks, useGetDeveloperWebhookDeliveryStatus,
+  getGetDeveloperWebhookDeliveryStatusQueryKey,
   type ApiKeyInput, type ApiKeyScope, type DeveloperWebhookInput, type DeveloperWebhookUpdate,
   type WebsiteLeadSourceActivationInput, type WebsiteLeadSourceInput,
 } from '@workspace/api-client-react';
@@ -29,6 +30,8 @@ export default function ApiWebhooks() {
   const qc = useQueryClient();
   const keys = useListDeveloperApiKeys({ query: { enabled: signedIn, queryKey: getListDeveloperApiKeysQueryKey() } });
   const hooks = useListDeveloperWebhooks({ query: { enabled: signedIn, queryKey: getListDeveloperWebhooksQueryKey() } });
+  const deliveryStatus = useGetDeveloperWebhookDeliveryStatus({ query: { enabled: signedIn, queryKey: getGetDeveloperWebhookDeliveryStatusQueryKey() } });
+  const deliveryDisabled = deliveryStatus.data?.deliveryEnabled === false;
   const websiteSources = useListWebsiteLeadSources({ query: { enabled: signedIn, queryKey: getListWebsiteLeadSourcesQueryKey() } });
   const createKey = useMutation({ mutationFn: (body: ApiKeyInput) => createDeveloperApiKey(body) });
   const revokeKey = useMutation({ mutationFn: (id: string) => revokeDeveloperApiKey(id) });
@@ -241,6 +244,12 @@ export default function ApiWebhooks() {
       <section className="panel min-w-0 p-5" data-testid="panel-webhooks">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-center gap-3"><span className="flex h-9 w-9 items-center justify-center rounded-md border border-primary/25 bg-primary/10 text-primary"><Webhook className="h-4 w-4" /></span><div><h2 className="font-semibold">{t('Webhook', 'Webhooks')}</h2><p className="text-xs text-muted-foreground">{t('Consegna eventi disattivata finché non la abiliti.', 'La entrega de eventos permanece desactivada hasta que la habilites.')}</p></div></div>
+          {deliveryDisabled && <p className="mt-3 rounded-md border border-destructive/40 bg-destructive/5 p-2 text-xs text-destructive" role="status" data-testid="webhook-delivery-disabled">
+            {t(
+              'Invio webhook disattivato su questo server: gli eventi vengono messi in coda ma non inviati, anche per i webhook attivi. Imposta NEXTFORM_ENABLE_WEBHOOK_WORKER=1 (o usa NODE_ENV=production).',
+              'Envío de webhooks desactivado en este servidor: los eventos se ponen en cola pero no se envían, aunque el webhook esté activo. Define NEXTFORM_ENABLE_WEBHOOK_WORKER=1 (o usa NODE_ENV=production).',
+            )}
+          </p>}
           <Button size="sm" onClick={() => { setHookForm((value) => !value); setFormError(''); }} data-testid="button-new-webhook"><Plus className="mr-1.5 h-3.5 w-3.5" />{t('Aggiungi webhook', 'Añadir webhook')}</Button>
         </div>
         {hookForm && <div className="mt-4 space-y-4 rounded-md border border-border bg-muted/20 p-4">

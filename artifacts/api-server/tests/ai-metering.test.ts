@@ -69,6 +69,10 @@ try {
     "adding a model cannot silently extend the requests made by existing agents");
   assert.equal(resolveAgentChatModelCandidates("gpt-6-luna")[0], "gpt-6-luna");
   assert.equal(resolveAgentChatModelCandidates("gpt-4o-mini", "gpt-6-luna")[1], "gpt-6-luna");
+  assert.deepEqual(resolveAgentChatModelCandidates("gpt-5-mini", "none"), ["gpt-5-mini"],
+    "an agent saved with no fallback must never switch to another model");
+  assert.deepEqual(resolveAgentChatModelCandidates(undefined, "none"), ["gpt-4o-mini"],
+    "no fallback still uses the workspace default as its only model");
   let lunaRequests = 0;
   globalThis.fetch = async (input, init) => {
     lunaRequests++;

@@ -117,6 +117,7 @@ export * from './createSocialQueueItem';
 export * from './csvInput';
 export * from './developerWebhook';
 export * from './developerWebhookCreated';
+export * from './developerWebhookDeliveryStatus';
 export * from './developerWebhookInput';
 export * from './developerWebhookUpdate';
 export * from './documentCategory';

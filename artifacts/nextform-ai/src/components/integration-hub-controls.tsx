@@ -206,7 +206,7 @@ export function IntegrationHubControls({
       profile_connection: ['Collega solo il profilo; non abilita messaggi.', 'Conecta solo el perfil; no habilita mensajes.'],
       inbound_email_read: ['Lettura email autorizzata; nessun invio.', 'Lectura de correo autorizada; no se envían mensajes.'],
       manual_lead_preview: ['I lead restano in anteprima fino alla conferma.', 'Los leads quedan en vista previa hasta confirmarlos.'],
-      incremental_inbox_sync: ['Nuove email controllate in modo incrementale ogni 5 minuti.', 'El correo nuevo se revisa de forma incremental cada 5 minutos.'],
+      incremental_inbox_sync: ['Nuove email controllate in modo incrementale.', 'El correo nuevo se revisa de forma incremental.'],
       local_commercial_filter: ['Criteri locali; il contenuto non viene inviato a servizi IA.', 'Criterios locales; el contenido no se envía a servicios de IA.'],
       lead_creation_requires_confirmation: ['Nessun lead viene creato senza conferma.', 'No se crea ningún lead sin confirmación.'],
       calendar_events_read: ['Legge eventi e disponibilità su richiesta.', 'Lee eventos y disponibilidad cuando lo solicitas.'],
@@ -306,10 +306,15 @@ export function IntegrationHubControls({
               </p>}
             {provider.id === 'email' && <p className="mt-1 text-xs text-muted-foreground" data-testid="integration-email-pending-count">
               {canSyncEmail
-                ? t(
-                  `Candidati in attesa: ${provider.pendingCandidates ?? 0} · controllo automatico ogni 5 minuti`,
-                  `Candidatos pendientes: ${provider.pendingCandidates ?? 0} · revisión automática cada 5 minutos`,
-                )
+                ? provider.automaticSyncEnabled
+                  ? t(
+                    `Candidati in attesa: ${provider.pendingCandidates ?? 0} · controllo automatico ogni 5 minuti`,
+                    `Candidatos pendientes: ${provider.pendingCandidates ?? 0} · revisión automática cada 5 minutos`,
+                  )
+                  : t(
+                    `Candidati in attesa: ${provider.pendingCandidates ?? 0} · controllo automatico disattivato su questo server; usa la sincronizzazione manuale`,
+                    `Candidatos pendientes: ${provider.pendingCandidates ?? 0} · revisión automática desactivada en este servidor; usa la sincronización manual`,
+                  )
                 : t('Collega Outlook per attivare la sincronizzazione automatica.', 'Conecta Outlook para activar la sincronización automática.')}
             </p>}
             {provider.requiredSecrets.length > 0 && <div className="mt-1 text-xs" data-testid={`missing-secrets-${provider.id}`}>

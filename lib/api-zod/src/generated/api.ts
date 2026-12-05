@@ -6113,6 +6113,11 @@ export const CreateDeveloperWebhookResponse = zod.object({
 })
 
 
+export const GetDeveloperWebhookDeliveryStatusResponse = zod.object({
+  "deliveryEnabled": zod.boolean()
+})
+
+
 export const UpdateDeveloperWebhookParams = zod.object({
   "webhookId": zod.coerce.string()
 })
