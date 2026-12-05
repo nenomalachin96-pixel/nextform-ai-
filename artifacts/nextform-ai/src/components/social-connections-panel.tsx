@@ -82,7 +82,7 @@ export function SocialConnectionsPanel() {
                 {connection?.provider && <p className="mt-2 text-xs text-muted-foreground">{t('Provider:', 'Proveedor:')} {connection.provider}</p>}
                 {isInstagram && missing.length > 0 && (
                   <div className="mt-3 rounded-md border border-border bg-muted/30 p-3 text-xs">
-                    <p className="font-medium">{t('Aggiungi questi Secrets in Replit → Tools → Secrets:', 'Añade estos Secrets en Replit → Tools → Secrets:')}</p>
+                    <p className="font-medium">{t('Aggiungi queste variabili d’ambiente al server (.env o pannello dell’hosting):', 'Añade estas variables de entorno al servidor (.env o panel del hosting):')}</p>
                     <ul className="mt-2 list-inside list-disc font-mono text-muted-foreground">
                       {missing.map((name) => <li key={name}>{name}</li>)}
                     </ul>

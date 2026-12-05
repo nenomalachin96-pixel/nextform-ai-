@@ -208,8 +208,8 @@ export default function Connections() {
     : diagnostics.data?.runs ?? [];
   const diagnosticErrorText = (code: string) => {
     const messages: Record<string, [string, string]> = {
-      OPENAI_NOT_CONFIGURED: ['Configura OPENAI_API_KEY nei Secrets protetti di Replit.', 'Configura OPENAI_API_KEY en los Secrets protegidos de Replit.'],
-      OPENAI_CREDENTIALS: ['OpenAI ha rifiutato la chiave (401). Sostituiscila nei Secrets di Replit.', 'OpenAI rechazó la clave (401). Sustitúyela en los Secrets de Replit.'],
+      OPENAI_NOT_CONFIGURED: ['Configura OPENAI_API_KEY nelle variabili d’ambiente del server.', 'Configura OPENAI_API_KEY en las variables de entorno del servidor.'],
+      OPENAI_CREDENTIALS: ['OpenAI ha rifiutato la chiave (401). Sostituiscila nelle variabili d’ambiente del server.', 'OpenAI rechazó la clave (401). Sustitúyela en las variables de entorno del servidor.'],
       OPENAI_ACCESS_DENIED: ['Accesso negato dal provider: verifica i permessi API.', 'El proveedor denegó el acceso: revisa los permisos de la API.'],
       OPENAI_QUOTA_INSUFFICIENT: ['Quota o budget API insufficiente.', 'Cuota o presupuesto de API insuficiente.'],
       OPENAI_RATE_LIMIT: ['Limite temporaneo del provider raggiunto; riprova più tardi.', 'Se alcanzó el límite temporal del proveedor; inténtalo más tarde.'],
@@ -394,7 +394,7 @@ export default function Connections() {
               <summary className="cursor-pointer font-semibold text-foreground">{t('Configurazione OpenAI', 'Configuración de OpenAI')} <span className="ml-2 text-xs font-normal text-muted-foreground">{t('Istruzioni tecniche e sicurezza', 'Instrucciones técnicas y seguridad')}</span></summary>
               <div className="mt-4">
               <div className="kicker mb-2">{t('Configurazione opzionale', 'Configuración opcional')}</div>
-              <p>{t('L\'AI è facoltativa. Nell\'editor Replit apri Strumenti (Tools) → Secrets → New Secret. Inserisci OPENAI_API_KEY come nome e la tua chiave come valore esclusivamente nel campo protetto di Replit. Non incollarla in questa app, in chat o nei log.', 'La IA es opcional. En el editor de Replit abre Herramientas (Tools) → Secrets → New Secret. Introduce OPENAI_API_KEY como nombre y tu clave como valor únicamente en el campo protegido de Replit. No la pegues en esta app, en el chat ni en los registros.')}</p>
+              <p>{t('L\'AI è facoltativa. Imposta OPENAI_API_KEY nelle variabili d’ambiente del server (file .env o pannello dell’hosting) e riavvia l’API. Non incollarla in questa app, in chat o nei log.', 'La IA es opcional. Define OPENAI_API_KEY en las variables de entorno del servidor (archivo .env o panel del hosting) y reinicia la API. No la pegues en esta app, en el chat ni en los registros.')}</p>
               <p className="mt-2">{t('Dopo il salvataggio, arresta e riavvia il workflow API Server, poi ricarica Connessioni. Lo stato indica se la chiave è presente; solo «Testa connessione» ne verifica il funzionamento con una richiesta reale. Nessun test viene eseguito automaticamente.', 'Tras guardar, detén y reinicia el workflow API Server y recarga Conexiones. El estado indica si la clave está presente; solo «Probar conexión» comprueba su funcionamiento con una solicitud real. No se ejecuta ninguna prueba automáticamente.')}</p>
               <p className="mt-2">{t('Un abbonamento ChatGPT non include l\'accesso API. I test possono generare costi addebitati dal provider.', 'Una suscripción a ChatGPT no incluye acceso a la API. Las pruebas pueden generar cargos del proveedor.')}</p>
               <p className="mt-2">{t('Altri provider sono solo un\'estensione futura: nessuna connessione attiva.', 'Otros proveedores son solo una extensión futura: ninguna conexión activa.')}</p>
@@ -472,7 +472,7 @@ export default function Connections() {
               >{t('Simulazione tool CRM', 'Simulación de herramienta CRM')}</Button>
               {runDiagnostic.isPending && <span className="flex items-center gap-2 text-sm text-muted-foreground" role="status"><LoaderCircle className="h-4 w-4 animate-spin" />{t('Test in corso…', 'Prueba en curso…')}</span>}
             </div>
-            {!s?.configured && <p className="mt-2 text-xs text-muted-foreground">{t('Test disabilitati: aggiungi OPENAI_API_KEY nei Secrets protetti di Replit e riavvia il workflow API.', 'Pruebas desactivadas: añade OPENAI_API_KEY en los Secrets protegidos de Replit y reinicia el workflow API.')}</p>}
+            {!s?.configured && <p className="mt-2 text-xs text-muted-foreground">{t('Test disabilitati: aggiungi OPENAI_API_KEY alle variabili d’ambiente del server e riavvia l’API.', 'Pruebas desactivadas: añade OPENAI_API_KEY a las variables de entorno del servidor y reinicia la API.')}</p>}
             {agents.isError && <p className="mt-2 text-sm text-destructive" role="alert">{t('Non è stato possibile caricare gli agenti.', 'No se pudieron cargar los agentes.')}</p>}
             {!agents.isLoading && agents.data?.length === 0 && <p className="mt-2 text-xs text-muted-foreground">{t('Crea prima un agente nella sezione Agenti.', 'Primero crea un agente en la sección Agentes.')}</p>}
           </div>

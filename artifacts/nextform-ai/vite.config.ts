@@ -79,6 +79,11 @@ export default defineConfig({
     strictPort: true,
     host: '0.0.0.0',
     allowedHosts: true,
+    // Outside Replit nothing routes /api to the API server; set
+    // API_PROXY_TARGET (e.g. http://127.0.0.1:8080) for local development.
+    ...(process.env.API_PROXY_TARGET
+      ? { proxy: { '^/api(/|$)': { target: process.env.API_PROXY_TARGET, changeOrigin: false } } }
+      : {}),
     fs: {
       strict: true,
     },

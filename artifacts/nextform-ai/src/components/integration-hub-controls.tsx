@@ -320,7 +320,7 @@ export function IntegrationHubControls({
             {provider.requiredSecrets.length > 0 && <div className="mt-1 text-xs" data-testid={`missing-secrets-${provider.id}`}>
               <span className="text-muted-foreground">{t('Secrets mancanti:', 'Secrets pendientes:')} </span>
               {provider.requiredSecrets.map((secret) => <code className="mr-1 rounded bg-muted px-1" key={secret}>{secret}</code>)}
-              <span className="block text-muted-foreground">{t('Aggiungili nei Secrets di Replit; i valori non sono mostrati in questa pagina.', 'Añádelos en Secrets de Replit; esta página no muestra sus valores.')}</span>
+              <span className="block text-muted-foreground">{t('Aggiungili alle variabili d’ambiente del server (.env o pannello dell’hosting); i valori non sono mostrati in questa pagina.', 'Añádelos a las variables de entorno del servidor (.env o panel del hosting); esta página no muestra sus valores.')}</span>
             </div>}
             {(provider.id === 'email' || provider.id === 'outlook_calendar') && provider.requiredSecrets.length > 0 && <MicrosoftOAuthSetupNotice
               missingSecrets={provider.requiredSecrets}

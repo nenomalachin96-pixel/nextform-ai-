@@ -41,8 +41,8 @@ export function MicrosoftOAuthSetupNotice({
     </p>
     <p className="mt-1 text-muted-foreground">
       {t(
-        'Aggiungi questi nomi ai Secrets di Replit; non inserire i valori nel codice o nella chat:',
-        'Añade estos nombres a Secrets de Replit; no pongas los valores en el código ni en el chat:',
+        'Aggiungi questi nomi alle variabili d’ambiente del server (.env o pannello dell’hosting); non inserire i valori nel codice o nella chat:',
+        'Añade estos nombres a las variables de entorno del servidor (.env o panel del hosting); no pongas los valores en el código ni en el chat:',
       )}
     </p>
     <div className="mt-1 flex flex-wrap gap-1">

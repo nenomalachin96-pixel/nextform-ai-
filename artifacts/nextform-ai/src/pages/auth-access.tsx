@@ -19,9 +19,9 @@ function messageFor(error: string, t: (it: string, es: string) => string) {
     INVALID_SETUP_INPUT: ['Controlla email e requisiti della password.', 'Comprueba el correo y los requisitos de la contraseña.'],
     PASSWORD_WEAK: ['Usa almeno 12 caratteri con maiuscola, minuscola, numero e simbolo.', 'Usa al menos 12 caracteres con mayúscula, minúscula, número y símbolo.'],
     OWNER_ALREADY_CREATED: ['Il proprietario è già stato creato. Accedi.', 'El propietario ya está creado. Inicia sesión.'],
-    LEGACY_USERS_AMBIGUOUS: ['Setup bloccato: i dati precedenti appartengono a più identità. Contatta l’amministratore Replit prima di proseguire.', 'Configuración bloqueada: los datos anteriores pertenecen a varias identidades. Contacta con el administrador de Replit antes de continuar.'],
+    LEGACY_USERS_AMBIGUOUS: ['Setup bloccato: i dati precedenti appartengono a più identità. Contatta l’amministratore del server prima di proseguire.', 'Configuración bloqueada: los datos anteriores pertenecen a varias identidades. Contacta con el administrador del servidor antes de continuar.'],
     INVALID_RESET_INPUT: ['Controlla il token e i requisiti della password.', 'Comprueba el token y los requisitos de la contraseña.'],
-    RESET_TOKEN_INVALID_OR_EXPIRED: ['Token non valido o scaduto. Generane uno nuovo dal terminale Replit.', 'Token no válido o caducado. Genera uno nuevo desde la terminal de Replit.'],
+    RESET_TOKEN_INVALID_OR_EXPIRED: ['Token non valido o scaduto. Generane uno nuovo dal terminale del server.', 'Token no válido o caducado. Genera uno nuevo desde la terminal del servidor.'],
     AUTH_NOT_CONFIGURED: ['Configurazione server incompleta: SESSION_SECRET manca o è troppo corta.', 'Configuración del servidor incompleta: falta SESSION_SECRET o es demasiado corta.'],
     FORBIDDEN_ORIGIN: ['Richiesta rifiutata per origine non valida.', 'Solicitud rechazada por un origen no válido.'],
     AUTH_SERVER_UNAVAILABLE: ['Server di autenticazione non raggiungibile.', 'No se puede conectar con el servidor de autenticación.'],
@@ -92,7 +92,7 @@ export function AuthAccessPage({ mode }: { mode: AuthMode }) {
   const subtitle = isSetup
     ? t('Questo passaggio crea l’unico account proprietario. Non verrà effettuato l’accesso automatico.', 'Este paso crea la única cuenta de propietario. No se iniciará sesión automáticamente.')
     : isReset
-      ? t('Inserisci il token monouso creato dal terminale Replit del progetto.', 'Introduce el token de un solo uso creado desde la terminal de Replit del proyecto.')
+      ? t('Inserisci il token monouso creato dal terminale del server del progetto.', 'Introduce el token de un solo uso creado desde la terminal del servidor del proyecto.')
       : t('Software operativo privato dell’agenzia.', 'Software operativo privado de la agencia.');
 
   return <AuthFrame>
@@ -133,7 +133,7 @@ export function AuthAccessPage({ mode }: { mode: AuthMode }) {
       </form>
       {mode === 'login' && <div className="mt-5 border-t border-border pt-4 text-sm">
         <p className="text-muted-foreground">{t('Hai dimenticato la password?', '¿Has olvidado la contraseña?')}</p>
-        <p className="mt-2 text-muted-foreground">{t('Genera un token dal terminale Replit del progetto e poi inseriscilo nel modulo di recupero.', 'Genera un token desde la terminal de Replit del proyecto y luego introdúcelo en el formulario de recuperación.')}</p>
+        <p className="mt-2 text-muted-foreground">{t('Genera un token dal terminale del server del progetto e poi inseriscilo nel modulo di recupero.', 'Genera un token desde la terminal del servidor del proyecto y luego introdúcelo en el formulario de recuperación.')}</p>
         <code className="mt-2 block overflow-x-auto rounded bg-muted px-2 py-1.5 text-xs">pnpm auth:reset-token -- &lt;email-account&gt;</code>
         <Link href="/reset-password" className="mt-3 inline-block text-primary hover:underline">{t('Inserisci il token', 'Introducir el token')}</Link>
       </div>}
