@@ -7,7 +7,7 @@ La configuración vive en los ajustes del servicio en Railway (config-as-code `r
 |---|---|
 | Constructor | Railpack |
 | Comando de compilación | `pnpm run build:deploy` |
-| Comando de pre-despliegue | `pnpm run db:push` |
+| Comando de pre-despliegue | `pnpm run db:migrate` |
 | Comando de inicio | `pnpm run start` |
 | Ruta de comprobación de salud | `/api/healthz` |
 | Directorio raíz | vacío (raíz del repo) — un único servicio, no uno por paquete |
@@ -39,5 +39,14 @@ La configuración vive en los ajustes del servicio en Railway (config-as-code `r
 - Recuperar contraseña: `pnpm auth:reset-token -- <email>` desde la shell del servicio en Railway.
 
 ## Notas
-- Pre-deploy `pnpm run db:push` = drizzle-kit push; si un cambio de esquema pide confirmación, el deploy falla en lugar de borrar datos.
+- Pre-deploy `pnpm run db:migrate` aplica las migraciones SQL de `lib/db/migrations`. Si una falla, el deploy se detiene (exit 1) y la versión anterior sigue en marcha.
+- **No usar `db:push` contra producción**: drizzle-kit 0.31 lee mal las claves primarias compuestas `(user_id, id)`, intenta recrearlas, Postgres lo rechaza, se deshace todo y aun así termina con éxito, así que los cambios reales no se aplicarían.
+
+## Cambios de esquema (a partir de ahora)
+1. Editar `lib/db/src/schema/*.ts`.
+2. `pnpm run db:generate -- --name <descripcion>` → crea `lib/db/migrations/000N_<descripcion>.sql`. Revisar el SQL.
+3. Probar en local: `pnpm run db:migrate` (con `DATABASE_URL` de la base local).
+4. Commit del esquema **y** de la carpeta `migrations/` juntos; Railway la aplica en el siguiente despliegue.
+
+Bases creadas antes de las migraciones (producción, la local): la primera ejecución detecta el esquema existente y registra `0000_baseline` como aplicada sin ejecutarla.
 - Con `NODE_ENV=production` se activan los workers de webhooks y de sincronización Outlook.

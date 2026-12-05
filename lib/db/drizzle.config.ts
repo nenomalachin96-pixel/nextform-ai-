@@ -7,6 +7,9 @@ if (!process.env.DATABASE_URL) {
 
 export default defineConfig({
   schema: path.join(__dirname, "./src/schema/index.ts"),
+  // Versioned SQL migrations (`generate`), applied in deploys by migrate.mjs.
+  // Relative on purpose: drizzle-kit mangles absolute `out` paths when reading snapshots.
+  out: "./migrations",
   dialect: "postgresql",
   dbCredentials: {
     url: process.env.DATABASE_URL,
