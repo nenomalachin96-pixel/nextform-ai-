@@ -5,7 +5,7 @@ import { authPasswordResetTokens, authSessions, authUsers, db } from "@workspace
 
 export const AUTH_COOKIE = "nextform_session";
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-const RESET_TTL_MS = 15 * 60 * 1000;
+export const RESET_TTL_MS =15 * 60 * 1000;
 
 function sessionSecret() {
   const secret = process.env.SESSION_SECRET;

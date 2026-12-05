@@ -30,6 +30,7 @@ async function main() {
   const email = `auth-test-${randomUUID()}@example.test`;
   const password = `T${randomUUID().replaceAll("-", "")}!a9B`;
   const newPassword = `N${randomUUID().replaceAll("-", "")}!z8C`;
+  const emailedPassword = `M${randomUUID().replaceAll("-", "")}#y7D`;
 
   const server = app.listen(0, "127.0.0.1");
   await new Promise<void>((resolve, reject) => {
@@ -473,6 +474,41 @@ async function main() {
     })).status, 400, "A reset token can be used only once");
     assert.equal((await post("/auth/login", { email, password })).status, 401);
     assert.equal((await post("/auth/login", { email, password: newPassword })).status, 200);
+
+    // Password recovery by email (Resend call intercepted, never sent).
+    const savedMailEnv = { key: process.env.RESEND_API_KEY, from: process.env.EMAIL_FROM };
+    delete process.env.RESEND_API_KEY; delete process.env.EMAIL_FROM;
+    assert.equal((await post("/auth/forgot-password", { email })).status, 503, "Forgot password needs a configured mailer");
+    process.env.RESEND_API_KEY = "re_test_key"; process.env.EMAIL_FROM = "NEXTFORM <no-reply@example.test>";
+    const realFetch = globalThis.fetch;
+    const sentMails: Array<{ to: string[]; text: string }> = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).startsWith("https://api.resend.com/")) {
+        sentMails.push(JSON.parse(String(init?.body)));
+        return new Response(JSON.stringify({ id: "test" }), { status: 200 });
+      }
+      return realFetch(input, init);
+    }) as typeof fetch;
+    try {
+      const unknown = await post("/auth/forgot-password", { email: `nobody-${randomUUID()}@example.test` });
+      const known = await post("/auth/forgot-password", { email: email.toUpperCase() });
+      assert.equal(unknown.status, 202);
+      assert.equal(known.status, 202, "Same answer whether or not the account exists");
+      assert.deepEqual(await unknown.json(), await known.json());
+      for (let i = 0; i < 50 && sentMails.length === 0; i++) await new Promise((r) => setTimeout(r, 50));
+      assert.equal(sentMails.length, 1, "Only the existing account gets an email");
+      assert.deepEqual(sentMails[0].to, [email]);
+      const mailedToken = /reset-password\?token=([^\s&]+)/.exec(sentMails[0].text)?.[1];
+      assert.ok(mailedToken, "Email contains the reset link");
+      assert.equal((await post("/auth/reset-password", {
+        token: decodeURIComponent(mailedToken), password: emailedPassword, confirmPassword: emailedPassword,
+      })).status, 200, "The emailed link resets the password");
+      assert.equal((await post("/auth/login", { email, password: emailedPassword })).status, 200);
+    } finally {
+      globalThis.fetch = realFetch;
+      if (savedMailEnv.key === undefined) delete process.env.RESEND_API_KEY; else process.env.RESEND_API_KEY = savedMailEnv.key;
+      if (savedMailEnv.from === undefined) delete process.env.EMAIL_FROM; else process.env.EMAIL_FROM = savedMailEnv.from;
+    }
 
     const limitedEmail = `rate-test-${randomUUID()}@example.test`;
     for (let i = 0; i < 5; i++) assert.equal((await post("/auth/login", { email: limitedEmail, password })).status, 401);

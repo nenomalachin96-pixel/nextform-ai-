@@ -109,6 +109,7 @@ function RoutedApp() {
         <Route path="/setup" component={() => <AuthAccessPage mode="setup" />} />
         <Route path="/sign-in" component={() => <AuthAccessPage mode="login" />} />
         <Route path="/reset-password" component={() => <AuthAccessPage mode="reset" />} />
+        <Route path="/forgot-password" component={() => <AuthAccessPage mode="forgot" />} />
         <Route path="/dashboard" component={page(Dashboard)} />
         <Route path="/prompts" component={page(Prompts)} />
         <Route path="/agents" component={page(Agents)} />

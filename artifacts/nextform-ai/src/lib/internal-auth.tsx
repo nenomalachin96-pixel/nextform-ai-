@@ -19,6 +19,7 @@ type AuthContextValue = AuthState & {
   login: (input: Pick<Credentials, 'email' | 'password'>) => Promise<void>;
   logout: () => Promise<void>;
   resetPassword: (input: { token: string; password: string; confirmPassword: string }) => Promise<void>;
+  requestPasswordReset: (email: string) => Promise<void>;
 };
 
 const initialState: AuthState = {
@@ -111,9 +112,13 @@ export function InternalAuthProvider({ children }: { children: ReactNode }) {
     await refresh();
   }, [queryClient, refresh]);
 
+  const requestPasswordReset = useCallback(async (email: string) => {
+    await requestJson('/auth/forgot-password', { email });
+  }, []);
+
   const value = useMemo(() => ({
-    ...state, refresh, setupOwner, login, logout, resetPassword,
-  }), [state, refresh, setupOwner, login, logout, resetPassword]);
+    ...state, refresh, setupOwner, login, logout, resetPassword, requestPasswordReset,
+  }), [state, refresh, setupOwner, login, logout, resetPassword, requestPasswordReset]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

@@ -26,6 +26,9 @@ La configuración vive en los ajustes del servicio en Railway (config-as-code `r
 | `S3_ENDPOINT` | `https://<account-id>.r2.cloudflarestorage.com` |
 | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | token R2 (lectura y escritura de objetos) |
 | `OPENAI_API_KEY` | opcional; sin ella las funciones de IA quedan desactivadas |
+| `RESEND_API_KEY` | opcional; clave de Resend para «¿Has olvidado la contraseña?» por correo |
+| `EMAIL_FROM` | remitente en un dominio verificado en Resend, p. ej. `NEXTFORM AI <no-reply@tudominio.com>` |
+| `APP_BASE_URL` | `https://<dominio-railway>` (enlace del correo) |
 
 `PORT` lo pone Railway automáticamente. El resto de variables opcionales está en `.env.example`.
 
@@ -36,7 +39,7 @@ La configuración vive en los ajustes del servicio en Railway (config-as-code `r
 - **CORS de R2**: añadir `https://<dominio-railway>` a `AllowedOrigins` del bucket (además de `http://localhost:5173`).
 - **OAuth** (Microsoft, Google, Meta, TikTok): las URLs de redirección pasan a `https://<dominio-railway>/api/...`.
 - Abrir el dominio → crear la cuenta propietaria (pantalla de setup).
-- Recuperar contraseña: `pnpm auth:reset-token -- <email>` desde la shell del servicio en Railway.
+- Recuperar contraseña: con Resend configurado, enlace «¿Has olvidado la contraseña?» en el acceso (correo con enlace de 15 minutos). Sin Resend: `pnpm auth:reset-token -- <email>` desde la shell del servicio en Railway.
 
 ## Notas
 - Pre-deploy `pnpm run db:migrate` aplica las migraciones SQL de `lib/db/migrations`. Si una falla, el deploy se detiene (exit 1) y la versión anterior sigue en marcha.
