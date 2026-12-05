@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import express, { type Express, type ErrorRequestHandler } from "express";
 import cookieParser from "cookie-parser";
 import pinoHttp from "pino-http";
@@ -43,6 +46,28 @@ app.use(express.json({
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 app.use("/api", router);
+
+// Single-service hosting (e.g. Railway): serve the built frontend from this process.
+// WEB_DIST_DIR overrides the default location next to this bundle; nothing is served when it is missing.
+const webDistDir = process.env.WEB_DIST_DIR
+  ? path.resolve(process.env.WEB_DIST_DIR)
+  : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../nextform-ai/dist/public");
+const webIndex = path.join(webDistDir, "index.html");
+if (existsSync(webIndex)) {
+  app.use(
+    "/assets",
+    express.static(path.join(webDistDir, "assets"), {
+      index: false,
+      fallthrough: false,
+      setHeaders: (res) => res.setHeader("Cache-Control", "public, max-age=31536000, immutable"),
+    }),
+  );
+  app.use(express.static(webDistDir, { index: false }));
+  app.get(/^(?!\/api(?:\/|$)).*/, (_req, res) => {
+    res.sendFile(webIndex);
+  });
+  logger.info({ webDistDir }, "serving built frontend");
+}
 
 const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
   const rawRequestId = String(req.id ?? "");
