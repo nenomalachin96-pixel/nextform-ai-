@@ -1,7 +1,16 @@
 # Despliegue en Railway
 
 Un solo servicio: la API Express sirve también el frontend compilado (`/api/*` → API, el resto → SPA).
-`railway.json` ya define build, pre-deploy (migración del esquema), arranque y healthcheck.
+La configuración vive en los ajustes del servicio en Railway (config-as-code `railway.json` está obsoleto y deja de leerse el 1-1-2027):
+
+| Ajuste (Configuración) | Valor |
+|---|---|
+| Constructor | Railpack |
+| Comando de compilación | `pnpm run build:deploy` |
+| Comando de pre-despliegue | `pnpm run db:push` |
+| Comando de inicio | `pnpm run start` |
+| Ruta de comprobación de salud | `/api/healthz` |
+| Directorio raíz | vacío (raíz del repo) — un único servicio, no uno por paquete |
 
 ## 1. Proyecto
 1. railway.com → **New Project → Deploy from GitHub repo** → `nextform-ai-`.
@@ -30,5 +39,5 @@ Un solo servicio: la API Express sirve también el frontend compilado (`/api/*` 
 - Recuperar contraseña: `pnpm auth:reset-token -- <email>` desde la shell del servicio en Railway.
 
 ## Notas
-- Build: `pnpm run build:deploy`. Start: `pnpm run start`. Pre-deploy: `pnpm run db:push` (drizzle-kit push; si un cambio de esquema pide confirmación, el deploy falla en lugar de borrar datos).
+- Pre-deploy `pnpm run db:push` = drizzle-kit push; si un cambio de esquema pide confirmación, el deploy falla en lugar de borrar datos.
 - Con `NODE_ENV=production` se activan los workers de webhooks y de sincronización Outlook.
