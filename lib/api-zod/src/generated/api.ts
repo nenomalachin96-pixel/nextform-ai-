@@ -4429,18 +4429,6 @@ export const RunAiDiagnosticsTestResponse = zod.object({
 })
 
 
-export const GetOpenClawHealthResponse = zod.object({
-  "status": zod.enum(['not_configured', 'reachable', 'unreachable']),
-  "connectionMode": zod.union([zod.literal('local_loopback'),zod.literal('external_https'),zod.literal(null)]).nullable(),
-  "missingSecrets": zod.array(zod.string()),
-  "checkedAt": zod.coerce.date().nullable(),
-  "errorCode": zod.string().nullable(),
-  "authentication": zod.enum(['verified', 'rejected', 'not_verified']),
-  "advertisedAlias": zod.string().nullable(),
-  "modelAvailability": zod.enum(['not_verified'])
-})
-
-
 export const runAiBodyMessageMax = 12000;
 
 export const runAiBodyHistoryItemContentMax = 12000;
@@ -4756,7 +4744,7 @@ export const getAgentChatResponseMessagesMax = 10000;
 export const GetAgentChatResponse = zod.object({
   "agentId": zod.string(),
   "agentTitle": zod.string().max(getAgentChatResponseAgentTitleMax),
-  "provider": zod.enum(['openai', 'openclaw']),
+  "provider": zod.enum(['openai', 'legacy']),
   "updatedAt": zod.coerce.date(),
   "isProcessing": zod.boolean(),
   "opportunityId": zod.string().nullable(),
@@ -4796,7 +4784,7 @@ export const openAgentChatResponseMessagesMax = 10000;
 export const OpenAgentChatResponse = zod.object({
   "agentId": zod.string(),
   "agentTitle": zod.string().max(openAgentChatResponseAgentTitleMax),
-  "provider": zod.enum(['openai', 'openclaw']),
+  "provider": zod.enum(['openai', 'legacy']),
   "updatedAt": zod.coerce.date(),
   "isProcessing": zod.boolean(),
   "opportunityId": zod.string().nullable(),
@@ -4905,7 +4893,7 @@ export const SetAgentChatProviderParams = zod.object({
 })
 
 export const SetAgentChatProviderBody = zod.object({
-  "provider": zod.enum(['openai', 'openclaw'])
+  "provider": zod.enum(['openai'])
 })
 
 export const setAgentChatProviderResponseAgentTitleMax = 200;
@@ -4919,7 +4907,7 @@ export const setAgentChatProviderResponseMessagesMax = 10000;
 export const SetAgentChatProviderResponse = zod.object({
   "agentId": zod.string(),
   "agentTitle": zod.string().max(setAgentChatProviderResponseAgentTitleMax),
-  "provider": zod.enum(['openai', 'openclaw']),
+  "provider": zod.enum(['openai', 'legacy']),
   "updatedAt": zod.coerce.date(),
   "isProcessing": zod.boolean(),
   "opportunityId": zod.string().nullable(),

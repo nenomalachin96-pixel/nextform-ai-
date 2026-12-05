@@ -116,7 +116,6 @@ import type {
   ListPromptTestHistoryParams,
   ListRecordsParams,
   OAuthIntegrationProviderId,
-  OpenClawHealthState,
   OpportunityAcquisitionProvenanceResponse,
   OpportunityConversion,
   OpportunityStageHistory,
@@ -4957,101 +4956,6 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       > => {
       return useMutation(getRunAiDiagnosticsTestMutationOptions(options), queryClient);
     }
-
-export const getGetOpenClawHealthUrl = () => {
-
-
-
-
-  return `/api/openclaw/health`
-}
-
-export const getOpenClawHealth = async ( options?: Parameters<typeof customFetch>[1]): Promise<OpenClawHealthState> => {
-
-  return customFetch<OpenClawHealthState>(getGetOpenClawHealthUrl(),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-);}
-
-
-
-
-
-export const getGetOpenClawHealthQueryKey = () => {
-    return [
-    `/api/openclaw/health`
-    ] as const;
-    }
-
-
-export const getGetOpenClawHealthQueryOptions = <TData = Awaited<ReturnType<typeof getOpenClawHealth>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpenClawHealth>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetOpenClawHealthQueryKey();
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getOpenClawHealth>>> = ({ signal }) => getOpenClawHealth({ signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getOpenClawHealth>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetOpenClawHealthQueryResult = NonNullable<Awaited<ReturnType<typeof getOpenClawHealth>>>
-export type GetOpenClawHealthQueryError = ErrorType<unknown>
-
-
-export function useGetOpenClawHealth<TData = Awaited<ReturnType<typeof getOpenClawHealth>>, TError = ErrorType<unknown>>(
-  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpenClawHealth>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getOpenClawHealth>>,
-          TError,
-          Awaited<ReturnType<typeof getOpenClawHealth>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetOpenClawHealth<TData = Awaited<ReturnType<typeof getOpenClawHealth>>, TError = ErrorType<unknown>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpenClawHealth>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getOpenClawHealth>>,
-          TError,
-          Awaited<ReturnType<typeof getOpenClawHealth>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetOpenClawHealth<TData = Awaited<ReturnType<typeof getOpenClawHealth>>, TError = ErrorType<unknown>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpenClawHealth>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
-export function useGetOpenClawHealth<TData = Awaited<ReturnType<typeof getOpenClawHealth>>, TError = ErrorType<unknown>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpenClawHealth>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetOpenClawHealthQueryOptions(options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
 
 export const getRunAiUrl = () => {
 

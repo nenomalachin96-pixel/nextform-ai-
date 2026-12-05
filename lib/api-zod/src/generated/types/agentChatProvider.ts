@@ -11,5 +11,5 @@ export type AgentChatProvider = typeof AgentChatProvider[keyof typeof AgentChatP
 
 export const AgentChatProvider = {
   openai: 'openai',
-  openclaw: 'openclaw',
+  legacy: 'legacy',
 } as const;

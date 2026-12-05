@@ -18,7 +18,7 @@ import { toast } from '@/hooks/use-toast';
 function validate(x: unknown): Backup | string {
   const o = x as Partial<Backup> | null;
   if (!o || typeof o !== 'object') return 'format';
-  if (o.schemaVersion !== 1) return 'schemaVersion';
+  if (o.schemaVersion !== 1 && o.schemaVersion !== 2) return 'schemaVersion';
   if (!Array.isArray(o.records)) return 'records';
   const bad = o.records.find((r) => !r || typeof r.id !== 'string' || typeof r.title !== 'string' || !r.title.trim() || typeof r.kind !== 'string');
   if (bad !== undefined) return 'records';

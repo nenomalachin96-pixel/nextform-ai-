@@ -1067,57 +1067,6 @@ export interface AiDiagnosticsState {
   quota: AiDiagnosticQuota;
 }
 
-export type OpenClawHealthStateStatus = typeof OpenClawHealthStateStatus[keyof typeof OpenClawHealthStateStatus];
-
-
-export const OpenClawHealthStateStatus = {
-  not_configured: 'not_configured',
-  reachable: 'reachable',
-  unreachable: 'unreachable',
-} as const;
-
-/**
- * @nullable
- */
-export type OpenClawHealthStateConnectionMode = typeof OpenClawHealthStateConnectionMode[keyof typeof OpenClawHealthStateConnectionMode] | null;
-
-
-export const OpenClawHealthStateConnectionMode = {
-  local_loopback: 'local_loopback',
-  external_https: 'external_https',
-} as const;
-
-export type OpenClawHealthStateAuthentication = typeof OpenClawHealthStateAuthentication[keyof typeof OpenClawHealthStateAuthentication];
-
-
-export const OpenClawHealthStateAuthentication = {
-  verified: 'verified',
-  rejected: 'rejected',
-  not_verified: 'not_verified',
-} as const;
-
-export type OpenClawHealthStateModelAvailability = typeof OpenClawHealthStateModelAvailability[keyof typeof OpenClawHealthStateModelAvailability];
-
-
-export const OpenClawHealthStateModelAvailability = {
-  not_verified: 'not_verified',
-} as const;
-
-export interface OpenClawHealthState {
-  status: OpenClawHealthStateStatus;
-  /** @nullable */
-  connectionMode: OpenClawHealthStateConnectionMode;
-  missingSecrets: string[];
-  /** @nullable */
-  checkedAt: string | null;
-  /** @nullable */
-  errorCode: string | null;
-  authentication: OpenClawHealthStateAuthentication;
-  /** @nullable */
-  advertisedAlias: string | null;
-  modelAvailability: OpenClawHealthStateModelAvailability;
-}
-
 export type ChatMessageRole = typeof ChatMessageRole[keyof typeof ChatMessageRole];
 
 
@@ -1344,11 +1293,18 @@ export type AgentChatProvider = typeof AgentChatProvider[keyof typeof AgentChatP
 
 export const AgentChatProvider = {
   openai: 'openai',
-  openclaw: 'openclaw',
+  legacy: 'legacy',
+} as const;
+
+export type AgentChatProviderSelection = typeof AgentChatProviderSelection[keyof typeof AgentChatProviderSelection];
+
+
+export const AgentChatProviderSelection = {
+  openai: 'openai',
 } as const;
 
 export interface AgentChatProviderInput {
-  provider: AgentChatProvider;
+  provider: AgentChatProviderSelection;
 }
 
 export type AgentChatMessageRole = typeof AgentChatMessageRole[keyof typeof AgentChatMessageRole];
@@ -2474,7 +2430,9 @@ export interface IntegrationProvider {
   /** @nullable */
   retryAfterAt?: string | null;
   automaticSyncEnabled?: boolean;
+  /** @nullable */
   manualSyncAvailableAt?: string | null;
+  /** @nullable */
   syncInProgressUntil?: string | null;
 }
 

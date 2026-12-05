@@ -177,7 +177,7 @@ router.get("/social/instagram/oauth/callback", async (req, res) => {
   const code = typeof req.query.code === "string" ? req.query.code : "";
   if (providerError || !code) {
     await saveInstagramState(uid, "error", providerError ? "META_OAUTH_DENIED" : "META_AUTH_CODE_MISSING");
-    res.redirect(303, "/nextform-ai/connections?instagram=error");
+    res.redirect(303, "/connections?instagram=error");
     return;
   }
 
@@ -224,10 +224,10 @@ router.get("/social/instagram/oauth/callback", async (req, res) => {
     await saveInstagramState(uid, "connected", null, {
       connectedAt: now, lastSyncedAt: now, tokenExpiresAt: tokens.expiresAt,
     });
-    res.redirect(303, "/nextform-ai/connections?instagram=connected");
+    res.redirect(303, "/connections?instagram=connected");
   } catch (error) {
     await saveInstagramState(uid, "error", safeMetaError(error));
-    res.redirect(303, "/nextform-ai/connections?instagram=error");
+    res.redirect(303, "/connections?instagram=error");
   }
 });
 

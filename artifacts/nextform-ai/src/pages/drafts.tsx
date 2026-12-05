@@ -66,7 +66,7 @@ export default function Drafts() {
         t('ti scrivo per ' + obj + (project ? ' (progetto: ' + project + ')' : '') + '.', 'te escribo para ' + obj + (project ? ' (proyecto: ' + project + ')' : '') + '.'), '',
         '[...]', '',
         t('Resto a disposizione per qualsiasi chiarimento.', 'Quedo a tu disposición para cualquier aclaración.'), '',
-        t('Cordiali saluti,', 'Un cordial saludo,'), 'Stefano', ...(tone ? ['', '(' + t('tono: ', 'tono: ') + tone + ')'] : [])].join('\n');
+        t('Cordiali saluti,', 'Un cordial saludo,'), t('[Nome]', '[Nombre]'), ...(tone ? ['', '(' + t('tono: ', 'tono: ') + tone + ')'] : [])].join('\n');
     set('content', text);
   };
   const save = () => {

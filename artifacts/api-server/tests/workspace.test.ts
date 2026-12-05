@@ -1115,6 +1115,10 @@ async function main() {
       provider: "openclaw",
     });
     const legacyMessageIds = [randomUUID(), randomUUID()];
+    // Distinct timestamps: rows from one multi-row insert share now(), and the
+    // random-UUID tiebreak would make the transcript order nondeterministic.
+    const legacyUserAt = new Date(Date.now() - 1_000);
+    const legacyReplyAt = new Date(legacyUserAt.getTime() + 1_000);
     await db.insert(agentChatMessages).values([
       {
         userId: a,
@@ -1123,6 +1127,7 @@ async function main() {
         role: "user",
         content: "Synthetic historical user message",
         status: "complete",
+        createdAt: legacyUserAt,
       },
       {
         userId: a,
@@ -1131,6 +1136,7 @@ async function main() {
         role: "assistant",
         content: "Synthetic historical assistant reply",
         status: "complete",
+        createdAt: legacyReplyAt,
       },
     ]);
     const providerFetchBefore = globalThis.fetch;
@@ -1314,7 +1320,7 @@ async function main() {
       const callback = await invoke(socialRouter, "/social/instagram/oauth/callback", "get", a, {}, {},
         { state: rawState, code: "unit-test-code" });
       assert.equal(callback.status, 303);
-      assert.equal(callback.location, "/nextform-ai/connections?instagram=connected");
+      assert.equal(callback.location, "/connections?instagram=connected");
       await assert.rejects(() => invoke(
         socialRouter,
         "/social/instagram/oauth/callback",
