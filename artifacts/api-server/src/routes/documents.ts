@@ -171,7 +171,12 @@ router.post("/documents", async (req, res): Promise<void> => {
   if (parent.kind !== input.entityKind) fail(404, "NOT_FOUND");
 
   const id = randomUUID();
-  const objectPath = storage.makeObjectPath(id, testScopeSessionId(req));
+  let objectPath: string;
+  try {
+    objectPath = storage.makeObjectPath(id, testScopeSessionId(req));
+  } catch {
+    fail(503, "DOCUMENT_STORAGE_UNAVAILABLE");
+  }
   await db.insert(documentAttachments).values({
     userId: uid,
     id,
@@ -188,7 +193,7 @@ router.post("/documents", async (req, res): Promise<void> => {
   });
 
   try {
-    const uploadUrl = await storage.createUploadUrl(objectPath);
+    const uploadUrl = await storage.createUploadUrl(objectPath, mimeType);
     res.status(201).json(RequestDocumentUploadResponse.parse({ id, uploadUrl, contentType: mimeType }));
   } catch {
     await db.delete(documentAttachments).where(and(
