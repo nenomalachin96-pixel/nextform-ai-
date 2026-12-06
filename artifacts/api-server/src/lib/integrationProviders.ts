@@ -5,7 +5,7 @@ import { decryptIntegrationValue, encryptIntegrationValue } from "./integrationS
 const MICROSOFT_AUTH_SCOPES = ["openid", "profile", "email", "offline_access", "User.Read"] as const;
 
 export const MICROSOFT_CAPABILITY_SCOPES = {
-  email: [...MICROSOFT_AUTH_SCOPES, "Mail.Read"],
+  email: [...MICROSOFT_AUTH_SCOPES, "Mail.Read", "Mail.Send"],
   outlook_calendar: [...MICROSOFT_AUTH_SCOPES, "Calendars.ReadWrite"],
 } as const;
 

@@ -48,7 +48,7 @@ async function main() {
       assert.ok(scopes.includes("Mail.Read"), "Outlook authorization includes read-only Mail.Read");
       assert.equal(scopes.includes("Calendars.ReadWrite"), false,
         "the default Microsoft authorization is the Email capability and excludes unrelated Calendar write access");
-      assert.equal(scopes.includes("Mail.Send"), false, "Outlook authorization never requests send permission");
+      assert.ok(scopes.includes("Mail.Send"), "Outlook authorization requests Mail.Send (password recovery email from the owner's Outlook)");
     }
     if (provider === "instagram_graph") {
       const scopes = authorization.searchParams.get("scope")?.split(" ") ?? [];

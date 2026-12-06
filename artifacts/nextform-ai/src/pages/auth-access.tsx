@@ -24,7 +24,7 @@ function messageFor(error: string, t: (it: string, es: string) => string) {
     RESET_TOKEN_INVALID_OR_EXPIRED: ['Link o token non valido o scaduto. Richiedine uno nuovo.', 'Enlace o token no válido o caducado. Solicita uno nuevo.'],
     RESET_RATE_LIMITED: ['Troppe richieste. Riprova tra 15 minuti.', 'Demasiadas solicitudes. Vuelve a probar en 15 minutos.'],
     INVALID_EMAIL: ['Email non valida.', 'Correo no válido.'],
-    EMAIL_NOT_CONFIGURED: ['L’invio di email non è configurato sul server. Genera un token dal terminale del server: pnpm auth:reset-token -- <email>', 'El envío de correos no está configurado en el servidor. Genera un token desde la terminal del servidor: pnpm auth:reset-token -- <email>'],
+    EMAIL_NOT_CONFIGURED: ['Per il recupero via email serve Outlook collegato (Connessioni) con il permesso di invio. In alternativa genera un token dal terminale del server: pnpm auth:reset-token -- <email>', 'Para recuperar por correo hace falta Outlook conectado (Conexiones) con permiso de envío. Como alternativa, genera un token desde la terminal del servidor: pnpm auth:reset-token -- <email>'],
     AUTH_NOT_CONFIGURED: ['Configurazione server incompleta: SESSION_SECRET manca o è troppo corta.', 'Configuración del servidor incompleta: falta SESSION_SECRET o es demasiado corta.'],
     FORBIDDEN_ORIGIN: ['Richiesta rifiutata per origine non valida.', 'Solicitud rechazada por un origen no válido.'],
     AUTH_SERVER_UNAVAILABLE: ['Server di autenticazione non raggiungibile.', 'No se puede conectar con el servidor de autenticación.'],

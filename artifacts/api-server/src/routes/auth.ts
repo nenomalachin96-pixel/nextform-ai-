@@ -9,7 +9,7 @@ import {
   socialOAuthStates, socialQueueItems, workRecords, workSettings, workUsage,
 } from "@workspace/db";
 import { clearAuthCookie, createOpaqueToken, getRawSessionToken, getSessionUser, hashPasswordResetToken, hashRateLimitKey, hashSessionToken, isSessionSecretReady, issuePasswordResetToken, issueSession, RESET_TTL_MS } from "../lib/internalAuth";
-import { isMailerConfigured, passwordResetEmail, sendEmail } from "../lib/mailer";
+import { isOutlookSenderReady, passwordResetEmail, sendOutlookEmail } from "../lib/mailer";
 import { privateAccess } from "../middlewares/privateAccess";
 
 const router = Router();
@@ -146,7 +146,7 @@ router.post("/auth/logout", protectPost, async (req, res) => {
 // Same answer whether or not the account exists; the email is sent in the
 // background so response time does not reveal it either.
 router.post("/auth/forgot-password", protectPost, async (req, res) => {
-  if (!isMailerConfigured()) {
+  if (!await isOutlookSenderReady()) {
     res.status(503).json({ error: "EMAIL_NOT_CONFIGURED" });
     return;
   }
@@ -173,7 +173,7 @@ router.post("/auth/forgot-password", protectPost, async (req, res) => {
     if (!user) return;
     const { token } = await issuePasswordResetToken(parsedEmail.data);
     const link = `${baseUrl}/reset-password?token=${encodeURIComponent(token)}`;
-    await sendEmail({ to: parsedEmail.data, ...passwordResetEmail(link, Math.round(RESET_TTL_MS / 60000)) });
+    await sendOutlookEmail(user.id, { to: parsedEmail.data, ...passwordResetEmail(link, Math.round(RESET_TTL_MS / 60000)) });
     req.log.info("Password reset email sent");
   })().catch((error) => req.log.error({ message: error instanceof Error ? error.message : String(error) }, "Password reset email failed"));
 });

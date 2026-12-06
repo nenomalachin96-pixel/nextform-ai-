@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import {
   agentChatMessages, agentChats, authPasswordResetTokens, authRateLimits, authSessions, authUsers, db, documentAttachments,
-  domainEvents, opportunityActivities, opportunityStageHistory, pool, webhookDeliveries, workRecords,
+  domainEvents, integrationConnections, opportunityActivities, opportunityStageHistory, pool, webhookDeliveries, workRecords,
   workSettings,
 } from "@workspace/db";
 import { createOpaqueToken, hashPasswordResetToken, hashSessionToken, issuePasswordResetToken } from "../src/lib/internalAuth";
@@ -475,17 +475,26 @@ async function main() {
     assert.equal((await post("/auth/login", { email, password })).status, 401);
     assert.equal((await post("/auth/login", { email, password: newPassword })).status, 200);
 
-    // Password recovery by email (Resend call intercepted, never sent).
-    const savedMailEnv = { key: process.env.RESEND_API_KEY, from: process.env.EMAIL_FROM };
-    delete process.env.RESEND_API_KEY; delete process.env.EMAIL_FROM;
-    assert.equal((await post("/auth/forgot-password", { email })).status, 503, "Forgot password needs a configured mailer");
-    process.env.RESEND_API_KEY = "re_test_key"; process.env.EMAIL_FROM = "NEXTFORM <no-reply@example.test>";
+    // Password recovery by email through the connected Outlook (Graph call intercepted, never sent).
+    assert.equal((await post("/auth/forgot-password", { email })).status, 503, "Forgot password needs Outlook connected with Mail.Send");
+    const { encryptProviderToken } = await import("../src/lib/integrationProviders");
+    const fakeAccess = encryptProviderToken("graph-test-token", "microsoft_graph");
+    await db.insert(integrationConnections).values({
+      userId: ownerId!, provider: "microsoft_graph", status: "connected", externalAccountId: "test-account",
+      scopes: ["Mail.Read", "Mail.Send"], accessTokenCiphertext: fakeAccess.ciphertext, accessTokenIv: fakeAccess.iv,
+      accessTokenTag: fakeAccess.tag, tokenExpiresAt: new Date(Date.now() + 3600_000), connectedAt: new Date(),
+    });
     const realFetch = globalThis.fetch;
-    const sentMails: Array<{ to: string[]; text: string }> = [];
+    const sentMails: Array<{ to: string[]; text: string; auth: string }> = [];
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input).startsWith("https://api.resend.com/")) {
-        sentMails.push(JSON.parse(String(init?.body)));
-        return new Response(JSON.stringify({ id: "test" }), { status: 200 });
+      if (String(input) === "https://graph.microsoft.com/v1.0/me/sendMail") {
+        const { message } = JSON.parse(String(init?.body));
+        sentMails.push({
+          to: message.toRecipients.map((r: { emailAddress: { address: string } }) => r.emailAddress.address),
+          text: message.body.content.replaceAll("&amp;", "&"),
+          auth: String((init?.headers as Record<string, string>).Authorization),
+        });
+        return new Response(null, { status: 202 });
       }
       return realFetch(input, init);
     }) as typeof fetch;
@@ -498,7 +507,8 @@ async function main() {
       for (let i = 0; i < 50 && sentMails.length === 0; i++) await new Promise((r) => setTimeout(r, 50));
       assert.equal(sentMails.length, 1, "Only the existing account gets an email");
       assert.deepEqual(sentMails[0].to, [email]);
-      const mailedToken = /reset-password\?token=([^\s&]+)/.exec(sentMails[0].text)?.[1];
+      assert.equal(sentMails[0].auth, "Bearer graph-test-token", "Sent with the owner's Outlook token");
+      const mailedToken = /reset-password\?token=([^\s&"<]+)/.exec(sentMails[0].text)?.[1];
       assert.ok(mailedToken, "Email contains the reset link");
       assert.equal((await post("/auth/reset-password", {
         token: decodeURIComponent(mailedToken), password: emailedPassword, confirmPassword: emailedPassword,
@@ -506,8 +516,7 @@ async function main() {
       assert.equal((await post("/auth/login", { email, password: emailedPassword })).status, 200);
     } finally {
       globalThis.fetch = realFetch;
-      if (savedMailEnv.key === undefined) delete process.env.RESEND_API_KEY; else process.env.RESEND_API_KEY = savedMailEnv.key;
-      if (savedMailEnv.from === undefined) delete process.env.EMAIL_FROM; else process.env.EMAIL_FROM = savedMailEnv.from;
+      await db.delete(integrationConnections).where(eq(integrationConnections.userId, ownerId!));
     }
 
     const limitedEmail = `rate-test-${randomUUID()}@example.test`;

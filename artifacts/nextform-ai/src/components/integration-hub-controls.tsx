@@ -204,7 +204,7 @@ export function IntegrationHubControls({
       tiktok_message_receiver_not_implemented: ['Ricezione TikTok bloccata: il webhook/API provider non è ancora implementato.', 'Recepción de TikTok bloqueada: aún no está implementado el webhook/API del proveedor.'],
       business_api_review_required_for_messages: ['I messaggi TikTok richiedono approvazione e permessi Business API.', 'Los mensajes de TikTok requieren aprobación y permisos de Business API.'],
       profile_connection: ['Collega solo il profilo; non abilita messaggi.', 'Conecta solo el perfil; no habilita mensajes.'],
-      inbound_email_read: ['Lettura email autorizzata; nessun invio.', 'Lectura de correo autorizada; no se envían mensajes.'],
+      inbound_email_read: ['Lettura email autorizzata; l’invio si usa solo per il recupero password.', 'Lectura de correo autorizada; el envío solo se usa para recuperar la contraseña.'],
       manual_lead_preview: ['I lead restano in anteprima fino alla conferma.', 'Los leads quedan en vista previa hasta confirmarlos.'],
       incremental_inbox_sync: ['Nuove email controllate in modo incrementale.', 'El correo nuevo se revisa de forma incremental.'],
       local_commercial_filter: ['Criteri locali; il contenuto non viene inviato a servizi IA.', 'Criterios locales; el contenido no se envía a servicios de IA.'],

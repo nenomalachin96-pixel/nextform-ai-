@@ -30,7 +30,7 @@ export function outlookErrorMessage(
     return t('Outlook non è collegato. Apri Connessioni per completare il collegamento.', 'Outlook no está conectado. Abre Conexiones para completar el vínculo.');
   }
   if (code === 'OUTLOOK_PERMISSION_REQUIRED') {
-    return t('Manca il permesso Mail.Read. Riconnetti Outlook concedendo solo la lettura della posta.', 'Falta el permiso Mail.Read. Vuelve a conectar Outlook concediendo solo lectura del correo.');
+    return t('Manca il permesso Mail.Read. Riconnetti Outlook e accetta i permessi richiesti.', 'Falta el permiso Mail.Read. Vuelve a conectar Outlook y acepta los permisos solicitados.');
   }
   if (code === 'OUTLOOK_TOKEN_REJECTED' || code === 'INTEGRATION_TOKEN_EXPIRED') {
     return t('La connessione Outlook è scaduta. Riconnetti l’account e riprova.', 'La conexión de Outlook ha caducado. Vuelve a conectar la cuenta e inténtalo de nuevo.');

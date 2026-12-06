@@ -1907,10 +1907,9 @@ async function main() {
       assert.equal(emailAuthorization.searchParams.get("redirect_uri"), process.env.MS_REDIRECT_URI);
       assert.deepEqual(
         emailAuthorization.searchParams.get("scope")?.split(" ").sort(),
-        ["openid", "profile", "email", "offline_access", "User.Read", "Mail.Read"].sort(),
-        "Email consent requests only authentication, account identity, and read-only mailbox scopes",
+        ["openid", "profile", "email", "offline_access", "User.Read", "Mail.Read", "Mail.Send"].sort(),
+        "Email consent requests authentication, account identity, mailbox read and send (password recovery)",
       );
-      assert.equal(emailAuthorization.searchParams.get("scope")?.includes("Mail.Send"), false);
       assert.match(emailOAuthState, /\.email$/, "one-time state binds the logical Email entry point");
       const emailCallback = await invoke(integrationOAuthRouter, "/integration-hub/oauth/callback", "get", a, {}, {}, {
         code: "fixture-ms-code",
