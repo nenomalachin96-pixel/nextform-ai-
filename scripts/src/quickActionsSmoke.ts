@@ -441,7 +441,7 @@ async function exerciseLegacyChatBrowser(
   await visible(page.getByTestId("notice-legacy-chat-provider"));
 
   mark("verify Spanish copy and require a second explicit confirmation");
-  await page.locator("aside").getByTestId("button-lang-es").click();
+  await page.getByTestId("desktop-topbar").getByTestId("button-lang-es").click();
   await visible(page.getByText("Los mensajes guardados siguen disponibles.", { exact: false }));
   await page.getByTestId("button-select-openai-for-legacy-chat").click();
   await visible(page.getByRole("alertdialog").getByText("¿Continuar con OpenAI?", { exact: true }));
@@ -1180,7 +1180,7 @@ async function exerciseOutlookInboxReview(
       new URL(response.url()).pathname === "/api/settings"
       && response.request().method() === "PUT"
       && response.ok(), { timeout: 15_000 });
-    await page.locator("aside").getByTestId("button-lang-es").click();
+    await page.getByTestId("desktop-topbar").getByTestId("button-lang-es").click();
     const savedSpanish = await spanishSave;
     spanishSettingsBody = savedSpanish.request().postDataJSON() as Record<string, unknown>;
     switchedToSpanish = true;
@@ -1522,7 +1522,7 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
       new URL(response.url()).pathname === "/api/settings"
       && response.request().method() === "PUT"
       && response.ok(), { timeout: 15_000 });
-    await page.locator("aside").getByTestId("button-lang-es").click();
+    await page.getByTestId("desktop-topbar").getByTestId("button-lang-es").click();
     await spanishSave;
     switchedToSpanish = true;
     assert.match(await calendarErrorNotice.innerText(), /Microsoft no concedió o verificó Calendars\.ReadWrite/i);
@@ -1540,7 +1540,7 @@ async function exerciseMicrosoftOAuthEntryPoints(page: Page, webOrigin: string, 
       new URL(response.url()).pathname === "/api/settings"
       && response.request().method() === "PUT"
       && response.ok(), { timeout: 15_000 });
-    await page.locator("aside").getByTestId("button-lang-it").click();
+    await page.getByTestId("desktop-topbar").getByTestId("button-lang-it").click();
     await italianSave;
     switchedToSpanish = false;
     calendarReconnectRequired = false;
@@ -1748,7 +1748,7 @@ async function exerciseOutlookCalendarFlow(page: Page, webOrigin: string, mark: 
     await visible(page.getByTestId("outlook-calendar-events"));
     assert.match(await page.getByTestId("outlook-calendar-events").innerText(), /Consultation fixture/);
 
-    await page.locator("aside").getByTestId("button-lang-es").click();
+    await page.getByTestId("desktop-topbar").getByTestId("button-lang-es").click();
     await page.getByTestId("button-create-outlook-event").click();
     await visible(page.getByTestId("dialog-outlook-calendar-event"));
     assert.match(await page.getByTestId("dialog-outlook-calendar-event").innerText(), /Preparar evento de Outlook/);
@@ -1780,7 +1780,7 @@ async function exerciseOutlookCalendarFlow(page: Page, webOrigin: string, mark: 
     await visible(operationList.getByText("Guardado"));
     assert.equal(retryCalls, 1, "The explicit retry reconciles the saved operation");
     assert.equal(eventCreates, 1, "Recovery does not post a new event");
-    await page.locator("aside").getByTestId("button-lang-it").click();
+    await page.getByTestId("desktop-topbar").getByTestId("button-lang-it").click();
     assert.match(await operationList.innerText(), /Salvato/,
       "The saved status is translated into Italian");
 
@@ -1945,7 +1945,7 @@ async function exerciseManualLeadMessageEditing(page: Page, webOrigin: string, m
     new URL(response.url()).pathname === "/api/settings"
     && response.request().method() === "PUT"
     && response.ok());
-  await page.locator("aside").getByTestId("button-lang-es").click();
+  await page.getByTestId("desktop-topbar").getByTestId("button-lang-es").click();
   await spanishSave;
   await visible(reloadedArticle.getByTestId(`button-edit-message-${message.id}`));
   await visible(reloadedArticle.getByText("Editado", { exact: true }));
@@ -1958,7 +1958,7 @@ async function exerciseManualLeadMessageEditing(page: Page, webOrigin: string, m
     new URL(response.url()).pathname === "/api/settings"
     && response.request().method() === "PUT"
     && response.ok());
-  await page.locator("aside").getByTestId("button-lang-it").click();
+  await page.getByTestId("desktop-topbar").getByTestId("button-lang-it").click();
   await italianSave;
   await visible(reloadedArticle.getByTestId(`button-edit-message-${message.id}`));
 
@@ -2088,7 +2088,7 @@ async function exerciseActivityDeletion(page: Page, browser: Browser, webOrigin:
   mark("client timeline combines activity and stage changes and opens linked records in Spanish");
   const spanishSettings = page.waitForResponse((response) =>
     new URL(response.url()).pathname === "/api/settings" && response.request().method() === "PUT" && response.ok());
-  await page.locator("aside").getByTestId("button-lang-es").click();
+  await page.getByTestId("desktop-topbar").getByTestId("button-lang-es").click();
   await spanishSettings;
   await page.goto(`${webOrigin}/clients`);
   await visible(page.getByTestId(`button-edit-${client.id}`));
@@ -2207,7 +2207,7 @@ async function exerciseActivityDeletion(page: Page, browser: Browser, webOrigin:
   await page.getByTestId("button-cancel").click();
   const italianSettings = page.waitForResponse((response) =>
     new URL(response.url()).pathname === "/api/settings" && response.request().method() === "PUT" && response.ok());
-  await page.locator("aside").getByTestId("button-lang-it").click();
+  await page.getByTestId("desktop-topbar").getByTestId("button-lang-it").click();
   await italianSettings;
   await page.goto(`${webOrigin}/clients`);
   await visible(page.getByTestId(`button-edit-${emptyClient.id}`));
@@ -2331,7 +2331,7 @@ async function exerciseActivityDeletion(page: Page, browser: Browser, webOrigin:
   const spanishActivity = await createActivity(`Spanish delete ${suffix}`, "open");
   const languageSave = page.waitForResponse((response) =>
     new URL(response.url()).pathname === "/api/settings" && response.request().method() === "PUT" && response.ok());
-  await page.locator("aside").getByTestId("button-lang-es").click();
+  await page.getByTestId("desktop-topbar").getByTestId("button-lang-es").click();
   await languageSave;
   await page.setViewportSize({ width: 390, height: 760 });
   await page.reload();
@@ -2390,7 +2390,7 @@ async function exercisePartialClientTimeline(page: Page, webOrigin: string, mark
   const headers = { origin: webOrigin, "sec-fetch-site": "same-origin" };
   const suffix = randomUUID();
   const setLocale = async (locale: "it" | "es") => {
-    const button = page.locator("aside").getByTestId(`button-lang-${locale}`);
+    const button = page.getByTestId("desktop-topbar").getByTestId(`button-lang-${locale}`);
     await visible(button);
     if (await button.getAttribute("aria-pressed") === "true") return;
     const saved = page.waitForResponse((response) =>
@@ -2523,7 +2523,7 @@ async function exerciseOpportunityCycle(page: Page, webOrigin: string, mark: (st
   const nextActionDate = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
   const headers = { origin: webOrigin, "sec-fetch-site": "same-origin" };
   const setLocale = async (locale: "it" | "es") => {
-    const button = page.locator("aside").getByTestId(`button-lang-${locale}`);
+    const button = page.getByTestId("desktop-topbar").getByTestId(`button-lang-${locale}`);
     await visible(button);
     if (await button.getAttribute("aria-pressed") !== "true") {
       const saved = page.waitForResponse((response) =>
@@ -2706,7 +2706,7 @@ async function exerciseOpportunityUnsavedChanges(page: Page, webOrigin: string, 
   await editor.waitFor({ state: "hidden" });
   assert.equal(await confirm().count(), 0, "Equivalent numeric representations do not trigger a warning");
 
-  await page.locator("aside").getByTestId("button-lang-es").click();
+  await page.getByTestId("desktop-topbar").getByTestId("button-lang-es").click();
   editor = await openOpportunity();
   await valueInput().fill("9999");
   await valueInput().fill("1200");
@@ -2747,7 +2747,7 @@ async function exerciseOpportunityUnsavedChanges(page: Page, webOrigin: string, 
   assert.equal(await confirm().count(), 0, "Restoring the other field removes the dirty state");
 
   mark("Escape handling, nested confirmation, and open selector");
-  await page.locator("aside").getByTestId("button-lang-it").click();
+  await page.getByTestId("desktop-topbar").getByTestId("button-lang-it").click();
   editor = await openOpportunity();
   const selects = editor.getByRole("combobox");
   await selects.nth(1).click();
@@ -2782,7 +2782,7 @@ async function exerciseOpportunityUnsavedChanges(page: Page, webOrigin: string, 
   const languageSave = page.waitForResponse((response) =>
     new URL(response.url()).pathname === "/api/settings"
     && response.request().method() === "PUT" && response.ok());
-  await page.locator("aside").getByTestId("button-lang-es").click();
+  await page.getByTestId("desktop-topbar").getByTestId("button-lang-es").click();
   await languageSave;
   await page.setViewportSize({ width: 390, height: 844 });
   editor = await openOpportunity();
@@ -3215,7 +3215,7 @@ async function exerciseQuickActionCreateFlows(page: Page, webOrigin: string, mar
     new URL(response.url()).pathname === "/api/settings"
     && response.request().method() === "PUT"
     && response.ok(), { timeout: 15_000 });
-  await page.locator("aside").getByTestId("button-lang-es").click();
+  await page.getByTestId("desktop-topbar").getByTestId("button-lang-es").click();
   await spanishSave;
   const spanishPromptTitle = `E2E quick prompt error ${suffix}`;
   await gotoAppPage(page, `${webOrigin}/dashboard`);
@@ -3255,7 +3255,7 @@ async function exerciseQuickActionCreateFlows(page: Page, webOrigin: string, mar
     new URL(response.url()).pathname === "/api/settings"
     && response.request().method() === "PUT"
     && response.ok(), { timeout: 15_000 });
-  await page.locator("aside").getByTestId("button-lang-it").click();
+  await page.getByTestId("desktop-topbar").getByTestId("button-lang-it").click();
   await italianSave;
 
   return { convertedOpportunityId, opportunityId: opportunity.id };
@@ -3442,7 +3442,7 @@ async function testUpload(
 
   mark("reopen the upload and switch to Spanish without losing retry data");
   await closeQuickAction(page);
-  const spanishRetryLanguageButton = page.locator("aside").getByTestId("button-lang-es");
+  const spanishRetryLanguageButton = page.getByTestId("desktop-topbar").getByTestId("button-lang-es");
   if (await spanishRetryLanguageButton.getAttribute("aria-pressed") !== "true") {
     const spanishLanguageSaved = page.waitForResponse((response) =>
       new URL(response.url()).pathname === "/api/settings"
@@ -3581,7 +3581,7 @@ async function testUpload(
   await uploadDialog.getByRole("button", { name: /Riprova verifica|Reintentar verificación/ }).click();
   await waitForPathname(page, "/documents");
   await page.setViewportSize({ width: 1440, height: 720 });
-  const italianRetryLanguageButton = page.locator("aside").getByTestId("button-lang-it");
+  const italianRetryLanguageButton = page.getByTestId("desktop-topbar").getByTestId("button-lang-it");
   const italianLanguageSaved = page.waitForResponse((response) =>
     new URL(response.url()).pathname === "/api/settings"
     && response.request().method() === "PUT", { timeout: 15_000 });
@@ -3797,7 +3797,7 @@ async function testUpload(
     "failed content validation removes the pending document and its private bytes");
 
   mark("archive a contract in Spanish and verify search, filters, reload, and CRM link");
-  const spanishLanguageButton = page.locator("aside").getByTestId("button-lang-es");
+  const spanishLanguageButton = page.getByTestId("desktop-topbar").getByTestId("button-lang-es");
   if (await spanishLanguageButton.getAttribute("aria-pressed") !== "true") {
     const spanishLanguageSaved = page.waitForResponse((response) =>
       new URL(response.url()).pathname === "/api/settings"
@@ -3921,7 +3921,7 @@ async function testUpload(
     "the CRM link opens the exact linked opportunity after reload");
 
   await page.goto(`${webOrigin}/documents`);
-  const italianLanguageButton = page.locator("aside").getByTestId("button-lang-it");
+  const italianLanguageButton = page.getByTestId("desktop-topbar").getByTestId("button-lang-it");
   if (await italianLanguageButton.getAttribute("aria-pressed") !== "true") {
     const italianLanguageSaved = page.waitForResponse((response) =>
       new URL(response.url()).pathname === "/api/settings"
@@ -4150,14 +4150,14 @@ async function runBrowserSmoke(
     const spanishDataSave = page.waitForResponse((response) =>
       new URL(response.url()).pathname === "/api/settings"
       && response.request().method() === "PUT" && response.ok(), { timeout: 15_000 });
-    await page.locator("aside").getByTestId("button-lang-es").click();
+    await page.getByTestId("desktop-topbar").getByTestId("button-lang-es").click();
     await spanishDataSave;
     await visible(page.getByText("Pruebas y datos de prueba", { exact: true }));
     await visible(sessionRow.getByRole("button", { name: "Eliminar prueba" }));
     const italianDataSave = page.waitForResponse((response) =>
       new URL(response.url()).pathname === "/api/settings"
       && response.request().method() === "PUT" && response.ok(), { timeout: 15_000 });
-    await page.locator("aside").getByTestId("button-lang-it").click();
+    await page.getByTestId("desktop-topbar").getByTestId("button-lang-it").click();
     await italianDataSave;
     await visible(page.getByText("Test e dati di prova", { exact: true }));
     await sessionRow.getByRole("button", { name: "Elimina test" }).click();
@@ -4309,7 +4309,7 @@ async function runBrowserSmoke(
       new URL(response.url()).pathname === "/api/settings"
       && response.request().method() === "PUT"
       && response.ok(), { timeout: 15_000 });
-    await page.locator("aside").getByTestId("button-lang-es").click();
+    await page.getByTestId("desktop-topbar").getByTestId("button-lang-es").click();
     await spanishSave;
     assert.equal(await page.getByTestId("global-quick-action-lead").getAttribute("aria-label"), "Nuevo lead");
     mark("reload persisted Spanish preference");
@@ -4321,7 +4321,7 @@ async function runBrowserSmoke(
       new URL(response.url()).pathname === "/api/settings"
       && response.request().method() === "PUT"
       && response.ok(), { timeout: 15_000 });
-    await page.locator("aside").getByTestId("button-lang-it").click();
+    await page.getByTestId("desktop-topbar").getByTestId("button-lang-it").click();
     await italianSave;
     assert.equal(await page.getByTestId("global-quick-action-lead").getAttribute("aria-label"), "Nuovo lead");
 
@@ -4344,7 +4344,7 @@ async function runBrowserSmoke(
       new URL(response.url()).pathname === "/api/settings"
       && response.request().method() === "PUT"
       && response.ok(), { timeout: 15_000 });
-    await page.locator("aside").getByTestId("button-lang-es").click();
+    await page.getByTestId("desktop-topbar").getByTestId("button-lang-es").click();
     await spanishScraperSave;
     await visible(page.getByText("Búsqueda iniciada solo a petición tuya.", { exact: false }));
     await visible(page.getByText("Atribución obligatoria:", { exact: false }));
@@ -4354,7 +4354,7 @@ async function runBrowserSmoke(
       new URL(response.url()).pathname === "/api/settings"
       && response.request().method() === "PUT"
       && response.ok(), { timeout: 15_000 });
-    await page.locator("aside").getByTestId("button-lang-it").click();
+    await page.getByTestId("desktop-topbar").getByTestId("button-lang-it").click();
     await italianScraperSave;
     await page.getByRole("button", { name: "URL autorizzati" }).click();
     const businessForm = page.getByLabel("URL dei siti autorizzati");
@@ -4376,7 +4376,7 @@ async function runBrowserSmoke(
       new URL(response.url()).pathname === "/api/settings"
       && response.request().method() === "PUT"
       && response.ok(), { timeout: 15_000 });
-    await page.locator("aside").getByTestId("button-lang-es").click();
+    await page.getByTestId("desktop-topbar").getByTestId("button-lang-es").click();
     await spanishOsmSettings;
     await visible(page.getByText("Confirmo la búsqueda solicitada.", { exact: false }));
     await page.getByText("Confirmo la búsqueda solicitada.", { exact: false }).click();
@@ -4419,7 +4419,7 @@ async function runBrowserSmoke(
       new URL(response.url()).pathname === "/api/settings"
       && response.request().method() === "PUT"
       && response.ok(), { timeout: 15_000 });
-    await page.locator("aside").getByTestId("button-lang-it").click();
+    await page.getByTestId("desktop-topbar").getByTestId("button-lang-it").click();
     await italianOsmSettings;
     await visible(page.getByRole("button", { name: "URL autorizzati" }));
     await page.getByRole("button", { name: "OpenStreetMap" }).click();
@@ -4454,31 +4454,19 @@ async function runBrowserSmoke(
       new URL(response.url()).pathname === "/api/settings"
       && response.request().method() === "PUT"
       && response.ok(), { timeout: 15_000 });
-    await page.locator("aside").getByTestId("button-lang-es").click();
+    await page.getByTestId("desktop-topbar").getByTestId("button-lang-es").click();
     await integrationSpanishSave;
     await visible(page.getByText("Automatizaciones asistidas", { exact: true }));
     const integrationItalianSave = page.waitForResponse((response) =>
       new URL(response.url()).pathname === "/api/settings"
       && response.request().method() === "PUT"
       && response.ok(), { timeout: 15_000 });
-    await page.locator("aside").getByTestId("button-lang-it").click();
+    await page.getByTestId("desktop-topbar").getByTestId("button-lang-it").click();
     await integrationItalianSave;
 
-    mark("desktop sidebar navigation");
-    const desktopNavigation = page.locator("aside nav").first();
-    const desktopScroll = await desktopNavigation.evaluate((element) => {
-      const nav = element as unknown as { scrollTop: number; scrollHeight: number; clientHeight: number };
-      nav.scrollTop = nav.scrollHeight;
-      return {
-        overflowY: element.ownerDocument.defaultView?.getComputedStyle(element).overflowY,
-        scrollTop: nav.scrollTop,
-        maxScroll: nav.scrollHeight - nav.clientHeight,
-      };
-    });
-    assert.equal(desktopScroll.overflowY, "auto");
-    if (desktopScroll.maxScroll > 0) assert.ok(desktopScroll.scrollTop > 0, "desktop navigation scrolls independently");
+    mark("desktop top bar navigation");
     const settingsLink = page.getByTestId("link-nav-settings");
-    await settingsLink.scrollIntoViewIfNeeded();
+    await visible(page.getByTestId("link-nav-platform"));
     await visible(settingsLink);
     await visible(page.getByTestId("button-signout"));
     await settingsLink.click();

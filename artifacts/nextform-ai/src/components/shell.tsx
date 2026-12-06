@@ -29,7 +29,7 @@ export function Shell({ children }: { children: ReactNode }) {
   };
   const nav = [
     { href: '/dashboard', icon: LayoutDashboard, label: t('Panoramica', 'Resumen'), id: 'dashboard' },
-    { href: '/platform', icon: Sparkles, label: t('Piattaforma', 'Plataforma'), id: 'platform' },
+    { href: '/platform', icon: Sparkles, label: t('Moduli', 'Módulos'), id: 'platform' },
     { href: '/prompts', icon: FlaskConical, label: t('Laboratorio prompt', 'Laboratorio de prompts'), id: 'prompts' },
     { href: '/acquisition-strategy', icon: Compass, label: t('Strategia acquisizione', 'Estrategia de adquisición'), id: 'acquisition-strategy' },
     { href: '/agents', icon: Bot, label: t('Agenti', 'Agentes'), id: 'agents' },
@@ -56,34 +56,29 @@ export function Shell({ children }: { children: ReactNode }) {
     }
   };
   return (
-    <div className="min-h-[100dvh] md:grid md:grid-cols-[248px_1fr]">
-      <aside className="hidden border-b border-sidebar-border bg-sidebar/90 md:sticky md:top-0 md:flex md:h-[100dvh] md:flex-col md:border-b-0 md:border-r">
-        <div className="flex h-full flex-col">
-          <div className="shrink-0 border-b border-sidebar-border/70 px-5 py-5">
-            <Link href="/dashboard" data-testid="link-brand"><Wordmark /></Link>
-            <div className="kicker mt-2 !text-muted-foreground">{t('Workspace privato', 'Espacio privado')}</div>
-          </div>
-          <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain px-3 py-4">
-            {nav.map((n) => {
-              const active = loc === n.href || (n.href === '/agents' && loc.startsWith('/agents/')) || (n.href === '/acquisition-strategy' && loc.startsWith('/acquisition-strategy/'));
-              return (
-                <Link key={n.id} href={n.href} aria-current={active ? 'page' : undefined} data-testid={'link-nav-' + n.id}
-                  className={'flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-md border-l-2 px-3 py-2 text-sm transition-colors ' + (active ? 'border-primary bg-sidebar-accent text-sidebar-accent-foreground' : 'border-transparent text-sidebar-foreground hover:bg-sidebar-accent/60')}>
-                  <n.icon className="h-4 w-4" />{n.label}
-                </Link>
-              );
-            })}
-          </nav>
-          <div className="shrink-0 space-y-3 border-t border-sidebar-border p-4">
-            <LangSwitch />
-            <div className="truncate font-mono text-xs text-muted-foreground" data-testid="text-user-email">{email}</div>
-            <button type="button" onClick={() => void signOut()} data-testid="button-signout"
-              className="flex items-center gap-2 text-xs text-muted-foreground transition-colors hover:text-primary">
-              <LogOut className="h-3.5 w-3.5" />{t('Esci', 'Salir')}
-            </button>
-          </div>
+    <div className="min-h-[100dvh]">
+      <header data-testid="desktop-topbar" className="sticky top-0 z-40 hidden items-center gap-6 border-b border-sidebar-border bg-sidebar/90 px-8 py-3 backdrop-blur md:flex">
+        <Link href="/dashboard" data-testid="link-brand" className="shrink-0"><Wordmark /></Link>
+        <nav className="flex min-w-0 flex-1 items-center gap-1" aria-label={t('Navigazione principale', 'Navegación principal')}>
+          {[nav[0], nav[1], nav[nav.length - 1]].map((n) => {
+            const active = loc === n.href;
+            return (
+              <Link key={n.id} href={n.href} aria-current={active ? 'page' : undefined} data-testid={'link-nav-' + n.id}
+                className={'flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-3 py-2 text-sm transition-colors ' + (active ? 'bg-sidebar-accent text-sidebar-accent-foreground' : 'text-sidebar-foreground hover:bg-sidebar-accent/60')}>
+                <n.icon className="h-4 w-4" />{n.label}
+              </Link>
+            );
+          })}
+        </nav>
+        <div className="flex shrink-0 items-center gap-4">
+          <LangSwitch />
+          <div className="max-w-[220px] truncate font-mono text-xs text-muted-foreground" data-testid="text-user-email">{email}</div>
+          <button type="button" onClick={() => void signOut()} data-testid="button-signout"
+            className="flex items-center gap-2 text-xs text-muted-foreground transition-colors hover:text-primary">
+            <LogOut className="h-3.5 w-3.5" />{t('Esci', 'Salir')}
+          </button>
         </div>
-      </aside>
+      </header>
       <header className="sticky top-0 z-40 flex items-center justify-between border-b border-sidebar-border bg-sidebar/95 px-4 py-3 backdrop-blur md:hidden">
         <Link href="/dashboard" data-testid="mobile-link-brand"><Wordmark /></Link>
         <div className="flex items-center gap-2"><LangSwitch /><button type="button" onClick={() => setMobileOpen((open) => !open)} className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-border text-foreground" aria-label={mobileOpen ? t('Chiudi navigazione', 'Cerrar navegación') : t('Apri navigazione', 'Abrir navegación')} aria-expanded={mobileOpen} aria-controls="mobile-navigation-drawer" data-testid="button-mobile-menu">{mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}</button></div>
@@ -139,7 +134,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <div className="mx-auto max-w-6xl">{children}</div>
       </main>
       <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-sidebar-border bg-sidebar/95 px-1 py-2 backdrop-blur md:hidden" aria-label={t('Navigazione rapida', 'Navegación rápida')} data-testid="mobile-navigation">
-        {[nav[0], nav[4], nav[3], nav[5]].map((n) => {
+        {['dashboard', 'platform', 'agents', 'opportunities'].map((id) => nav.find((item) => item.id === id)!).map((n) => {
           const active = loc === n.href || (n.href === '/agents' && loc.startsWith('/agents/')) || (n.href === '/acquisition-strategy' && loc.startsWith('/acquisition-strategy/'));
           return <Link key={n.id} href={n.href} data-testid={'mobile-link-nav-' + n.id} aria-current={active ? 'page' : undefined}
             className={'flex min-w-0 flex-col items-center gap-1 rounded px-1 py-1 text-[10px] ' + (active ? 'text-primary' : 'text-sidebar-foreground')}>

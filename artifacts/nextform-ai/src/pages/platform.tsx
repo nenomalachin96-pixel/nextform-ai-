@@ -2,7 +2,7 @@ import type { ComponentType } from 'react';
 import { Link } from 'wouter';
 import { motion } from 'framer-motion';
 import {
-  Bot, CalendarCheck, FolderKanban, Inbox, LayoutDashboard, MessagesSquare, PenLine, Plug, Radar,
+  Bot, CalendarCheck, Files, FlaskConical, FolderKanban, Inbox, LayoutDashboard, MessagesSquare, PenLine, Plug, Radar,
   Share2, ShieldCheck, Target, TrendingUp, Users, Webhook, type LucideProps,
 } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
@@ -35,7 +35,9 @@ const features: Feature[] = [
   { href: '/social', icon: Share2, tag: ['Social', 'Social'], title: ['Social', 'Social'], description: ['Pianifica e prepara i contenuti per i tuoi canali social da un unico posto.', 'Planifica y prepara el contenido de tus canales sociales desde un único lugar.'] },
   { href: '/agents', icon: Bot, tag: ['AI', 'IA'], title: ['Agenti AI', 'Agentes IA'], description: ['Agenti autonomi configurabili che lavorano sui tuoi dati e sui tuoi processi.', 'Agentes autónomos configurables que trabajan con tus datos y tus procesos.'] },
   { href: '/agents', icon: MessagesSquare, tag: ['AI', 'IA'], title: ["Chat con l'agente", 'Chat con el agente'], description: ['Chiedi, analizza e agisci parlando con il tuo assistente dentro il CRM.', 'Pregunta, analiza y actúa hablando con tu asistente dentro del CRM.'] },
-  { href: '/prompts', icon: PenLine, tag: ['AI', 'IA'], title: ['Prompt e bozze', 'Prompts y borradores'], description: ["Libreria di prompt e bozze email generate dall'AI, con la tua firma, pronte da inviare.", 'Biblioteca de prompts y borradores de email generados por IA, con tu firma, listos para enviar.'] },
+  { href: '/prompts', icon: FlaskConical, tag: ['AI', 'IA'], title: ['Laboratorio prompt', 'Laboratorio de prompts'], description: ['Crea, prova e salva i prompt per ruolo: la libreria che guida i tuoi agenti.', 'Crea, prueba y guarda prompts por rol: la biblioteca que guía a tus agentes.'] },
+  { href: '/drafts', icon: PenLine, tag: ['Email', 'Email'], title: ['Bozze', 'Borradores'], description: ["Bozze email generate dall'AI, con la tua firma, da rivedere e inviare.", 'Borradores de email generados por IA, con tu firma, para revisar y enviar.'] },
+  { href: '/documents', icon: Files, tag: ['Archivio', 'Archivo'], title: ['Documenti', 'Documentos'], description: ['Archivio sicuro di file e allegati collegati a clienti, progetti e opportunità.', 'Archivo seguro de ficheros y adjuntos vinculados a clientes, proyectos y oportunidades.'] },
   { href: '/connections', icon: Plug, tag: ['Integrazioni', 'Integraciones'], title: ['Connessioni', 'Conexiones'], description: ['Collega email, Outlook, Instagram e gli altri strumenti che usi ogni giorno.', 'Conecta email, Outlook, Instagram y las demás herramientas que usas cada día.'] },
   { href: '/api-webhooks', icon: Webhook, tag: ['Dev', 'Dev'], title: ['API e webhook', 'API y webhooks'], description: ['Integra NEXTFORM con i tuoi sistemi tramite API e webhook monitorati.', 'Integra NEXTFORM con tus sistemas mediante API y webhooks monitorizados.'] },
   { href: '/settings', icon: ShieldCheck, tag: ['Sicurezza', 'Seguridad'], title: ['Accessi e impostazioni', 'Accesos y ajustes'], description: ['Utenti, ruoli, backup e configurazioni della piattaforma sotto pieno controllo.', 'Usuarios, roles, copias de seguridad y configuración de la plataforma bajo control.'] },
