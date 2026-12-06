@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
-import { Activity, Bot, BriefcaseBusiness, FileText, FileUp, Files, FlaskConical, FolderKanban, LayoutDashboard, LogOut, Plug, Settings, Share2, Target, Users, Code2, Inbox, Search, Plus, Menu, X, UserPlus, Wand2, Compass, Radar } from 'lucide-react';
+import { Activity, Bot, BriefcaseBusiness, FileText, FileUp, Files, FlaskConical, FolderKanban, LayoutDashboard, LogOut, Plug, Settings, Share2, Target, Users, Code2, Inbox, Search, Plus, Menu, X, UserPlus, Wand2, Compass, Radar, Sparkles } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
 import { LangSwitch } from '@/components/lang-switch';
 import { Wordmark } from '@/components/wordmark';
@@ -29,6 +29,7 @@ export function Shell({ children }: { children: ReactNode }) {
   };
   const nav = [
     { href: '/dashboard', icon: LayoutDashboard, label: t('Panoramica', 'Resumen'), id: 'dashboard' },
+    { href: '/platform', icon: Sparkles, label: t('Piattaforma', 'Plataforma'), id: 'platform' },
     { href: '/prompts', icon: FlaskConical, label: t('Laboratorio prompt', 'Laboratorio de prompts'), id: 'prompts' },
     { href: '/acquisition-strategy', icon: Compass, label: t('Strategia acquisizione', 'Estrategia de adquisición'), id: 'acquisition-strategy' },
     { href: '/agents', icon: Bot, label: t('Agenti', 'Agentes'), id: 'agents' },

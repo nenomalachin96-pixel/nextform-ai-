@@ -32,6 +32,7 @@ const SettingsPage = lazy(() => import('@/pages/settings'));
 const LeadInbox = lazy(() => import('@/pages/lead-inbox'));
 const AcquisitionStrategy = lazy(() => import('@/pages/acquisition-strategy'));
 const BusinessScraper = lazy(() => import('@/pages/business-scraper'));
+const Platform = lazy(() => import('@/pages/platform'));
 
 function retryRead(failureCount: number, error: unknown) {
   const status = error && typeof error === 'object' && 'status' in error
@@ -111,6 +112,7 @@ function RoutedApp() {
         <Route path="/reset-password" component={() => <AuthAccessPage mode="reset" />} />
         <Route path="/forgot-password" component={() => <AuthAccessPage mode="forgot" />} />
         <Route path="/dashboard" component={page(Dashboard)} />
+        <Route path="/platform" component={page(Platform)} />
         <Route path="/prompts" component={page(Prompts)} />
         <Route path="/agents" component={page(Agents)} />
         <Route path="/agents/:agentId/chat" component={page(AgentChat)} />
