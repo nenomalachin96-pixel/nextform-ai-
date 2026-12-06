@@ -6,6 +6,7 @@ import {
   Share2, ShieldCheck, Target, TrendingUp, Users, Webhook, type LucideProps,
 } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
+import { Logo3D } from '@/components/logo-3d';
 
 const G = [
   'linear-gradient(137deg, #FFFFFF 0%, #7DE9FB 45%, #06D8F8 100%)',
@@ -85,6 +86,7 @@ export default function Platform() {
   return (
     <div className="min-h-screen rounded-3xl bg-[#070B13] flex flex-col items-center justify-center p-6 md:p-12 font-sans">
       <div className="flex flex-col items-center text-center mb-14">
+        <Logo3D size={140} depth={10} interactive className="mb-8" />
         <span className="font-mono text-[12px] tracking-[0.2em] uppercase text-[#06D8F8]">{t('NEXTFORM AI · Piattaforma', 'NEXTFORM AI · Plataforma')}</span>
         <h1 className="mt-4 text-white font-semibold text-3xl md:text-4xl tracking-tight">
           {t('Tutto il tuo business, un solo sistema intelligente', 'Todo tu negocio, un solo sistema inteligente')}
