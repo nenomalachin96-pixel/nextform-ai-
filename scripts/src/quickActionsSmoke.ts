@@ -4475,23 +4475,9 @@ async function runBrowserSmoke(
     mark("mobile sidebar navigation");
     await page.setViewportSize({ width: 390, height: 600 });
     await page.goto(`${webOrigin}/dashboard`);
-    await page.getByTestId("button-mobile-menu").click();
-    const mobileNavigation = page.locator("#mobile-navigation-drawer nav");
-    await visible(mobileNavigation);
-    const mobileScroll = await mobileNavigation.evaluate((element) => {
-      const nav = element as unknown as { scrollTop: number; scrollHeight: number; clientHeight: number };
-      nav.scrollTop = nav.scrollHeight;
-      return {
-        overflowY: element.ownerDocument.defaultView?.getComputedStyle(element).overflowY,
-        scrollTop: nav.scrollTop,
-        maxScroll: nav.scrollHeight - nav.clientHeight,
-      };
-    });
-    assert.equal(mobileScroll.overflowY, "auto");
-    if (mobileScroll.maxScroll > 0) assert.ok(mobileScroll.scrollTop > 0, "mobile drawer scrolls independently");
-    await visible(page.getByTestId("drawer-link-nav-settings"));
-    await visible(page.getByTestId("button-signout-mobile-drawer"));
-    await page.getByTestId("button-mobile-menu-close").click();
+    await visible(page.getByTestId("mobile-link-nav-platform"));
+    await visible(page.getByTestId("mobile-link-nav-settings"));
+    await visible(page.getByTestId("button-signout-mobile"));
 
     mark("duplicate opportunity and prompt responses");
     await page.setViewportSize({ width: 1440, height: 720 });

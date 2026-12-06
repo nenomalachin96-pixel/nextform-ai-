@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
-import { Activity, Bot, BriefcaseBusiness, FileText, FileUp, Files, FlaskConical, FolderKanban, LayoutDashboard, LogOut, Plug, Settings, Share2, Target, Users, Code2, Inbox, Search, Plus, Menu, X, UserPlus, Wand2, Compass, Radar, Sparkles } from 'lucide-react';
+import { Activity, Bot, BriefcaseBusiness, FileText, FileUp, Files, FlaskConical, FolderKanban, LayoutDashboard, LogOut, Plug, Settings, Share2, Target, Users, Code2, Inbox, Search, Plus, UserPlus, Wand2, Compass, Radar, Sparkles } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
 import { LangSwitch } from '@/components/lang-switch';
 import { Wordmark } from '@/components/wordmark';
@@ -15,7 +15,6 @@ export function Shell({ children }: { children: ReactNode }) {
   const [loc, setLocation] = useLocation();
   const { logout, user } = useInternalAuth();
   const queryClient = useQueryClient();
-  const [mobileOpen, setMobileOpen] = useState(false);
   const [testScope, setTestScope] = useState(getActiveTestDataScope);
   useEffect(() => {
     const refreshTestScope = () => setTestScope(getActiveTestDataScope());
@@ -81,30 +80,8 @@ export function Shell({ children }: { children: ReactNode }) {
       </header>
       <header className="sticky top-0 z-40 flex items-center justify-between border-b border-sidebar-border bg-sidebar/95 px-4 py-3 backdrop-blur md:hidden">
         <Link href="/dashboard" data-testid="mobile-link-brand"><Wordmark /></Link>
-        <div className="flex items-center gap-2"><LangSwitch /><button type="button" onClick={() => setMobileOpen((open) => !open)} className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-border text-foreground" aria-label={mobileOpen ? t('Chiudi navigazione', 'Cerrar navegación') : t('Apri navigazione', 'Abrir navegación')} aria-expanded={mobileOpen} aria-controls="mobile-navigation-drawer" data-testid="button-mobile-menu">{mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}</button></div>
+        <div className="flex items-center gap-2"><LangSwitch /><button type="button" onClick={() => void signOut()} title={t('Esci', 'Salir')} aria-label={t('Esci', 'Salir')} data-testid="button-signout-mobile" className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-border text-muted-foreground transition-colors hover:text-primary"><LogOut className="h-4 w-4" /></button></div>
       </header>
-      {mobileOpen && <div className="fixed inset-0 z-50 bg-background/70 backdrop-blur-sm md:hidden" onClick={() => setMobileOpen(false)} aria-hidden="true" />}
-      <section id="mobile-navigation-drawer" className={'fixed inset-x-0 top-[65px] bottom-[68px] z-[51] flex flex-col border-b border-sidebar-border bg-sidebar shadow-2xl transition-transform md:hidden ' + (mobileOpen ? 'translate-y-0' : 'pointer-events-none -translate-y-[130%]')} aria-label={t('Navigazione principale', 'Navegación principal')} aria-hidden={!mobileOpen} inert={!mobileOpen}>
-        <div className="flex shrink-0 items-center justify-between border-b border-sidebar-border px-4 py-3">
-          <span className="text-sm font-semibold">{t('Tutte le sezioni', 'Todas las secciones')}</span>
-          <button type="button" onClick={() => setMobileOpen(false)} aria-label={t('Chiudi navigazione', 'Cerrar navegación')} className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-border text-foreground hover:bg-sidebar-accent" data-testid="button-mobile-menu-close"><X className="h-4 w-4" /></button>
-        </div>
-        <nav className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3" aria-label={t('Tutte le sezioni', 'Todas las secciones')}>
-          <div className="grid gap-1 sm:grid-cols-2">
-            {nav.map((n) => {
-              const active = loc === n.href || (n.href === '/agents' && loc.startsWith('/agents/')) || (n.href === '/acquisition-strategy' && loc.startsWith('/acquisition-strategy/'));
-              return <Link key={n.id} href={n.href} onClick={() => setMobileOpen(false)} aria-current={active ? 'page' : undefined} data-testid={'drawer-link-nav-' + n.id}
-                className={'flex min-h-11 items-center gap-3 rounded-md border-l-2 px-3 py-2 text-sm transition-colors ' + (active ? 'border-primary bg-sidebar-accent text-sidebar-accent-foreground' : 'border-transparent text-sidebar-foreground hover:bg-sidebar-accent/60')}>
-                <n.icon className="h-4 w-4 shrink-0" />{n.label}
-              </Link>;
-            })}
-          </div>
-        </nav>
-        <div className="shrink-0 border-t border-sidebar-border p-3">
-          <div className="mb-2 truncate font-mono text-xs text-muted-foreground" data-testid="text-user-email-mobile">{email}</div>
-          <button type="button" onClick={() => void signOut()} data-testid="button-signout-mobile-drawer" className="flex min-h-10 w-full items-center gap-2 rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-primary"><LogOut className="h-4 w-4" />{t('Esci', 'Salir')}</button>
-        </div>
-      </section>
       <main className="min-w-0 px-4 py-6 md:px-8 md:py-8">
         {testScope && <div className="mx-auto mb-4 flex max-w-6xl flex-wrap items-center justify-between gap-3 rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2" role="status" data-testid="banner-active-test-scope">
           <span className="text-xs font-medium text-amber-200">{t('Modalità test attiva · dati isolati · scade ', 'Modo de prueba activo · datos aislados · caduca ')}{new Date(testScope.expiresAt).toLocaleString()}</span>
@@ -134,15 +111,13 @@ export function Shell({ children }: { children: ReactNode }) {
         <div className="mx-auto max-w-6xl">{children}</div>
       </main>
       <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-sidebar-border bg-sidebar/95 px-1 py-2 backdrop-blur md:hidden" aria-label={t('Navigazione rapida', 'Navegación rápida')} data-testid="mobile-navigation">
-        {['dashboard', 'platform', 'agents', 'opportunities'].map((id) => nav.find((item) => item.id === id)!).map((n) => {
+        {['dashboard', 'platform', 'agents', 'opportunities', 'settings'].map((id) => nav.find((item) => item.id === id)!).map((n) => {
           const active = loc === n.href || (n.href === '/agents' && loc.startsWith('/agents/')) || (n.href === '/acquisition-strategy' && loc.startsWith('/acquisition-strategy/'));
           return <Link key={n.id} href={n.href} data-testid={'mobile-link-nav-' + n.id} aria-current={active ? 'page' : undefined}
             className={'flex min-w-0 flex-col items-center gap-1 rounded px-1 py-1 text-[10px] ' + (active ? 'text-primary' : 'text-sidebar-foreground')}>
             <n.icon className="h-4 w-4" /><span className="max-w-[68px] truncate">{n.label}</span>
           </Link>;
-        })}
-        <button type="button" onClick={() => setMobileOpen(true)} aria-expanded={mobileOpen} aria-controls="mobile-navigation-drawer" data-testid="mobile-link-nav-menu" className="flex min-w-0 flex-col items-center gap-1 rounded px-1 py-1 text-[10px] text-sidebar-foreground"><Menu className="h-4 w-4" /><span>{t('Sezioni', 'Secciones')}</span></button>
-      </nav>
+        })}      </nav>
       <div className="md:hidden"><div className="h-14" /></div>
       <QuickActionCenter />
     </div>
