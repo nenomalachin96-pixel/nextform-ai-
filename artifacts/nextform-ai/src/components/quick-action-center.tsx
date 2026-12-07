@@ -426,7 +426,7 @@ export function QuickActionCenter() {
         </DialogHeader>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-5" role="group" aria-label={t('Azioni rapide', 'Acciones rápidas')}>
           {actions.map(({ id, title, hint, icon: Icon }) => <button type="button" aria-label={title} title={hint} aria-pressed={action === id} disabled={pending} key={id} onClick={() => openAction(id)}
-            className={`flex min-h-16 w-full min-w-0 flex-col items-start gap-1 rounded-md border px-3 py-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-wait disabled:opacity-60 ${action === id ? 'border-primary/50 bg-primary/10 text-primary' : 'border-border bg-muted/20 text-muted-foreground hover:text-foreground'}`} data-testid={`quick-tab-${id}`}>
+            className={`flex min-h-16 w-full min-w-0 flex-col items-start gap-1 rounded-md border px-3 py-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-wait disabled:opacity-60 ${action === id ? 'border-primary/45 bg-[rgba(8,48,66,.84)] text-primary' : 'border-white/[.1] bg-white/[.02] text-white/60 hover:border-white/20 hover:text-white'}`} data-testid={`quick-tab-${id}`}>
             <Icon className="h-4 w-4" />{title}
           </button>)}
         </div>

@@ -245,18 +245,29 @@ export function RecordManager(p: Props) {
           <EmptyBlock title={dq ? t('Nessun risultato', 'Sin resultados') : t(...p.emptyTitle)} desc={dq ? undefined : t(...p.emptyDesc)}
             action={dq ? undefined : <Button variant="outline" onClick={() => open('new')} data-testid={'button-empty-new-' + p.testid}>{t(...p.newLabel)}</Button>} />
         ) : (
-          <ul className="panel divide-y divide-border overflow-hidden rise">
+          <ul className="rise grid gap-[clamp(14px,2vw,22px)] sm:grid-cols-2 xl:grid-cols-3">
            {pageRows.map((r) => {
               const sub = [p.meta?.(r), p.withClient ? clientName(r.clientId) : undefined, r.dueDate ? new Date(r.dueDate).toLocaleDateString(locale) : undefined].filter(Boolean).join('  /  ');
               return (
-                <li key={r.id} className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-accent/40" data-testid={'row-' + p.testid + '-' + r.id}>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate font-medium" data-testid={'text-title-' + r.id}>{r.title}</div>
-                    {sub && <div className="truncate font-mono text-xs text-muted-foreground">{sub}</div>}
+                <li key={r.id} className="panel group flex min-h-[168px] flex-col transition-colors hover:border-primary/40" data-testid={'row-' + p.testid + '-' + r.id}>
+                  <div className="flex items-start justify-between gap-3 px-[22px] pt-5">
+                    <p className="m-0 font-mono text-[11px] uppercase tracking-[0.06em] text-primary/80">{new Date(r.updatedAt).toLocaleDateString(locale)}</p>
+                    {r.status && <Badge variant="outline" className="shrink-0 rounded-none border-primary/30 font-mono text-[10.5px] uppercase tracking-[0.05em] text-primary">{statusLabel(r.status)}</Badge>}
                   </div>
-                  {r.status && <Badge variant="outline" className="shrink-0 font-mono text-[11px]">{statusLabel(r.status)}</Badge>}
-                  <Button size="icon" variant="ghost" onClick={() => open(r)} aria-label={t('Modifica', 'Editar')} data-testid={'button-edit-' + r.id}><Pencil className="h-4 w-4" /></Button>
-                  <Button size="icon" variant="ghost" onClick={() => setDelTarget(r)} aria-label={t('Elimina', 'Eliminar')} data-testid={'button-delete-' + r.id}><Trash2 className="h-4 w-4" /></Button>
+                  <div className="min-w-0 flex-1 px-[22px] pt-3">
+                    <h3 className="m-0 truncate text-[16px] font-normal leading-[1.25] text-white/90" data-testid={'text-title-' + r.id}>{r.title}</h3>
+                    {sub && <p className="m-0 mt-1.5 line-clamp-2 text-[13.5px] leading-[1.35] text-white/[.52]">{sub}</p>}
+                  </div>
+                  <div className="mt-4 flex border-t border-white/[.08]">
+                    <button type="button" onClick={() => open(r)} aria-label={t('Modifica', 'Editar')} data-testid={'button-edit-' + r.id}
+                      className="flex flex-1 items-center justify-center gap-2 py-2.5 font-mono text-[11px] uppercase tracking-[0.05em] text-white/60 transition-colors hover:bg-white/[.04] hover:text-primary">
+                      <Pencil className="h-3.5 w-3.5" />{t('Apri', 'Abrir')}
+                    </button>
+                    <button type="button" onClick={() => setDelTarget(r)} aria-label={t('Elimina', 'Eliminar')} data-testid={'button-delete-' + r.id}
+                      className="flex w-14 items-center justify-center border-l border-white/[.08] text-white/45 transition-colors hover:bg-destructive/10 hover:text-destructive">
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </li>
               );
             })}

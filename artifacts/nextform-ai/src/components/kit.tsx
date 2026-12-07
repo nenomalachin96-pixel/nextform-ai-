@@ -14,13 +14,17 @@ import type { SafeRequestDiagnostic } from '@/lib/safe-request-diagnostic';
 
 export function PageHeader({ kicker, title, desc, actions }: { kicker: string; title: string; desc?: string; actions?: ReactNode }) {
   return (
-    <header className="rise mb-6 flex flex-col gap-4 border-b border-border pb-5 md:flex-row md:items-end md:justify-between">
-      <div className="max-w-2xl">
-        <div className="kicker mb-2">{kicker}</div>
-        <h1 className="text-2xl font-bold tracking-tight md:text-3xl">{title}</h1>
-        {desc && <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{desc}</p>}
+    <header className="rise mb-[clamp(28px,4vw,48px)] grid items-end gap-x-[clamp(28px,5vw,64px)] gap-y-5 border-b border-white/[.08] pb-[clamp(24px,3vw,36px)] md:grid-cols-[minmax(0,.58fr)_minmax(280px,.42fr)]">
+      <div className="min-w-0">
+        <p className="eyebrow">{kicker}</p>
+        <h1 className="max-w-[820px] text-[clamp(30px,4vw,52px)] font-normal leading-[1.08] tracking-[0.005rem] text-white">{title}</h1>
       </div>
-      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      {(desc || actions) && (
+        <div className="flex min-w-0 flex-col gap-4 md:items-start">
+          {desc && <p className="m-0 text-[clamp(15px,1.25vw,18px)] leading-[1.6] text-white/[.68]">{desc}</p>}
+          {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+        </div>
+      )}
     </header>
   );
 }
@@ -59,12 +63,25 @@ export function ErrorBlock({ onRetry, message, diagnostic }: {
 }
 
 export function EmptyBlock({ title, desc, action }: { title: string; desc?: string; action?: ReactNode }) {
+  const { t } = useI18n();
   return (
-    <div className="panel flex flex-col items-center gap-3 border-dashed px-6 py-12 text-center" data-testid="state-empty">
-      <Inbox className="h-6 w-6 text-primary" />
-      <div className="font-semibold">{title}</div>
-      {desc && <p className="max-w-md text-sm text-muted-foreground">{desc}</p>}
-      {action}
+    <div className="panel relative grid overflow-hidden md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]" data-testid="state-empty">
+      <div className="flex flex-col items-start gap-3 px-[22px] py-6 md:py-8">
+        <Inbox className="h-5 w-5 text-primary" />
+        <h3 className="m-0 text-[16px] font-normal leading-[1.25] text-white/90">{title}</h3>
+        {desc && <p className="m-0 max-w-[360px] text-[15px] leading-[1.35] text-white/[.52]">{desc}</p>}
+        {action && <div className="mt-2">{action}</div>}
+      </div>
+      {/* decorative status visual: a terminal window overlapped by a cyan spec card */}
+      <div className="relative hidden min-h-[220px] md:block" aria-hidden>
+        <div className="nf-term absolute bottom-6 left-6 min-h-[150px] w-[min(58%,230px)]">
+          <i /><i /><i />
+          <pre className="px-4 pb-4 pt-10">{`→ nextform list\n0 ${t('elementi', 'elementos')}\n\n→ ${t('pronto per il primo', 'listo para el primero')}`}</pre>
+        </div>
+        <div className="nf-spec absolute right-6 top-6 w-[min(58%,238px)] px-[18px] py-4">
+          <pre>{`${t('stato', 'estado')}: ${t('vuoto', 'vacío')}\n${t('spazio', 'espacio')}: ${t('privato', 'privado')}\n${t('accesso', 'acceso')}: ${t('protetto', 'protegido')}`}</pre>
+        </div>
+      </div>
     </div>
   );
 }
