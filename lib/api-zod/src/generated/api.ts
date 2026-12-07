@@ -1753,7 +1753,8 @@ export const GetBusinessScraperQuotaResponse = zod.object({
   "maxUrlsPerScan": zod.number().int().min(1).max(getBusinessScraperQuotaResponseMaxUrlsPerScanMax),
   "maxOsmResults": zod.number().int().min(1).max(getBusinessScraperQuotaResponseMaxOsmResultsMax),
   "aiAvailable": zod.boolean(),
-  "osmAvailable": zod.boolean()
+  "osmAvailable": zod.boolean(),
+  "googlePlacesAvailable": zod.boolean()
 })
 
 
@@ -1856,7 +1857,7 @@ export const ListBusinessScraperScansResponse = zod.object({
   "sector": zod.string().max(listBusinessScraperScansResponseItemsItemSectorMax),
   "niche": zod.string().max(listBusinessScraperScansResponseItemsItemNicheMax),
   "location": zod.string().max(listBusinessScraperScansResponseItemsItemLocationMax),
-  "provider": zod.enum(['authorized_urls', 'openstreetmap']),
+  "provider": zod.enum(['authorized_urls', 'openstreetmap', 'google_places']),
   "areaShape": zod.union([zod.enum(['radius', 'square']),zod.null()]),
   "radiusMeters": zod.number().int().min(listBusinessScraperScansResponseItemsItemRadiusMetersMin).max(listBusinessScraperScansResponseItemsItemRadiusMetersMax).nullable(),
   "maxResults": zod.number().int().min(1).max(listBusinessScraperScansResponseItemsItemMaxResultsMax),
@@ -1905,7 +1906,7 @@ export const createBusinessScraperScanBodyUrlsMax = 10;
 
 
 export const CreateBusinessScraperScanBody = zod.object({
-  "provider": zod.enum(['authorized_urls', 'openstreetmap']).default(createBusinessScraperScanBodyProviderDefault),
+  "provider": zod.enum(['authorized_urls', 'openstreetmap', 'google_places']).default(createBusinessScraperScanBodyProviderDefault),
   "language": zod.enum(['it', 'es']).default(createBusinessScraperScanBodyLanguageDefault),
   "acquisitionStrategyId": zod.string().max(createBusinessScraperScanBodyAcquisitionStrategyIdMax).nullish(),
   "sector": zod.string().min(1).max(createBusinessScraperScanBodySectorMax),
@@ -1957,7 +1958,7 @@ export const CreateBusinessScraperScanResponse = zod.object({
   "sector": zod.string().max(createBusinessScraperScanResponseSectorMax),
   "niche": zod.string().max(createBusinessScraperScanResponseNicheMax),
   "location": zod.string().max(createBusinessScraperScanResponseLocationMax),
-  "provider": zod.enum(['authorized_urls', 'openstreetmap']),
+  "provider": zod.enum(['authorized_urls', 'openstreetmap', 'google_places']),
   "areaShape": zod.union([zod.enum(['radius', 'square']),zod.null()]),
   "radiusMeters": zod.number().int().min(createBusinessScraperScanResponseRadiusMetersMin).max(createBusinessScraperScanResponseRadiusMetersMax).nullable(),
   "maxResults": zod.number().int().min(1).max(createBusinessScraperScanResponseMaxResultsMax),
@@ -2089,7 +2090,7 @@ export const GetBusinessScraperScanResponse = zod.object({
   "sector": zod.string().max(getBusinessScraperScanResponseScanSectorMax),
   "niche": zod.string().max(getBusinessScraperScanResponseScanNicheMax),
   "location": zod.string().max(getBusinessScraperScanResponseScanLocationMax),
-  "provider": zod.enum(['authorized_urls', 'openstreetmap']),
+  "provider": zod.enum(['authorized_urls', 'openstreetmap', 'google_places']),
   "areaShape": zod.union([zod.enum(['radius', 'square']),zod.null()]),
   "radiusMeters": zod.number().int().min(getBusinessScraperScanResponseScanRadiusMetersMin).max(getBusinessScraperScanResponseScanRadiusMetersMax).nullable(),
   "maxResults": zod.number().int().min(1).max(getBusinessScraperScanResponseScanMaxResultsMax),
@@ -2110,7 +2111,7 @@ export const GetBusinessScraperScanResponse = zod.object({
   "targets": zod.array(zod.object({
   "id": zod.string(),
   "sourceUrl": zod.string().url().nullable(),
-  "sourceProvider": zod.enum(['authorized_url', 'openstreetmap']),
+  "sourceProvider": zod.enum(['authorized_url', 'openstreetmap', 'google_places']),
   "externalId": zod.string().max(getBusinessScraperScanResponseTargetsItemExternalIdMax).nullable(),
   "latitude": zod.number().min(getBusinessScraperScanResponseTargetsItemLatitudeMin).max(getBusinessScraperScanResponseTargetsItemLatitudeMax).nullable(),
   "longitude": zod.number().min(getBusinessScraperScanResponseTargetsItemLongitudeMin).max(getBusinessScraperScanResponseTargetsItemLongitudeMax).nullable(),
@@ -2128,7 +2129,7 @@ export const GetBusinessScraperScanResponse = zod.object({
   "category": zod.string().max(getBusinessScraperScanResponseCandidatesItemCategoryMax).nullable(),
   "location": zod.string().max(getBusinessScraperScanResponseCandidatesItemLocationMax).nullable(),
   "sourceUrl": zod.string().url(),
-  "sourceProvider": zod.enum(['authorized_url', 'openstreetmap']),
+  "sourceProvider": zod.enum(['authorized_url', 'openstreetmap', 'google_places']),
   "externalId": zod.string().max(getBusinessScraperScanResponseCandidatesItemExternalIdMax).nullable(),
   "latitude": zod.number().min(getBusinessScraperScanResponseCandidatesItemLatitudeMin).max(getBusinessScraperScanResponseCandidatesItemLatitudeMax).nullable(),
   "longitude": zod.number().min(getBusinessScraperScanResponseCandidatesItemLongitudeMin).max(getBusinessScraperScanResponseCandidatesItemLongitudeMax).nullable(),
@@ -2215,7 +2216,7 @@ export const StopBusinessScraperScanResponse = zod.object({
   "sector": zod.string().max(stopBusinessScraperScanResponseSectorMax),
   "niche": zod.string().max(stopBusinessScraperScanResponseNicheMax),
   "location": zod.string().max(stopBusinessScraperScanResponseLocationMax),
-  "provider": zod.enum(['authorized_urls', 'openstreetmap']),
+  "provider": zod.enum(['authorized_urls', 'openstreetmap', 'google_places']),
   "areaShape": zod.union([zod.enum(['radius', 'square']),zod.null()]),
   "radiusMeters": zod.number().int().min(stopBusinessScraperScanResponseRadiusMetersMin).max(stopBusinessScraperScanResponseRadiusMetersMax).nullable(),
   "maxResults": zod.number().int().min(1).max(stopBusinessScraperScanResponseMaxResultsMax),
@@ -2282,7 +2283,7 @@ export const RetryBusinessScraperScanResponse = zod.object({
   "sector": zod.string().max(retryBusinessScraperScanResponseSectorMax),
   "niche": zod.string().max(retryBusinessScraperScanResponseNicheMax),
   "location": zod.string().max(retryBusinessScraperScanResponseLocationMax),
-  "provider": zod.enum(['authorized_urls', 'openstreetmap']),
+  "provider": zod.enum(['authorized_urls', 'openstreetmap', 'google_places']),
   "areaShape": zod.union([zod.enum(['radius', 'square']),zod.null()]),
   "radiusMeters": zod.number().int().min(retryBusinessScraperScanResponseRadiusMetersMin).max(retryBusinessScraperScanResponseRadiusMetersMax).nullable(),
   "maxResults": zod.number().int().min(1).max(retryBusinessScraperScanResponseMaxResultsMax),
@@ -2373,7 +2374,7 @@ export const AnalyzeBusinessScraperCandidateResponse = zod.object({
   "category": zod.string().max(analyzeBusinessScraperCandidateResponseCategoryMax).nullable(),
   "location": zod.string().max(analyzeBusinessScraperCandidateResponseLocationMax).nullable(),
   "sourceUrl": zod.string().url(),
-  "sourceProvider": zod.enum(['authorized_url', 'openstreetmap']),
+  "sourceProvider": zod.enum(['authorized_url', 'openstreetmap', 'google_places']),
   "externalId": zod.string().max(analyzeBusinessScraperCandidateResponseExternalIdMax).nullable(),
   "latitude": zod.number().min(analyzeBusinessScraperCandidateResponseLatitudeMin).max(analyzeBusinessScraperCandidateResponseLatitudeMax).nullable(),
   "longitude": zod.number().min(analyzeBusinessScraperCandidateResponseLongitudeMin).max(analyzeBusinessScraperCandidateResponseLongitudeMax).nullable(),
@@ -3288,14 +3289,14 @@ export const GetOpportunityAcquisitionProvenanceResponse = zod.object({
   "strategyId": zod.string().nullable(),
   "strategyTitle": zod.string().nullable(),
   "scanId": zod.string(),
-  "scanProvider": zod.enum(['authorized_urls', 'openstreetmap']),
+  "scanProvider": zod.enum(['authorized_urls', 'openstreetmap', 'google_places']),
   "scanSector": zod.string(),
   "scanNiche": zod.string(),
   "scanLocation": zod.string(),
   "scanCreatedAt": zod.coerce.date(),
   "candidateId": zod.string(),
   "candidateName": zod.string(),
-  "candidateSourceProvider": zod.enum(['authorized_url', 'openstreetmap']),
+  "candidateSourceProvider": zod.enum(['authorized_url', 'openstreetmap', 'google_places']),
   "sourceUrl": zod.string().nullable(),
   "collectedAt": zod.coerce.date()
 }))

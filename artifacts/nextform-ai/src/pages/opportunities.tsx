@@ -142,6 +142,8 @@ function OpportunityAcquisitionProvenance({ opportunityId }: { opportunityId: st
   const items = query.data?.items ?? [];
   const providerLabel = (provider: string) => provider === 'openstreetmap'
     ? 'OpenStreetMap'
+    : provider === 'google_places'
+      ? 'Google Places'
     : provider === 'authorized_url'
       ? t('URL autorizzato', 'URL autorizado')
       : t('URL autorizzati', 'URLs autorizadas');

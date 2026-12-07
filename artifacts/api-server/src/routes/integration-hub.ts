@@ -15,7 +15,7 @@ import {
 import { privateAccess, userId } from "../middlewares/privateAccess";
 import { openAIProvider } from "../lib/aiProvider";
 import { AI_MODELS } from "../lib/aiModels";
-import { getBusinessProviderHealth } from "../lib/businessSearchProviders";
+import { getBusinessProviderHealth, isGooglePlacesConfigured } from "../lib/businessSearchProviders";
 import { settings } from "../lib/workspace";
 import {
   decryptProviderToken,
@@ -284,17 +284,17 @@ router.get("/integration-hub", async (req, res): Promise<void> => {
     },
     {
       id: "google_places",
-      status: "not_connected",
+      status: isGooglePlacesConfigured() ? "configured" : "not_connected",
       authMethod: "api_key",
-      scopes: ["No provider requests are made"],
+      scopes: isGooglePlacesConfigured() ? ["Places API (New) Text Search"] : ["No provider requests are made"],
       grantedScopes: [],
       lastSync: null,
       lastError: null,
       revocable: false,
-      requiredSecrets: ["GOOGLE_PLACES_API_KEY"],
+      requiredSecrets: isGooglePlacesConfigured() ? [] : ["GOOGLE_PLACES_API_KEY"],
       callbackUri: null,
-      features: ["provider_adapter_reserved"],
-      limitations: ["not_requested"],
+      features: isGooglePlacesConfigured() ? ["public_place_search"] : ["provider_adapter_reserved"],
+      limitations: isGooglePlacesConfigured() ? ["billed_per_request", "no_result_caching"] : ["not_requested"],
       accountName: null,
     },
     {

@@ -12,4 +12,5 @@ export type BusinessSourceProvider = typeof BusinessSourceProvider[keyof typeof 
 export const BusinessSourceProvider = {
   authorized_url: 'authorized_url',
   openstreetmap: 'openstreetmap',
+  google_places: 'google_places',
 } as const;

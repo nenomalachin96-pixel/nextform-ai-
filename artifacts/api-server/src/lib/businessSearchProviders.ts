@@ -12,11 +12,13 @@ export type BusinessSearchInput = {
   reserveProviderSlot?: (provider: "nominatim" | "overpass", signal: AbortSignal) => Promise<void>;
 };
 
+export type SearchProviderId = "openstreetmap" | "google_places";
+
 export type DiscoveredBusiness = {
   businessName: string;
   category: string;
   location: string;
-  sourceProvider: "openstreetmap";
+  sourceProvider: SearchProviderId;
   externalId: string;
   sourceUrl: string;
   latitude: number;
@@ -27,10 +29,12 @@ export type DiscoveredBusiness = {
   email: string | null;
   leadScore: number;
   scoreReasons: string[];
+  rating?: string | null;
+  reviewCount?: number | null;
 };
 
 export type BusinessSearchResult = {
-  provider: "openstreetmap";
+  provider: SearchProviderId;
   resolvedLocation: string;
   locationPrecision: string;
   coverageNote: string;
@@ -47,7 +51,14 @@ export type BusinessProviderErrorCode =
   | "OSM_RESPONSE_TOO_LARGE"
   | "OSM_AREA_TOO_LARGE"
   | "OSM_SEARCH_STOPPED"
-  | "OSM_PROVIDER_NOT_CONFIGURED";
+  | "OSM_PROVIDER_NOT_CONFIGURED"
+  | "PLACES_NOT_CONFIGURED"
+  | "PLACES_AUTH_FAILED"
+  | "PLACES_RATE_LIMIT"
+  | "PLACES_PROVIDER_UNAVAILABLE"
+  | "PLACES_PROVIDER_TIMEOUT"
+  | "PLACES_RESPONSE_INVALID"
+  | "PLACES_SEARCH_STOPPED";
 
 export class BusinessProviderError extends Error {
   constructor(readonly code: BusinessProviderErrorCode) {
@@ -57,7 +68,7 @@ export class BusinessProviderError extends Error {
 }
 
 export interface BusinessSearchProvider {
-  readonly id: "openstreetmap";
+  readonly id: SearchProviderId;
   checkAvailability(input: Pick<BusinessSearchInput, "location" | "language" | "reserveProviderSlot">, signal: AbortSignal): Promise<void>;
   search(input: BusinessSearchInput, signal: AbortSignal): Promise<BusinessSearchResult>;
 }
@@ -477,15 +488,197 @@ export function createOpenStreetMapProvider(runtime: BusinessProviderRuntime = {
   };
 }
 
-const openStreetMapProvider = createOpenStreetMapProvider();
-
-export const businessSearchProviders: Record<string, BusinessSearchProvider | null> = {
-  openstreetmap: openStreetMapProvider,
-  google_places: null,
+type GooglePlace = {
+  id?: string;
+  displayName?: { text?: string };
+  formattedAddress?: string;
+  shortFormattedAddress?: string;
+  location?: { latitude?: number; longitude?: number };
+  primaryType?: string;
+  primaryTypeDisplayName?: { text?: string };
+  googleMapsUri?: string;
+  websiteUri?: string;
+  nationalPhoneNumber?: string;
+  internationalPhoneNumber?: string;
+  rating?: number;
+  userRatingCount?: number;
+  businessStatus?: string;
 };
 
-export function getBusinessSearchProvider(id: string) {
-  return businessSearchProviders[id] ?? null;
+export type GooglePlacesRuntime = {
+  fetcher?: typeof fetch;
+  timeoutMs?: number;
+};
+
+const GOOGLE_PLACES_ENDPOINT = "https://places.googleapis.com/v1/places:searchText";
+const GOOGLE_PLACES_FIELD_MASK = [
+  "places.id",
+  "places.displayName",
+  "places.formattedAddress",
+  "places.shortFormattedAddress",
+  "places.location",
+  "places.primaryType",
+  "places.primaryTypeDisplayName",
+  "places.googleMapsUri",
+  "places.websiteUri",
+  "places.nationalPhoneNumber",
+  "places.internationalPhoneNumber",
+  "places.rating",
+  "places.userRatingCount",
+  "places.businessStatus",
+  "nextPageToken",
+].join(",");
+const GOOGLE_PLACES_PAGE_SIZE = 20;
+const GOOGLE_PLACES_MAX_PAGES = 2;
+
+function scoreGooglePlace(place: GooglePlace) {
+  const reasons = ["google_places_category"];
+  let score = 25;
+  if (place.websiteUri) { score += 25; reasons.push("public_website"); }
+  if (place.internationalPhoneNumber || place.nationalPhoneNumber) { score += 15; reasons.push("public_phone"); }
+  if (place.formattedAddress) { score += 10; reasons.push("address_data"); }
+  if (typeof place.userRatingCount === "number" && place.userRatingCount >= 10) { score += 10; reasons.push("review_volume"); }
+  if (typeof place.rating === "number") { score += 5; reasons.push("public_rating"); }
+  return { leadScore: Math.min(100, score), scoreReasons: reasons.slice(0, 6) };
+}
+
+export function parseGooglePlaces(places: GooglePlace[], fallbackLocation: string, maxResults: number) {
+  const seen = new Set<string>();
+  const results: DiscoveredBusiness[] = [];
+  for (const place of places) {
+    const externalId = cleanTag(place.id, 100);
+    const businessName = cleanTag(place.displayName?.text, 200);
+    const latitude = place.location?.latitude;
+    const longitude = place.location?.longitude;
+    if (!externalId || !/^[A-Za-z0-9_-]+$/.test(externalId) || seen.has(externalId) || !businessName) continue;
+    if (typeof latitude !== "number" || typeof longitude !== "number" ||
+        !Number.isFinite(latitude) || !Number.isFinite(longitude)) continue;
+    if (place.businessStatus === "CLOSED_PERMANENTLY") continue;
+    seen.add(externalId);
+    const mapsUrl = safePublicUrl(place.googleMapsUri);
+    const rating = typeof place.rating === "number" && Number.isFinite(place.rating) ? place.rating.toFixed(1) : null;
+    const reviewCount = typeof place.userRatingCount === "number" && Number.isSafeInteger(place.userRatingCount) && place.userRatingCount >= 0
+      ? place.userRatingCount : null;
+    results.push({
+      businessName,
+      category: cleanTag(place.primaryTypeDisplayName?.text ?? place.primaryType, 120) ?? "business",
+      location: cleanTag(place.shortFormattedAddress ?? place.formattedAddress, 200) ?? fallbackLocation,
+      sourceProvider: "google_places",
+      externalId,
+      sourceUrl: mapsUrl ?? `https://www.google.com/maps/place/?q=place_id:${externalId}`,
+      latitude,
+      longitude,
+      locationPrecision: "place",
+      website: safePublicUrl(place.websiteUri),
+      phone: cleanTag(place.internationalPhoneNumber ?? place.nationalPhoneNumber, 80),
+      email: null,
+      rating,
+      reviewCount,
+      ...scoreGooglePlace(place),
+    });
+    if (results.length >= maxResults) break;
+  }
+  return results;
+}
+
+export function createGooglePlacesProvider(apiKey: string, runtime: GooglePlacesRuntime = {}): BusinessSearchProvider {
+  const fetcher = runtime.fetcher ?? fetch;
+  const timeoutMs = runtime.timeoutMs ?? 8_000;
+
+  async function searchPage(body: Record<string, unknown>, signal: AbortSignal) {
+    if (signal.aborted) throw new BusinessProviderError("PLACES_SEARCH_STOPPED");
+    const timeoutSignal = AbortSignal.timeout(timeoutMs);
+    let response: Response;
+    try {
+      response = await fetcher(GOOGLE_PLACES_ENDPOINT, {
+        method: "POST",
+        signal: AbortSignal.any([signal, timeoutSignal]),
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          "X-Goog-Api-Key": apiKey,
+          "X-Goog-FieldMask": GOOGLE_PLACES_FIELD_MASK,
+        },
+        body: JSON.stringify(body),
+      });
+    } catch {
+      if (signal.aborted) throw new BusinessProviderError("PLACES_SEARCH_STOPPED");
+      throw new BusinessProviderError(timeoutSignal.aborted ? "PLACES_PROVIDER_TIMEOUT" : "PLACES_PROVIDER_UNAVAILABLE");
+    }
+    const text = await response.text();
+    if (response.status === 429) throw new BusinessProviderError("PLACES_RATE_LIMIT");
+    if (response.status === 401 || response.status === 403 ||
+        (response.status === 400 && /API_KEY|api key/i.test(text))) {
+      throw new BusinessProviderError("PLACES_AUTH_FAILED");
+    }
+    if (!response.ok) throw new BusinessProviderError("PLACES_PROVIDER_UNAVAILABLE");
+    if (Buffer.byteLength(text, "utf8") > MAX_PROVIDER_BODY_BYTES) throw new BusinessProviderError("PLACES_RESPONSE_INVALID");
+    try {
+      const parsed = JSON.parse(text) as { places?: GooglePlace[]; nextPageToken?: string };
+      if (parsed.places !== undefined && !Array.isArray(parsed.places)) throw new Error("invalid");
+      return parsed;
+    } catch {
+      throw new BusinessProviderError("PLACES_RESPONSE_INVALID");
+    }
+  }
+
+  return {
+    id: "google_places",
+    async checkAvailability(_input, signal) {
+      // No request: every Text Search call is billed, so availability is proven by the search itself.
+      if (signal.aborted) throw new BusinessProviderError("PLACES_SEARCH_STOPPED");
+    },
+    async search(input, signal) {
+      const category = mapBusinessCategory(input.sector, input.niche);
+      const term = category ? category.labels[input.language] : input.niche.trim();
+      const location = input.location.trim().slice(0, 120);
+      const textQuery = `${term.slice(0, 120)} ${input.language === "es" ? "en" : "a"} ${location}`;
+      const maxResults = Math.max(1, Math.min(input.maxResults, GOOGLE_PLACES_PAGE_SIZE * GOOGLE_PLACES_MAX_PAGES));
+      const places: GooglePlace[] = [];
+      let pageToken: string | undefined;
+      let more = false;
+      for (let page = 0; page < GOOGLE_PLACES_MAX_PAGES; page++) {
+        const data = await searchPage({
+          textQuery,
+          languageCode: input.language,
+          pageSize: Math.min(GOOGLE_PLACES_PAGE_SIZE, maxResults - places.length),
+          ...(pageToken ? { pageToken } : {}),
+        }, signal);
+        places.push(...(data.places ?? []));
+        pageToken = typeof data.nextPageToken === "string" && data.nextPageToken ? data.nextPageToken : undefined;
+        more = !!pageToken;
+        if (!pageToken || places.length >= maxResults) break;
+      }
+      const results = parseGooglePlaces(places, location, maxResults);
+      return {
+        provider: "google_places",
+        resolvedLocation: location,
+        locationPrecision: "text_search",
+        coverageNote: more || results.length >= maxResults ? "PLACES_COVERAGE_CAPPED" : "PLACES_COVERAGE_TEXT_SEARCH",
+        results,
+      };
+    },
+  };
+}
+
+const openStreetMapProvider = createOpenStreetMapProvider();
+let googlePlacesProvider: { key: string; provider: BusinessSearchProvider } | null = null;
+
+function googlePlacesFromEnv() {
+  const key = process.env.GOOGLE_PLACES_API_KEY?.trim();
+  if (!key) return null;
+  if (googlePlacesProvider?.key !== key) googlePlacesProvider = { key, provider: createGooglePlacesProvider(key) };
+  return googlePlacesProvider.provider;
+}
+
+export function isGooglePlacesConfigured() {
+  return !!process.env.GOOGLE_PLACES_API_KEY?.trim();
+}
+
+export function getBusinessSearchProvider(id: string): BusinessSearchProvider | null {
+  if (id === "openstreetmap") return openStreetMapProvider;
+  if (id === "google_places") return googlePlacesFromEnv();
+  return null;
 }
 
 export const BUSINESS_SEARCH_PROVIDER_POLICY = {
@@ -494,4 +687,9 @@ export const BUSINESS_SEARCH_PROVIDER_POLICY = {
   maxRadiusMeters: 5_000,
   maxResults: 30,
   cacheTtlMs: 24 * 60 * 60 * 1000,
+};
+
+export const GOOGLE_PLACES_POLICY = {
+  attribution: "Google Maps",
+  termsUrl: "https://developers.google.com/maps/documentation/places/web-service/policies",
 };

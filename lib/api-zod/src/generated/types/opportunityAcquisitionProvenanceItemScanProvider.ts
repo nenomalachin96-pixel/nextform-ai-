@@ -12,4 +12,5 @@ export type OpportunityAcquisitionProvenanceItemScanProvider = typeof Opportunit
 export const OpportunityAcquisitionProvenanceItemScanProvider = {
   authorized_urls: 'authorized_urls',
   openstreetmap: 'openstreetmap',
+  google_places: 'google_places',
 } as const;

@@ -24,4 +24,5 @@ export interface BusinessScraperQuota {
   maxOsmResults: number;
   aiAvailable: boolean;
   osmAvailable: boolean;
+  googlePlacesAvailable: boolean;
 }

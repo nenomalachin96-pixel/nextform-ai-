@@ -12,4 +12,5 @@ export type BusinessScanProvider = typeof BusinessScanProvider[keyof typeof Busi
 export const BusinessScanProvider = {
   authorized_urls: 'authorized_urls',
   openstreetmap: 'openstreetmap',
+  google_places: 'google_places',
 } as const;

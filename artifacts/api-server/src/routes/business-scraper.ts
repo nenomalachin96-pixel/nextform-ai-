@@ -41,13 +41,16 @@ import { openAIProvider, runMetered } from "../lib/aiProvider";
 import { BusinessScraperError, normalizeAuthorizedUrl, scrapeAuthorizedBusinessUrl } from "../lib/businessScraper";
 import {
   BUSINESS_SEARCH_PROVIDER_POLICY,
+  GOOGLE_PLACES_POLICY,
   BusinessProviderError,
   availableOsmCategories,
+  isGooglePlacesConfigured,
   recordBusinessProviderHealth,
   getBusinessProviderHealth,
   getBusinessSearchProvider,
   mapBusinessCategory,
   type BusinessSearchResult,
+  type SearchProviderId,
 } from "../lib/businessSearchProviders";
 import { logger } from "../lib/logger";
 import { linkScraperCandidateToLead } from "../lib/leadAcquisitionProvenance";
@@ -294,6 +297,7 @@ async function quotaFor(uid: string) {
     maxOsmResults: MAX_OSM_RESULTS,
     aiAvailable: openAIProvider.configured(),
     osmAvailable: !!getBusinessSearchProvider("openstreetmap"),
+    googlePlacesAvailable: isGooglePlacesConfigured(),
   });
 }
 
@@ -337,6 +341,10 @@ async function waitForProviderSlot(provider: "nominatim" | "overpass", signal: A
   }
 }
 
+function searchProviderOf(scan: BusinessScraperScan): SearchProviderId {
+  return scan.provider === "google_places" ? "google_places" : "openstreetmap";
+}
+
 function osmCacheKey(scan: BusinessScraperScan) {
   const normalized = JSON.stringify({
     provider: "openstreetmap",
@@ -359,6 +367,26 @@ function isOsmSearchResult(value: unknown): value is BusinessSearchResult {
     typeof result.locationPrecision === "string" &&
     typeof result.coverageNote === "string" &&
     Array.isArray(result.results);
+}
+
+async function getProviderSearchResult(scan: BusinessScraperScan, signal: AbortSignal) {
+  if (searchProviderOf(scan) === "google_places") {
+    // Google Maps Platform terms do not allow caching Places content, so every scan asks Google directly.
+    const provider = getBusinessSearchProvider("google_places");
+    if (!provider) throw new BusinessProviderError("PLACES_NOT_CONFIGURED");
+    const result = await provider.search({
+      sector: scan.sector,
+      niche: scan.niche,
+      location: scan.location,
+      areaShape: "radius",
+      radiusMeters: 1_000,
+      maxResults: scan.maxResults,
+      language: scan.language,
+    }, signal);
+    if (signal.aborted) throw new BusinessProviderError("PLACES_SEARCH_STOPPED");
+    return { result, cacheHit: false };
+  }
+  return getOsmSearchResult(scan, signal);
 }
 
 async function getOsmSearchResult(scan: BusinessScraperScan, signal: AbortSignal) {
@@ -431,11 +459,12 @@ function fingerprintForCandidate(candidate: typeof businessScraperCandidates.$in
   });
 }
 
-async function processOpenStreetMapScan(uid: string, scan: BusinessScraperScan, controller: AbortController) {
+async function processProviderScan(uid: string, scan: BusinessScraperScan, controller: AbortController) {
+  const providerId = searchProviderOf(scan);
   const [target] = await db.select().from(businessScraperTargets).where(and(
     eq(businessScraperTargets.userId, uid),
     eq(businessScraperTargets.scanId, scan.id),
-    eq(businessScraperTargets.sourceProvider, "openstreetmap"),
+    eq(businessScraperTargets.sourceProvider, providerId),
     inArray(businessScraperTargets.status, ["queued", "failed"]),
   )).orderBy(businessScraperTargets.createdAt).limit(1);
   if (!target) {
@@ -457,27 +486,29 @@ async function processOpenStreetMapScan(uid: string, scan: BusinessScraperScan, 
     eq(businessScraperTargets.id, target.id),
   ));
   await audit(uid, "provider_search_started", scan.id, null, {
-    provider: "openstreetmap",
-    radiusMeters: scan.radiusMeters ?? 1_000,
+    provider: providerId,
+    radiusMeters: scan.radiusMeters ?? null,
     maxResults: scan.maxResults,
   });
 
   try {
-    const provider = getBusinessSearchProvider("openstreetmap");
-    if (!provider) throw new BusinessProviderError("OSM_PROVIDER_NOT_CONFIGURED");
-    await audit(uid, "provider_availability_check_started", scan.id, null, { provider: "openstreetmap" });
+    const provider = getBusinessSearchProvider(providerId);
+    if (!provider) {
+      throw new BusinessProviderError(providerId === "google_places" ? "PLACES_NOT_CONFIGURED" : "OSM_PROVIDER_NOT_CONFIGURED");
+    }
+    await audit(uid, "provider_availability_check_started", scan.id, null, { provider: providerId });
     await provider.checkAvailability({
       location: scan.location,
       language: scan.language,
       reserveProviderSlot: waitForProviderSlot,
     }, controller.signal);
-    await audit(uid, "provider_availability_check_passed", scan.id, null, { provider: "openstreetmap" });
-    const { result, cacheHit } = await getOsmSearchResult(scan, controller.signal);
+    await audit(uid, "provider_availability_check_passed", scan.id, null, { provider: providerId });
+    const { result, cacheHit } = await getProviderSearchResult(scan, controller.signal);
     const existingIds = result.results.length
       ? await db.select({ externalId: businessScraperCandidates.externalId })
         .from(businessScraperCandidates).where(and(
           eq(businessScraperCandidates.userId, uid),
-          eq(businessScraperCandidates.sourceProvider, "openstreetmap"),
+          eq(businessScraperCandidates.sourceProvider, providerId),
           inArray(businessScraperCandidates.externalId, result.results.map((business) => business.externalId)),
         ))
       : [];
@@ -493,7 +524,7 @@ async function processOpenStreetMapScan(uid: string, scan: BusinessScraperScan, 
             id: randomUUID(),
             scanId: scan.id,
             action: "candidate_deduplicated",
-            details: { sourceProvider: "openstreetmap", externalId: business.externalId },
+            details: { sourceProvider: providerId, externalId: business.externalId },
             createdAt: new Date(),
           });
           continue;
@@ -507,7 +538,7 @@ async function processOpenStreetMapScan(uid: string, scan: BusinessScraperScan, 
           category: business.category,
           location: business.location,
           sourceUrl: business.sourceUrl,
-          sourceProvider: "openstreetmap",
+          sourceProvider: providerId,
           externalId: business.externalId,
           latitude: business.latitude,
           longitude: business.longitude,
@@ -525,8 +556,8 @@ async function processOpenStreetMapScan(uid: string, scan: BusinessScraperScan, 
             language: scan.language,
             https: business.website?.startsWith("https:") ?? false,
           },
-          rating: null,
-          reviewCount: null,
+          rating: business.rating ?? null,
+          reviewCount: business.reviewCount ?? null,
           leadScore: business.leadScore,
           scoreReasons: business.scoreReasons,
           analysis: null,
@@ -539,8 +570,8 @@ async function processOpenStreetMapScan(uid: string, scan: BusinessScraperScan, 
           candidateId: candidate?.id ?? null,
           action: candidate ? "candidate_created" : "candidate_deduplicated",
           details: candidate
-            ? { sourceProvider: "openstreetmap", externalId: business.externalId, leadScore: business.leadScore }
-            : { sourceProvider: "openstreetmap", externalId: business.externalId },
+            ? { sourceProvider: providerId, externalId: business.externalId, leadScore: business.leadScore }
+            : { sourceProvider: providerId, externalId: business.externalId },
           createdAt: new Date(),
         });
       }
@@ -567,13 +598,13 @@ async function processOpenStreetMapScan(uid: string, scan: BusinessScraperScan, 
         id: randomUUID(),
         scanId: scan.id,
         action: cacheHit ? "provider_cache_hit" : "provider_search_completed",
-        details: { provider: "openstreetmap", resultCount: result.results.length, cacheHit },
+        details: { provider: providerId, resultCount: result.results.length, cacheHit },
         createdAt: new Date(),
       });
     });
   } catch (error) {
     const code = errorCode(error);
-    const stopped = controller.signal.aborted || code === "OSM_SEARCH_STOPPED";
+    const stopped = controller.signal.aborted || code === "OSM_SEARCH_STOPPED" || code === "PLACES_SEARCH_STOPPED";
     if (!stopped && code.startsWith("OSM_") && code !== "OSM_LOCATION_NOT_FOUND" && code !== "OSM_UNSUPPORTED_CATEGORY") {
       recordBusinessProviderHealth("unavailable", code as import("../lib/businessSearchProviders").BusinessProviderErrorCode);
     }
@@ -587,7 +618,7 @@ async function processOpenStreetMapScan(uid: string, scan: BusinessScraperScan, 
     ));
     await updateScanStatus(uid, scan.id, stopped ? "stopped" : "failed", new Date());
     await audit(uid, stopped ? "scan_stopped" : "provider_search_failed", scan.id, null, {
-      provider: "openstreetmap",
+      provider: providerId,
       ...(stopped ? {} : { errorCode: code }),
     });
     if (!stopped) logger.warn({ scanId: scan.id, errorCode: code }, "Business search provider failed");
@@ -600,8 +631,8 @@ async function processScan(uid: string, scanId: string, controller: AbortControl
       eq(businessScraperScans.userId, uid), eq(businessScraperScans.id, scanId),
     ));
     if (!scan) return;
-    if (scan.provider === "openstreetmap") {
-      await processOpenStreetMapScan(uid, scan, controller);
+    if (scan.provider === "openstreetmap" || scan.provider === "google_places") {
+      await processProviderScan(uid, scan, controller);
       return;
     }
     if (controller.signal.aborted) {
@@ -766,10 +797,10 @@ router.get("/business-scraper/providers", async (_req, res): Promise<void> => {
       },
       {
         id: "google_places",
-        status: "not_connected",
+        status: isGooglePlacesConfigured() ? "available" : "not_connected",
         authMethod: "api_key",
-        attribution: "Google Places",
-        attributionUrl: "https://developers.google.com/maps/documentation/places/web-service",
+        attribution: GOOGLE_PLACES_POLICY.attribution,
+        attributionUrl: GOOGLE_PLACES_POLICY.termsUrl,
         availability: "unknown",
         checkedAt: null,
         errorCode: null,
@@ -817,9 +848,10 @@ router.post("/business-scraper/scans", async (req, res): Promise<void> => {
   const maxResults = input.maxResults ?? 10;
   const acquisitionStrategyId = input.acquisitionStrategyId?.trim() || null;
 
-  if (provider !== "authorized_urls" && provider !== "openstreetmap") {
+  if (provider !== "authorized_urls" && provider !== "openstreetmap" && provider !== "google_places") {
     fail(400, "BUSINESS_SCRAPER_PROVIDER_UNAVAILABLE");
   }
+  const searchProvider = provider === "authorized_urls" ? null : provider;
   if (!input.termsConfirmed) fail(400, "BUSINESS_SCRAPER_TERMS_REQUIRED");
   if (provider === "authorized_urls") {
     if (!urls.length || urls.length > MAX_URLS_PER_SCAN) fail(400, "BUSINESS_SCRAPER_URL_LIMIT");
@@ -834,12 +866,16 @@ router.post("/business-scraper/scans", async (req, res): Promise<void> => {
     if (new Set(urls).size !== urls.length) fail(400, "BUSINESS_SCRAPER_DUPLICATE_URL");
   } else {
     if (input.urls?.length) fail(400, "BUSINESS_SCRAPER_URLS_NOT_ALLOWED_FOR_PROVIDER");
-    if (!getBusinessSearchProvider(provider)) fail(503, "OSM_PROVIDER_NOT_CONFIGURED");
-    if (!mapBusinessCategory(input.sector, input.niche)) fail(400, "OSM_UNSUPPORTED_CATEGORY");
-    if (!Number.isInteger(radiusMeters) || radiusMeters < 250 || radiusMeters > BUSINESS_SEARCH_PROVIDER_POLICY.maxRadiusMeters) {
-      fail(400, "OSM_AREA_TOO_LARGE");
+    if (!getBusinessSearchProvider(provider)) {
+      fail(503, provider === "google_places" ? "PLACES_NOT_CONFIGURED" : "OSM_PROVIDER_NOT_CONFIGURED");
     }
-    if (areaShape !== "radius" && areaShape !== "square") fail(400, "INVALID_INPUT");
+    if (provider === "openstreetmap") {
+      if (!mapBusinessCategory(input.sector, input.niche)) fail(400, "OSM_UNSUPPORTED_CATEGORY");
+      if (!Number.isInteger(radiusMeters) || radiusMeters < 250 || radiusMeters > BUSINESS_SEARCH_PROVIDER_POLICY.maxRadiusMeters) {
+        fail(400, "OSM_AREA_TOO_LARGE");
+      }
+      if (areaShape !== "radius" && areaShape !== "square") fail(400, "INVALID_INPUT");
+    }
     if (!Number.isInteger(maxResults) || maxResults < 1 || maxResults > MAX_OSM_RESULTS) {
       fail(400, "OSM_RESULT_LIMIT");
     }
@@ -882,16 +918,16 @@ router.post("/business-scraper/scans", async (req, res): Promise<void> => {
       maxResults,
       language,
       status: "queued",
-      targetCount: provider === "openstreetmap" ? 1 : urls.length,
+      targetCount: searchProvider ? 1 : urls.length,
       createdAt: now,
     });
-    await tx.insert(businessScraperTargets).values(provider === "openstreetmap"
+    await tx.insert(businessScraperTargets).values(searchProvider
       ? [{
         userId: uid,
         id: randomUUID(),
         scanId,
         sourceUrl: null,
-        sourceProvider: "openstreetmap" as const,
+        sourceProvider: searchProvider,
         status: "queued" as const,
         attempts: 0,
         createdAt: now,
@@ -915,8 +951,8 @@ router.post("/business-scraper/scans", async (req, res): Promise<void> => {
       action: "scan_created",
       details: {
         provider,
-        targetCount: provider === "openstreetmap" ? 1 : urls.length,
-        maxResults: provider === "openstreetmap" ? maxResults : urls.length,
+        targetCount: searchProvider ? 1 : urls.length,
+        maxResults: searchProvider ? maxResults : urls.length,
         termsConfirmed: true,
       },
       createdAt: now,
@@ -1046,8 +1082,8 @@ router.post("/business-scraper/candidates/:candidateId/analyze", async (req, res
   };
   const lang = input.language;
   const prompt = lang === "es"
-    ? "Analiza solo las señales públicas recibidas. Si sourceProvider es openstreetmap, se recibieron etiquetas públicas y no se visitó el sitio: no evalúes contenido web ni presentes datos ausentes como problemas confirmados. No afirmes hechos no observados ni inventes métricas o resultados. Devuelve JSON con language='es', observations (máximo 3), opportunities (máximo 3), confidence (low/medium/high) y caveat. Redacta en español natural y breve; marca como hipótesis cualquier inferencia."
-    : "Analizza solo i segnali pubblici ricevuti. Se sourceProvider è openstreetmap, sono state ricevute etichette pubbliche e il sito non è stato visitato: non valutare i contenuti web e non presentare dati mancanti come problemi confermati. Non affermare fatti non osservati e non inventare metriche o risultati. Restituisci JSON con language='it', observations (massimo 3), opportunities (massimo 3), confidence (low/medium/high) e caveat. Scrivi in italiano naturale e conciso; marca come ipotesi ogni inferenza.";
+    ? "Analiza solo las señales públicas recibidas. Si sourceProvider es openstreetmap o google_places, se recibieron datos públicos del directorio y no se visitó el sitio: no evalúes contenido web ni presentes datos ausentes como problemas confirmados. No afirmes hechos no observados ni inventes métricas o resultados. Devuelve JSON con language='es', observations (máximo 3), opportunities (máximo 3), confidence (low/medium/high) y caveat. Redacta en español natural y breve; marca como hipótesis cualquier inferencia."
+    : "Analizza solo i segnali pubblici ricevuti. Se sourceProvider è openstreetmap o google_places, sono stati ricevuti dati pubblici della directory e il sito non è stato visitato: non valutare i contenuti web e non presentare dati mancanti come problemi confermati. Non affermare fatti non osservati e non inventare metriche o risultati. Restituisci JSON con language='it', observations (massimo 3), opportunities (massimo 3), confidence (low/medium/high) e caveat. Scrivi in italiano naturale e conciso; marca come ipotesi ogni inferenza.";
   await db.transaction(async (tx) => {
     await userLock(tx, uid);
     const [latest] = await tx.select({

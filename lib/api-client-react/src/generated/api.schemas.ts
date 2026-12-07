@@ -648,6 +648,7 @@ export type OpportunityAcquisitionProvenanceItemScanProvider = typeof Opportunit
 export const OpportunityAcquisitionProvenanceItemScanProvider = {
   authorized_urls: 'authorized_urls',
   openstreetmap: 'openstreetmap',
+  google_places: 'google_places',
 } as const;
 
 export type OpportunityAcquisitionProvenanceItemCandidateSourceProvider = typeof OpportunityAcquisitionProvenanceItemCandidateSourceProvider[keyof typeof OpportunityAcquisitionProvenanceItemCandidateSourceProvider];
@@ -656,6 +657,7 @@ export type OpportunityAcquisitionProvenanceItemCandidateSourceProvider = typeof
 export const OpportunityAcquisitionProvenanceItemCandidateSourceProvider = {
   authorized_url: 'authorized_url',
   openstreetmap: 'openstreetmap',
+  google_places: 'google_places',
 } as const;
 
 export interface OpportunityAcquisitionProvenanceItem {
@@ -1596,6 +1598,7 @@ export type BusinessScanProvider = typeof BusinessScanProvider[keyof typeof Busi
 export const BusinessScanProvider = {
   authorized_urls: 'authorized_urls',
   openstreetmap: 'openstreetmap',
+  google_places: 'google_places',
 } as const;
 
 export type BusinessSearchAreaShape = typeof BusinessSearchAreaShape[keyof typeof BusinessSearchAreaShape];
@@ -1612,6 +1615,7 @@ export type BusinessSourceProvider = typeof BusinessSourceProvider[keyof typeof 
 export const BusinessSourceProvider = {
   authorized_url: 'authorized_url',
   openstreetmap: 'openstreetmap',
+  google_places: 'google_places',
 } as const;
 
 export type BusinessSearchLanguage = typeof BusinessSearchLanguage[keyof typeof BusinessSearchLanguage];
@@ -1983,6 +1987,7 @@ export interface BusinessScraperQuota {
   maxOsmResults: number;
   aiAvailable: boolean;
   osmAvailable: boolean;
+  googlePlacesAvailable: boolean;
 }
 
 export interface BusinessScanInput {

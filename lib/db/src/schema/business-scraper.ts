@@ -17,9 +17,9 @@ import { acquisitionStrategies } from "./acquisition-strategies";
 export type BusinessScanStatus = "queued" | "running" | "completed" | "partial" | "failed" | "stopping" | "stopped" | "interrupted";
 export type BusinessScanTargetStatus = "queued" | "running" | "completed" | "failed" | "stopped" | "interrupted";
 export type BusinessCandidateStatus = "review" | "imported" | "dismissed";
-export type BusinessScanProvider = "authorized_urls" | "openstreetmap";
+export type BusinessScanProvider = "authorized_urls" | "openstreetmap" | "google_places";
 export type BusinessSearchAreaShape = "radius" | "square";
-export type BusinessSourceProvider = "authorized_url" | "openstreetmap";
+export type BusinessSourceProvider = "authorized_url" | "openstreetmap" | "google_places";
 
 export type BusinessCandidateAnalysis = {
   observations: string[];

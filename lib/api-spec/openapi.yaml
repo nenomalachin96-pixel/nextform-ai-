@@ -2185,14 +2185,14 @@ components:
         strategyId: { type: ["string", "null"] }
         strategyTitle: { type: ["string", "null"] }
         scanId: { type: string }
-        scanProvider: { type: string, enum: [authorized_urls, openstreetmap] }
+        scanProvider: { type: string, enum: [authorized_urls, openstreetmap, google_places] }
         scanSector: { type: string }
         scanNiche: { type: string }
         scanLocation: { type: string }
         scanCreatedAt: { type: string, format: date-time }
         candidateId: { type: string }
         candidateName: { type: string }
-        candidateSourceProvider: { type: string, enum: [authorized_url, openstreetmap] }
+        candidateSourceProvider: { type: string, enum: [authorized_url, openstreetmap, google_places] }
         sourceUrl: { type: ["string", "null"] }
         collectedAt: { type: string, format: date-time }
     OpportunityConversion:
@@ -2709,13 +2709,13 @@ components:
       enum: [review, imported, dismissed]
     BusinessScanProvider:
       type: string
-      enum: [authorized_urls, openstreetmap]
+      enum: [authorized_urls, openstreetmap, google_places]
     BusinessSearchAreaShape:
       type: string
       enum: [radius, square]
     BusinessSourceProvider:
       type: string
-      enum: [authorized_url, openstreetmap]
+      enum: [authorized_url, openstreetmap, google_places]
     BusinessSearchLanguage:
       type: string
       enum: [it, es]
@@ -2868,7 +2868,7 @@ components:
         total: { type: integer, minimum: 0 }
     BusinessScraperQuota:
       type: object
-      required: [limit, remaining, resetAt, maxUrlsPerScan, maxOsmResults, aiAvailable, osmAvailable]
+      required: [limit, remaining, resetAt, maxUrlsPerScan, maxOsmResults, aiAvailable, osmAvailable, googlePlacesAvailable]
       properties:
         limit: { type: integer, minimum: 1 }
         remaining: { type: integer, minimum: 0 }
@@ -2877,6 +2877,7 @@ components:
         maxOsmResults: { type: integer, minimum: 1, maximum: 30 }
         aiAvailable: { type: boolean }
         osmAvailable: { type: boolean }
+        googlePlacesAvailable: { type: boolean }
     BusinessScanInput:
       type: object
       required: [sector, niche, location, termsConfirmed]

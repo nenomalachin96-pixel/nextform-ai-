@@ -90,7 +90,7 @@ export default function BusinessScraper() {
     () => new URLSearchParams(window.location.search).get('scanId')?.trim() ?? '',
   );
   const [selectedCandidateId, setSelectedCandidateId] = useState('');
-  const [providerMode, setProviderMode] = useState<'openstreetmap' | 'authorized_urls'>('openstreetmap');
+  const [providerMode, setProviderMode] = useState<'openstreetmap' | 'google_places' | 'authorized_urls'>('openstreetmap');
   const [sector, setSector] = useState('');
   const [niche, setNiche] = useState('');
   const [location, setLocation] = useState('');
@@ -144,6 +144,7 @@ export default function BusinessScraper() {
   const activeScan = detail.data?.scan;
   const candidates = detail.data?.candidates ?? [];
   const osmProviderInfo = providerInfo.data?.providers.find((provider) => provider.id === 'openstreetmap');
+  const googlePlacesAvailable = providerInfo.data?.providers.some((provider) => provider.id === 'google_places' && provider.status === 'available') ?? false;
   const activeProviderError = detail.data?.targets.find((target) =>
     target.errorCode === 'OSM_PROVIDER_UNAVAILABLE' ||
     target.errorCode === 'OSM_PROVIDER_TIMEOUT' ||
@@ -176,7 +177,10 @@ export default function BusinessScraper() {
       && Number(radiusMeters) >= 250 && Number(radiusMeters) <= (providerInfo.data?.maxRadiusMeters ?? 5000)
       && Number.isInteger(Number(maxResults)) && Number(maxResults) >= 1
       && Number(maxResults) <= (providerInfo.data?.maxResults ?? 30)
-    : !!sector.trim() && !!niche.trim() && !!location.trim() && validUrls;
+    : providerMode === 'google_places'
+      ? googlePlacesAvailable && !!sector.trim() && !!niche.trim() && !!location.trim()
+        && Number.isInteger(Number(maxResults)) && Number(maxResults) >= 1 && Number(maxResults) <= 20
+      : !!sector.trim() && !!niche.trim() && !!location.trim() && validUrls;
   const operationError = (error: unknown) => {
     const code = apiErrorCode(error);
     const messages: Record<string, [string, string]> = {
@@ -194,6 +198,12 @@ export default function BusinessScraper() {
       OSM_SEARCH_STOPPED: ['Ricerca interrotta.', 'Búsqueda detenida.'],
       OSM_PROVIDER_NOT_CONFIGURED: ['Il provider non è disponibile.', 'El proveedor no está disponible.'],
       OSM_RESULT_LIMIT: ['Riduci il numero massimo di risultati.', 'Reduce el número máximo de resultados.'],
+      PLACES_NOT_CONFIGURED: ['Google Places non è configurato: manca GOOGLE_PLACES_API_KEY sul server.', 'Google Places no está configurado: falta GOOGLE_PLACES_API_KEY en el servidor.'],
+      PLACES_AUTH_FAILED: ['Google ha rifiutato la chiave API: controlla chiave, restrizioni e fatturazione.', 'Google rechazó la clave API: revisa la clave, sus restricciones y la facturación.'],
+      PLACES_RATE_LIMIT: ['Quota Google Places esaurita: riprova più tardi.', 'Cuota de Google Places agotada: inténtalo más tarde.'],
+      PLACES_PROVIDER_UNAVAILABLE: ['Google Places non disponibile — riprova.', 'Google Places no disponible — reintentar.'],
+      PLACES_PROVIDER_TIMEOUT: ['Google Places non ha risposto in tempo — riprova.', 'Google Places no respondió a tiempo — reintentar.'],
+      PLACES_RESPONSE_INVALID: ['Google Places ha restituito una risposta non valida.', 'Google Places devolvió una respuesta no válida.'],
       BUSINESS_SCRAPER_URLS_NOT_ALLOWED_FOR_PROVIDER: ['Gli URL sono ammessi solo nella modalità siti autorizzati.', 'Las URL solo se permiten en el modo de sitios autorizados.'],
       BUSINESS_SCRAPER_TERMS_REQUIRED: ['Conferma l’avviso prima di avviare la ricerca.', 'Confirma el aviso antes de iniciar la búsqueda.'],
       BUSINESS_SCRAPER_DUPLICATE_URL: ['Rimuovi gli URL duplicati.', 'Elimina las URL duplicadas.'],
@@ -258,6 +268,13 @@ export default function BusinessScraper() {
       OSM_LOCATION_NOT_FOUND: ['località non trovata', 'ubicación no encontrada'],
       OSM_RESPONSE_INVALID: ['risposta provider non valida', 'respuesta del proveedor no válida'],
       OSM_SEARCH_STOPPED: ['ricerca interrotta', 'búsqueda detenida'],
+      PLACES_NOT_CONFIGURED: ['Google Places non configurato', 'Google Places no configurado'],
+      PLACES_AUTH_FAILED: ['chiave Google rifiutata', 'clave de Google rechazada'],
+      PLACES_RATE_LIMIT: ['quota Google esaurita', 'cuota de Google agotada'],
+      PLACES_PROVIDER_UNAVAILABLE: ['Google Places non disponibile', 'Google Places no disponible'],
+      PLACES_PROVIDER_TIMEOUT: ['tempo di Google esaurito', 'tiempo de Google agotado'],
+      PLACES_RESPONSE_INVALID: ['risposta Google non valida', 'respuesta de Google no válida'],
+      PLACES_SEARCH_STOPPED: ['ricerca interrotta', 'búsqueda detenida'],
     };
     return labels[code] ? t(labels[code]![0], labels[code]![1]) : t('errore di lettura', 'error de lectura');
   };
@@ -337,13 +354,13 @@ export default function BusinessScraper() {
         location: location.trim(),
         ...(providerMode === 'openstreetmap'
           ? { areaShape, radiusMeters: Number(radiusMeters), maxResults: Number(maxResults) }
-          : { urls }),
+          : providerMode === 'google_places' ? { maxResults: Number(maxResults) } : { urls }),
         termsConfirmed: true,
       },
     }, {
       onSuccess: (result) => {
         invalidateScanViews(result.id);
-        if (providerMode === 'openstreetmap') {
+        if (providerMode !== 'authorized_urls') {
           void providerInfo.refetch();
         } else {
           setSector('');
@@ -388,7 +405,7 @@ export default function BusinessScraper() {
   };
 
   const retryProviderOrScan = () => {
-    if (activeScan?.provider === 'openstreetmap' && activeScan.status === 'failed' && retryAvailable) {
+    if (activeScan?.provider !== 'authorized_urls' && activeScan?.status === 'failed' && retryAvailable) {
       retryFailedTargets();
       return;
     }
@@ -482,8 +499,12 @@ export default function BusinessScraper() {
     locality: t('località', 'localidad'),
     postcode: t('codice postale', 'código postal'),
     approximate: t('approssimativa', 'aproximada'),
+    place: t('attività su Google Maps', 'negocio en Google Maps'),
+    text_search: t('ricerca testuale', 'búsqueda de texto'),
   }[value] ?? value);
-  const coverageLabel = (value: string | null) => value === 'OSM_COVERAGE_CAPPED'
+  const coverageLabel = (value: string | null) => value === 'PLACES_COVERAGE_CAPPED' || value === 'PLACES_COVERAGE_TEXT_SEARCH'
+    ? t('Risultati della ricerca testuale di Google: mostrati al massimo quelli impostati, ordinati per pertinenza.', 'Resultados de la búsqueda de texto de Google: se muestran como máximo los indicados, ordenados por relevancia.')
+    : value === 'OSM_COVERAGE_CAPPED'
     ? t('Copertura variabile: mostrati al massimo i risultati impostati; l’elenco non è completo.', 'Cobertura variable: se muestran como máximo los resultados indicados; la lista no es completa.')
     : t('Copertura OSM variabile; l’assenza di risultati non dimostra che non esistano attività.', 'Cobertura OSM variable; la ausencia de resultados no demuestra que no haya negocios.');
   const candidateStatus = (candidate: BusinessScraperCandidate) => candidate.status === 'imported'
@@ -522,6 +543,7 @@ export default function BusinessScraper() {
         <div className="grid gap-4 p-4 md:grid-cols-3 md:px-5">
           <div className="flex flex-wrap gap-2 md:col-span-3" role="group" aria-label={t('Modalità di ricerca', 'Modo de búsqueda')}>
             <Button type="button" size="sm" variant={providerMode === 'openstreetmap' ? 'default' : 'outline'} aria-pressed={providerMode === 'openstreetmap'} onClick={() => { setProviderMode('openstreetmap'); setTermsConfirmed(false); }}>OpenStreetMap</Button>
+            <Button type="button" size="sm" variant={providerMode === 'google_places' ? 'default' : 'outline'} aria-pressed={providerMode === 'google_places'} disabled={!googlePlacesAvailable} title={googlePlacesAvailable ? undefined : t('Configura GOOGLE_PLACES_API_KEY sul server', 'Configura GOOGLE_PLACES_API_KEY en el servidor')} onClick={() => { setProviderMode('google_places'); setNiche(''); if (Number(maxResults) > 20) setMaxResults('20'); setTermsConfirmed(false); }} data-testid="button-provider-google-places">Google Places</Button>
             <Button type="button" size="sm" variant={providerMode === 'authorized_urls' ? 'default' : 'outline'} aria-pressed={providerMode === 'authorized_urls'} onClick={() => { setProviderMode('authorized_urls'); setTermsConfirmed(false); }}>{t('URL autorizzati', 'URL autorizadas')}</Button>
           </div>
           {providerMode === 'openstreetmap' && <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/20 px-3 py-2 text-xs md:col-span-3" data-testid="osm-provider-status" aria-live="polite">
@@ -552,7 +574,15 @@ export default function BusinessScraper() {
             ? <Field label={t('Categoria', 'Categoría')}><Pick value={niche} onChange={setNiche} options={osmCategories.map((category) => ({ value: category.id, label: locale === 'es' ? category.es : category.it }))} placeholder={t('Scegli una categoria', 'Elige una categoría')} testid="business-scraper-osm-category" disabled={!providerInfo.data?.providers.some((provider) => provider.id === 'openstreetmap' && provider.status === 'available')} /></Field>
             : <Field label={t('Nicchia', 'Nicho')}><Input aria-label={t('Nicchia', 'Nicho')} value={niche} onChange={(event) => setNiche(event.target.value)} maxLength={120} placeholder={t('Es. studi indipendenti', 'Ej. estudios independientes')} /></Field>}
           <Field label={t('Località', 'Ubicación')}><Input aria-label={t('Località', 'Ubicación')} value={location} onChange={(event) => setLocation(event.target.value)} maxLength={120} placeholder={t('Città o area', 'Ciudad o zona')} /></Field>
-          {providerMode === 'openstreetmap' ? <>
+          {providerMode === 'google_places' ? <>
+            <Field label={t('Risultati massimi', 'Máximo de resultados')}>
+              <Pick value={maxResults} onChange={setMaxResults} options={[5, 10, 20].map((value) => ({ value: String(value), label: String(value) }))} />
+            </Field>
+            <div className="rounded-md border border-primary/20 bg-primary/[.045] p-3 text-xs leading-relaxed text-muted-foreground md:col-span-3">
+              <p>{t('Ricerca testuale su Google Places (es. “dentista a Milano”). Ogni ricerca è una richiesta a pagamento sul tuo account Google Cloud; i risultati non vengono messi in cache.', 'Búsqueda de texto en Google Places (p. ej. “dentista en Madrid”). Cada búsqueda es una petición de pago en tu cuenta de Google Cloud; los resultados no se guardan en caché.')}</p>
+              <p className="mt-1">{t('Dati forniti da', 'Datos proporcionados por')} Google Maps</p>
+            </div>
+          </> : providerMode === 'openstreetmap' ? <>
             <Field label={t('Area di ricerca', 'Área de búsqueda')}>
               <Pick value={areaShape} onChange={(value) => setAreaShape(value === 'square' ? 'square' : 'radius')} options={[
                 { value: 'radius', label: t('Raggio', 'Radio') },
@@ -579,7 +609,9 @@ export default function BusinessScraper() {
           </div>}
           <label className="flex cursor-pointer items-start gap-3 rounded-md border border-border bg-muted/30 p-3 text-sm leading-relaxed md:col-span-3">
             <input type="checkbox" checked={termsConfirmed} onChange={(event) => setTermsConfirmed(event.target.checked)} className="mt-1 h-4 w-4 accent-primary" />
-            <span>{providerMode === 'openstreetmap'
+            <span>{providerMode === 'google_places'
+              ? t('Confermo la ricerca su richiesta. Verificherò manualmente i dati e rispetterò i termini di Google Maps Platform.', 'Confirmo la búsqueda solicitada. Verificaré manualmente los datos y respetaré las condiciones de Google Maps Platform.')
+              : providerMode === 'openstreetmap'
               ? t('Confermo la ricerca su richiesta. Verificherò manualmente i dati pubblici e rispetterò attribuzione ODbL e limiti del provider.', 'Confirmo la búsqueda solicitada. Verificaré manualmente los datos públicos y respetaré la atribución ODbL y los límites del proveedor.')
               : t('Confermo di avere il diritto di consultare questi siti pubblici e di rispettarne termini d’uso e norme applicabili.', 'Confirmo que tengo derecho a consultar estos sitios públicos y que respetaré sus condiciones de uso y la normativa aplicable.')}</span>
           </label>
@@ -652,7 +684,7 @@ export default function BusinessScraper() {
                     <span className={`shrink-0 rounded-sm border px-1.5 py-0.5 text-[10px] font-medium ${scan.status === 'running' || scan.status === 'queued' ? 'border-primary/30 bg-primary/5 text-primary' : 'border-border text-muted-foreground'}`}>{scanStatus(scan.status)}</span>
                   </span>
                   <span className="mt-2 flex items-center gap-3 font-mono text-[10px] text-muted-foreground">
-                    <span>{scan.completedCount}/{scan.targetCount} {scan.provider === 'openstreetmap' ? t('ricerche provider', 'búsquedas de proveedor') : t('siti', 'sitios')}</span><span>{scan.candidateCount} {t('risultati', 'resultados')}</span>{scan.failedCount > 0 && <span className="text-destructive">{scan.failedCount} {t('errori', 'errores')}</span>}
+                    <span>{scan.completedCount}/{scan.targetCount} {scan.provider !== 'authorized_urls' ? t('ricerche provider', 'búsquedas de proveedor') : t('siti', 'sitios')}</span><span>{scan.candidateCount} {t('risultati', 'resultados')}</span>{scan.failedCount > 0 && <span className="text-destructive">{scan.failedCount} {t('errori', 'errores')}</span>}
                   </span>
                 </button>)}
               </div> : <EmptyBlock title={t('Nessuna ricerca trovata', 'No hay investigaciones')} desc={t('Le ricerche avviate appariranno qui.', 'Las investigaciones iniciadas aparecerán aquí.')} />}
@@ -676,7 +708,7 @@ export default function BusinessScraper() {
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold">{activeScan.provider === 'openstreetmap' ? categoryLabel(activeScan.niche) : activeScan.niche}</h2><span className="rounded-sm border border-border px-2 py-0.5 text-[10px] font-medium">{scanStatus(activeScan.status)}</span></div>
                       <p className="mt-1 text-sm text-muted-foreground">{activeScan.sector} · {activeScan.location}</p>
-                      <p className="mt-2 font-mono text-xs text-muted-foreground">{activeScan.completedCount}/{activeScan.targetCount} {activeScan.provider === 'openstreetmap' ? t('ricerche provider', 'búsquedas de proveedor') : t('siti elaborati', 'sitios procesados')} · {activeScan.candidateCount} {t('risultati', 'resultados')} · {activeScan.failedCount} {t('errori', 'errores')}</p>
+                      <p className="mt-2 font-mono text-xs text-muted-foreground">{activeScan.completedCount}/{activeScan.targetCount} {activeScan.provider !== 'authorized_urls' ? t('ricerche provider', 'búsquedas de proveedor') : t('siti elaborati', 'sitios procesados')} · {activeScan.candidateCount} {t('risultati', 'resultados')} · {activeScan.failedCount} {t('errori', 'errores')}</p>
                     </div>
                     <div className="flex shrink-0 flex-wrap gap-2">
                       {(activeScan.status === 'queued' || activeScan.status === 'running') && <Button variant="outline" size="sm" onClick={stopActiveScan} disabled={stopScan.isPending}><StopCircle className="mr-1.5 h-4 w-4" />{t('Ferma', 'Detener')}</Button>}
@@ -690,13 +722,17 @@ export default function BusinessScraper() {
                     <p className="mt-1">{t('Località risolta', 'Ubicación resuelta')}: {activeScan.resolvedLocation ?? activeScan.location} · {t('precisione', 'precisión')}: {activeScan.locationPrecision ? precisionLabel(activeScan.locationPrecision) : t('approssimativa', 'aproximada')} · {activeScan.cacheHit ? t('risultati da cache', 'resultados en caché') : t('raccolta live', 'recopilación en vivo')}</p>
                     <a className="mt-1 inline-block underline hover:text-foreground" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors · ODbL</a>
                   </div>}
+                  {activeScan.provider === 'google_places' && activeScan.coverageNote && <div className="mt-4 rounded-md border border-border bg-muted/25 p-3 text-xs text-muted-foreground">
+                    <p>{coverageLabel(activeScan.coverageNote)}</p>
+                    <p className="mt-1">{t('Dati forniti da', 'Datos proporcionados por')} Google Maps</p>
+                  </div>}
                   {detail.data?.targets.length ? <div className="mt-4 border-t border-border pt-3">
-                    <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{activeScan.provider === 'openstreetmap' ? t('Ricerca provider', 'Búsqueda del proveedor') : t('Siti autorizzati', 'Sitios autorizados')}</h3>
+                    <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{activeScan.provider !== 'authorized_urls' ? t('Ricerca provider', 'Búsqueda del proveedor') : t('Siti autorizzati', 'Sitios autorizados')}</h3>
                     <div className="grid gap-1 sm:grid-cols-2">
                       {detail.data.targets.map((target) => <div key={target.id} className="flex min-w-0 items-center justify-between gap-2 rounded border border-border/70 px-2.5 py-2 text-xs">
                         {target.sourceUrl ? <a href={target.sourceUrl} target="_blank" rel="noreferrer" className="flex min-w-0 items-center gap-1 truncate text-primary underline-offset-2 hover:underline">
                           <span className="truncate">{target.sourceUrl}</span><ExternalLink className="h-3 w-3 shrink-0" />
-                        </a> : <span className="min-w-0 truncate text-muted-foreground">{t('OpenStreetMap · area selezionata', 'OpenStreetMap · área seleccionada')}</span>}
+                        </a> : <span className="min-w-0 truncate text-muted-foreground">{target.sourceProvider === 'google_places' ? t('Google Places · ricerca testuale', 'Google Places · búsqueda de texto') : t('OpenStreetMap · area selezionata', 'OpenStreetMap · área seleccionada')}</span>}
                         <span className="shrink-0 text-muted-foreground">{scanStatus(target.status)}{target.errorCode ? ` · ${targetError(target.errorCode)}` : ''}</span>
                       </div>)}
                     </div>
@@ -713,7 +749,7 @@ export default function BusinessScraper() {
 
                 <div className="panel overflow-hidden">
                   <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3 md:px-5">
-                    <div><h2 className="text-sm font-semibold">{t('Risultati trovati', 'Resultados encontrados')}</h2><p className="mt-1 text-xs text-muted-foreground">{activeScan.provider === 'openstreetmap' ? t('Risultati pubblici OSM da verificare; copertura non esaustiva.', 'Resultados públicos de OSM para verificar; cobertura no exhaustiva.') : t('Dati raccolti dai soli URL indicati.', 'Datos recopilados únicamente de las URL indicadas.')}</p></div>
+                    <div><h2 className="text-sm font-semibold">{t('Risultati trovati', 'Resultados encontrados')}</h2><p className="mt-1 text-xs text-muted-foreground">{activeScan.provider === 'google_places' ? t('Risultati Google Places da verificare.', 'Resultados de Google Places para verificar.') : activeScan.provider === 'openstreetmap' ? t('Risultati pubblici OSM da verificare; copertura non esaustiva.', 'Resultados públicos de OSM para verificar; cobertura no exhaustiva.') : t('Dati raccolti dai soli URL indicati.', 'Datos recopilados únicamente de las URL indicadas.')}</p></div>
                     {candidates.length > 0 && <span className="font-mono text-xs text-muted-foreground">{candidates.length}</span>}
                   </div>
                    {activeScan.status === 'partial' && <p className="border-b border-border bg-amber-500/[.04] px-4 py-2 text-xs text-muted-foreground">{t('Raccolta parziale: alcuni siti non hanno restituito dati. Controlla gli errori e verifica i risultati disponibili.', 'Recopilación parcial: algunos sitios no devolvieron datos. Revisa los errores y verifica los resultados disponibles.')}</p>}
@@ -743,7 +779,7 @@ export default function BusinessScraper() {
                     <div className="min-w-0"><div className="kicker">{t('Anteprima lead · modifica prima dell’importazione', 'Vista previa · edita antes de importar')}</div><h2 className="mt-1 truncate text-lg font-semibold">{selectedCandidate.businessName}</h2>
                       <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                         <a href={selectedCandidate.sourceUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">{t('Fonte', 'Fuente')}<SquareArrowOutUpRight className="h-3 w-3" /></a>
-                        <span>{selectedCandidate.sourceProvider === 'openstreetmap' ? 'OpenStreetMap' : t('URL autorizzato', 'URL autorizada')}</span>
+                        <span>{selectedCandidate.sourceProvider === 'openstreetmap' ? 'OpenStreetMap' : selectedCandidate.sourceProvider === 'google_places' ? 'Google Maps' : t('URL autorizzato', 'URL autorizada')}</span>
                         <span>{t('Raccolto', 'Recopilado')} {formatDate(selectedCandidate.collectedAt)}</span>
                         {selectedCandidate.locationPrecision && <span>{t('Precisione località', 'Precisión de ubicación')}: {precisionLabel(selectedCandidate.locationPrecision)}</span>}
                       </p>

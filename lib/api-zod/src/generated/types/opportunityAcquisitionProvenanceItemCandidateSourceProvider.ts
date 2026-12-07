@@ -12,4 +12,5 @@ export type OpportunityAcquisitionProvenanceItemCandidateSourceProvider = typeof
 export const OpportunityAcquisitionProvenanceItemCandidateSourceProvider = {
   authorized_url: 'authorized_url',
   openstreetmap: 'openstreetmap',
+  google_places: 'google_places',
 } as const;

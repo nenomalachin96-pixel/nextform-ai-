@@ -51,3 +51,7 @@ La configuración vive en los ajustes del servicio en Railway (config-as-code `r
 
 Bases creadas antes de las migraciones (producción, la local): la primera ejecución detecta el esquema existente y registra `0000_baseline` como aplicada sin ejecutarla.
 - Con `NODE_ENV=production` se activan los workers de webhooks y de sincronización Outlook.
+
+## Optional: Google Places
+
+Set `GOOGLE_PLACES_API_KEY` (Google Cloud project with billing, *Places API (New)* enabled, key restricted to that API) to enable the "Google Places" mode in the Business Scraper. Each search is a billed Text Search request (up to 2 pages); results are not cached, per Google Maps Platform terms.
