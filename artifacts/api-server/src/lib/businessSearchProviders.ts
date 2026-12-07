@@ -156,6 +156,15 @@ type OverpassElement = {
 const OSM_USER_AGENT = "NEXTFORM AI Business Search/1.0";
 const NOMINATIM_INTERVAL_MS = 1_100;
 const OVERPASS_INTERVAL_MS = 5_000;
+// The main public instance is often "at capacity" (502/504); fall back to other public instances.
+export const OVERPASS_ENDPOINTS = [
+  "https://overpass-api.de/api/interpreter",
+  "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
+] as const;
+const OVERPASS_FAILOVER_CODES = new Set<BusinessProviderErrorCode>([
+  "OSM_PROVIDER_UNAVAILABLE", "OSM_PROVIDER_TIMEOUT", "OSM_RATE_LIMIT", "OSM_RESPONSE_INVALID",
+]);
 const MAX_PROVIDER_BODY_BYTES = 2_000_000;
 const PROVIDER_RETRY_DELAYS_MS = [250] as const;
 const queues = new Map<string, Promise<void>>();
@@ -192,6 +201,7 @@ export type BusinessProviderRuntime = {
   timeoutMs?: { nominatim: number; overpass: number };
   retryDelaysMs?: readonly number[];
   providerIntervalsMs?: { nominatim: number; overpass: number };
+  overpassEndpoints?: readonly string[];
 };
 
 async function wait(ms: number, signal: AbortSignal) {
@@ -244,7 +254,7 @@ async function getJson<T>(
   reserveProviderSlot?: BusinessSearchInput["reserveProviderSlot"],
 ): Promise<T> {
   intervalMs = runtime.providerIntervalsMs?.[provider] ?? intervalMs;
-  const timeoutMs = runtime.timeoutMs?.[provider] ?? (provider === "nominatim" ? 4_000 : 6_000);
+  const timeoutMs = runtime.timeoutMs?.[provider] ?? (provider === "nominatim" ? 4_000 : 20_000);
   const retryDelays = runtime.retryDelaysMs ?? PROVIDER_RETRY_DELAYS_MS;
   const fetcher = runtime.fetcher ?? fetch;
   let lastCode: BusinessProviderErrorCode = "OSM_PROVIDER_UNAVAILABLE";
@@ -469,17 +479,29 @@ export function createOpenStreetMapProvider(runtime: BusinessProviderRuntime = {
       radiusMeters: input.radiusMeters,
       tags: category.tags,
       });
-      const overpassUrl = new URL("https://overpass-api.de/api/interpreter");
-      const overpass = await getJson<{ elements?: OverpassElement[] }>(
-        overpassUrl,
-        "overpass",
-        OVERPASS_INTERVAL_MS,
-        signal,
-        { method: "POST", body: new URLSearchParams({ data: query }).toString() },
-        runtime,
-        input.reserveProviderSlot,
-      );
-      if (!Array.isArray(overpass?.elements)) throw new BusinessProviderError("OSM_RESPONSE_INVALID");
+      let overpass: { elements?: OverpassElement[] } | null = null;
+      let lastError: unknown = null;
+      for (const endpoint of runtime.overpassEndpoints ?? OVERPASS_ENDPOINTS) {
+        try {
+          const response = await getJson<{ elements?: OverpassElement[] }>(
+            new URL(endpoint),
+            "overpass",
+            OVERPASS_INTERVAL_MS,
+            signal,
+            { method: "POST", body: new URLSearchParams({ data: query }).toString() },
+            runtime,
+            input.reserveProviderSlot,
+          );
+          if (!Array.isArray(response?.elements)) throw new BusinessProviderError("OSM_RESPONSE_INVALID");
+          overpass = response;
+          break;
+        } catch (error) {
+          lastError = error;
+          if (signal.aborted || !(error instanceof BusinessProviderError) || !OVERPASS_FAILOVER_CODES.has(error.code)) throw error;
+        }
+      }
+      if (!overpass?.elements) throw lastError ?? new BusinessProviderError("OSM_PROVIDER_UNAVAILABLE");
+      recordBusinessProviderHealth("available");
       const results = parseOverpassBusinesses(overpass.elements, place.resolvedLocation, place.precision, input.maxResults);
       const capped = overpass.elements.length > results.length || results.length >= input.maxResults;
       const coverageNote = capped ? "OSM_COVERAGE_CAPPED" : "OSM_COVERAGE_VARIABLE";
