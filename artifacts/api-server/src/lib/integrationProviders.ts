@@ -106,7 +106,12 @@ export function startIntegrationAuthorization(
   url.searchParams.set("response_type", "code");
   url.searchParams.set("scope", provider === "tiktok_business" ? requestedScopes.join(",") : requestedScopes.join(" "));
   url.searchParams.set("state", state);
-  if (provider === "microsoft_graph") url.searchParams.set("response_mode", "query");
+  if (provider === "microsoft_graph") {
+    url.searchParams.set("response_mode", "query");
+    // Always show the account picker: otherwise Microsoft silently reuses whatever
+    // account is signed in in the browser, and mail goes out from the wrong address.
+    url.searchParams.set("prompt", "select_account");
+  }
   if (provider === "google_calendar") {
     url.searchParams.set("access_type", "offline");
     url.searchParams.set("include_granted_scopes", "true");
