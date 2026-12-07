@@ -4,7 +4,8 @@
 import { randomUUID } from "node:crypto";
 import { Router, type IRouter } from "express";
 import { z } from "zod";
-import { db, integrationAuditLogs } from "@workspace/db";
+import { eq } from "drizzle-orm";
+import { db, integrationAuditLogs, workSettings } from "@workspace/db";
 import { isTestDataScope, privateAccess, realUserId } from "../middlewares/privateAccess";
 import { OUTLOOK_SEND_SCOPE, sendOutlookEmail } from "../lib/mailer";
 
@@ -39,7 +40,9 @@ router.post("/integration-hub/outlook-email/send", privateAccess, async (req, re
   let status = "success";
   let code: string | null = null;
   try {
-    await sendOutlookEmail(uid, { to, subject, text: body, saveToSentItems: true });
+    const [settings] = await db.select({ emailSignature: workSettings.emailSignature })
+      .from(workSettings).where(eq(workSettings.userId, uid)).limit(1);
+    await sendOutlookEmail(uid, { to, subject, text: body, signature: settings?.emailSignature, saveToSentItems: true });
   } catch (error) {
     status = "error";
     code = errorCode(error);
@@ -54,6 +57,29 @@ router.post("/integration-hub/outlook-email/send", privateAccess, async (req, re
     return;
   }
   res.json({ sent: true });
+});
+
+// Signature shown under the logo; stored per account (real user, never the test scope).
+router.get("/integration-hub/outlook-email/signature", privateAccess, async (req, res): Promise<void> => {
+  const [settings] = await db.select({ emailSignature: workSettings.emailSignature })
+    .from(workSettings).where(eq(workSettings.userId, realUserId(req))).limit(1);
+  res.json({ signature: settings?.emailSignature ?? "" });
+});
+
+router.put("/integration-hub/outlook-email/signature", privateAccess, async (req, res): Promise<void> => {
+  if (isTestDataScope(req)) {
+    res.status(403).json({ error: "OUTLOOK_SEND_NOT_ALLOWED_IN_TEST_SCOPE" });
+    return;
+  }
+  const parsed = z.object({ signature: z.string().max(2000) }).safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "INVALID_SIGNATURE" });
+    return;
+  }
+  const signature = parsed.data.signature.replace(/\r\n?/g, "\n").trim();
+  await db.insert(workSettings).values({ userId: realUserId(req), emailSignature: signature })
+    .onConflictDoUpdate({ target: workSettings.userId, set: { emailSignature: signature } });
+  res.json({ signature });
 });
 
 export default router;

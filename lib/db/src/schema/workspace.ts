@@ -21,6 +21,8 @@ export const workSettings = pgTable("nextform_settings", {
   maxMonthlyTokens: integer("max_monthly_tokens").notNull().default(250000),
   lastTest: text("last_test").notNull().default("never"),
   lastTestError: text("last_test_error"),
+  // Plain-text signature added under the logo in emails sent from Outlook.
+  emailSignature: text("email_signature").notNull().default(""),
 });
 
 export const workUsage = pgTable("nextform_usage", {

@@ -20,18 +20,19 @@ export async function isOutlookSenderReady() {
 
 export async function sendOutlookEmail(
   userId: string,
-  input: { to: string; subject: string; html?: string; text?: string; saveToSentItems?: boolean },
+  input: { to: string; subject: string; html?: string; text?: string; signature?: string; saveToSentItems?: boolean },
 ) {
   // Every email is HTML with the NEXTFORM logo at the bottom, embedded as an
   // inline attachment (cid:) so it shows without "load external images".
   // Line breaks as <br> (and leading spaces as &nbsp;): many clients drop white-space:pre-wrap.
-  const textHtml = escapeHtml((input.text ?? "").replace(/\r\n?/g, "\n"))
-    .split("\n").map((line) => line.replace(/^ +/, (s) => "&nbsp;".repeat(s.length))).join("<br>\n");
-  const inner = input.html ?? `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;line-height:1.5">${textHtml}</div>`;
+  const inner = input.html ?? `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;line-height:1.5">${textToHtml(input.text ?? "")}</div>`;
+  const signature = input.signature?.trim()
+    ? `<tr><td style="padding-top:10px;font-family:Segoe UI,Arial,sans-serif;font-size:13px;line-height:1.45;color:#444">${textToHtml(input.signature.trim())}</td></tr>`
+    : "";
   const content = `${inner}
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:24px"><tr><td>
 <img src="cid:${EMAIL_LOGO_CID}" alt="NEXTFORM AI" width="120" height="120" style="display:block;width:120px;height:120px;border:0;border-radius:8px">
-</td></tr></table>`;
+</td></tr>${signature}</table>`;
   const send = (token: string) => fetch("https://graph.microsoft.com/v1.0/me/sendMail", {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
@@ -57,6 +58,12 @@ export async function sendOutlookEmail(
   let response = await send(token);
   if (response.status === 401) response = await send(await microsoftAccessToken(userId, OUTLOOK_SEND_SCOPE, token));
   if (!response.ok) throw new Error(`OUTLOOK_SEND_FAILED_${response.status}`);
+}
+
+// Line breaks as <br> (leading spaces as &nbsp;): many clients drop white-space:pre-wrap.
+function textToHtml(text: string) {
+  return escapeHtml(text.replace(/\r\n?/g, "\n"))
+    .split("\n").map((line) => line.replace(/^ +/, (s) => "&nbsp;".repeat(s.length))).join("<br>\n");
 }
 
 function escapeHtml(value: string) {

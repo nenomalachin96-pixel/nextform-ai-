@@ -1,0 +1,1 @@
+ALTER TABLE "nextform_settings" ADD COLUMN "email_signature" text DEFAULT '' NOT NULL;

@@ -522,11 +522,16 @@ async function main() {
       const draftMail = { to: "cliente@example.test", subject: "Oferta", body: "Hola,\nadjunto la oferta." };
       assert.equal((await post("/integration-hub/outlook-email/send", draftMail)).status, 401, "Sending requires a session");
       assert.equal((await post("/integration-hub/outlook-email/send", draftMail, mailCookie)).status, 400, "Sending requires explicit confirmation");
+      const savedSignature = await api("/integration-hub/outlook-email/signature", "PUT", { signature: "Stefano <M>\nNEXTFORM AI" }, mailCookie);
+      assert.equal(savedSignature.status, 200);
+      assert.equal((await (await api("/integration-hub/outlook-email/signature", "GET", undefined, mailCookie)).json()).signature, "Stefano <M>\nNEXTFORM AI");
       const sent = await post("/integration-hub/outlook-email/send", { ...draftMail, confirmed: true }, mailCookie);
       assert.equal(sent.status, 200);
       assert.equal(sentMails.length, 2);
       assert.deepEqual(sentMails[1].to, ["cliente@example.test"]);
       assert.ok(sentMails[1].text.includes("Hola,<br>\nadjunto la oferta."), "Draft line breaks become <br>");
+      assert.ok(sentMails[1].text.includes("Stefano &lt;M&gt;<br>\nNEXTFORM AI"), "Saved signature is escaped and added under the logo");
+      assert.ok(sentMails[1].text.indexOf("cid:nextform-logo") < sentMails[1].text.indexOf("Stefano"), "Signature comes after the logo");
       for (const mail of sentMails) {
         assert.ok(mail.text.includes('src="cid:nextform-logo"'), "Every email shows the NEXTFORM logo");
         assert.equal(mail.attachments.length, 1);

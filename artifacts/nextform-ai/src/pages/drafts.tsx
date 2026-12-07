@@ -37,14 +37,16 @@ export default function Drafts() {
   const [confirm, setConfirm] = useState(false);
   const [err, setErr] = useState('');
   const set = (k: keyof F, v: string) => setF((p) => ({ ...p, [k]: v }));
-  const [mail, setMail] = useState<{ to: string; subject: string } | null>(null);
+  const [mail, setMail] = useState<{ to: string; subject: string; signature: string; savedSignature: string } | null>(null);
   const [sending, setSending] = useState(false);
   const [mailErr, setMailErr] = useState('');
 
-  const openSend = () => {
+  const openSend = async () => {
     const client = clients.data?.find((c) => c.id === f.clientId);
     setMailErr('');
-    setMail({ to: client?.email ?? '', subject: f.title });
+    const saved = await fetch('/api/integration-hub/outlook-email/signature', { credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : { signature: '' })).then((d) => String(d?.signature ?? '')).catch(() => '');
+    setMail({ to: client?.email ?? '', subject: f.title, signature: saved, savedSignature: saved });
   };
   const sendMessages: Record<string, [string, string]> = {
     INTEGRATION_NOT_CONNECTED: ['Outlook non è collegato. Collegalo in Connessioni.', 'Outlook no está conectado. Conéctalo en Conexiones.'],
@@ -57,6 +59,13 @@ export default function Drafts() {
     if (!mail) return;
     setSending(true); setMailErr('');
     try {
+      if (mail.signature.trim() !== mail.savedSignature.trim()) {
+        const saved = await fetch('/api/integration-hub/outlook-email/signature', {
+          method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ signature: mail.signature }),
+        });
+        if (!saved.ok) { setMailErr(t('Impossibile salvare la firma.', 'No se ha podido guardar la firma.')); return; }
+      }
       const response = await fetch('/api/integration-hub/outlook-email/send', {
         method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ to: mail.to.trim(), subject: mail.subject.trim(), body: f.content, confirmed: true }),
@@ -163,6 +172,10 @@ export default function Drafts() {
             <Field label={t('A', 'Para')}><Input type="email" value={mail.to} onChange={(e) => setMail({ ...mail, to: e.target.value })} placeholder="cliente@ejemplo.com" data-testid="input-mail-to" /></Field>
             <Field label={t('Oggetto', 'Asunto')}><Input value={mail.subject} onChange={(e) => setMail({ ...mail, subject: e.target.value })} data-testid="input-mail-subject" /></Field>
             <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-md border border-border bg-muted/40 p-3 text-xs">{f.content}</pre>
+            <Field label={t('Firma (sotto il logo, salvata per i prossimi invii)', 'Firma (bajo el logo, se guarda para los próximos envíos)')}>
+              <Textarea rows={4} maxLength={2000} value={mail.signature} onChange={(e) => setMail({ ...mail, signature: e.target.value })}
+                placeholder={t('Nome Cognome\nRuolo · NEXTFORM AI\n+39 ...\nsito web', 'Nombre Apellido\nCargo · NEXTFORM AI\n+34 ...\nsitio web')} data-testid="input-mail-signature" />
+            </Field>
             {mailErr && <p role="alert" className="text-sm text-destructive">{mailErr}</p>}
           </div>}
           <DialogFooter>

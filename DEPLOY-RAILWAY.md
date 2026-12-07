@@ -45,7 +45,7 @@ La configuración vive en los ajustes del servicio en Railway (config-as-code `r
 
 ## Cambios de esquema (a partir de ahora)
 1. Editar `lib/db/src/schema/*.ts`.
-2. `pnpm run db:generate -- --name <descripcion>` → crea `lib/db/migrations/000N_<descripcion>.sql`. Revisar el SQL.
+2. `pnpm run db:generate --name <descripcion>` (sin `--` intermedio: pnpm 10 lo pasaría literal) → crea `lib/db/migrations/000N_<descripcion>.sql`. Revisar el SQL.
 3. Probar en local: `pnpm run db:migrate` (con `DATABASE_URL` de la base local).
 4. Commit del esquema **y** de la carpeta `migrations/` juntos; Railway la aplica en el siguiente despliegue.
 
