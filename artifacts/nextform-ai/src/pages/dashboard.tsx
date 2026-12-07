@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { useQueryClient } from '@tanstack/react-query';
-import { AnimatePresence, motion, useAnimationFrame, useMotionValue, useSpring } from 'framer-motion';
+import { AnimatePresence, motion, useAnimationFrame, useInView, useMotionValue, useSpring } from 'framer-motion';
 import {
   getGetSummaryQueryKey, getListActivitiesQueryKey, getListRecordsQueryKey,
   getListLeadInboxQueryKey, useGetSummary, useListActivities, useListRecords, useListLeadInbox,
@@ -51,12 +51,13 @@ function Glass({ title, href, children, className = '', dark = false, from = 'le
   return (
     <motion.section
       data-testid={testId}
-      initial={{ opacity: 0, x: from === 'left' ? -40 : 40, filter: 'blur(10px)' }}
-      animate={{ opacity: 1, x: 0, filter: 'blur(0px)' }}
-      transition={{ duration: 1, ease: OUT, delay }}
+      initial={{ opacity: 0, x: from === 'left' ? -28 : 28 }}
+      animate={{ opacity: 1, x: 0 }}
+      transition={{ duration: 0.7, ease: OUT, delay }}
       whileHover={{ y: -4 }}
-      className={'group relative flex flex-col rounded-[22px] border p-5 shadow-[0_20px_50px_-26px_rgba(0,0,0,.6)] backdrop-blur-xl backdrop-saturate-[1.15] ' +
-        (dark ? 'border-white/10 bg-[rgba(12,17,29,.62)] ' : 'border-white/15 bg-white/[.07] ') + className}
+      // No backdrop-filter / animated blur: they force a full repaint of the hero on every frame.
+      className={'group relative flex flex-col rounded-[22px] border p-5 shadow-[0_20px_50px_-26px_rgba(0,0,0,.6)] ' +
+        (dark ? 'border-white/10 bg-[rgba(10,15,27,.78)] ' : 'border-white/15 bg-[rgba(30,44,72,.55)] ') + className}
     >
       <div className="mb-3 flex items-start justify-between gap-3">
         <h2 className="text-[17px] font-medium tracking-tight text-white">{title}</h2>
@@ -105,7 +106,7 @@ function PipelineChart({ stages, locale, t }: { stages: StageStat[]; locale: str
             <linearGradient id="nf-vline" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={CYAN} /><stop offset="1" stopColor={CYAN} stopOpacity="0" /></linearGradient>
           </defs>
           <line x1="0" x2={W} y1={H / 2} y2={H / 2} stroke="rgba(255,255,255,.18)" strokeDasharray="1 1.5" strokeWidth="0.3" vectorEffect="non-scaling-stroke" />
-          <motion.g initial={{ clipPath: 'inset(0 100% 0 0)' }} animate={{ clipPath: 'inset(0 0% 0 0)' }} transition={{ duration: 1.4, ease: OUT, delay: 0.6 }}>
+          <motion.g initial={{ clipPath: 'inset(0 100% 0 0)' }} animate={{ clipPath: 'inset(0 0% 0 0)' }} transition={{ duration: 1.2, ease: OUT, delay: 0.4 }}>
             <polygon points={[...up, ...lo].join(' ')} fill="url(#nf-hatch)" />
             <polyline points={up.join(' ')} fill="none" stroke="#fff" strokeWidth="1.4" vectorEffect="non-scaling-stroke" />
             <polyline points={lo.join(' ')} fill="none" stroke="rgba(255,255,255,.7)" strokeWidth="1.4" vectorEffect="non-scaling-stroke" />
@@ -119,7 +120,7 @@ function PipelineChart({ stages, locale, t }: { stages: StageStat[]; locale: str
           </span>
         ))}
         <motion.div className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full bg-[#06D8F8] px-2.5 py-1 text-[12px] font-semibold text-[#070B13] shadow-[0_0_20px_rgba(6,216,248,.45)]"
-          initial={{ scale: 0 }} animate={{ left: `${x(sel)}%`, top: `${(midY / H) * 100}%`, scale: 1 }} transition={{ duration: 0.6, ease: OUT, scale: { delay: 1.6, type: 'spring' } }}>
+          initial={{ scale: 0 }} animate={{ left: `${x(sel)}%`, top: `${(midY / H) * 100}%`, scale: 1 }} transition={{ duration: 0.6, ease: OUT, scale: { delay: 1, type: 'spring' } }}>
           {cur.count} · {money(cur.total, locale, true)}
         </motion.div>
         <motion.span className="pointer-events-none absolute bottom-0 h-2.5 w-2.5 -translate-x-1/2 translate-y-1/2 rounded-full bg-[#06D8F8] shadow-[0_0_0_4px_rgba(6,216,248,.2)]"
@@ -271,9 +272,10 @@ export default function Dashboard() {
   const speed = useRef(1);
   const phase = useRef(0);
   const sway = useMotionValue(0);
-  const reduce = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const reduce = useMemo(() => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches, []);
+  const heroVisible = useInView(heroRef, { margin: '80px' });
   useAnimationFrame((_, delta) => {
-    if (reduce) return;
+    if (reduce || !heroVisible) return;
     speed.current += ((fast ? 2.4 : 1) - speed.current) * 0.06;
     phase.current += (delta / 1000) * speed.current * 0.9;
     sway.set(Math.sin(phase.current) * 26);
@@ -342,18 +344,18 @@ export default function Dashboard() {
       {/* ═════════════ HERO ═════════════ */}
       <motion.div
         ref={heroRef}
-        initial={{ clipPath: 'inset(0 0 100% 0 round 28px)' }} animate={{ clipPath: 'inset(0 0 0% 0 round 28px)' }} transition={{ duration: 1.1, ease: OUT }}
+        initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: OUT }}
         onPointerMove={(e) => {
           const r = heroRef.current?.getBoundingClientRect(); if (!r) return;
           gx.set(((e.clientX - r.left) / r.width - 0.5) * 60); gy.set(((e.clientY - r.top) / r.height - 0.5) * 40);
         }}
-        className="relative overflow-hidden rounded-[28px] border border-white/10 p-5 md:p-7"
+        className="relative isolate overflow-hidden rounded-[28px] border border-white/10 p-5 md:p-7"
         style={{ background: 'radial-gradient(60% 85% at 52% 42%, #12305a 0%, #0c1f3d 38%, #091428 70%, #070B13 100%)' }}
       >
-        {/* light + shade + grain */}
+        {/* light + shade + grain (grain without blend mode: blending re-composites the whole hero every frame) */}
         <div className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(40% 50% at 15% 10%, rgba(255,255,255,.08), transparent 70%), radial-gradient(50% 60% at 90% 100%, rgba(0,0,0,.35), transparent 70%)' }} />
-        <div className="pointer-events-none absolute inset-0 opacity-[.18] mix-blend-overlay" style={{ backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\")" }} />
-        <motion.div className="pointer-events-none absolute left-1/2 top-[38%] h-[520px] w-[520px] -translate-x-1/2 -translate-y-1/2 rounded-full"
+        <div className="pointer-events-none absolute inset-0 opacity-[.05]" style={{ backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\")" }} />
+        <motion.div className="pointer-events-none absolute left-1/2 top-[38%] h-[520px] w-[520px] -translate-x-1/2 -translate-y-1/2 rounded-full will-change-transform"
           style={{ x: gx, y: gy, background: 'radial-gradient(closest-side, rgba(6,216,248,.22), transparent)' }} />
 
         <div className="relative grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,300px)_minmax(0,1fr)] lg:grid-rows-[auto_1fr]">
@@ -365,16 +367,16 @@ export default function Dashboard() {
                   <span key={wi} className="inline-flex overflow-hidden pb-[.06em]">
                     {word.split('').map((ch, i) => (
                       <motion.span key={i} className="inline-block" initial={{ y: '110%', rotate: 6 }} animate={{ y: 0, rotate: 0 }}
-                        transition={{ duration: 0.9, ease: OUT, delay: 0.3 + (li * 8 + wi * 4 + i) * 0.035 }}>{ch}</motion.span>
+                        transition={{ duration: 0.8, ease: OUT, delay: 0.1 + (li * 8 + wi * 4 + i) * 0.025 }}>{ch}</motion.span>
                     ))}
                   </span>
                 ))}
                 {li === 0 && (
-                  <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 260, damping: 14, delay: 1 }}
+                  <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 260, damping: 14, delay: 0.5 }}
                     className="relative overflow-hidden rounded-full border border-[#06D8F8] bg-[#06D8F8]/10 px-3 py-1 font-mono text-[12px] normal-case tracking-normal text-[#06D8F8]">
                     AI · Powered
-                    <motion.span className="absolute inset-y-0 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-[#06D8F8]/40 to-transparent"
-                      initial={{ left: '-60%' }} animate={{ left: '130%' }} transition={{ duration: 1.2, repeat: Infinity, repeatDelay: 2.4, ease: 'easeInOut' }} />
+                    <motion.span className="absolute inset-y-0 left-0 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-[#06D8F8]/40 to-transparent"
+                      initial={{ x: '-120%' }} animate={{ x: '260%' }} transition={{ duration: 1.2, repeat: Infinity, repeatDelay: 2.4, ease: 'easeInOut' }} />
                   </motion.span>
                 )}
               </h1>
@@ -386,7 +388,7 @@ export default function Dashboard() {
 
           {/* 3D logo (signature element) */}
           <div className="relative flex flex-col items-center justify-center lg:col-start-2 lg:row-span-2">
-            <motion.div initial={{ y: 120, scale: 0.7, filter: 'blur(14px)', opacity: 0 }} animate={{ y: 0, scale: 1, filter: 'blur(0px)', opacity: 1 }} transition={{ duration: 1.8, ease: OUT, delay: 0.2 }}
+            <motion.div initial={{ y: 60, scale: 0.85, opacity: 0 }} animate={{ y: 0, scale: 1, opacity: 1 }} transition={{ duration: 1, ease: OUT, delay: 0.15 }}
               className="relative">
               <motion.div
                 key={bounce}
@@ -398,11 +400,11 @@ export default function Dashboard() {
                 style={{ perspective: 900 }}
                 data-testid="dashboard-logo-3d"
               >
-                <motion.div style={{ rotateY: sway, transformStyle: 'preserve-3d' }}>
-                  <Logo3D size={210} depth={12} interactive />
+                <motion.div className="will-change-transform" style={{ rotateY: sway, transformStyle: 'preserve-3d' }}>
+                  <Logo3D size={210} depth={8} interactive />
                 </motion.div>
               </motion.div>
-              <motion.div className="mx-auto mt-2 h-6 w-48 rounded-full blur-[4px]" style={{ background: 'radial-gradient(closest-side, rgba(0,0,0,.55), transparent)' }}
+              <motion.div className="mx-auto mt-2 h-6 w-48 rounded-full" style={{ background: 'radial-gradient(closest-side, rgba(0,0,0,.55), transparent)' }}
                 animate={{ scaleX: [1, 0.86, 1] }} transition={{ duration: 6, repeat: Infinity, ease: 'easeInOut' }} />
             </motion.div>
             <p className="mt-3 flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.14em] text-white/75">
@@ -412,7 +414,7 @@ export default function Dashboard() {
           </div>
 
           {/* pipeline card */}
-          <Glass title={t('Pipeline per fase', 'Pipeline por fase')} href="/opportunities" dark className="min-h-[290px] lg:col-start-1 lg:row-start-2" delay={0.9} testId="dashboard-weighted-value">
+          <Glass title={t('Pipeline per fase', 'Pipeline por fase')} href="/opportunities" dark className="min-h-[290px] lg:col-start-1 lg:row-start-2" delay={0.25} testId="dashboard-weighted-value">
             {opportunities.isLoading ? <LoadingRows n={3} /> : !openOpps.length
               ? <p className="text-sm text-white/55">{t('Nessuna opportunità aperta. Creane una per vedere la pipeline.', 'Sin oportunidades abiertas. Crea una para ver la pipeline.')}</p>
               : <PipelineChart stages={stages} locale={locale} t={t} />}
@@ -420,7 +422,7 @@ export default function Dashboard() {
 
           {/* right column */}
           <div className="flex flex-col gap-5 lg:col-start-3 lg:row-span-2">
-            <Glass title={t('Oggi', 'Hoy')} href="/activities" from="right" delay={1} testId="dashboard-essential-kpis">
+            <Glass title={t('Oggi', 'Hoy')} href="/activities" from="right" delay={0.3} testId="dashboard-essential-kpis">
               <div className="grid grid-cols-3 gap-3">
                 {todayStats.map((s) => (
                   <button key={s.id} type="button" onClick={() => setFocus(s.id)} data-testid={s.testId} className="text-left">
@@ -444,7 +446,7 @@ export default function Dashboard() {
             </Glass>
 
             <div className="grid grid-cols-2 gap-5">
-              <Glass title={t('Tasso di chiusura', 'Tasa de cierre')} href="/opportunities" from="right" delay={1.1}>
+              <Glass title={t('Tasso di chiusura', 'Tasa de cierre')} href="/opportunities" from="right" delay={0.38}>
                 <div className="flex items-baseline gap-2">
                   <span className="text-[30px] leading-none text-white">{winRate === null ? '—' : <RollingNumber value={String(Math.round(winRate * 100))} />}</span>
                   {winRate !== null && <span className="text-[13px] text-white/55">%</span>}
@@ -458,7 +460,7 @@ export default function Dashboard() {
                 <p className="mt-3 text-[11px] text-white/55">{t('Valore ponderato', 'Valor ponderado')}: <span className="text-white">{money(weightedValue, locale, true)}</span></p>
               </Glass>
 
-              <Glass title={t('Agenda', 'Agenda')} href="/activities" from="right" delay={1.2} testId="dashboard-active-opportunities">
+              <Glass title={t('Agenda', 'Agenda')} href="/activities" from="right" delay={0.46} testId="dashboard-active-opportunities">
                 <div className="flex items-baseline gap-2">
                   <span className="text-[30px] leading-none text-white"><RollingNumber value={String(openOpps.length)} /></span>
                   <span className="text-[11px] text-white/55">{t('in pipeline', 'en pipeline')}</span>
@@ -466,7 +468,7 @@ export default function Dashboard() {
                 <div className="mt-3 flex h-16 items-end justify-between gap-[3px]" aria-label={t('Attività per giorno', 'Actividades por día')}>
                   {days.map((day, i) => (
                     <div key={day.key} className="relative flex flex-1 flex-col items-center" title={`${day.label}: ${day.count}`}>
-                      <motion.div initial={{ height: 0 }} animate={{ height: `${12 + (day.count / maxDay) * 88}%` }} transition={{ duration: 1, ease: OUT, delay: 1.4 + i * 0.03 }}
+                      <motion.div initial={{ height: 0 }} animate={{ height: `${12 + (day.count / maxDay) * 88}%` }} transition={{ duration: 0.8, ease: OUT, delay: 0.6 + i * 0.03 }}
                         className={'w-[5px] rounded-full ' + (i === 6 ? 'bg-[#06D8F8] shadow-[0_0_10px_rgba(6,216,248,.7)]' : 'bg-white')} style={{ minHeight: 6, maxHeight: 56 }} />
                       <div className={'mt-0.5 h-3 w-[5px] rounded-full opacity-25 [mask-image:linear-gradient(to_bottom,black,transparent)] ' + (i === 6 ? 'bg-[#06D8F8]' : 'bg-white')} />
                     </div>
@@ -480,7 +482,7 @@ export default function Dashboard() {
       </motion.div>
 
       {/* ═════════════ LOWER RAIL ═════════════ */}
-      <motion.section initial={{ y: 30, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ duration: 0.9, ease: OUT, delay: 1.3 }}
+      <motion.section initial={{ y: 30, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ duration: 0.7, ease: OUT, delay: 0.5 }}
         className="mt-5 rounded-[28px] border border-white/[.06] bg-[#05080F] p-5 md:p-6">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">

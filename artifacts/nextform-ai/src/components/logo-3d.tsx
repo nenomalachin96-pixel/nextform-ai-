@@ -41,7 +41,7 @@ export function Logo3D({ size = 40, interactive = false, depth = 6, className = 
       <div className="pointer-events-none absolute inset-0 rounded-full opacity-70"
         style={{ background: 'radial-gradient(circle, rgba(6,216,248,0.45) 0%, rgba(77,158,235,0.15) 45%, transparent 70%)', filter: `blur(${size * 0.25}px)` }} />
       <motion.div
-        style={{ rotateX, rotateY, transformStyle: 'preserve-3d', width: size, height: size }}
+        style={{ rotateX, rotateY, transformStyle: 'preserve-3d', width: size, height: size, willChange: 'transform' }}
         animate={{ y: [0, -size * 0.05, 0], rotateZ: [0, 1.5, 0] }}
         transition={{ duration: 5, repeat: Infinity, ease: 'easeInOut' }}
       >
