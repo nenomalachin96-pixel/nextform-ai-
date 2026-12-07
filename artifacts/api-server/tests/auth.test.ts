@@ -513,7 +513,19 @@ async function main() {
       assert.equal((await post("/auth/reset-password", {
         token: decodeURIComponent(mailedToken), password: emailedPassword, confirmPassword: emailedPassword,
       })).status, 200, "The emailed link resets the password");
-      assert.equal((await post("/auth/login", { email, password: emailedPassword })).status, 200);
+      const mailLogin = await post("/auth/login", { email, password: emailedPassword });
+      assert.equal(mailLogin.status, 200);
+      const mailCookie = mailLogin.headers.get("set-cookie")!.split(";")[0];
+
+      // Sending a draft to a client from the connected Outlook.
+      const draftMail = { to: "cliente@example.test", subject: "Oferta", body: "Hola,\nadjunto la oferta." };
+      assert.equal((await post("/integration-hub/outlook-email/send", draftMail)).status, 401, "Sending requires a session");
+      assert.equal((await post("/integration-hub/outlook-email/send", draftMail, mailCookie)).status, 400, "Sending requires explicit confirmation");
+      const sent = await post("/integration-hub/outlook-email/send", { ...draftMail, confirmed: true }, mailCookie);
+      assert.equal(sent.status, 200);
+      assert.equal(sentMails.length, 2);
+      assert.deepEqual(sentMails[1].to, ["cliente@example.test"]);
+      assert.equal(sentMails[1].text, draftMail.body);
     } finally {
       globalThis.fetch = realFetch;
       await db.delete(integrationConnections).where(eq(integrationConnections.userId, ownerId!));

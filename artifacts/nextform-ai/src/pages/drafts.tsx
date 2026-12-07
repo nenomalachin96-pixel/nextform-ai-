@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Copy, FileText, Save, Trash2 } from 'lucide-react';
+import { Copy, FileText, Save, Send, Trash2 } from 'lucide-react';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   getListRecordsQueryKey, useCreateRecord, useDeleteRecord, useListRecords, useUpdateRecord, type RecordInput, type WorkRecord,
 } from '@workspace/api-client-react';
@@ -36,6 +37,44 @@ export default function Drafts() {
   const [confirm, setConfirm] = useState(false);
   const [err, setErr] = useState('');
   const set = (k: keyof F, v: string) => setF((p) => ({ ...p, [k]: v }));
+  const [mail, setMail] = useState<{ to: string; subject: string } | null>(null);
+  const [sending, setSending] = useState(false);
+  const [mailErr, setMailErr] = useState('');
+
+  const openSend = () => {
+    const client = clients.data?.find((c) => c.id === f.clientId);
+    setMailErr('');
+    setMail({ to: client?.email ?? '', subject: f.title });
+  };
+  const sendMessages: Record<string, [string, string]> = {
+    INTEGRATION_NOT_CONNECTED: ['Outlook non è collegato. Collegalo in Connessioni.', 'Outlook no está conectado. Conéctalo en Conexiones.'],
+    INTEGRATION_TOKEN_EXPIRED: ['La connessione Outlook è scaduta. Ricollegala in Connessioni.', 'La conexión de Outlook ha caducado. Vuelve a conectarla en Conexiones.'],
+    OUTLOOK_SEND_PERMISSION_REQUIRED: ['Manca il permesso di invio. Ricollega Outlook in Connessioni.', 'Falta el permiso de envío. Vuelve a conectar Outlook en Conexiones.'],
+    OUTLOOK_SEND_NOT_ALLOWED_IN_TEST_SCOPE: ['Invio disattivato in modalità dati di prova.', 'Envío desactivado en modo de datos de prueba.'],
+    INVALID_EMAIL_INPUT: ['Controlla destinatario, oggetto e testo.', 'Revisa destinatario, asunto y texto.'],
+  };
+  const send = async () => {
+    if (!mail) return;
+    setSending(true); setMailErr('');
+    try {
+      const response = await fetch('/api/integration-hub/outlook-email/send', {
+        method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ to: mail.to.trim(), subject: mail.subject.trim(), body: f.content, confirmed: true }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const m = sendMessages[data?.error];
+        setMailErr(m ? t(...m) : t('Invio non riuscito. Riprova.', 'El envío ha fallado. Inténtalo de nuevo.'));
+        return;
+      }
+      setMail(null);
+      toast({ title: t('Email inviata da Outlook a ', 'Correo enviado desde Outlook a ') + mail.to.trim() });
+    } catch {
+      setMailErr(t('Server non raggiungibile.', 'No se puede conectar con el servidor.'));
+    } finally {
+      setSending(false);
+    }
+  };
 
   useEffect(() => {
     if (!current || !list.data) return;
@@ -89,7 +128,7 @@ export default function Drafts() {
     <div>
       <PageHeader kicker={t('Preparazione', 'Preparación')} title={t('Bozze di messaggi e offerte', 'Borradores de mensajes y ofertas')}
         desc={t('Prepara, modifica e copia i tuoi testi.', 'Prepara, edita y copia tus textos.')} />
-      <p className="mb-4 -mt-3 text-xs text-muted-foreground">{t('Le bozze non vengono inviate.', 'Los borradores no se envían.')}</p>
+      <p className="mb-4 -mt-3 text-xs text-muted-foreground">{t('Le bozze non vengono inviate finché non premi «Invia con Outlook» e confermi.', 'Los borradores no se envían hasta que pulsas «Enviar con Outlook» y confirmas.')}</p>
       <div className="grid gap-5 lg:grid-cols-[260px_1fr]">
         <RecordList items={list.data} loading={list.isLoading} error={list.error} onRetry={() => list.refetch()} selected={current?.id ?? null}
           onSelect={select} onNew={fresh} search={search} onSearch={setSearch} testid="draft" />
@@ -109,10 +148,29 @@ export default function Drafts() {
             <Button onClick={save} disabled={create.isPending || update.isPending} data-testid="button-save"><Save className="mr-1.5 h-4 w-4" />{current ? t('Aggiorna', 'Actualizar') : t('Salva', 'Guardar')}</Button>
             <Button variant="outline" disabled={!f.content} data-testid="button-copy"
               onClick={() => copyText(f.content).then(() => toast({ title: t('Copiato', 'Copiado') }), () => toast({ variant: 'destructive', title: t('Copia non riuscita', 'Copia fallida') }))}><Copy className="mr-1.5 h-4 w-4" />{t('Copia', 'Copiar')}</Button>
+            <Button variant="outline" disabled={!f.content.trim()} onClick={openSend} data-testid="button-send-outlook"><Send className="mr-1.5 h-4 w-4" />{t('Invia con Outlook', 'Enviar con Outlook')}</Button>
             {current && <Button variant="ghost" onClick={() => setConfirm(true)} data-testid="button-delete"><Trash2 className="mr-1.5 h-4 w-4" />{t('Elimina', 'Eliminar')}</Button>}
           </div>
         </div>
       </div>
+      <Dialog open={mail !== null} onOpenChange={(open) => { if (!open && !sending) setMail(null); }}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle>{t('Inviare con Outlook?', '¿Enviar con Outlook?')}</DialogTitle>
+            <DialogDescription>{t('L’email parte subito dalla tua casella Outlook e resta tra gli elementi inviati. Non si può annullare.', 'El correo sale de inmediato desde tu buzón de Outlook y queda en Enviados. No se puede deshacer.')}</DialogDescription>
+          </DialogHeader>
+          {mail && <div className="grid gap-3">
+            <Field label={t('A', 'Para')}><Input type="email" value={mail.to} onChange={(e) => setMail({ ...mail, to: e.target.value })} placeholder="cliente@ejemplo.com" data-testid="input-mail-to" /></Field>
+            <Field label={t('Oggetto', 'Asunto')}><Input value={mail.subject} onChange={(e) => setMail({ ...mail, subject: e.target.value })} data-testid="input-mail-subject" /></Field>
+            <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-md border border-border bg-muted/40 p-3 text-xs">{f.content}</pre>
+            {mailErr && <p role="alert" className="text-sm text-destructive">{mailErr}</p>}
+          </div>}
+          <DialogFooter>
+            <Button variant="ghost" disabled={sending} onClick={() => setMail(null)}>{t('Annulla', 'Cancelar')}</Button>
+            <Button disabled={sending || !mail?.to.trim() || !mail?.subject.trim()} onClick={send} data-testid="button-confirm-send"><Send className="mr-1.5 h-4 w-4" />{sending ? t('Invio…', 'Enviando…') : t('Invia ora', 'Enviar ahora')}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <ConfirmDialog open={confirm} onOpenChange={setConfirm} onConfirm={remove} title={t('Eliminare questa bozza?', '¿Eliminar este borrador?')} desc={current?.title ?? ''} confirmLabel={t('Elimina', 'Eliminar')} />
     </div>
   );

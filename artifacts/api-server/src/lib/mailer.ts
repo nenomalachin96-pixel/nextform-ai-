@@ -16,17 +16,22 @@ export async function isOutlookSenderReady() {
   return Boolean(row);
 }
 
-export async function sendOutlookEmail(userId: string, input: { to: string; subject: string; html: string }) {
+export async function sendOutlookEmail(
+  userId: string,
+  input: { to: string; subject: string; html?: string; text?: string; saveToSentItems?: boolean },
+) {
   const send = (token: string) => fetch("https://graph.microsoft.com/v1.0/me/sendMail", {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       message: {
         subject: input.subject,
-        body: { contentType: "HTML", content: input.html },
+        body: input.html !== undefined
+          ? { contentType: "HTML", content: input.html }
+          : { contentType: "Text", content: input.text ?? "" },
         toRecipients: [{ emailAddress: { address: input.to } }],
       },
-      saveToSentItems: false,
+      saveToSentItems: input.saveToSentItems ?? false,
     }),
     signal: AbortSignal.timeout(15_000),
   });
