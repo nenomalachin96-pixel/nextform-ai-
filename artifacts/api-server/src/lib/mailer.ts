@@ -24,7 +24,10 @@ export async function sendOutlookEmail(
 ) {
   // Every email is HTML with the NEXTFORM logo at the bottom, embedded as an
   // inline attachment (cid:) so it shows without "load external images".
-  const inner = input.html ?? `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;line-height:1.5;white-space:pre-wrap">${escapeHtml(input.text ?? "")}</div>`;
+  // Line breaks as <br> (and leading spaces as &nbsp;): many clients drop white-space:pre-wrap.
+  const textHtml = escapeHtml((input.text ?? "").replace(/\r\n?/g, "\n"))
+    .split("\n").map((line) => line.replace(/^ +/, (s) => "&nbsp;".repeat(s.length))).join("<br>\n");
+  const inner = input.html ?? `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;line-height:1.5">${textHtml}</div>`;
   const content = `${inner}
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:24px"><tr><td>
 <img src="cid:${EMAIL_LOGO_CID}" alt="NEXTFORM AI" width="120" height="120" style="display:block;width:120px;height:120px;border:0;border-radius:8px">
