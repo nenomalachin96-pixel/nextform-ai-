@@ -3,8 +3,10 @@
 import { and, eq, sql } from "drizzle-orm";
 import { db, integrationConnections } from "@workspace/db";
 import { microsoftAccessToken } from "./microsoftAccessToken";
+import { EMAIL_LOGO_JPEG_BASE64 } from "./emailLogo";
 
 export const OUTLOOK_SEND_SCOPE = "Mail.Send";
+const EMAIL_LOGO_CID = "nextform-logo";
 
 // Global check (not per email) so the answer never reveals which accounts exist.
 export async function isOutlookSenderReady() {
@@ -20,16 +22,29 @@ export async function sendOutlookEmail(
   userId: string,
   input: { to: string; subject: string; html?: string; text?: string; saveToSentItems?: boolean },
 ) {
+  // Every email is HTML with the NEXTFORM logo at the bottom, embedded as an
+  // inline attachment (cid:) so it shows without "load external images".
+  const inner = input.html ?? `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;line-height:1.5;white-space:pre-wrap">${escapeHtml(input.text ?? "")}</div>`;
+  const content = `${inner}
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:24px"><tr><td>
+<img src="cid:${EMAIL_LOGO_CID}" alt="NEXTFORM AI" width="120" height="120" style="display:block;width:120px;height:120px;border:0;border-radius:8px">
+</td></tr></table>`;
   const send = (token: string) => fetch("https://graph.microsoft.com/v1.0/me/sendMail", {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       message: {
         subject: input.subject,
-        body: input.html !== undefined
-          ? { contentType: "HTML", content: input.html }
-          : { contentType: "Text", content: input.text ?? "" },
+        body: { contentType: "HTML", content },
         toRecipients: [{ emailAddress: { address: input.to } }],
+        attachments: [{
+          "@odata.type": "#microsoft.graph.fileAttachment",
+          name: "nextform-logo.jpg",
+          contentType: "image/jpeg",
+          contentBytes: EMAIL_LOGO_JPEG_BASE64,
+          contentId: EMAIL_LOGO_CID,
+          isInline: true,
+        }],
       },
       saveToSentItems: input.saveToSentItems ?? false,
     }),

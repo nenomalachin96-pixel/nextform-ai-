@@ -485,7 +485,7 @@ async function main() {
       accessTokenTag: fakeAccess.tag, tokenExpiresAt: new Date(Date.now() + 3600_000), connectedAt: new Date(),
     });
     const realFetch = globalThis.fetch;
-    const sentMails: Array<{ to: string[]; text: string; auth: string }> = [];
+    const sentMails: Array<{ to: string[]; text: string; auth: string; attachments: Array<{ contentId: string; isInline: boolean; contentBytes: string }> }> = [];
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       if (String(input) === "https://graph.microsoft.com/v1.0/me/sendMail") {
         const { message } = JSON.parse(String(init?.body));
@@ -493,6 +493,7 @@ async function main() {
           to: message.toRecipients.map((r: { emailAddress: { address: string } }) => r.emailAddress.address),
           text: message.body.content.replaceAll("&amp;", "&"),
           auth: String((init?.headers as Record<string, string>).Authorization),
+          attachments: message.attachments ?? [],
         });
         return new Response(null, { status: 202 });
       }
@@ -525,7 +526,14 @@ async function main() {
       assert.equal(sent.status, 200);
       assert.equal(sentMails.length, 2);
       assert.deepEqual(sentMails[1].to, ["cliente@example.test"]);
-      assert.equal(sentMails[1].text, draftMail.body);
+      assert.ok(sentMails[1].text.includes("Hola,\nadjunto la oferta."), "Draft text is sent unchanged");
+      for (const mail of sentMails) {
+        assert.ok(mail.text.includes('src="cid:nextform-logo"'), "Every email shows the NEXTFORM logo");
+        assert.equal(mail.attachments.length, 1);
+        assert.equal(mail.attachments[0].contentId, "nextform-logo");
+        assert.equal(mail.attachments[0].isInline, true);
+        assert.ok(Buffer.from(mail.attachments[0].contentBytes, "base64").subarray(0, 2).equals(Buffer.from([0xff, 0xd8])), "Logo is a JPEG");
+      }
     } finally {
       globalThis.fetch = realFetch;
       await db.delete(integrationConnections).where(eq(integrationConnections.userId, ownerId!));
