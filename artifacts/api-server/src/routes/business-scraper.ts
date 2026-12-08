@@ -59,7 +59,12 @@ import { fail, settings, userLock } from "../lib/workspace";
 const router: IRouter = Router();
 router.use(privateAccess);
 
-const SCAN_LIMIT_PER_HOUR = 3;
+const DEFAULT_SCAN_LIMIT_PER_HOUR = 20;
+/** Searches per user per hour; override with BUSINESS_SCRAPER_SCANS_PER_HOUR (1-200). */
+function scanLimitPerHour() {
+  const configured = Number(process.env.BUSINESS_SCRAPER_SCANS_PER_HOUR);
+  return Number.isInteger(configured) && configured >= 1 && configured <= 200 ? configured : DEFAULT_SCAN_LIMIT_PER_HOUR;
+}
 const MAX_URLS_PER_SCAN = 10;
 const MAX_OSM_RESULTS = BUSINESS_SEARCH_PROVIDER_POLICY.maxResults;
 const WINDOW_MS = 60 * 60 * 1000;
@@ -290,8 +295,8 @@ async function quotaFor(uid: string) {
     )).orderBy(businessScraperScans.createdAt);
   const resetAt = rows.length ? new Date(rows[0]!.createdAt.getTime() + WINDOW_MS) : new Date();
   return GetBusinessScraperQuotaResponse.parse({
-    limit: SCAN_LIMIT_PER_HOUR,
-    remaining: Math.max(0, SCAN_LIMIT_PER_HOUR - rows.length),
+    limit: scanLimitPerHour(),
+    remaining: Math.max(0, scanLimitPerHour() - rows.length),
     resetAt: resetAt.toISOString(),
     maxUrlsPerScan: MAX_URLS_PER_SCAN,
     maxOsmResults: MAX_OSM_RESULTS,
@@ -898,7 +903,7 @@ router.post("/business-scraper/scans", async (req, res): Promise<void> => {
         eq(businessScraperScans.userId, uid),
         gte(businessScraperScans.createdAt, new Date(now.getTime() - WINDOW_MS)),
       ));
-    if ((recent?.count ?? 0) >= SCAN_LIMIT_PER_HOUR) fail(429, "BUSINESS_SCRAPER_RATE_LIMIT");
+    if ((recent?.count ?? 0) >= scanLimitPerHour()) fail(429, "BUSINESS_SCRAPER_RATE_LIMIT");
     const [active] = await tx.select({ id: businessScraperScans.id })
       .from(businessScraperScans).where(and(
         eq(businessScraperScans.userId, uid),

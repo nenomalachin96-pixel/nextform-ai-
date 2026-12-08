@@ -42,6 +42,7 @@ async function main() {
     throw new Error("Business scraper tests require the disposable nextform_quick_actions_e2e_test database.");
   }
   process.env.SESSION_SECRET = "isolated-business-scraper-test-session-secret-32-bytes";
+  process.env.BUSINESS_SCRAPER_SCANS_PER_HOUR = "3";
   const { default: app } = await import("../src/app");
   const ownerId = `scraper-${randomUUID()}`;
   const otherUserId = `scraper-${randomUUID()}`;
