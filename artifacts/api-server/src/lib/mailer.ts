@@ -6,6 +6,10 @@ import { microsoftAccessToken } from "./microsoftAccessToken";
 import { EMAIL_LOGO_JPEG_BASE64 } from "./emailLogo";
 
 export const OUTLOOK_SEND_SCOPE = "Mail.Send";
+// Graph sendMail accepts requests up to ~4 MB; base64 adds a third, so keep raw files under 3 MB.
+export const MAX_OUTLOOK_ATTACHMENTS = 5;
+export const MAX_OUTLOOK_ATTACHMENT_BYTES = 3 * 1024 * 1024;
+export type OutlookFileAttachment = { name: string; contentType: string; content: Buffer };
 const EMAIL_LOGO_CID = "nextform-logo";
 
 // Global check (not per email) so the answer never reveals which accounts exist.
@@ -20,7 +24,10 @@ export async function isOutlookSenderReady() {
 
 export async function sendOutlookEmail(
   userId: string,
-  input: { to: string; subject: string; html?: string; text?: string; signature?: string; saveToSentItems?: boolean },
+  input: {
+    to: string; subject: string; html?: string; text?: string; signature?: string; saveToSentItems?: boolean;
+    attachments?: OutlookFileAttachment[];
+  },
 ) {
   // Every email is HTML with the NEXTFORM logo at the bottom, embedded as an
   // inline attachment (cid:) so it shows without "load external images".
@@ -48,11 +55,16 @@ export async function sendOutlookEmail(
           contentBytes: EMAIL_LOGO_JPEG_BASE64,
           contentId: EMAIL_LOGO_CID,
           isInline: true,
-        }],
+        }, ...(input.attachments ?? []).map((file) => ({
+          "@odata.type": "#microsoft.graph.fileAttachment",
+          name: file.name,
+          contentType: file.contentType,
+          contentBytes: file.content.toString("base64"),
+        }))],
       },
       saveToSentItems: input.saveToSentItems ?? false,
     }),
-    signal: AbortSignal.timeout(15_000),
+    signal: AbortSignal.timeout(input.attachments?.length ? 45_000 : 15_000),
   });
   const token = await microsoftAccessToken(userId, OUTLOOK_SEND_SCOPE);
   let response = await send(token);

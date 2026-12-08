@@ -532,9 +532,48 @@ async function main() {
       assert.ok(sentMails[1].text.includes("Hola,<br>\nadjunto la oferta."), "Draft line breaks become <br>");
       assert.ok(sentMails[1].text.includes("Stefano &lt;M&gt;<br>\nNEXTFORM AI"), "Saved signature is escaped and added under the logo");
       assert.ok(sentMails[1].text.indexOf("cid:nextform-logo") < sentMails[1].text.indexOf("Stefano"), "Signature comes after the logo");
+
+      // Draft email with an uploaded document attached (owner's ready documents only, size-capped).
+      const { mkdtemp, writeFile } = await import("node:fs/promises");
+      const { tmpdir } = await import("node:os");
+      const { join } = await import("node:path");
+      process.env.PRIVATE_OBJECT_DIR ??= "attachment-test";
+      process.env.NEXTFORM_TEST_STORAGE_DIR = await mkdtemp(join(tmpdir(), "nextform-attach-"));
+      const { PrivateObjectStorage } = await import("../src/lib/privateObjectStorage");
+      const docStorage = new PrivateObjectStorage();
+      const pdfBytes = Buffer.from("%PDF-1.4\n% NEXTFORM offer\n%%EOF\n");
+      const addDoc = async (owner: string, size: number, status = "ready") => {
+        const id = randomUUID();
+        await writeFile(join(process.env.NEXTFORM_TEST_STORAGE_DIR!, `${id}.bin`), pdfBytes);
+        await db.insert(documentAttachments).values({
+          userId: owner, id, entityKind: "client", entityId: randomUUID(), fileName: "Oferta 2026.pdf", category: "offer",
+          documentDate: "2026-12-08", mimeType: "application/pdf", fileSize: size, objectPath: docStorage.makeObjectPath(id), status,
+        });
+        return id;
+      };
+      const ownDoc = await addDoc(ownerId!, pdfBytes.length);
+      const withAttachment = await post("/integration-hub/outlook-email/send", { ...draftMail, attachmentIds: [ownDoc], confirmed: true }, mailCookie);
+      assert.equal(withAttachment.status, 200);
+      assert.equal((await withAttachment.json()).attachmentCount, 1);
+      const attachedMail = sentMails[sentMails.length - 1]!;
+      assert.equal(attachedMail.attachments.length, 2, "Logo plus the selected document");
+      const fileAttachment = attachedMail.attachments[1] as unknown as { name: string; contentType: string; contentBytes: string; isInline?: boolean };
+      assert.equal(fileAttachment.name, "Oferta 2026.pdf");
+      assert.equal(fileAttachment.contentType, "application/pdf");
+      assert.ok(!fileAttachment.isInline, "Documents are regular attachments");
+      assert.ok(Buffer.from(fileAttachment.contentBytes, "base64").equals(pdfBytes), "Attachment carries the stored file bytes");
+      const sentBefore = sentMails.length;
+      const otherDoc = await addDoc(secondId!, pdfBytes.length);
+      assert.equal((await post("/integration-hub/outlook-email/send", { ...draftMail, attachmentIds: [otherDoc], confirmed: true }, mailCookie)).status, 404, "Another user's document cannot be attached");
+      const pendingDoc = await addDoc(ownerId!, pdfBytes.length, "pending");
+      assert.equal((await post("/integration-hub/outlook-email/send", { ...draftMail, attachmentIds: [pendingDoc], confirmed: true }, mailCookie)).status, 404, "Unfinished uploads cannot be attached");
+      const hugeDoc = await addDoc(ownerId!, 4 * 1024 * 1024);
+      assert.equal((await post("/integration-hub/outlook-email/send", { ...draftMail, attachmentIds: [hugeDoc], confirmed: true }, mailCookie)).status, 413, "Attachments over 3 MB are refused before sending");
+      assert.equal(sentMails.length, sentBefore, "Refused attachments never reach Graph");
+
       for (const mail of sentMails) {
         assert.ok(mail.text.includes('src="cid:nextform-logo"'), "Every email shows the NEXTFORM logo");
-        assert.equal(mail.attachments.length, 1);
+        assert.ok(mail.attachments.length >= 1);
         assert.equal(mail.attachments[0].contentId, "nextform-logo");
         assert.equal(mail.attachments[0].isInline, true);
         assert.ok(Buffer.from(mail.attachments[0].contentBytes, "base64").subarray(0, 2).equals(Buffer.from([0xff, 0xd8])), "Logo is a JPEG");
