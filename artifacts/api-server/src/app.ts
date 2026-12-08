@@ -78,6 +78,11 @@ const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
     ...(requestId ? { requestId } : {}),
   });
   if (err?.name === "ZodError" || err?.type === "entity.parse.failed") {
+    // Only paths and issue codes: never values, which may carry personal data.
+    const issues = Array.isArray(err?.issues)
+      ? err.issues.slice(0, 5).map((issue: { path?: unknown[]; code?: string }) => `${(issue.path ?? []).join(".")}:${issue.code}`)
+      : [];
+    req.log?.warn({ code: "INVALID_INPUT", path: req.path, issues }, "Validation failed");
     res.status(400).json(withRequestId("INVALID_INPUT"));
     return;
   }
