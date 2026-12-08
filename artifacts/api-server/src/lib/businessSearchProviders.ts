@@ -54,6 +54,10 @@ export type BusinessProviderErrorCode =
   | "OSM_PROVIDER_NOT_CONFIGURED"
   | "PLACES_NOT_CONFIGURED"
   | "PLACES_AUTH_FAILED"
+  | "PLACES_KEY_INVALID"
+  | "PLACES_KEY_RESTRICTED"
+  | "PLACES_BILLING_REQUIRED"
+  | "PLACES_API_DISABLED"
   | "PLACES_RATE_LIMIT"
   | "PLACES_PROVIDER_UNAVAILABLE"
   | "PLACES_PROVIDER_TIMEOUT"
@@ -551,6 +555,16 @@ const GOOGLE_PLACES_FIELD_MASK = [
   "nextPageToken",
 ].join(",");
 const GOOGLE_PLACES_PAGE_SIZE = 20;
+
+/** Maps Google's error body (never contains the key) to a specific, actionable code. */
+export function googlePlacesAuthErrorCode(body: string): BusinessProviderErrorCode {
+  const text = body.slice(0, 4_000);
+  if (/API_KEY_INVALID|API key not valid/i.test(text)) return "PLACES_KEY_INVALID";
+  if (/BILLING_DISABLED|billing/i.test(text)) return "PLACES_BILLING_REQUIRED";
+  if (/SERVICE_DISABLED|ACCESS_NOT_CONFIGURED|has not been used in project|is disabled/i.test(text)) return "PLACES_API_DISABLED";
+  if (/API_KEY_[A-Z_]*BLOCKED|blocked/i.test(text)) return "PLACES_KEY_RESTRICTED";
+  return "PLACES_AUTH_FAILED";
+}
 const GOOGLE_PLACES_MAX_PAGES = 2;
 
 function scoreGooglePlace(place: GooglePlace) {
@@ -631,7 +645,9 @@ export function createGooglePlacesProvider(apiKey: string, runtime: GooglePlaces
     if (response.status === 429) throw new BusinessProviderError("PLACES_RATE_LIMIT");
     if (response.status === 401 || response.status === 403 ||
         (response.status === 400 && /API_KEY|api key/i.test(text))) {
-      throw new BusinessProviderError("PLACES_AUTH_FAILED");
+      const code = googlePlacesAuthErrorCode(text);
+      console.warn(`[google-places] HTTP ${response.status} ${code}: ${text.replace(/\s+/g, " ").slice(0, 400)}`);
+      throw new BusinessProviderError(code);
     }
     if (!response.ok) throw new BusinessProviderError("PLACES_PROVIDER_UNAVAILABLE");
     if (Buffer.byteLength(text, "utf8") > MAX_PROVIDER_BODY_BYTES) throw new BusinessProviderError("PLACES_RESPONSE_INVALID");

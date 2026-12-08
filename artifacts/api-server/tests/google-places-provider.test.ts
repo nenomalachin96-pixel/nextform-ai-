@@ -60,7 +60,8 @@ async function main() {
 
   for (const [status, body, code] of [
     [403, "{}", "PLACES_AUTH_FAILED"],
-    [400, '{"error":{"message":"API key not valid"}}', "PLACES_AUTH_FAILED"],
+    [400, '{"error":{"message":"API key not valid"}}', "PLACES_KEY_INVALID"],
+    [403, '{"error":{"details":[{"reason":"BILLING_DISABLED"}]}}', "PLACES_BILLING_REQUIRED"],
     [429, "{}", "PLACES_RATE_LIMIT"],
     [500, "{}", "PLACES_PROVIDER_UNAVAILABLE"],
     [200, "not json", "PLACES_RESPONSE_INVALID"],
