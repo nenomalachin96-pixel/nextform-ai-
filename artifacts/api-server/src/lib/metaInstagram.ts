@@ -286,17 +286,31 @@ export async function discoverInstagramProfile(
   };
 }
 
-/** Best effort: name/username of whoever wrote to the connected account (Instagram-scoped id). */
+/**
+ * Best effort: name/username of whoever wrote to the connected account (Instagram-scoped id).
+ * Meta only answers this with the token of the Page linked to the Instagram account, so the
+ * user token is first exchanged for that Page token via /me/accounts.
+ */
 export async function readInstagramSender(
-  accessToken: string,
+  userAccessToken: string,
+  instagramAccountId: string,
   senderId: string,
   fetcher: typeof fetch = fetch,
 ): Promise<{ name: string | null; username: string | null } | null> {
-  if (!/^\d{1,40}$/.test(senderId)) return null;
+  if (!/^\d{1,40}$/.test(senderId) || !/^\d{1,40}$/.test(instagramAccountId)) return null;
   try {
+    const pagesUrl = new URL(`https://graph.facebook.com/${GRAPH_API_VERSION}/me/accounts`);
+    pagesUrl.searchParams.set("fields", "access_token,instagram_business_account{id}");
+    const pagesResponse = await fetcher(pagesUrl, { headers: { Authorization: `Bearer ${userAccessToken}` }, signal: AbortSignal.timeout(5_000) });
+    if (!pagesResponse.ok) return null;
+    const pages: any = await pagesResponse.json();
+    const page = (Array.isArray(pages?.data) ? pages.data : [])
+      .find((p: any) => String(p?.instagram_business_account?.id ?? "") === instagramAccountId);
+    const pageToken = typeof page?.access_token === "string" ? page.access_token : "";
+    if (!pageToken) return null;
     const url = new URL(`https://graph.facebook.com/${GRAPH_API_VERSION}/${senderId}`);
     url.searchParams.set("fields", "name,username");
-    const response = await fetcher(url, { headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(5_000) });
+    const response = await fetcher(url, { headers: { Authorization: `Bearer ${pageToken}` }, signal: AbortSignal.timeout(5_000) });
     if (!response.ok) return null;
     const body: any = await response.json();
     const name = stringOrNull(body?.name, 200);

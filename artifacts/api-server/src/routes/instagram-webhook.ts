@@ -98,7 +98,7 @@ router.post("/webhooks/meta/instagram", async (req, res): Promise<void> => {
         try {
           const token = decryptProviderToken(connection.accessTokenCiphertext, connection.accessTokenIv,
             connection.accessTokenTag, "instagram_graph");
-          sender = await readInstagramSender(token, event.sender.id);
+          sender = await readInstagramSender(token, entry.id, event.sender.id);
         } catch {
           sender = null;
         }
