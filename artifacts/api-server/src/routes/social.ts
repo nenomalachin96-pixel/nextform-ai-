@@ -101,7 +101,8 @@ async function connectionsFor(uid: string) {
   ]);
   const missingSecrets = hub ? [] : metaConfigMissing();
   return ListSocialConnectionsResponseItem.array().parse(platforms.map((platform) => {
-    const accounts = rows.filter((row) => row.platform === platform);
+    // Disconnecting from the integration hub marks rows "not_connected": they are history, not live accounts.
+    const accounts = rows.filter((row) => row.platform === platform && (row.status === "connected" || row.status === "error"));
     const storedState = storedStates.find((state) => state.platform === platform);
     const pending = pendingStates.some((state) => state.platform === platform);
     const instagramConfigured = platform === "instagram" && missingSecrets.length === 0;
