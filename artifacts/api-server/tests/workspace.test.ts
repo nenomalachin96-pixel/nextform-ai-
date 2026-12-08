@@ -2837,7 +2837,7 @@ async function main() {
           status: "connected",
           externalAccountId: "fixture-instagram-business-account",
           accountName: "fixture_brand",
-          scopes: ["instagram_basic", "instagram_manage_messages", "pages_manage_metadata", "pages_show_list"],
+          scopes: ["instagram_basic", "instagram_manage_insights", "instagram_manage_messages", "pages_show_list", "business_management"],
           updatedAt: new Date(),
         }).onConflictDoUpdate({
           target: [integrationConnections.userId, integrationConnections.provider],
@@ -2845,7 +2845,7 @@ async function main() {
             status: "connected",
             externalAccountId: "fixture-instagram-business-account",
             accountName: "fixture_brand",
-            scopes: ["instagram_basic", "instagram_manage_messages", "pages_manage_metadata", "pages_show_list"],
+            scopes: ["instagram_basic", "instagram_manage_insights", "instagram_manage_messages", "pages_show_list", "business_management"],
             updatedAt: new Date(),
           },
         });

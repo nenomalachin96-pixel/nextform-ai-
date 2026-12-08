@@ -54,9 +54,10 @@ async function main() {
       const scopes = authorization.searchParams.get("scope")?.split(" ") ?? [];
       assert.deepEqual(scopes, [
         "instagram_basic",
+        "instagram_manage_insights",
         "instagram_manage_messages",
-        "pages_manage_metadata",
         "pages_show_list",
+        "business_management",
       ], "Instagram requests only its declared account and inbound-message permissions");
       assert.equal(scopes.includes("instagram_content_publish"), false);
     }
