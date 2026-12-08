@@ -21,6 +21,7 @@ import { PaginationControls } from '@/components/pagination-controls';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { duplicateRecordIdFromError } from '@/lib/quick-action-matching';
 import { OutlookInboxReview } from '@/components/outlook-inbox-review';
+import { InstagramInboxReview } from '@/components/instagram-inbox-review';
 import { LeadApprovedNextSteps } from '@/components/lead-approved-next-steps';
 
 const statuses: LeadInboxStatus[] = ['new', 'in_review', 'to_verify', 'qualified', 'discarded'];
@@ -387,6 +388,8 @@ export default function LeadInbox() {
         setLocation(`/lead-inbox?open=${encodeURIComponent(leadId)}&afterApproval=${encodeURIComponent(leadId)}`);
       }}
     />
+
+    <InstagramInboxReview signedIn={signedIn} />
 
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1.05fr)_minmax(370px,.95fr)]">
       <section className="min-w-0">
