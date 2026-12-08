@@ -57,6 +57,7 @@ async function main() {
         "instagram_manage_insights",
         "instagram_manage_messages",
         "pages_show_list",
+        "pages_read_engagement",
         "business_management",
       ], "Instagram requests only its declared account and inbound-message permissions");
       assert.equal(scopes.includes("instagram_content_publish"), false);

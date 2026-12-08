@@ -45,7 +45,7 @@ export const INTEGRATION_PROVIDER_CONFIG = {
     redirectPath: "/api/integration-hub/oauth/callback",
     // Facebook Login for Business only accepts permissions added to the app's Instagram use case;
     // pages_manage_metadata is not offered there. Insights also enables Business Discovery lookups.
-    scopes: ["instagram_basic", "instagram_manage_insights", "instagram_manage_messages", "pages_show_list", "business_management"],
+    scopes: ["instagram_basic", "instagram_manage_insights", "instagram_manage_messages", "pages_show_list", "pages_read_engagement", "business_management"],
     authUrl: "https://www.facebook.com/v23.0/dialog/oauth",
     tokenUrl: "https://graph.facebook.com/v23.0/oauth/access_token",
     usesPkce: false,
