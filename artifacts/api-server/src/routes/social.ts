@@ -6,7 +6,8 @@ import {
   ListSocialConnectionsResponseItem, ListSocialQueueResponseItem,
   PublishSocialQueueItemBody, UpdateSocialQueueItemBody,
 } from "@workspace/api-zod";
-import { db, socialAccounts, socialConnectionStates, socialOAuthStates, socialQueueItems } from "@workspace/db";
+import { db, integrationConnections, socialAccounts, socialConnectionStates, socialOAuthStates, socialQueueItems } from "@workspace/db";
+import { decryptProviderToken } from "../lib/integrationProviders";
 import { privateAccess, userId } from "../middlewares/privateAccess";
 import { fail, record } from "../lib/workspace";
 import {
@@ -15,8 +16,18 @@ import {
 import {
   decryptInstagramToken, encryptInstagramToken, exchangeAuthorizationCode,
   hashOAuthState, makeAuthorizationUrl,
-  metaConfigMissing, MetaInstagramError, readInstagramProfile, refreshInstagramToken, safeMetaError,
+  metaConfigMissing, MetaInstagramError, readInstagramGraphProfile, readInstagramProfile, refreshInstagramToken, safeMetaError,
 } from "../lib/metaInstagram";
+
+/** Instagram connected through the integration hub (Facebook Login for Business), if any. */
+async function hubInstagramConnection(uid: string) {
+  const [row] = await db.select().from(integrationConnections).where(and(
+    eq(integrationConnections.userId, uid),
+    eq(integrationConnections.provider, "instagram_graph"),
+    eq(integrationConnections.status, "connected"),
+  ));
+  return row?.externalAccountId && row.accessTokenCiphertext ? row : null;
+}
 
 const router: IRouter = Router();
 const platforms: SocialPlatform[] = ["instagram", "tiktok"];
@@ -77,7 +88,7 @@ function toQueueItem(row: typeof socialQueueItems.$inferSelect) {
 }
 
 async function connectionsFor(uid: string) {
-  const [rows, storedStates, pendingStates] = await Promise.all([
+  const [rows, storedStates, pendingStates, hub] = await Promise.all([
     db.select().from(socialAccounts).where(eq(socialAccounts.userId, uid)),
     db.select().from(socialConnectionStates).where(eq(socialConnectionStates.userId, uid)),
     db.select().from(socialOAuthStates).where(and(
@@ -85,8 +96,9 @@ async function connectionsFor(uid: string) {
       eq(socialOAuthStates.platform, "instagram"),
       gt(socialOAuthStates.expiresAt, new Date()),
     )),
+    hubInstagramConnection(uid),
   ]);
-  const missingSecrets = metaConfigMissing();
+  const missingSecrets = hub ? [] : metaConfigMissing();
   return ListSocialConnectionsResponseItem.array().parse(platforms.map((platform) => {
     const accounts = rows.filter((row) => row.platform === platform);
     const storedState = storedStates.find((state) => state.platform === platform);
@@ -95,6 +107,7 @@ async function connectionsFor(uid: string) {
     const provider = platform === "instagram" ? "Instagram Graph API" : socialProviderName(platform);
     const status = platform === "instagram"
       ? (missingSecrets.length ? "not_configured" :
+        hub ? "connected" :
         pending ? "connecting" :
         accounts.some((account) => account.status === "connected") ? "connected" :
         storedState?.status === "error" || accounts.some((account) => account.status === "error") ? "error" :
@@ -231,7 +244,46 @@ router.get("/social/instagram/oauth/callback", async (req, res) => {
   }
 });
 
+async function syncInstagramFromHub(uid: string, hub: NonNullable<Awaited<ReturnType<typeof hubInstagramConnection>>>) {
+  try {
+    const token = decryptProviderToken(hub.accessTokenCiphertext, hub.accessTokenIv, hub.accessTokenTag, "instagram_graph");
+    const profile = await readInstagramGraphProfile(token, hub.externalAccountId!);
+    const now = new Date();
+    // Token stays in the integration hub; the social account row only keeps profile and metrics.
+    await db.insert(socialAccounts).values({
+      userId: uid,
+      id: randomUUID(),
+      platform: "instagram",
+      externalAccountId: profile.externalAccountId,
+      accountName: profile.accountName,
+      accountType: profile.accountType,
+      status: "connected",
+      connectedAt: now,
+      lastSyncedAt: now,
+      metrics: profile.metrics,
+      updatedAt: now,
+    }).onConflictDoUpdate({
+      target: [socialAccounts.userId, socialAccounts.platform, socialAccounts.externalAccountId],
+      set: {
+        accountName: profile.accountName,
+        accountType: profile.accountType,
+        status: "connected",
+        lastSyncedAt: now,
+        metrics: profile.metrics,
+        updatedAt: now,
+      },
+    });
+    await saveInstagramState(uid, "connected", null, { connectedAt: now, lastSyncedAt: now, tokenExpiresAt: hub.tokenExpiresAt ?? null });
+  } catch (error) {
+    const code = safeMetaError(error);
+    await saveInstagramState(uid, "error", code);
+    fail(502, code);
+  }
+}
+
 async function syncInstagram(uid: string) {
+  const hub = await hubInstagramConnection(uid);
+  if (hub) return syncInstagramFromHub(uid, hub);
   if (metaConfigMissing().length) fail(503, "META_NOT_CONFIGURED");
   const accounts = await db.select().from(socialAccounts).where(and(
     eq(socialAccounts.userId, uid),

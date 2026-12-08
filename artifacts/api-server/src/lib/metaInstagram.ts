@@ -180,6 +180,33 @@ export async function readInstagramProfile(accessToken: string): Promise<Instagr
   };
 }
 
+/**
+ * Reads an Instagram professional account through the Facebook Graph API, using the
+ * Facebook Login for Business token stored by the integration hub (instagram_graph).
+ */
+export async function readInstagramGraphProfile(accessToken: string, instagramAccountId: string): Promise<InstagramProfile> {
+  if (!/^\d{1,40}$/.test(instagramAccountId)) throw new MetaInstagramError("META_PROFILE_INCOMPLETE");
+  const url = new URL(`https://graph.facebook.com/${GRAPH_API_VERSION}/${instagramAccountId}`);
+  url.searchParams.set("fields", "id,username,followers_count,follows_count,media_count");
+  const profile = await fetchJson<{
+    id?: string | number;
+    username?: string;
+    followers_count?: number | string;
+    follows_count?: number | string;
+    media_count?: number | string;
+  }>(url, { method: "GET", headers: { Authorization: `Bearer ${accessToken}` } }, "META_PROFILE_READ_FAILED");
+  if (profile.id === undefined || !profile.username?.trim()) throw new MetaInstagramError("META_PROFILE_INCOMPLETE");
+  const metrics: Record<string, number> = {};
+  for (const [key, value] of Object.entries({
+    followers: profile.followers_count,
+    following: profile.follows_count,
+    media: profile.media_count,
+  })) {
+    if (value !== undefined && Number.isFinite(Number(value))) metrics[key] = Number(value);
+  }
+  return { externalAccountId: String(profile.id), accountName: profile.username, accountType: "BUSINESS", metrics };
+}
+
 function encryptionKey(): Buffer {
   const secret = process.env.SESSION_SECRET;
   if (!secret) throw new MetaInstagramError("TOKEN_ENCRYPTION_NOT_CONFIGURED");
