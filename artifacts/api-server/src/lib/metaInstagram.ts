@@ -286,6 +286,27 @@ export async function discoverInstagramProfile(
   };
 }
 
+/** Best effort: name/username of whoever wrote to the connected account (Instagram-scoped id). */
+export async function readInstagramSender(
+  accessToken: string,
+  senderId: string,
+  fetcher: typeof fetch = fetch,
+): Promise<{ name: string | null; username: string | null } | null> {
+  if (!/^\d{1,40}$/.test(senderId)) return null;
+  try {
+    const url = new URL(`https://graph.facebook.com/${GRAPH_API_VERSION}/${senderId}`);
+    url.searchParams.set("fields", "name,username");
+    const response = await fetcher(url, { headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(5_000) });
+    if (!response.ok) return null;
+    const body: any = await response.json();
+    const name = stringOrNull(body?.name, 200);
+    const username = stringOrNull(body?.username, 30);
+    return name || username ? { name, username } : null;
+  } catch {
+    return null;
+  }
+}
+
 function encryptionKey(): Buffer {
   const secret = process.env.SESSION_SECRET;
   if (!secret) throw new MetaInstagramError("TOKEN_ENCRYPTION_NOT_CONFIGURED");

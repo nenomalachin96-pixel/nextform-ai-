@@ -5,6 +5,8 @@ import { z } from "zod";
 import { db, integrationConnections } from "@workspace/db";
 import { verifyMetaWebhookSignature } from "../lib/integrationSecurity";
 import { queueInstagramMessagePreview } from "./integration-automations";
+import { decryptProviderToken } from "../lib/integrationProviders";
+import { readInstagramSender } from "../lib/metaInstagram";
 
 const router: IRouter = Router();
 const REQUIRED_SCOPES = [
@@ -91,13 +93,21 @@ router.post("/webhooks/meta/instagram", async (req, res): Promise<void> => {
         || event.sender.id === event.recipient.id || event.recipient.id !== entry.id) continue;
       const text = event.message.text.trim().slice(0, 8_000);
       const receivedAt = new Date(event.timestamp);
-      const payload = {
-        name: "Instagram contact",
-        username: `instagram:${event.sender.id}`,
-        originalMessage: text,
-        receivedAt: Number.isNaN(receivedAt.getTime()) ? undefined : receivedAt.toISOString(),
-      };
       for (const connection of authorized) {
+        let sender: Awaited<ReturnType<typeof readInstagramSender>> = null;
+        try {
+          const token = decryptProviderToken(connection.accessTokenCiphertext, connection.accessTokenIv,
+            connection.accessTokenTag, "instagram_graph");
+          sender = await readInstagramSender(token, event.sender.id);
+        } catch {
+          sender = null;
+        }
+        const payload = {
+          name: sender?.name ?? (sender?.username ? `@${sender.username}` : "Instagram contact"),
+          username: sender?.username ? `@${sender.username}` : `instagram:${event.sender.id}`,
+          originalMessage: text,
+          receivedAt: Number.isNaN(receivedAt.getTime()) ? undefined : receivedAt.toISOString(),
+        };
         await queueInstagramMessagePreview(
           connection.userId,
           entry.id,
