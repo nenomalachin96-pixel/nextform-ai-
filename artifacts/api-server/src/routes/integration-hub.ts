@@ -234,7 +234,8 @@ router.get("/integration-hub", async (req, res): Promise<void> => {
         : null),
       lastError: instagramMessages.lastError ?? safeProviderError(instagram?.lastError),
       revocable: instagramMessages.revocable || connectedInstagram,
-      requiredSecrets: [...new Set([...instagramMessages.requiredSecrets, ...instagramWebhookMissingSecrets])],
+      // The webhook token only gates inbound DMs (listed under limitations); profile OAuth works without it.
+      requiredSecrets: [...instagramMessages.requiredSecrets],
       callbackUri: INTEGRATION_PROVIDER_CONFIG.instagram_graph.redirectPath,
       features: [
         "profile_connection",
