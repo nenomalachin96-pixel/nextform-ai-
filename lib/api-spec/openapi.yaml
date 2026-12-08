@@ -2129,6 +2129,7 @@ components:
         agentType: { type: string, enum: [conversational, tools] }
         source: { type: string, maxLength: 2000 }
         website: { type: string, maxLength: 2000 }
+        instagram: { type: string, maxLength: 200 }
         sector: { type: string, maxLength: 200 }
         area: { type: string, maxLength: 200 }
         need: { type: string, maxLength: 10000 }

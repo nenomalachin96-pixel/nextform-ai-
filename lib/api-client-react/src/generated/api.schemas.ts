@@ -545,6 +545,8 @@ export interface RecordInput {
   /** @maxLength 2000 */
   website?: string;
   /** @maxLength 200 */
+  instagram?: string;
+  /** @maxLength 200 */
   sector?: string;
   /** @maxLength 200 */
   area?: string;

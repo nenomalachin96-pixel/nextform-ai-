@@ -9,6 +9,7 @@ import { ErrorBlock, LoadingRows } from '@/components/kit';
 import { useI18n } from '@/lib/i18n';
 import { errMsg } from '@/lib/records';
 import { useSignedIn } from '@/lib/use-auth-query';
+import { InstagramProfileSearch } from '@/components/instagram-profile-search';
 
 const PLATFORMS = ['instagram', 'tiktok'] as const;
 
@@ -137,6 +138,7 @@ export function SocialConnectionsPanel() {
           })}
         </div>
       )}
+      {instagram?.status === 'connected' && <InstagramProfileSearch />}
       {sync.isError && <p className="mt-3 text-xs text-destructive" role="alert">{errMsg(sync.error)}</p>}
       {oauth.isError && <p className="mt-3 text-xs text-destructive" role="alert">{errMsg(oauth.error)}</p>}
       </div>

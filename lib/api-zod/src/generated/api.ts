@@ -64,6 +64,8 @@ export const listRecordsResponseOneSourceMax = 2000;
 
 export const listRecordsResponseOneWebsiteMax = 2000;
 
+export const listRecordsResponseOneInstagramMax = 200;
+
 export const listRecordsResponseOneSectorMax = 200;
 
 export const listRecordsResponseOneAreaMax = 200;
@@ -128,6 +130,7 @@ export const ListRecordsResponseItem = zod.object({
   "agentType": zod.enum(['conversational', 'tools']).optional(),
   "source": zod.string().max(listRecordsResponseOneSourceMax).optional(),
   "website": zod.string().max(listRecordsResponseOneWebsiteMax).optional(),
+  "instagram": zod.string().max(listRecordsResponseOneInstagramMax).optional(),
   "sector": zod.string().max(listRecordsResponseOneSectorMax).optional(),
   "area": zod.string().max(listRecordsResponseOneAreaMax).optional(),
   "need": zod.string().max(listRecordsResponseOneNeedMax).optional(),
@@ -185,6 +188,8 @@ export const createRecordBodyFormatMax = 2000;
 export const createRecordBodySourceMax = 2000;
 
 export const createRecordBodyWebsiteMax = 2000;
+
+export const createRecordBodyInstagramMax = 200;
 
 export const createRecordBodySectorMax = 200;
 
@@ -250,6 +255,7 @@ export const CreateRecordBody = zod.object({
   "agentType": zod.enum(['conversational', 'tools']).optional(),
   "source": zod.string().max(createRecordBodySourceMax).optional(),
   "website": zod.string().max(createRecordBodyWebsiteMax).optional(),
+  "instagram": zod.string().max(createRecordBodyInstagramMax).optional(),
   "sector": zod.string().max(createRecordBodySectorMax).optional(),
   "area": zod.string().max(createRecordBodyAreaMax).optional(),
   "need": zod.string().max(createRecordBodyNeedMax).optional(),
@@ -297,6 +303,8 @@ export const createRecordResponseOneFormatMax = 2000;
 export const createRecordResponseOneSourceMax = 2000;
 
 export const createRecordResponseOneWebsiteMax = 2000;
+
+export const createRecordResponseOneInstagramMax = 200;
 
 export const createRecordResponseOneSectorMax = 200;
 
@@ -362,6 +370,7 @@ export const CreateRecordResponse = zod.object({
   "agentType": zod.enum(['conversational', 'tools']).optional(),
   "source": zod.string().max(createRecordResponseOneSourceMax).optional(),
   "website": zod.string().max(createRecordResponseOneWebsiteMax).optional(),
+  "instagram": zod.string().max(createRecordResponseOneInstagramMax).optional(),
   "sector": zod.string().max(createRecordResponseOneSectorMax).optional(),
   "area": zod.string().max(createRecordResponseOneAreaMax).optional(),
   "need": zod.string().max(createRecordResponseOneNeedMax).optional(),
@@ -422,6 +431,8 @@ export const updateRecordBodyFormatMax = 2000;
 export const updateRecordBodySourceMax = 2000;
 
 export const updateRecordBodyWebsiteMax = 2000;
+
+export const updateRecordBodyInstagramMax = 200;
 
 export const updateRecordBodySectorMax = 200;
 
@@ -487,6 +498,7 @@ export const UpdateRecordBody = zod.object({
   "agentType": zod.enum(['conversational', 'tools']).optional(),
   "source": zod.string().max(updateRecordBodySourceMax).optional(),
   "website": zod.string().max(updateRecordBodyWebsiteMax).optional(),
+  "instagram": zod.string().max(updateRecordBodyInstagramMax).optional(),
   "sector": zod.string().max(updateRecordBodySectorMax).optional(),
   "area": zod.string().max(updateRecordBodyAreaMax).optional(),
   "need": zod.string().max(updateRecordBodyNeedMax).optional(),
@@ -534,6 +546,8 @@ export const updateRecordResponseOneFormatMax = 2000;
 export const updateRecordResponseOneSourceMax = 2000;
 
 export const updateRecordResponseOneWebsiteMax = 2000;
+
+export const updateRecordResponseOneInstagramMax = 200;
 
 export const updateRecordResponseOneSectorMax = 200;
 
@@ -599,6 +613,7 @@ export const UpdateRecordResponse = zod.object({
   "agentType": zod.enum(['conversational', 'tools']).optional(),
   "source": zod.string().max(updateRecordResponseOneSourceMax).optional(),
   "website": zod.string().max(updateRecordResponseOneWebsiteMax).optional(),
+  "instagram": zod.string().max(updateRecordResponseOneInstagramMax).optional(),
   "sector": zod.string().max(updateRecordResponseOneSectorMax).optional(),
   "area": zod.string().max(updateRecordResponseOneAreaMax).optional(),
   "need": zod.string().max(updateRecordResponseOneNeedMax).optional(),
@@ -2809,6 +2824,8 @@ export const convertLeadInboxResponseClientOneSourceMax = 2000;
 
 export const convertLeadInboxResponseClientOneWebsiteMax = 2000;
 
+export const convertLeadInboxResponseClientOneInstagramMax = 200;
+
 export const convertLeadInboxResponseClientOneSectorMax = 200;
 
 export const convertLeadInboxResponseClientOneAreaMax = 200;
@@ -2875,6 +2892,8 @@ export const convertLeadInboxResponseOpportunityOneFormatMax = 2000;
 export const convertLeadInboxResponseOpportunityOneSourceMax = 2000;
 
 export const convertLeadInboxResponseOpportunityOneWebsiteMax = 2000;
+
+export const convertLeadInboxResponseOpportunityOneInstagramMax = 200;
 
 export const convertLeadInboxResponseOpportunityOneSectorMax = 200;
 
@@ -2974,6 +2993,7 @@ export const ConvertLeadInboxResponse = zod.object({
   "agentType": zod.enum(['conversational', 'tools']).optional(),
   "source": zod.string().max(convertLeadInboxResponseClientOneSourceMax).optional(),
   "website": zod.string().max(convertLeadInboxResponseClientOneWebsiteMax).optional(),
+  "instagram": zod.string().max(convertLeadInboxResponseClientOneInstagramMax).optional(),
   "sector": zod.string().max(convertLeadInboxResponseClientOneSectorMax).optional(),
   "area": zod.string().max(convertLeadInboxResponseClientOneAreaMax).optional(),
   "need": zod.string().max(convertLeadInboxResponseClientOneNeedMax).optional(),
@@ -3024,6 +3044,7 @@ export const ConvertLeadInboxResponse = zod.object({
   "agentType": zod.enum(['conversational', 'tools']).optional(),
   "source": zod.string().max(convertLeadInboxResponseOpportunityOneSourceMax).optional(),
   "website": zod.string().max(convertLeadInboxResponseOpportunityOneWebsiteMax).optional(),
+  "instagram": zod.string().max(convertLeadInboxResponseOpportunityOneInstagramMax).optional(),
   "sector": zod.string().max(convertLeadInboxResponseOpportunityOneSectorMax).optional(),
   "area": zod.string().max(convertLeadInboxResponseOpportunityOneAreaMax).optional(),
   "need": zod.string().max(convertLeadInboxResponseOpportunityOneNeedMax).optional(),
@@ -3128,6 +3149,8 @@ export const createLeadOpportunityResponseOpportunityOneSourceMax = 2000;
 
 export const createLeadOpportunityResponseOpportunityOneWebsiteMax = 2000;
 
+export const createLeadOpportunityResponseOpportunityOneInstagramMax = 200;
+
 export const createLeadOpportunityResponseOpportunityOneSectorMax = 200;
 
 export const createLeadOpportunityResponseOpportunityOneAreaMax = 200;
@@ -3226,6 +3249,7 @@ export const CreateLeadOpportunityResponse = zod.object({
   "agentType": zod.enum(['conversational', 'tools']).optional(),
   "source": zod.string().max(createLeadOpportunityResponseOpportunityOneSourceMax).optional(),
   "website": zod.string().max(createLeadOpportunityResponseOpportunityOneWebsiteMax).optional(),
+  "instagram": zod.string().max(createLeadOpportunityResponseOpportunityOneInstagramMax).optional(),
   "sector": zod.string().max(createLeadOpportunityResponseOpportunityOneSectorMax).optional(),
   "area": zod.string().max(createLeadOpportunityResponseOpportunityOneAreaMax).optional(),
   "need": zod.string().max(createLeadOpportunityResponseOpportunityOneNeedMax).optional(),
@@ -3329,6 +3353,8 @@ export const convertWonOpportunityResponseOpportunityOneSourceMax = 2000;
 
 export const convertWonOpportunityResponseOpportunityOneWebsiteMax = 2000;
 
+export const convertWonOpportunityResponseOpportunityOneInstagramMax = 200;
+
 export const convertWonOpportunityResponseOpportunityOneSectorMax = 200;
 
 export const convertWonOpportunityResponseOpportunityOneAreaMax = 200;
@@ -3396,6 +3422,8 @@ export const convertWonOpportunityResponseClientOneSourceMax = 2000;
 
 export const convertWonOpportunityResponseClientOneWebsiteMax = 2000;
 
+export const convertWonOpportunityResponseClientOneInstagramMax = 200;
+
 export const convertWonOpportunityResponseClientOneSectorMax = 200;
 
 export const convertWonOpportunityResponseClientOneAreaMax = 200;
@@ -3461,6 +3489,7 @@ export const ConvertWonOpportunityResponse = zod.object({
   "agentType": zod.enum(['conversational', 'tools']).optional(),
   "source": zod.string().max(convertWonOpportunityResponseOpportunityOneSourceMax).optional(),
   "website": zod.string().max(convertWonOpportunityResponseOpportunityOneWebsiteMax).optional(),
+  "instagram": zod.string().max(convertWonOpportunityResponseOpportunityOneInstagramMax).optional(),
   "sector": zod.string().max(convertWonOpportunityResponseOpportunityOneSectorMax).optional(),
   "area": zod.string().max(convertWonOpportunityResponseOpportunityOneAreaMax).optional(),
   "need": zod.string().max(convertWonOpportunityResponseOpportunityOneNeedMax).optional(),
@@ -3511,6 +3540,7 @@ export const ConvertWonOpportunityResponse = zod.object({
   "agentType": zod.enum(['conversational', 'tools']).optional(),
   "source": zod.string().max(convertWonOpportunityResponseClientOneSourceMax).optional(),
   "website": zod.string().max(convertWonOpportunityResponseClientOneWebsiteMax).optional(),
+  "instagram": zod.string().max(convertWonOpportunityResponseClientOneInstagramMax).optional(),
   "sector": zod.string().max(convertWonOpportunityResponseClientOneSectorMax).optional(),
   "area": zod.string().max(convertWonOpportunityResponseClientOneAreaMax).optional(),
   "need": zod.string().max(convertWonOpportunityResponseClientOneNeedMax).optional(),
@@ -3881,6 +3911,8 @@ export const getSummaryResponseRecentItemOneSourceMax = 2000;
 
 export const getSummaryResponseRecentItemOneWebsiteMax = 2000;
 
+export const getSummaryResponseRecentItemOneInstagramMax = 200;
+
 export const getSummaryResponseRecentItemOneSectorMax = 200;
 
 export const getSummaryResponseRecentItemOneAreaMax = 200;
@@ -3947,6 +3979,8 @@ export const getSummaryResponseDeadlinesItemOneFormatMax = 2000;
 export const getSummaryResponseDeadlinesItemOneSourceMax = 2000;
 
 export const getSummaryResponseDeadlinesItemOneWebsiteMax = 2000;
+
+export const getSummaryResponseDeadlinesItemOneInstagramMax = 200;
 
 export const getSummaryResponseDeadlinesItemOneSectorMax = 200;
 
@@ -4019,6 +4053,7 @@ export const GetSummaryResponse = zod.object({
   "agentType": zod.enum(['conversational', 'tools']).optional(),
   "source": zod.string().max(getSummaryResponseRecentItemOneSourceMax).optional(),
   "website": zod.string().max(getSummaryResponseRecentItemOneWebsiteMax).optional(),
+  "instagram": zod.string().max(getSummaryResponseRecentItemOneInstagramMax).optional(),
   "sector": zod.string().max(getSummaryResponseRecentItemOneSectorMax).optional(),
   "area": zod.string().max(getSummaryResponseRecentItemOneAreaMax).optional(),
   "need": zod.string().max(getSummaryResponseRecentItemOneNeedMax).optional(),
@@ -4069,6 +4104,7 @@ export const GetSummaryResponse = zod.object({
   "agentType": zod.enum(['conversational', 'tools']).optional(),
   "source": zod.string().max(getSummaryResponseDeadlinesItemOneSourceMax).optional(),
   "website": zod.string().max(getSummaryResponseDeadlinesItemOneWebsiteMax).optional(),
+  "instagram": zod.string().max(getSummaryResponseDeadlinesItemOneInstagramMax).optional(),
   "sector": zod.string().max(getSummaryResponseDeadlinesItemOneSectorMax).optional(),
   "area": zod.string().max(getSummaryResponseDeadlinesItemOneAreaMax).optional(),
   "need": zod.string().max(getSummaryResponseDeadlinesItemOneNeedMax).optional(),
@@ -5124,6 +5160,8 @@ export const exportBackupResponseRecordsItemOneSourceMax = 2000;
 
 export const exportBackupResponseRecordsItemOneWebsiteMax = 2000;
 
+export const exportBackupResponseRecordsItemOneInstagramMax = 200;
+
 export const exportBackupResponseRecordsItemOneSectorMax = 200;
 
 export const exportBackupResponseRecordsItemOneAreaMax = 200;
@@ -5207,6 +5245,7 @@ export const ExportBackupResponse = zod.object({
   "agentType": zod.enum(['conversational', 'tools']).optional(),
   "source": zod.string().max(exportBackupResponseRecordsItemOneSourceMax).optional(),
   "website": zod.string().max(exportBackupResponseRecordsItemOneWebsiteMax).optional(),
+  "instagram": zod.string().max(exportBackupResponseRecordsItemOneInstagramMax).optional(),
   "sector": zod.string().max(exportBackupResponseRecordsItemOneSectorMax).optional(),
   "area": zod.string().max(exportBackupResponseRecordsItemOneAreaMax).optional(),
   "need": zod.string().max(exportBackupResponseRecordsItemOneNeedMax).optional(),
@@ -5291,6 +5330,8 @@ export const restoreBackupBodyRecordsItemOneSourceMax = 2000;
 
 export const restoreBackupBodyRecordsItemOneWebsiteMax = 2000;
 
+export const restoreBackupBodyRecordsItemOneInstagramMax = 200;
+
 export const restoreBackupBodyRecordsItemOneSectorMax = 200;
 
 export const restoreBackupBodyRecordsItemOneAreaMax = 200;
@@ -5374,6 +5415,7 @@ export const RestoreBackupBody = zod.object({
   "agentType": zod.enum(['conversational', 'tools']).optional(),
   "source": zod.string().max(restoreBackupBodyRecordsItemOneSourceMax).optional(),
   "website": zod.string().max(restoreBackupBodyRecordsItemOneWebsiteMax).optional(),
+  "instagram": zod.string().max(restoreBackupBodyRecordsItemOneInstagramMax).optional(),
   "sector": zod.string().max(restoreBackupBodyRecordsItemOneSectorMax).optional(),
   "area": zod.string().max(restoreBackupBodyRecordsItemOneAreaMax).optional(),
   "need": zod.string().max(restoreBackupBodyRecordsItemOneNeedMax).optional(),

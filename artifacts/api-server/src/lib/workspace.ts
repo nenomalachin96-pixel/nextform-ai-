@@ -56,7 +56,22 @@ export function normalizeOpportunityStage(value?: string): OpportunityStage {
   return stage;
 }
 
+/** Accepts "@name", "name" or an instagram.com profile URL; returns the bare username or "" when empty. */
+export function normalizeInstagramUsername(value: string | undefined | null): string {
+  let raw = (value ?? "").trim();
+  if (!raw) return "";
+  const url = raw.match(/^(?:https?:\/\/)?(?:www\.)?instagram\.com\/([^/?#]+)/i);
+  if (url) raw = url[1]!;
+  raw = raw.replace(/^@+/, "").trim().toLowerCase();
+  if (!/^[a-z0-9._]{1,30}$/.test(raw)) fail(400, "INVALID_INSTAGRAM_USERNAME");
+  return raw;
+}
+
 export function normalizeInput(input: Input): Input {
+  if (input.instagram !== undefined) {
+    const instagram = normalizeInstagramUsername(input.instagram);
+    input = { ...input, instagram: instagram || undefined };
+  }
   if (input.kind !== "opportunity") return input;
   const status = normalizeOpportunityStage(input.status);
   return {

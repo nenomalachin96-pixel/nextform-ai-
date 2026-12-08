@@ -207,6 +207,85 @@ export async function readInstagramGraphProfile(accessToken: string, instagramAc
   return { externalAccountId: String(profile.id), accountName: profile.username, accountType: "BUSINESS", metrics };
 }
 
+export interface InstagramDiscoveredProfile {
+  username: string;
+  name: string | null;
+  biography: string | null;
+  website: string | null;
+  profilePictureUrl: string | null;
+  followers: number | null;
+  following: number | null;
+  mediaCount: number | null;
+  recentMedia: Array<{
+    permalink: string | null;
+    caption: string | null;
+    timestamp: string | null;
+    mediaType: string | null;
+    likes: number | null;
+    comments: number | null;
+  }>;
+}
+
+function numberOrNull(value: unknown): number | null {
+  const n = Number(value);
+  return value !== undefined && value !== null && Number.isFinite(n) ? n : null;
+}
+
+function stringOrNull(value: unknown, max = 2000): string | null {
+  return typeof value === "string" && value.trim() ? value.trim().slice(0, max) : null;
+}
+
+/**
+ * Business Discovery: reads public data of another Business/Creator Instagram account by exact
+ * username, through the connected account (needs instagram_basic + instagram_manage_insights).
+ */
+export async function discoverInstagramProfile(
+  accessToken: string,
+  instagramAccountId: string,
+  username: string,
+  fetcher: typeof fetch = fetch,
+): Promise<InstagramDiscoveredProfile> {
+  if (!/^\d{1,40}$/.test(instagramAccountId)) throw new MetaInstagramError("META_PROFILE_INCOMPLETE");
+  if (!/^[a-z0-9._]{1,30}$/.test(username)) throw new MetaInstagramError("INVALID_INSTAGRAM_USERNAME");
+  const url = new URL(`https://graph.facebook.com/${GRAPH_API_VERSION}/${instagramAccountId}`);
+  url.searchParams.set("fields", `business_discovery.username(${username}){username,name,biography,website,profile_picture_url,followers_count,follows_count,media_count,media.limit(6){permalink,caption,timestamp,media_type,like_count,comments_count}}`);
+  let response: Response;
+  try {
+    response = await fetcher(url, { headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(15_000) });
+  } catch {
+    throw new MetaInstagramError("META_API_UNAVAILABLE");
+  }
+  let body: any;
+  try { body = await response.json(); } catch { throw new MetaInstagramError("META_PROFILE_READ_FAILED"); }
+  if (!response.ok || body?.error) {
+    const code = Number(body?.error?.code);
+    // 110 / 100 with a subcode: username does not exist or is not a Business/Creator account.
+    if (code === 110 || (code === 100 && response.status === 400)) throw new MetaInstagramError("INSTAGRAM_PROFILE_NOT_FOUND");
+    throw new MetaInstagramError(metaErrorCode(response, body));
+  }
+  const found = body?.business_discovery;
+  if (!found || typeof found !== "object" || !stringOrNull(found.username)) throw new MetaInstagramError("INSTAGRAM_PROFILE_NOT_FOUND");
+  const media = Array.isArray(found.media?.data) ? found.media.data : [];
+  return {
+    username: stringOrNull(found.username, 30)!,
+    name: stringOrNull(found.name, 200),
+    biography: stringOrNull(found.biography),
+    website: stringOrNull(found.website),
+    profilePictureUrl: stringOrNull(found.profile_picture_url),
+    followers: numberOrNull(found.followers_count),
+    following: numberOrNull(found.follows_count),
+    mediaCount: numberOrNull(found.media_count),
+    recentMedia: media.slice(0, 6).map((item: any) => ({
+      permalink: stringOrNull(item?.permalink),
+      caption: stringOrNull(item?.caption, 300),
+      timestamp: stringOrNull(item?.timestamp, 40),
+      mediaType: stringOrNull(item?.media_type, 40),
+      likes: numberOrNull(item?.like_count),
+      comments: numberOrNull(item?.comments_count),
+    })),
+  };
+}
+
 function encryptionKey(): Buffer {
   const secret = process.env.SESSION_SECRET;
   if (!secret) throw new MetaInstagramError("TOKEN_ENCRYPTION_NOT_CONFIGURED");

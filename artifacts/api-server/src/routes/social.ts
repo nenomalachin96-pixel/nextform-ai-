@@ -8,6 +8,7 @@ import {
 } from "@workspace/api-zod";
 import { db, integrationConnections, socialAccounts, socialConnectionStates, socialOAuthStates, socialQueueItems } from "@workspace/db";
 import { decryptProviderToken } from "../lib/integrationProviders";
+import { normalizeInstagramUsername } from "../lib/workspace";
 import { privateAccess, userId } from "../middlewares/privateAccess";
 import { fail, record } from "../lib/workspace";
 import {
@@ -16,7 +17,7 @@ import {
 import {
   decryptInstagramToken, encryptInstagramToken, exchangeAuthorizationCode,
   hashOAuthState, makeAuthorizationUrl,
-  metaConfigMissing, MetaInstagramError, readInstagramGraphProfile, readInstagramProfile, refreshInstagramToken, safeMetaError,
+  discoverInstagramProfile, metaConfigMissing, MetaInstagramError, readInstagramGraphProfile, readInstagramProfile, refreshInstagramToken, safeMetaError,
 } from "../lib/metaInstagram";
 
 /** Instagram connected through the integration hub (Facebook Login for Business), if any. */
@@ -333,6 +334,21 @@ async function syncInstagram(uid: string) {
   }
   await saveInstagramState(uid, "connected", null, { lastSyncedAt, tokenExpiresAt });
 }
+
+router.get("/social/instagram/lookup", async (req, res) => {
+  const uid = userId(req);
+  const username = normalizeInstagramUsername(typeof req.query.username === "string" ? req.query.username : "");
+  if (!username) fail(400, "INVALID_INSTAGRAM_USERNAME");
+  const hub = await hubInstagramConnection(uid);
+  if (!hub) fail(409, "INSTAGRAM_NOT_CONNECTED");
+  try {
+    const token = decryptProviderToken(hub.accessTokenCiphertext, hub.accessTokenIv, hub.accessTokenTag, "instagram_graph");
+    res.json(await discoverInstagramProfile(token, hub.externalAccountId!, username));
+  } catch (error) {
+    const code = safeMetaError(error);
+    fail(code === "INSTAGRAM_PROFILE_NOT_FOUND" ? 404 : code === "INVALID_INSTAGRAM_USERNAME" ? 400 : 502, code);
+  }
+});
 
 router.post("/social/connections/:platform/sync", async (req, res) => {
   const uid = userId(req);
