@@ -274,11 +274,15 @@ async function discoverWhatsAppBusinessAccount(
     if (row.scope !== "whatsapp_business_management" && row.scope !== "whatsapp_business_messaging") return [];
     return Array.isArray(row.target_ids) ? row.target_ids.filter((id): id is string => typeof id === "string" && !!id) : [];
   }))];
-  if (accountIds.length !== 1) {
+  // Meta omits target_ids when the user grants access to all accounts; an operator can then name
+  // the account explicitly. With several granted accounts the configured one picks among them.
+  const configured = process.env.WHATSAPP_BUSINESS_ACCOUNT_ID?.trim() || null;
+  const accountId = configured && (!accountIds.length || accountIds.includes(configured))
+    ? configured : accountIds.length === 1 ? accountIds[0]! : null;
+  if (!accountId) {
     const code = accountIds.length ? "WHATSAPP_ACCOUNT_SELECTION_REQUIRED" : "WHATSAPP_BUSINESS_ACCOUNT_REQUIRED";
     throw Object.assign(new Error(code), { code });
   }
-  const accountId = accountIds[0]!;
   const auth = { headers: { Authorization: `Bearer ${accessToken}` } };
   const phones = await step("WHATSAPP_PHONE_NUMBERS_FAILED", fetchJson(fetcher,
     `https://graph.facebook.com/v23.0/${encodeURIComponent(accountId)}/phone_numbers?fields=id,display_phone_number,verified_name`,
