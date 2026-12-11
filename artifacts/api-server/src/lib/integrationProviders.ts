@@ -259,9 +259,12 @@ async function discoverWhatsAppBusinessAccount(
   const appId = process.env.META_APP_ID?.trim();
   const appSecret = process.env.META_APP_SECRET?.trim();
   if (!appId || !appSecret) throw safeError(provider);
-  const debug = await fetchJson(fetcher,
+  const step = <T>(code: string, promise: Promise<T>) => promise.catch(() => {
+    throw Object.assign(new Error(code), { code });
+  });
+  const debug = await step("WHATSAPP_TOKEN_INSPECTION_FAILED", fetchJson(fetcher,
     `https://graph.facebook.com/v23.0/debug_token?input_token=${encodeURIComponent(accessToken)}`
-      + `&access_token=${encodeURIComponent(`${appId}|${appSecret}`)}`, {}, provider);
+      + `&access_token=${encodeURIComponent(`${appId}|${appSecret}`)}`, {}, provider));
   const data = debug.data && typeof debug.data === "object" && !Array.isArray(debug.data)
     ? debug.data as Record<string, unknown> : {};
   const granular = Array.isArray(data.granular_scopes) ? data.granular_scopes : [];
@@ -277,15 +280,16 @@ async function discoverWhatsAppBusinessAccount(
   }
   const accountId = accountIds[0]!;
   const auth = { headers: { Authorization: `Bearer ${accessToken}` } };
-  const phones = await fetchJson(fetcher,
+  const phones = await step("WHATSAPP_PHONE_NUMBERS_FAILED", fetchJson(fetcher,
     `https://graph.facebook.com/v23.0/${encodeURIComponent(accountId)}/phone_numbers?fields=id,display_phone_number,verified_name`,
-    auth, provider);
+    auth, provider));
   const first = Array.isArray(phones.data) ? phones.data[0] as Record<string, unknown> | undefined : undefined;
   const phone = typeof first?.display_phone_number === "string" ? first.display_phone_number : null;
   const name = typeof first?.verified_name === "string" ? first.verified_name : null;
   // Subscribing is idempotent; without it Meta sends no message webhooks for this account.
-  await fetchJson(fetcher, `https://graph.facebook.com/v23.0/${encodeURIComponent(accountId)}/subscribed_apps`,
-    { method: "POST", ...auth }, provider);
+  await step("WHATSAPP_WEBHOOK_SUBSCRIPTION_FAILED", fetchJson(fetcher,
+    `https://graph.facebook.com/v23.0/${encodeURIComponent(accountId)}/subscribed_apps`,
+    { method: "POST", ...auth }, provider));
   return {
     externalAccountId: accountId,
     accountName: name && phone ? `${name} (${phone})` : name ?? phone,
