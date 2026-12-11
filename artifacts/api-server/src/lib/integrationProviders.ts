@@ -311,7 +311,7 @@ async function discoverWhatsAppBusinessAccount(
  */
 export async function exchangeWhatsAppEmbeddedSignupCode(
   code: string,
-  selectedAccountId: string,
+  selectedAccountId: string | null,
   fetcher: Fetcher = fetch,
 ): Promise<OAuthTokenResponse> {
   const provider = "whatsapp_cloud" as const;

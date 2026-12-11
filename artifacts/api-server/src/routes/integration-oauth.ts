@@ -422,7 +422,7 @@ router.get("/integration-hub/whatsapp/embedded-signup", (_req, res): void => {
 
 const EmbeddedSignupBody = z.object({
   code: z.string().min(10).max(4096),
-  wabaId: z.string().regex(/^\d{5,30}$/),
+  wabaId: z.string().regex(/^\d{5,30}$/).optional(),
   phoneNumberId: z.string().regex(/^\d{5,30}$/).optional(),
 }).strict();
 
@@ -432,7 +432,7 @@ router.post("/integration-hub/whatsapp/embedded-signup", async (req, res): Promi
   const uid = userId(req);
   const provider = "whatsapp_cloud" as const;
   try {
-    const token = await exchangeWhatsAppEmbeddedSignupCode(parsed.data.code, parsed.data.wabaId);
+    const token = await exchangeWhatsAppEmbeddedSignupCode(parsed.data.code, parsed.data.wabaId ?? null);
     const encryptedAccess = encryptProviderToken(token.accessToken, provider);
     const now = new Date();
     const values = {

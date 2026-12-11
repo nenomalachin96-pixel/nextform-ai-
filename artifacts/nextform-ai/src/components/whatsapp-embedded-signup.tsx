@@ -49,7 +49,7 @@ export function WhatsAppEmbeddedSignupButton({ onConnected }: { onConnected: () 
   const { t } = useI18n();
   const [config, setConfig] = useState<SignupConfig | null>(null);
   const [busy, setBusy] = useState(false);
-  const session = useRef<{ wabaId?: string; phoneNumberId?: string }>({});
+  const session = useRef<{ wabaId?: string; phoneNumberId?: string; event?: string; detail?: string }>({});
 
   useEffect(() => {
     customFetch<SignupConfig>('/api/integration-hub/whatsapp/embedded-signup')
@@ -63,6 +63,9 @@ export function WhatsAppEmbeddedSignupButton({ onConnected }: { onConnected: () 
       try {
         const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
         if (data?.type !== 'WA_EMBEDDED_SIGNUP') return;
+        if (typeof data.event === 'string') session.current.event = data.event;
+        const detail = data.data?.error_message ?? data.data?.current_step;
+        if (typeof detail === 'string') session.current.detail = detail;
         if (typeof data.data?.waba_id === 'string') session.current.wabaId = data.data.waba_id;
         if (typeof data.data?.phone_number_id === 'string') session.current.phoneNumberId = data.data.phone_number_id;
       } catch {
@@ -91,12 +94,13 @@ export function WhatsAppEmbeddedSignupButton({ onConnected }: { onConnected: () 
         const code = response.authResponse?.code;
         // The session message may arrive just after the login callback.
         window.setTimeout(async () => {
-          const { wabaId, phoneNumberId } = session.current;
-          if (!code || !wabaId) {
+          const { wabaId, phoneNumberId, event, detail } = session.current;
+          if (!code) {
             setBusy(false);
             toast({
               title: t('Collegamento WhatsApp non completato', 'Conexión de WhatsApp no completada'),
-              description: t('La finestra di Meta è stata chiusa prima della fine.', 'La ventana de Meta se cerró antes de terminar.'),
+              description: `${t('La finestra di Meta è stata chiusa prima della fine.', 'La ventana de Meta se cerró antes de terminar.')}`
+                + ` [${event ?? 'NO_EVENT'}${detail ? `: ${detail}` : ''}]`,
               variant: 'destructive',
             });
             return;
@@ -105,7 +109,7 @@ export function WhatsAppEmbeddedSignupButton({ onConnected }: { onConnected: () 
             const result = await customFetch<{ accountName: string | null }>('/api/integration-hub/whatsapp/embedded-signup', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ code, wabaId, ...(phoneNumberId ? { phoneNumberId } : {}) }),
+              body: JSON.stringify({ code, ...(wabaId ? { wabaId } : {}), ...(phoneNumberId ? { phoneNumberId } : {}) }),
             });
             toast({ title: t('WhatsApp collegato', 'WhatsApp conectado'), description: result.accountName ?? '' });
             onConnected();
