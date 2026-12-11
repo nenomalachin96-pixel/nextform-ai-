@@ -11,6 +11,7 @@ import {
   type OAuthIntegrationProviderId,
 } from '@workspace/api-client-react';
 import { OutlookCalendarControls } from '@/components/outlook-calendar-controls';
+import { WhatsAppEmbeddedSignupButton } from '@/components/whatsapp-embedded-signup';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/lib/i18n';
 import { toast } from '@/hooks/use-toast';
@@ -406,6 +407,7 @@ export function IntegrationHubControls({
                 'Microsoft se abre en una pestaña nueva. Si no aparece, permite abrir pestañas y vuelve a hacer clic; los errores o cancelaciones se muestran en Conexiones.',
               )}
             </p>}
+            {provider.id === 'whatsapp' && <WhatsAppEmbeddedSignupButton onConnected={onRefresh} />}
             {oauthId && !connected && !isMicrosoftProvider && <Button
               size="sm"
               variant="outline"

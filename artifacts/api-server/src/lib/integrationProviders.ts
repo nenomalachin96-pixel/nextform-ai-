@@ -254,6 +254,7 @@ export async function probeIntegrationConnection(
 async function discoverWhatsAppBusinessAccount(
   accessToken: string,
   fetcher: Fetcher,
+  selectedAccountId: string | null = null,
 ): Promise<{ externalAccountId: string; accountName: string | null }> {
   const provider = "whatsapp_cloud" as const;
   const appId = process.env.META_APP_ID?.trim();
@@ -277,8 +278,11 @@ async function discoverWhatsAppBusinessAccount(
   // Meta omits target_ids when the user grants access to all accounts; an operator can then name
   // the account explicitly. With several granted accounts the configured one picks among them.
   const configured = process.env.WHATSAPP_BUSINESS_ACCOUNT_ID?.trim() || null;
-  const accountId = configured && (!accountIds.length || accountIds.includes(configured))
-    ? configured : accountIds.length === 1 ? accountIds[0]! : null;
+  // An account picked in Embedded Signup must be one the token was actually granted for.
+  const accountId = selectedAccountId
+    ? accountIds.includes(selectedAccountId) ? selectedAccountId : null
+    : configured && (!accountIds.length || accountIds.includes(configured))
+      ? configured : accountIds.length === 1 ? accountIds[0]! : null;
   if (!accountId) {
     const code = accountIds.length ? "WHATSAPP_ACCOUNT_SELECTION_REQUIRED" : "WHATSAPP_BUSINESS_ACCOUNT_REQUIRED";
     throw Object.assign(new Error(code), { code });
@@ -297,6 +301,38 @@ async function discoverWhatsAppBusinessAccount(
   return {
     externalAccountId: accountId,
     accountName: name && phone ? `${name} (${phone})` : name ?? phone,
+  };
+}
+
+/**
+ * Completes WhatsApp Embedded Signup (including WhatsApp Business app coexistence): the code
+ * returned by the Meta JS SDK is exchanged without a redirect URI, and the account the user
+ * picked is accepted only if the token was granted for it.
+ */
+export async function exchangeWhatsAppEmbeddedSignupCode(
+  code: string,
+  selectedAccountId: string,
+  fetcher: Fetcher = fetch,
+): Promise<OAuthTokenResponse> {
+  const provider = "whatsapp_cloud" as const;
+  const appId = process.env.META_APP_ID?.trim();
+  const appSecret = process.env.META_APP_SECRET?.trim();
+  if (!appId || !appSecret) {
+    throw Object.assign(new Error("INTEGRATION_NOT_CONFIGURED"), { code: "INTEGRATION_NOT_CONFIGURED" });
+  }
+  const fields = new URLSearchParams({ client_id: appId, client_secret: appSecret, code });
+  const token = await fetchJson(fetcher, `https://graph.facebook.com/v23.0/oauth/access_token?${fields.toString()}`,
+    {}, provider).catch(() => { throw tokenError(provider); });
+  const accessToken = typeof token.access_token === "string" ? token.access_token : "";
+  if (!accessToken) throw tokenError(provider);
+  const profile = await discoverWhatsAppBusinessAccount(accessToken, fetcher, selectedAccountId);
+  return {
+    accessToken,
+    refreshToken: null,
+    expiresAt: parseExpiry(token.expires_in),
+    externalAccountId: profile.externalAccountId,
+    accountName: profile.accountName,
+    grantedScopes: [...INTEGRATION_PROVIDER_CONFIG.whatsapp_cloud.scopes],
   };
 }
 

@@ -20,6 +20,7 @@ import {
   encryptOAuthVerifier,
   encryptProviderToken,
   exchangeIntegrationCode,
+  exchangeWhatsAppEmbeddedSignupCode,
   INTEGRATION_PROVIDER_CONFIG,
   integrationConfigMissing,
   MICROSOFT_CAPABILITY_SCOPES,
@@ -404,6 +405,61 @@ router.get("/integration-hub/oauth/callback", async (req, res): Promise<void> =>
     });
     await audit(uid, provider, "oauth_callback", "failed", errorCode);
     redirectToConnections(res, providerId, "error");
+  }
+});
+
+router.get("/integration-hub/whatsapp/embedded-signup", (_req, res): void => {
+  const appId = process.env.META_APP_ID?.trim();
+  const configId = process.env.WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID?.trim();
+  res.json(appId && configId && process.env.META_APP_SECRET?.trim()
+    ? { available: true, appId, configId, graphVersion: "v23.0" }
+    : { available: false, missing: [
+      ...(appId ? [] : ["META_APP_ID"]),
+      ...(process.env.META_APP_SECRET?.trim() ? [] : ["META_APP_SECRET"]),
+      ...(configId ? [] : ["WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID"]),
+    ] });
+});
+
+const EmbeddedSignupBody = z.object({
+  code: z.string().min(10).max(4096),
+  wabaId: z.string().regex(/^\d{5,30}$/),
+  phoneNumberId: z.string().regex(/^\d{5,30}$/).optional(),
+}).strict();
+
+router.post("/integration-hub/whatsapp/embedded-signup", async (req, res): Promise<void> => {
+  const parsed = EmbeddedSignupBody.safeParse(req.body);
+  if (!parsed.success) fail(400, "VALIDATION_FAILED");
+  const uid = userId(req);
+  const provider = "whatsapp_cloud" as const;
+  try {
+    const token = await exchangeWhatsAppEmbeddedSignupCode(parsed.data.code, parsed.data.wabaId);
+    const encryptedAccess = encryptProviderToken(token.accessToken, provider);
+    const now = new Date();
+    const values = {
+      status: "connected",
+      externalAccountId: token.externalAccountId,
+      accountName: token.accountName,
+      scopes: token.grantedScopes,
+      accessTokenCiphertext: encryptedAccess.ciphertext,
+      accessTokenIv: encryptedAccess.iv,
+      accessTokenTag: encryptedAccess.tag,
+      refreshTokenCiphertext: null,
+      refreshTokenIv: null,
+      refreshTokenTag: null,
+      tokenExpiresAt: token.expiresAt,
+      connectedAt: now,
+      lastSyncedAt: now,
+      lastError: null,
+      updatedAt: now,
+    };
+    await db.insert(integrationConnections).values({ userId: uid, provider, ...values })
+      .onConflictDoUpdate({ target: [integrationConnections.userId, integrationConnections.provider], set: values });
+    await audit(uid, provider, "embedded_signup", "connected");
+    res.json({ status: "connected", accountName: token.accountName });
+  } catch (caught) {
+    const errorCode = safeCode(caught);
+    await audit(uid, provider, "embedded_signup", "failed", errorCode);
+    res.status(502).json({ error: errorCode });
   }
 });
 
