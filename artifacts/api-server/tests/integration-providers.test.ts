@@ -114,6 +114,18 @@ async function main() {
       if (url.startsWith("https://graph.facebook.com/v23.0/me?")) {
         return new Response(JSON.stringify({ id: `${provider}-account-fixture`, name: `${provider} fixture` }), { status: 200 });
       }
+      if (provider === "whatsapp_cloud" && url.startsWith("https://graph.facebook.com/v23.0/debug_token?")) {
+        return new Response(JSON.stringify({ data: { granular_scopes: [
+          { scope: "whatsapp_business_management", target_ids: ["fixture-waba"] },
+        ] } }), { status: 200 });
+      }
+      if (provider === "whatsapp_cloud" && url.startsWith("https://graph.facebook.com/v23.0/fixture-waba/phone_numbers?")) {
+        return new Response(JSON.stringify({ data: [{ display_phone_number: "+34 600 000 001", verified_name: "Fixture" }] }),
+          { status: 200 });
+      }
+      if (provider === "whatsapp_cloud" && url === "https://graph.facebook.com/v23.0/fixture-waba/subscribed_apps") {
+        return new Response(JSON.stringify({ success: true }), { status: 200 });
+      }
       if (url.startsWith("https://open.tiktokapis.com/v2/user/info/")) {
         return new Response(JSON.stringify({ data: { user: { open_id: "tiktok-user-fixture", display_name: "TikTok fixture" } } }), { status: 200 });
       }

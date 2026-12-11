@@ -310,8 +310,7 @@ router.get("/integration-hub/oauth/callback", async (req, res): Promise<void> =>
     const mailboxChanged = provider === "microsoft_graph" &&
       !!existingConnection?.externalAccountId && !!token.externalAccountId &&
       existingConnection.externalAccountId !== token.externalAccountId;
-    const status = provider === "whatsapp_cloud" ? "in_configuration"
-      : provider === "microsoft_graph" && !microsoftCapabilityChecks.some(([, check]) => check.status === "connected")
+    const status = provider === "microsoft_graph" && !microsoftCapabilityChecks.some(([, check]) => check.status === "connected")
         ? "error" : "connected";
     if (provider === "microsoft_graph") {
       for (const [capability, check] of microsoftCapabilityChecks) {
@@ -470,7 +469,7 @@ router.post("/integration-hub/:provider/test", async (req, res): Promise<void> =
       return;
     }
     await db.update(integrationConnections).set({
-      status: provider === "whatsapp_cloud" ? "in_configuration" : "connected",
+      status: "connected",
       externalAccountId: profile.externalAccountId,
       accountName: profile.accountName,
       lastSyncedAt: testedAt,

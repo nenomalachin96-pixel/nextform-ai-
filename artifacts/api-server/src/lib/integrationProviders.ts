@@ -234,12 +234,7 @@ export async function probeIntegrationConnection(
     };
   }
   if (provider === "whatsapp_cloud") {
-    profile = await fetchJson(fetcher, "https://graph.facebook.com/v23.0/me?fields=id,name", {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    }, provider);
-    const id = typeof profile.id === "string" ? profile.id : "";
-    if (!id) throw safeError(provider);
-    return { externalAccountId: id, accountName: typeof profile.name === "string" ? profile.name : null };
+    return discoverWhatsAppBusinessAccount(accessToken, fetcher);
   }
   profile = await fetchJson(fetcher, "https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name", {
     headers: { Authorization: `Bearer ${accessToken}` },
@@ -250,6 +245,51 @@ export async function probeIntegrationConnection(
   const id = typeof user.open_id === "string" ? user.open_id : "";
   if (!id) throw safeError(provider);
   return { externalAccountId: id, accountName: typeof user.display_name === "string" ? user.display_name : null };
+}
+
+/**
+ * Finds the WhatsApp Business Account the user granted, names it after its phone number and
+ * subscribes the app to its webhooks. Meta sends that account id as entry.id in message webhooks.
+ */
+async function discoverWhatsAppBusinessAccount(
+  accessToken: string,
+  fetcher: Fetcher,
+): Promise<{ externalAccountId: string; accountName: string | null }> {
+  const provider = "whatsapp_cloud" as const;
+  const appId = process.env.META_APP_ID?.trim();
+  const appSecret = process.env.META_APP_SECRET?.trim();
+  if (!appId || !appSecret) throw safeError(provider);
+  const debug = await fetchJson(fetcher,
+    `https://graph.facebook.com/v23.0/debug_token?input_token=${encodeURIComponent(accessToken)}`
+      + `&access_token=${encodeURIComponent(`${appId}|${appSecret}`)}`, {}, provider);
+  const data = debug.data && typeof debug.data === "object" && !Array.isArray(debug.data)
+    ? debug.data as Record<string, unknown> : {};
+  const granular = Array.isArray(data.granular_scopes) ? data.granular_scopes : [];
+  const accountIds = [...new Set(granular.flatMap((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+    const row = item as Record<string, unknown>;
+    if (row.scope !== "whatsapp_business_management" && row.scope !== "whatsapp_business_messaging") return [];
+    return Array.isArray(row.target_ids) ? row.target_ids.filter((id): id is string => typeof id === "string" && !!id) : [];
+  }))];
+  if (accountIds.length !== 1) {
+    const code = accountIds.length ? "WHATSAPP_ACCOUNT_SELECTION_REQUIRED" : "WHATSAPP_BUSINESS_ACCOUNT_REQUIRED";
+    throw Object.assign(new Error(code), { code });
+  }
+  const accountId = accountIds[0]!;
+  const auth = { headers: { Authorization: `Bearer ${accessToken}` } };
+  const phones = await fetchJson(fetcher,
+    `https://graph.facebook.com/v23.0/${encodeURIComponent(accountId)}/phone_numbers?fields=id,display_phone_number,verified_name`,
+    auth, provider);
+  const first = Array.isArray(phones.data) ? phones.data[0] as Record<string, unknown> | undefined : undefined;
+  const phone = typeof first?.display_phone_number === "string" ? first.display_phone_number : null;
+  const name = typeof first?.verified_name === "string" ? first.verified_name : null;
+  // Subscribing is idempotent; without it Meta sends no message webhooks for this account.
+  await fetchJson(fetcher, `https://graph.facebook.com/v23.0/${encodeURIComponent(accountId)}/subscribed_apps`,
+    { method: "POST", ...auth }, provider);
+  return {
+    externalAccountId: accountId,
+    accountName: name && phone ? `${name} (${phone})` : name ?? phone,
+  };
 }
 
 export async function exchangeIntegrationCode(
