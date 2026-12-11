@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Instagram, MessageCircle } from 'lucide-react';
+import { Instagram } from 'lucide-react';
 import {
   getIntegrationAutomations,
   confirmIntegrationAutomationRun,
@@ -26,8 +26,7 @@ export function InstagramInboxReview({ signedIn }: { signedIn: boolean }) {
     refetchInterval: signedIn ? 60_000 : false,
   });
   const runs = useMemo(() => (runsQuery.data?.runs ?? []).filter((run) =>
-    (run.provider === 'instagram' || run.provider === 'whatsapp')
-      && (run.status === 'awaiting_confirmation' || run.status === 'failed'),
+    run.provider === 'instagram' && (run.status === 'awaiting_confirmation' || run.status === 'failed'),
   ), [runsQuery.data?.runs]);
 
   const refresh = () => Promise.all([
@@ -51,20 +50,17 @@ export function InstagramInboxReview({ signedIn }: { signedIn: boolean }) {
   return <section className="panel mb-4 p-3" data-testid="instagram-inbox-review">
     <div className="flex items-center gap-2">
       <Instagram className="h-4 w-4" />
-      <MessageCircle className="h-4 w-4" />
-      <h2 className="font-semibold">{t('Messaggi Instagram e WhatsApp', 'Mensajes de Instagram y WhatsApp')}</h2>
+      <h2 className="font-semibold">{t('Messaggi Instagram', 'Mensajes de Instagram')}</h2>
       <span className="text-xs text-muted-foreground">{t(`${runs.length} da confermare`, `${runs.length} por confirmar`)}</span>
     </div>
     <div className="mt-3 grid gap-2">
       {runs.map((run) => {
-        const isWhatsApp = run.provider === 'whatsapp';
-        const name = text(run.preview.name) || (isWhatsApp ? t('Contatto WhatsApp', 'Contacto de WhatsApp')
-          : t('Contatto Instagram', 'Contacto de Instagram'));
-        const username = isWhatsApp ? text(run.preview.phone) : text(run.preview.username);
+        const name = text(run.preview.name) || t('Contatto Instagram', 'Contacto de Instagram');
+        const username = text(run.preview.username);
         const message = text(run.preview.message);
         return <article key={run.id} className="rounded-md border border-border p-3" data-testid={`instagram-run-${run.id}`}>
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <div className="text-sm font-medium">{name}{(username.startsWith('@') || username.startsWith('+')) && <span className="ml-2 text-xs text-muted-foreground">{isWhatsApp ? 'WhatsApp · ' : ''}{username}</span>}</div>
+            <div className="text-sm font-medium">{name}{username.startsWith('@') && <span className="ml-2 text-xs text-muted-foreground">{username}</span>}</div>
             <span className="text-[11px] text-muted-foreground">{new Date(run.receivedAt).toLocaleString(locale)}</span>
           </div>
           {message && <p className="mt-1 whitespace-pre-wrap text-sm">{message.slice(0, 500)}</p>}

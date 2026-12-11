@@ -234,7 +234,12 @@ export async function probeIntegrationConnection(
     };
   }
   if (provider === "whatsapp_cloud") {
-    return discoverWhatsAppBusinessAccount(accessToken, fetcher);
+    profile = await fetchJson(fetcher, "https://graph.facebook.com/v23.0/me?fields=id,name", {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }, provider);
+    const id = typeof profile.id === "string" ? profile.id : "";
+    if (!id) throw safeError(provider);
+    return { externalAccountId: id, accountName: typeof profile.name === "string" ? profile.name : null };
   }
   profile = await fetchJson(fetcher, "https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name", {
     headers: { Authorization: `Bearer ${accessToken}` },
@@ -245,95 +250,6 @@ export async function probeIntegrationConnection(
   const id = typeof user.open_id === "string" ? user.open_id : "";
   if (!id) throw safeError(provider);
   return { externalAccountId: id, accountName: typeof user.display_name === "string" ? user.display_name : null };
-}
-
-/**
- * Finds the WhatsApp Business Account the user granted, names it after its phone number and
- * subscribes the app to its webhooks. Meta sends that account id as entry.id in message webhooks.
- */
-async function discoverWhatsAppBusinessAccount(
-  accessToken: string,
-  fetcher: Fetcher,
-  selectedAccountId: string | null = null,
-): Promise<{ externalAccountId: string; accountName: string | null }> {
-  const provider = "whatsapp_cloud" as const;
-  const appId = process.env.META_APP_ID?.trim();
-  const appSecret = process.env.META_APP_SECRET?.trim();
-  if (!appId || !appSecret) throw safeError(provider);
-  const step = <T>(code: string, promise: Promise<T>) => promise.catch(() => {
-    throw Object.assign(new Error(code), { code });
-  });
-  const debug = await step("WHATSAPP_TOKEN_INSPECTION_FAILED", fetchJson(fetcher,
-    `https://graph.facebook.com/v23.0/debug_token?input_token=${encodeURIComponent(accessToken)}`
-      + `&access_token=${encodeURIComponent(`${appId}|${appSecret}`)}`, {}, provider));
-  const data = debug.data && typeof debug.data === "object" && !Array.isArray(debug.data)
-    ? debug.data as Record<string, unknown> : {};
-  const granular = Array.isArray(data.granular_scopes) ? data.granular_scopes : [];
-  const accountIds = [...new Set(granular.flatMap((item) => {
-    if (!item || typeof item !== "object" || Array.isArray(item)) return [];
-    const row = item as Record<string, unknown>;
-    if (row.scope !== "whatsapp_business_management" && row.scope !== "whatsapp_business_messaging") return [];
-    return Array.isArray(row.target_ids) ? row.target_ids.filter((id): id is string => typeof id === "string" && !!id) : [];
-  }))];
-  // Meta omits target_ids when the user grants access to all accounts; an operator can then name
-  // the account explicitly. With several granted accounts the configured one picks among them.
-  const configured = process.env.WHATSAPP_BUSINESS_ACCOUNT_ID?.trim() || null;
-  // An account picked in Embedded Signup must be one the token was actually granted for.
-  const accountId = selectedAccountId
-    ? accountIds.includes(selectedAccountId) ? selectedAccountId : null
-    : configured && (!accountIds.length || accountIds.includes(configured))
-      ? configured : accountIds.length === 1 ? accountIds[0]! : null;
-  if (!accountId) {
-    const code = accountIds.length ? "WHATSAPP_ACCOUNT_SELECTION_REQUIRED" : "WHATSAPP_BUSINESS_ACCOUNT_REQUIRED";
-    throw Object.assign(new Error(code), { code });
-  }
-  const auth = { headers: { Authorization: `Bearer ${accessToken}` } };
-  const phones = await step("WHATSAPP_PHONE_NUMBERS_FAILED", fetchJson(fetcher,
-    `https://graph.facebook.com/v23.0/${encodeURIComponent(accountId)}/phone_numbers?fields=id,display_phone_number,verified_name`,
-    auth, provider));
-  const first = Array.isArray(phones.data) ? phones.data[0] as Record<string, unknown> | undefined : undefined;
-  const phone = typeof first?.display_phone_number === "string" ? first.display_phone_number : null;
-  const name = typeof first?.verified_name === "string" ? first.verified_name : null;
-  // Subscribing is idempotent; without it Meta sends no message webhooks for this account.
-  await step("WHATSAPP_WEBHOOK_SUBSCRIPTION_FAILED", fetchJson(fetcher,
-    `https://graph.facebook.com/v23.0/${encodeURIComponent(accountId)}/subscribed_apps`,
-    { method: "POST", ...auth }, provider));
-  return {
-    externalAccountId: accountId,
-    accountName: name && phone ? `${name} (${phone})` : name ?? phone,
-  };
-}
-
-/**
- * Completes WhatsApp Embedded Signup (including WhatsApp Business app coexistence): the code
- * returned by the Meta JS SDK is exchanged without a redirect URI, and the account the user
- * picked is accepted only if the token was granted for it.
- */
-export async function exchangeWhatsAppEmbeddedSignupCode(
-  code: string,
-  selectedAccountId: string | null,
-  fetcher: Fetcher = fetch,
-): Promise<OAuthTokenResponse> {
-  const provider = "whatsapp_cloud" as const;
-  const appId = process.env.META_APP_ID?.trim();
-  const appSecret = process.env.META_APP_SECRET?.trim();
-  if (!appId || !appSecret) {
-    throw Object.assign(new Error("INTEGRATION_NOT_CONFIGURED"), { code: "INTEGRATION_NOT_CONFIGURED" });
-  }
-  const fields = new URLSearchParams({ client_id: appId, client_secret: appSecret, code });
-  const token = await fetchJson(fetcher, `https://graph.facebook.com/v23.0/oauth/access_token?${fields.toString()}`,
-    {}, provider).catch(() => { throw tokenError(provider); });
-  const accessToken = typeof token.access_token === "string" ? token.access_token : "";
-  if (!accessToken) throw tokenError(provider);
-  const profile = await discoverWhatsAppBusinessAccount(accessToken, fetcher, selectedAccountId);
-  return {
-    accessToken,
-    refreshToken: null,
-    expiresAt: parseExpiry(token.expires_in),
-    externalAccountId: profile.externalAccountId,
-    accountName: profile.accountName,
-    grantedScopes: [...INTEGRATION_PROVIDER_CONFIG.whatsapp_cloud.scopes],
-  };
 }
 
 export async function exchangeIntegrationCode(

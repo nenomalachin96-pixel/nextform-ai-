@@ -170,16 +170,6 @@ export async function queueInstagramMessagePreview(
   eventId: string,
   payload: Record<string, unknown>,
 ) {
-  return queueSocialMessagePreview("instagram", uid, externalAccountId, eventId, payload);
-}
-
-export async function queueSocialMessagePreview(
-  provider: "instagram" | "whatsapp",
-  uid: string,
-  externalAccountId: string,
-  eventId: string,
-  payload: Record<string, unknown>,
-) {
   const [rule] = await db.select().from(integrationAutomationRules).where(and(
     eq(integrationAutomationRules.userId, uid),
     eq(integrationAutomationRules.ruleKey, "social_message_to_lead_inbox"),
@@ -188,7 +178,7 @@ export async function queueSocialMessagePreview(
 
   const encrypted = encryptIntegrationValue(
     JSON.stringify(payload),
-    `automation-payload:${uid}:${provider}:social_message_to_lead_inbox`,
+    `automation-payload:${uid}:instagram:social_message_to_lead_inbox`,
   );
   const now = new Date();
   const id = randomUUID();
@@ -197,7 +187,7 @@ export async function queueSocialMessagePreview(
     userId: uid,
     externalAccountId,
     ruleKey: "social_message_to_lead_inbox",
-    provider,
+    provider: "instagram",
     externalEventId: eventId,
     eventType: "social.message_received",
     status: "awaiting_confirmation",
@@ -210,7 +200,7 @@ export async function queueSocialMessagePreview(
   }).onConflictDoNothing().returning({ id: integrationAutomationRuns.id });
   const [row] = await db.select().from(integrationAutomationRuns).where(and(
     eq(integrationAutomationRuns.userId, uid),
-    eq(integrationAutomationRuns.provider, provider),
+    eq(integrationAutomationRuns.provider, "instagram"),
     eq(integrationAutomationRuns.ruleKey, "social_message_to_lead_inbox"),
     eq(integrationAutomationRuns.externalAccountId, externalAccountId),
     eq(integrationAutomationRuns.externalEventId, eventId),
@@ -220,7 +210,7 @@ export async function queueSocialMessagePreview(
     await db.insert(integrationAuditLogs).values({
       id: randomUUID(),
       userId: uid,
-      provider,
+      provider: "instagram",
       action: "automation_preview",
       status: "awaiting_confirmation",
       errorCode: null,

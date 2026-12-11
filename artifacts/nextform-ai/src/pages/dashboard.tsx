@@ -242,7 +242,7 @@ export default function Dashboard() {
   // Incoming messages (Instagram DMs, email requests) still waiting for confirmation count as new leads too.
   const automations = useQuery({ queryKey: ['integration-automations'], queryFn: () => getIntegrationAutomations(), enabled: signedIn, refetchInterval: signedIn ? 60_000 : false });
   const pendingMessages = (automations.data?.runs ?? []).filter((run) =>
-    run.status === 'awaiting_confirmation' && (run.provider === 'instagram' || run.provider === 'whatsapp' || (run.provider === 'email' && run.ruleId === 'email_request_to_lead')));
+    run.status === 'awaiting_confirmation' && (run.provider === 'instagram' || (run.provider === 'email' && run.ruleId === 'email_request_to_lead')));
   const newLeadsCount = newLeads.length + pendingMessages.length;
   const isUrgent = (r: WorkRecord) => !r.nextAction?.trim() || !r.nextActionDate || r.nextActionDate.slice(0, 10) <= today;
   const isMissing = (r: WorkRecord) => !r.nextAction?.trim() || !r.nextActionDate;
@@ -596,7 +596,7 @@ export default function Dashboard() {
             : !newLeadsCount ? <EmptyBlock title={t('Inbox in ordine', 'Bandeja al día')} />
             : <div className="contents" data-testid="dashboard-new-leads">{pendingMessages.map((run) => (
               <Link key={run.id} href="/lead-inbox" data-rail-card className="flex w-[min(340px,84vw)] shrink-0 snap-start flex-col rounded-[24px] bg-[#0C111D] p-5" data-testid={`dashboard-pending-message-${run.id}`}>
-                <span className="text-[11px] uppercase tracking-wide text-[#22D3EE]">{run.provider === 'instagram' ? 'Instagram' : run.provider === 'whatsapp' ? 'WhatsApp' : 'Email'} · {t('da confermare', 'por confirmar')}</span>
+                <span className="text-[11px] uppercase tracking-wide text-[#22D3EE]">{run.provider === 'instagram' ? 'Instagram' : 'Email'} · {t('da confermare', 'por confirmar')}</span>
                 <span className="mt-2 text-lg font-semibold text-white">{typeof run.preview.name === 'string' && run.preview.name ? run.preview.name : t('Nuovo contatto', 'Nuevo contacto')}</span>
                 {typeof run.preview.username === 'string' && run.preview.username.startsWith('@') && <span className="text-sm text-white/60">{run.preview.username}</span>}
                 {typeof run.preview.message === 'string' && <span className="mt-3 line-clamp-3 text-sm text-white/80">{run.preview.message}</span>}

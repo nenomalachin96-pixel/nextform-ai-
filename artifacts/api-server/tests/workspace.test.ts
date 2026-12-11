@@ -36,7 +36,6 @@ import integrationOAuthRouter from "../src/routes/integration-oauth";
 import integrationCalendarRouter from "../src/routes/integration-calendar";
 import integrationAutomationsRouter from "../src/routes/integration-automations";
 import instagramWebhookRouter from "../src/routes/instagram-webhook";
-import whatsappWebhookRouter from "../src/routes/whatsapp-webhook";
 import { decryptProviderToken, encryptProviderToken } from "../src/lib/integrationProviders";
 import { encryptIntegrationValue } from "../src/lib/integrationSecurity";
 import { AGENT_ACTIONS } from "../src/lib/agentActions";
@@ -94,19 +93,7 @@ async function invokeInstagramWebhook(
   signature?: string,
 ) {
   const path = "/webhooks/meta/instagram";
-  return invokeMetaWebhook(instagramWebhookRouter, path, method, query, body, rawBody, signature);
-}
-
-async function invokeMetaWebhook(
-  webhookRouter: typeof instagramWebhookRouter,
-  path: string,
-  method: "get" | "post",
-  query: Record<string, string> = {},
-  body: unknown = {},
-  rawBody?: Buffer,
-  signature?: string,
-) {
-  const layer = webhookRouter.stack.find((item: any) =>
+  const layer = instagramWebhookRouter.stack.find((item: any) =>
     item.route?.path === path && item.route?.methods[method]);
   assert.ok(layer, `${method} ${path} webhook handler exists`);
   const { res, state } = response();
@@ -1471,25 +1458,10 @@ async function main() {
           expires_in: 3600,
         }), { status: 200, headers: { "Content-Type": "application/json" } });
       }
-      if (url.startsWith("https://graph.facebook.com/v23.0/debug_token?")) {
-        whatsappProviderCalls.push({ url, method: init?.method ?? "GET" });
-        assert.equal(new URL(url).searchParams.get("input_token"), "unit-test-whatsapp-access-token");
-        return new Response(JSON.stringify({ data: { granular_scopes: [
-          { scope: "whatsapp_business_management", target_ids: ["meta-waba-fixture"] },
-          { scope: "whatsapp_business_messaging", target_ids: ["meta-waba-fixture"] },
-        ] } }), { status: 200, headers: { "Content-Type": "application/json" } });
-      }
-      if (url.startsWith("https://graph.facebook.com/v23.0/meta-waba-fixture/phone_numbers?")) {
+      if (url === "https://graph.facebook.com/v23.0/me?fields=id,name") {
         whatsappProviderCalls.push({ url, method: init?.method ?? "GET" });
         assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer unit-test-whatsapp-access-token");
-        return new Response(JSON.stringify({ data: [
-          { id: "phone-fixture", display_phone_number: "+34 600 000 001", verified_name: "Fixture Business" },
-        ] }), { status: 200, headers: { "Content-Type": "application/json" } });
-      }
-      if (url === "https://graph.facebook.com/v23.0/meta-waba-fixture/subscribed_apps") {
-        whatsappProviderCalls.push({ url, method: init?.method ?? "GET" });
-        assert.equal(init?.method, "POST", "connecting subscribes the app to the account webhooks");
-        return new Response(JSON.stringify({ success: true }), {
+        return new Response(JSON.stringify({ id: "meta-user-fixture", name: "Meta authorization fixture" }), {
           status: 200, headers: { "Content-Type": "application/json" },
         });
       }
@@ -1773,16 +1745,14 @@ async function main() {
         {},
         { code: "fixture-whatsapp-code", state: whatsappOAuthState },
       );
-      assert.equal(whatsappCallback.location, "/connections?integration=whatsapp&status=connected");
+      assert.equal(whatsappCallback.location, "/connections?integration=whatsapp&status=in_configuration");
       const whatsappConnection = (await db.select().from(integrationConnections).where(and(
         eq(integrationConnections.userId, a),
         eq(integrationConnections.provider, "whatsapp_cloud"),
       )))[0]!;
-      assert.equal(whatsappConnection.status, "connected",
-        "a granted WhatsApp Business Account is subscribed and ready to receive messages");
-      assert.equal(whatsappConnection.externalAccountId, "meta-waba-fixture",
-        "the connection stores the WhatsApp Business Account id that webhooks send as entry.id");
-      assert.equal(whatsappConnection.accountName, "Fixture Business (+34 600 000 001)");
+      assert.equal(whatsappConnection.status, "in_configuration",
+        "OAuth authorization alone does not mark a WhatsApp business number ready to receive messages");
+      assert.equal(whatsappConnection.externalAccountId, "meta-user-fixture");
       assert.ok(whatsappConnection.accessTokenCiphertext);
       assert.equal(whatsappConnection.accessTokenCiphertext.includes("unit-test-whatsapp-access-token"), false);
       const whatsappExchangesAfterCallback = whatsappTokenExchangeCalls;
@@ -1800,10 +1770,10 @@ async function main() {
         "a consumed WhatsApp OAuth state cannot exchange a second code");
       const whatsappHubForOwner = await invoke(integrationHubRouter, "/integration-hub", "get", a);
       const whatsappHubStatus = whatsappHubForOwner.body.providers.find((item: { id: string }) => item.id === "whatsapp");
-      assert.equal(whatsappHubStatus.status, "connected");
+      assert.equal(whatsappHubStatus.status, "in_configuration");
       assert.equal(whatsappHubStatus.features.includes("inbound_message_lead_preview"), false,
-        "the Integration Hub does not claim inbound messages before the webhook verify token is configured");
-      assert.ok(whatsappHubStatus.limitations.includes("whatsapp_public_webhook_setup_required"));
+        "the Integration Hub does not claim an inbound receiver that is not implemented");
+      assert.ok(whatsappHubStatus.limitations.includes("whatsapp_webhook_receiver_not_implemented"));
       const whatsappHubForOther = await invoke(integrationHubRouter, "/integration-hub", "get", b);
       assert.equal(whatsappHubForOther.body.providers.find((item: { id: string }) => item.id === "whatsapp").status, "not_connected");
 
@@ -1826,14 +1796,10 @@ async function main() {
       await invoke(integrationAutomationsRouter, "/integration-automations", "put", a, {
         rules: [{ id: "social_message_to_lead_inbox", enabled: true, paused: false, retryLimit: 2 }],
       });
-      await db.update(integrationConnections).set({ status: "in_configuration" }).where(and(
-        eq(integrationConnections.userId, a),
-        eq(integrationConnections.provider, "whatsapp_cloud"),
-      ));
       await assert.rejects(
         () => invoke(integrationAutomationsRouter, "/integration-automations/events", "post", a, whatsappEvent),
         { code: "INTEGRATION_NOT_CONNECTED" },
-        "a connection that is not connected cannot accept inbound messages",
+        "Meta OAuth in_configuration is not sufficient to accept inbound messages",
       );
       await db.update(integrationConnections).set({ status: "connected" }).where(and(
         eq(integrationConnections.userId, a),
@@ -1853,7 +1819,7 @@ async function main() {
         eq(integrationAutomationRuns.userId, a),
         eq(integrationAutomationRuns.id, whatsappFirst.body.id),
       )))[0]!;
-      assert.equal(whatsappRun.externalAccountId, "meta-waba-fixture",
+      assert.equal(whatsappRun.externalAccountId, "meta-user-fixture",
         "the server derives the external account scope from the saved connection, not event input");
       assert.equal(whatsappRun.status, "awaiting_confirmation");
       assert.equal((await db.select().from(leadInbox).where(eq(leadInbox.userId, a))).some((lead) =>
@@ -1888,85 +1854,6 @@ async function main() {
         opportunityCountBeforeWhatsappConfirmation);
       assert.equal(AGENT_ACTIONS.find((item) => item.id === "whatsapp.message.send")?.available, false,
         "WhatsApp message sending remains unavailable");
-
-      const previousWhatsAppWebhookEnv = {
-        appSecret: process.env.META_APP_SECRET,
-        verifyToken: process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN,
-      };
-      try {
-        const whatsappAppSecret = "offline-whatsapp-webhook-secret";
-        process.env.META_APP_SECRET = whatsappAppSecret;
-        process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN = "offline-whatsapp-verify-token";
-        const whatsappPath = "/webhooks/meta/whatsapp";
-        assert.equal((await invokeMetaWebhook(whatsappWebhookRouter, whatsappPath, "get", {
-          "hub.mode": "subscribe", "hub.verify_token": "wrong", "hub.challenge": "c1",
-        })).status, 403);
-        const whatsappChallenge = await invokeMetaWebhook(whatsappWebhookRouter, whatsappPath, "get", {
-          "hub.mode": "subscribe", "hub.verify_token": "offline-whatsapp-verify-token", "hub.challenge": "c1",
-        });
-        assert.equal(whatsappChallenge.status, 200);
-        assert.equal(whatsappChallenge.body, "c1");
-        const whatsappWebhookBody = {
-          object: "whatsapp_business_account",
-          entry: [{
-            id: "meta-waba-fixture",
-            changes: [{
-              field: "messages",
-              value: {
-                messaging_product: "whatsapp",
-                metadata: { display_phone_number: "34600000001", phone_number_id: "phone-fixture" },
-                contacts: [{ profile: { name: "Cliente WhatsApp" }, wa_id: "34611222333" }],
-                messages: [{
-                  from: "34611222333", id: "wamid.fixture-1", timestamp: String(Math.floor(Date.now() / 1000)),
-                  type: "text", text: { body: "Ciao, vorrei un preventivo." },
-                }],
-              },
-            }],
-          }, {
-            id: "unlinked-waba",
-            changes: [{ field: "messages", value: { messages: [{
-              from: "34699999999", id: "wamid.fixture-unowned", type: "text", text: { body: "Hi" },
-            }] } }],
-          }],
-        };
-        const whatsappRawBody = Buffer.from(JSON.stringify(whatsappWebhookBody));
-        const whatsappSignature = `sha256=${createHmac("sha256", whatsappAppSecret).update(whatsappRawBody).digest("hex")}`;
-        assert.equal((await invokeMetaWebhook(whatsappWebhookRouter, whatsappPath, "post", {},
-          whatsappWebhookBody, whatsappRawBody, `sha256=${"00".repeat(32)}`)).status, 401);
-        const [whatsappHookFirst, whatsappHookReplay] = await Promise.all([
-          invokeMetaWebhook(whatsappWebhookRouter, whatsappPath, "post", {}, whatsappWebhookBody, whatsappRawBody, whatsappSignature),
-          invokeMetaWebhook(whatsappWebhookRouter, whatsappPath, "post", {}, whatsappWebhookBody, whatsappRawBody, whatsappSignature),
-        ]);
-        assert.equal(whatsappHookFirst.status, 200);
-        assert.equal(whatsappHookReplay.status, 200);
-        const webhookRuns = await db.select().from(integrationAutomationRuns).where(and(
-          eq(integrationAutomationRuns.userId, a),
-          eq(integrationAutomationRuns.provider, "whatsapp"),
-          eq(integrationAutomationRuns.externalEventId, "wamid.fixture-1"),
-        ));
-        assert.equal(webhookRuns.length, 1, "a replayed WhatsApp delivery creates exactly one preview");
-        assert.equal(webhookRuns[0]!.externalAccountId, "meta-waba-fixture");
-        assert.equal(webhookRuns[0]!.status, "awaiting_confirmation");
-        assert.equal((await db.select().from(integrationAutomationRuns).where(
-          eq(integrationAutomationRuns.externalEventId, "wamid.fixture-unowned"),
-        )).length, 0, "messages for unlinked WhatsApp accounts are ignored");
-        const webhookPreview = (await invoke(integrationAutomationsRouter, "/integration-automations", "get", a))
-          .body.runs.find((run: { id: string }) => run.id === webhookRuns[0]!.id);
-        assert.equal(webhookPreview.preview.name, "Cliente WhatsApp");
-        assert.equal(webhookPreview.preview.phone, "+34611222333");
-        const confirmedWebhookRun = await invoke(integrationAutomationsRouter,
-          "/integration-automations/runs/:runId/confirm", "post", a, { confirmed: true }, { runId: webhookRuns[0]!.id });
-        const webhookLead = (await db.select().from(leadInbox).where(and(
-          eq(leadInbox.userId, a), eq(leadInbox.id, confirmedWebhookRun.body.resultRecordId),
-        )))[0]!;
-        assert.equal(webhookLead.source, "whatsapp");
-        assert.equal(webhookLead.phone, "+34611222333");
-      } finally {
-        if (previousWhatsAppWebhookEnv.appSecret === undefined) delete process.env.META_APP_SECRET;
-        else process.env.META_APP_SECRET = previousWhatsAppWebhookEnv.appSecret;
-        if (previousWhatsAppWebhookEnv.verifyToken === undefined) delete process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN;
-        else process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN = previousWhatsAppWebhookEnv.verifyToken;
-      }
 
       const whatsappRevocation = await invoke(
         integrationHubRouter,
